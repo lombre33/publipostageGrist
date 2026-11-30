@@ -15,8 +15,12 @@
 //     porte le même nom dans deux fichiers (la seconde remplacerait la première dès le début du fichier assemblé, avant le code qui s'exécute entre les deux) ; chaque fichier assemblé se lit en un morceau, avec autant d'instructions
 //     de premier niveau que ses fichiers en ont chacun suivi de son séparateur (aucune ne se prolonge dans le fichier d'après) ; aucune feuille n'a de `@import` ni de `@charset` ni d'accolade qui ne se referme pas ; les scripts en ligne d'index.html sont identiques au caractère près. Un seul
 //     groupe qui échoue à une preuve reste TEL QUEL (ses balises d'origine) et fait sortir l'outil en erreur (code 1) : rien d'à demi fait, le site marche, plus lentement.
-//   - avertissements (jamais bloquants) : une référence, à l'exécution du fichier (hors corps de fonction), à un nom `const`/`let`/`class` déclaré plus loin dans la suite des scripts. Chargés séparément, un `typeof X` dit
-//     « undefined » ; assemblés, il lèverait (la zone morte temporelle de `const`). L'essai dev-tests/verify-assemblage.mjs démarre l'app assemblée pour le prouver.
+//   - `typeof Nom` : séparés, `Nom` n'existe pas tant que SON fichier ne s'est pas exécuté (`typeof` dit « undefined ») ; dans le même morceau, ses `function` existent dès le début du morceau et ses `const`/`let`/`class`
+//     sont en zone morte : le `typeof` LÈVE, et tout ce qui suit dans le morceau ne s'exécute pas. Le 30/11, la première publication a cassé le vrai site ainsi (js/perf-trace.js teste `typeof Templates` dès que la
+//     page a plus d'une seconde, ce que le banc rapide ne montrait pas). L'outil relève chaque `typeof Nom` d'un fichier dont `Nom` est déclaré (fonction, classe, const, let) par un fichier PLUS LOIN de la même suite,
+//     et coupe le morceau avant ce fichier ; il le PROUVE (aucune de ces paires dans un même morceau) avant d'écrire.
+//   - le garde : `js/assemblage-garde.js`, après le dernier morceau, renvoie vers `index-brut.html` (la page d'avant l'assemblage, écrite à côté, les fichiers un par un) si un morceau a levé une erreur en s'exécutant
+//     (relevée par un enregistreur posé en tête du premier morceau) ou si un nom de premier niveau qu'ils devaient poser manque : un cas qu'aucune preuve n'avait prévu laisse un site lent, pas un site cassé.
 //
 // Usage :
 //   node outils/assembler-publication.mjs <dossier>            mesure seulement : dit ce que ça donnerait, n'écrit RIEN
@@ -40,6 +44,23 @@ const FEUILLES_A_PART = ['css/roboto-fonts.css'];
 // Ce qui sépare deux scripts mis bout à bout : un « ; » seul sur sa ligne (un fichier qui finit par `var x = 1` sans point-virgule, suivi d'un fichier qui commence par `(`, ne deviendrait qu'un appel de `1`).
 const avecSeparateur = src => (src.endsWith('\n') ? src : src + '\n') + ';\n';
 
+// Posé en tête du premier morceau de la page : les erreurs d'exécution des morceaux, pour le garde.
+const ENREGISTREUR = "(function () { var liste = window.__assemblageErreurs = []; window.addEventListener('error', function (evenement) { var fichier = (evenement && evenement.filename) || ''; if (fichier.indexOf('/js/assemblage-') > -1) liste.push(String(evenement.message || '').slice(0, 200) + ' @' + fichier.slice(fichier.lastIndexOf('/') + 1) + ':' + evenement.lineno); }); })();";
+
+// Le garde (js/assemblage-garde.js), après le dernier morceau de la page : si un morceau a levé une erreur en s'exécutant (`window.__assemblageErreurs`) ou si un nom de premier niveau qu'ils devaient poser manque, la page
+// repart sur `index-brut.html` (celle d'avant l'assemblage, les fichiers un par un), avec la même adresse (paramètres et fragment). Une erreur d'`eval` autre qu'un nom absent (politique de sécurité) n'est pas un manque.
+const GARDE = `(function () {
+  var noms = /*NOMS*/[];
+  var erreurs = window.__assemblageErreurs || [];
+  var manque = [];
+  for (var i = 0; i < noms.length; i++) { try { (0, eval)(noms[i]); } catch (e) { if (e instanceof ReferenceError) manque.push(noms[i]); } }
+  if (!erreurs.length && !manque.length) return;
+  window.__assemblageRepli = { erreurs: erreurs.slice(0, 5), manque: manque.slice(0, 10) };
+  try { console.warn('[assemblage] repli sur la page non assemblée : ' + JSON.stringify(window.__assemblageRepli)); } catch (e) { /* sans console */ }
+  location.replace('index-brut.html' + location.search + location.hash);
+})();
+`;
+
 const empreinte = texte => createHash('sha1').update(texte).digest('hex').slice(0, 10);
 const nbLignes = texte => texte.split('\n').length;
 const gz = texte => gzipSync(texte, { level: 6 }).length;
@@ -57,7 +78,24 @@ export function lireScript(src) {
     else if (noeud.type === 'ClassDeclaration' && noeud.id) lexicaux.push(noeud.id.name);
     else if (noeud.type === 'VariableDeclaration' && noeud.kind !== 'var') for (const d of noeud.declarations) collecter(d.id, lexicaux);
   }
-  return { ast, fonctions, lexicaux, instructions: ast.body.length };
+  const vars = [];
+  for (const noeud of ast.body) if (noeud.type === 'VariableDeclaration' && noeud.kind === 'var') for (const d of noeud.declarations) collecter(d.id, vars);
+  return { ast, fonctions, lexicaux, vars, instructions: ast.body.length };
+}
+// Les noms que le fichier teste par `typeof Nom` (n'importe où : le corps d'une fonction que le chargement appelle compte autant que le haut du fichier).
+function gardesDe(ast) {
+  const gardes = new Set();
+  const visite = (noeud) => {
+    if (!noeud || typeof noeud.type !== 'string') return;
+    if (noeud.type === 'UnaryExpression' && noeud.operator === 'typeof' && noeud.argument.type === 'Identifier') gardes.add(noeud.argument.name);
+    for (const cle of Object.keys(noeud)) {
+      if (cle === 'type' || cle === 'start' || cle === 'end') continue;
+      const valeur = noeud[cle];
+      if (Array.isArray(valeur)) valeur.forEach(visite); else if (valeur && typeof valeur.type === 'string') visite(valeur);
+    }
+  };
+  visite(ast);
+  return gardes;
 }
 function collecter(motif, sortie) {
   if (!motif) return;
@@ -66,38 +104,6 @@ function collecter(motif, sortie) {
   else if (motif.type === 'ArrayPattern') for (const e of motif.elements) collecter(e, sortie);
   else if (motif.type === 'AssignmentPattern') collecter(motif.left, sortie);
   else if (motif.type === 'RestElement') collecter(motif.argument, sortie);
-}
-
-// Les références faites À L'EXÉCUTION du fichier : tout sauf le corps des fonctions que rien n'appelle sur place. On entre dans les fonctions appelées sur place (`(function () { … })()`, `(() => …)()`), jamais dans les autres.
-function referencesAuChargement(ast) {
-  const refs = [];
-  const visite = (noeud, bloquant) => {
-    if (!noeud || typeof noeud.type !== 'string') return;
-    switch (noeud.type) {
-      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': return;   // jamais exécutées ici (sauf si appelées sur place : voir CallExpression)
-      case 'ClassDeclaration': case 'ClassExpression': { if (noeud.superClass) visite(noeud.superClass); return; }
-      case 'Identifier': refs.push(noeud.name); return;
-      case 'MemberExpression': visite(noeud.object); if (noeud.computed) visite(noeud.property); return;
-      case 'Property': if (noeud.computed) visite(noeud.key); visite(noeud.value); return;
-      case 'CallExpression': case 'NewExpression': {
-        const appelee = noeud.callee;
-        if (appelee && (appelee.type === 'FunctionExpression' || appelee.type === 'ArrowFunctionExpression')) {
-          for (const p of appelee.params) visite(p.type === 'AssignmentPattern' ? p.right : null);
-          if (appelee.body.type === 'BlockStatement') appelee.body.body.forEach(n => visite(n)); else visite(appelee.body);
-        } else visite(appelee);
-        noeud.arguments.forEach(n => visite(n));
-        return;
-      }
-      default: break;
-    }
-    for (const cle of Object.keys(noeud)) {
-      if (cle === 'type' || cle === 'start' || cle === 'end') continue;
-      const valeur = noeud[cle];
-      if (Array.isArray(valeur)) valeur.forEach(v => visite(v)); else if (valeur && typeof valeur.type === 'string') visite(valeur);
-    }
-  };
-  ast.body.forEach(n => visite(n));
-  return refs;
 }
 
 // --- les preuves d'une feuille -----------------------------------------------------------------------------------------------------------------
@@ -125,19 +131,43 @@ const fichiersDe = (texte, balise) => [...texte.matchAll(new RegExp(balise, 'g')
 const scriptsEnLigne = html => [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 
 // Découpe `fichiers` en morceaux de poids voisins, d'au plus `cible` octets chacun à un fichier près (un fichier plus gros fait son morceau seul) : le nombre de morceaux est le plus petit qui tienne,
-// chacun se ferme une fois le poids visé atteint (pas de petit reste à la fin, qui coûterait une requête de plus pour rien).
-function decouper(fichiers, cible) {
-  const total = fichiers.reduce((n, f) => n + f.octets, 0);
-  const nombre = Math.max(1, Math.ceil(total / cible));
-  const vise = total / nombre;
+// chacun se ferme une fois le poids visé atteint (pas de petit reste à la fin, qui coûterait une requête de plus pour rien). `coupures` : les rangs où un nouveau morceau DOIT commencer (voir `coupuresForcees`).
+function decouper(fichiers, cible, coupures = new Set()) {
+  const segments = [];
+  let segment = [];
+  fichiers.forEach((f, rang) => { if (segment.length && coupures.has(rang)) { segments.push(segment); segment = []; } segment.push(f); });
+  if (segment.length) segments.push(segment);
   const morceaux = [];
-  let courant = [], poids = 0;
-  for (const f of fichiers) {
-    courant.push(f); poids += f.octets;
-    if (poids >= vise && morceaux.length < nombre - 1) { morceaux.push(courant); courant = []; poids = 0; }
+  for (const groupe of segments) {
+    const total = groupe.reduce((n, f) => n + f.octets, 0);
+    const nombre = Math.max(1, Math.ceil(total / cible));
+    const vise = total / nombre;
+    let courant = [], poids = 0, faits = 0;
+    for (const f of groupe) {
+      courant.push(f); poids += f.octets;
+      if (poids >= vise && faits < nombre - 1) { morceaux.push(courant); courant = []; poids = 0; faits++; }
+    }
+    if (courant.length) morceaux.push(courant);
   }
-  if (courant.length) morceaux.push(courant);
   return morceaux;
+}
+
+// Ce que des fichiers assemblés changent à `typeof Nom` : séparés, `Nom` n'existe pas tant que SON fichier ne s'est pas exécuté (`typeof` dit « undefined », une fonction `typeof f === 'function'` dit non) ; mis dans le même
+// morceau, ses `function` existent dès le début du morceau et ses `const`/`let`/`class` sont en zone morte (`typeof` LÈVE), alors qu'un fichier PLUS TÔT, appelé par un fichier du milieu (le rapport de fluidité, au chargement), le teste.
+// Les paires (fichier qui teste, rang i) < (fichier qui déclare le nom, rang j) ne doivent donc jamais tomber dans le même morceau : on coupe avant j (la plus petite série de coupures qui les sépare toutes : un intervalle (i, j] chacun).
+export function paires(fichiers) {
+  const declare = new Map();
+  fichiers.forEach((f, rang) => { for (const nom of f.lu.fonctions.concat(f.lu.lexicaux)) if (!declare.has(nom)) declare.set(nom, rang); });
+  const trouvees = [];
+  fichiers.forEach((f, i) => { for (const nom of f.lu.gardes) { const j = declare.get(nom); if (j !== undefined && j > i) trouvees.push({ i, j, nom }); } });
+  return trouvees;
+}
+function coupuresForcees(fichiers) {
+  const intervalles = paires(fichiers).sort((a, b) => a.j - b.j);
+  const coupures = new Set();
+  let derniere = -1;
+  for (const it of intervalles) { if (derniere > it.i && derniere <= it.j) continue; coupures.add(it.j); derniere = it.j; }
+  return coupures;
 }
 
 export function assembler(racine, { ecrire = false } = {}) {
@@ -160,8 +190,6 @@ export function assembler(racine, { ecrire = false } = {}) {
     }
   });
   const nomsVus = new Map();     // fonction -> fichier
-  const lexicauxPlusLoin = [];   // { nom, fichierRang }
-  const ordre = [];              // tous les fichiers de scripts, dans l'ordre d'exécution
   for (const s of suitesJs) {
     s.raisons = [];
     for (const f of s.fichiers) {
@@ -169,6 +197,7 @@ export function assembler(racine, { ecrire = false } = {}) {
       f.src = lire(f.nom);
       f.lu = lireScript(f.src);
       if (f.lu.raison) { s.raisons.push(f.nom + ' : ' + f.lu.raison); continue; }
+      f.lu.gardes = gardesDe(f.lu.ast);
       f.octets = Buffer.byteLength(f.src);
       // Les instructions de premier niveau du fichier SUIVI de son séparateur : leur somme est ce que le fichier assemblé doit compter (un « ; » peut terminer la dernière instruction du fichier au lieu d'en ajouter une).
       f.lu.instructionsAvecSeparateur = lireScript(avecSeparateur(f.src)).instructions;
@@ -176,20 +205,8 @@ export function assembler(racine, { ecrire = false } = {}) {
         if (nomsVus.has(fn) && nomsVus.get(fn) !== f.nom) s.raisons.push(f.nom + ' : la fonction « ' + fn + ' » existe aussi dans ' + nomsVus.get(fn));
         nomsVus.set(fn, f.nom);
       }
-      ordre.push(f);
     }
   }
-  // Avertissements : un nom lexical déclaré PLUS LOIN, référencé à l'exécution d'un fichier plus tôt.
-  const rangDe = new Map();
-  ordre.forEach((f, i) => f.lu.lexicaux.forEach(nom => { if (!rangDe.has(nom)) rangDe.set(nom, { rang: i, nom: f.nom }); }));
-  ordre.forEach((f, i) => {
-    const vus = new Set();
-    for (const ref of referencesAuChargement(f.lu.ast)) {
-      const declare = rangDe.get(ref);
-      if (declare && declare.rang > i && !vus.has(ref)) { vus.add(ref); bilan.avertissements.push(f.nom + ' lit « ' + ref + ' » à son exécution, déclaré plus loin dans ' + declare.nom); }
-    }
-  });
-
   // 2. Les feuilles.
   const suitesCss = [];
   parties.forEach((texte, partie) => {
@@ -224,12 +241,21 @@ export function assembler(racine, { ecrire = false } = {}) {
   // 3. Les fichiers produits, suite par suite ; une suite qui n'a pas passé ses preuves garde ses balises.
   const aEcrire = [];   // { nom, texte }
   const remplacements = [];   // { partie, debut, longueur, balises }
-  let numeroJs = 0, numeroCss = 0;
+  let numeroJs = 0, numeroCss = 0, enregistreur = false;
+  const nomsAssembles = new Set();   // les noms de premier niveau des scripts assemblés : le garde les attend tous
   const produire = (suites, type) => {
     for (const s of suites) {
       const nom = s.fichiers.map(f => f.nom);
       if (s.raisons.length) { for (const r of s.raisons) bilan.refusees.push({ nom: nom[0] + ' … ' + nom[nom.length - 1], raison: r }); continue; }
-      const morceaux = decouper(s.fichiers, type === 'js' ? MORCEAU_JS : MORCEAU_CSS);
+      const coupures = type === 'js' ? coupuresForcees(s.fichiers) : new Set();
+      const morceaux = decouper(s.fichiers, type === 'js' ? MORCEAU_JS : MORCEAU_CSS, coupures);
+      if (type === 'js') {
+        // Preuve : aucune paire (testeur, déclarant) dans un même morceau.
+        const parMorceau = new Map();
+        morceaux.forEach((m, k) => m.forEach(f => parMorceau.set(f.nom, k)));
+        const reste = paires(s.fichiers).filter(({ i, j }) => parMorceau.get(s.fichiers[i].nom) === parMorceau.get(s.fichiers[j].nom));
+        if (reste.length) { bilan.refusees.push({ nom: nom[0] + ' … ' + nom[nom.length - 1], raison: 'un `typeof ' + reste[0].nom + '` précède sa déclaration dans le même morceau' }); continue; }
+      }
       const balises = [];
       const produits = [];
       let echec = '';
@@ -237,7 +263,10 @@ export function assembler(racine, { ecrire = false } = {}) {
         const numero = String(type === 'js' ? ++numeroJs : ++numeroCss).padStart(2, '0');
         const sortie = (type === 'js' ? 'js/assemblage-' : 'css/assemblage-') + numero + (type === 'js' ? '.js' : '.css');
         if (existsSync(join(racine, sortie))) { echec = sortie + ' : un fichier de ce nom existe déjà'; break; }
-        let texte = '';
+        // Le premier morceau de la page note les erreurs que les morceaux lèvent en s'exécutant (`window.__assemblageErreurs`) : le garde (js/assemblage-garde.js) renvoie vers la page non assemblée s'il y en a.
+        const premier = type === 'js' && !enregistreur;
+        let texte = premier ? ENREGISTREUR + '\n' : '';
+        if (premier) enregistreur = true;
         const debuts = [];
         for (const f of morceau) {
           debuts.push({ fichier: f.nom, ligne: nbLignes(texte) });
@@ -246,7 +275,7 @@ export function assembler(racine, { ecrire = false } = {}) {
         if (type === 'js') {
           // Le fichier assemblé se lit en un morceau, avec les instructions de tous ses fichiers.
           const lu = lireScript(texte);
-          const attendu = morceau.reduce((n, f) => n + f.lu.instructionsAvecSeparateur, 0);
+          const attendu = morceau.reduce((n, f) => n + f.lu.instructionsAvecSeparateur, 0) + (premier ? 1 : 0);
           if (lu.raison) echec = sortie + ' : ' + lu.raison;
           else if (lu.instructions !== attendu) echec = sortie + ' : ' + lu.instructions + ' instructions de premier niveau au lieu de ' + attendu;
         }
@@ -259,6 +288,7 @@ export function assembler(racine, { ecrire = false } = {}) {
       remplacements.push({ partie: s.partie, debut: s.debut, longueur: s.longueur, balises, type, preload: type === 'js' ? produits.map(p => p.nom + '?v=' + p.version) : [] });
       const poidsAvant = s.fichiers.reduce((n, f) => n + gz(f.src), 0);
       bilan.suites.push({ type, fichiers: nom.length, morceaux: morceaux.length, gzAvant: poidsAvant, gzApres: produits.reduce((n, p) => n + gz(p.texte), 0) });
+      if (type === 'js') { for (const f of s.fichiers) for (const n of f.lu.fonctions.concat(f.lu.lexicaux, f.lu.vars)) nomsAssembles.add(n); }
       if (type === 'js') { bilan.fichiersJs += nom.length; bilan.morceauxJs += morceaux.length; } else { bilan.fichiersCss += nom.length; bilan.morceauxCss += morceaux.length; }
     }
   };
@@ -277,6 +307,15 @@ export function assembler(racine, { ecrire = false } = {}) {
     nouvelles[partie] = texte;
   }
   let sortieHtml = nouvelles.join('');
+  // Le garde : un petit script après le dernier morceau, qui renvoie vers `index-brut.html` (la page d'origine, non assemblée) si un morceau a levé une erreur ou si un nom de premier niveau manque.
+  const dernierMorceau = remplacements.filter(r => r.type === 'js').flatMap(r => r.balises).pop();
+  if (dernierMorceau) {
+    const texteGarde = GARDE.replace('/*NOMS*/[]', JSON.stringify([...nomsAssembles].sort()));
+    const versionGarde = empreinte(texteGarde);
+    aEcrire.push({ nom: 'js/assemblage-garde.js', texte: texteGarde });
+    bilan.manifeste.garde = { fichier: 'js/assemblage-garde.js', version: versionGarde, noms: nomsAssembles.size };
+    sortieHtml = sortieHtml.replace(dernierMorceau, () => dernierMorceau + '\n<script src="js/assemblage-garde.js?v=' + versionGarde + '"></script>');
+  }
   const preload = remplacements.filter(r => r.type === 'js').flatMap(r => r.preload);
   const bloc = /<!-- précharge des scripts : début[\s\S]*?<!-- précharge des scripts : fin -->/;
   if (preload.length && bloc.test(sortieHtml)) {
@@ -293,13 +332,14 @@ export function assembler(racine, { ecrire = false } = {}) {
   const ordreAvant = fichiersDe(html.replace(/<!--[\s\S]*?-->/g, ''), SCRIPT_LOCAL);
   const ordreApres = [].concat(...[...sortieHtml.replace(/<!--[\s\S]*?-->/g, '').matchAll(new RegExp('<script src="(js\\/[^"?]+\\.js)', 'g'))].map(m => {
     const morceau = bilan.manifeste.js.find(x => x.fichier === m[1]);
-    return morceau ? morceau.contient.map(c => c.fichier) : [m[1]];
+    return morceau ? morceau.contient.map(c => c.fichier) : (m[1] === 'js/assemblage-garde.js' ? [] : [m[1]]);
   }));
   if (JSON.stringify(ordreAvant) !== JSON.stringify(ordreApres)) { bilan.refusees.push({ nom: 'index.html', raison: 'l\'ordre des scripts a changé' }); return bilan; }
 
   if (ecrire) {
     for (const f of aEcrire) writeFileSync(join(racine, f.nom), f.texte);
     writeFileSync(join(racine, 'assemblage.json'), JSON.stringify(bilan.manifeste, null, 1) + '\n');
+    if (dernierMorceau) writeFileSync(join(racine, 'index-brut.html'), html);   // la page d'avant : le repli du garde
     writeFileSync(chemin, sortieHtml);
   }
   bilan.html = sortieHtml;

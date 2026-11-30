@@ -6,8 +6,9 @@
 //     assemblés, la mesure seule n'écrit rien, l'arbre déjà assemblé n'est pas réassemblé, le dépôt de développement n'est jamais réécrit ;
 //  2. les preuves se prennent en défaut, groupe par groupe (le groupe fautif reste TEL QUEL, l'outil sort en 1, les autres groupes sont assemblés) : directive "use strict", fonction de premier niveau en double,
 //     script qui ne se lit pas, feuille avec @import, accolade qui ne se referme pas ; accolades dans une chaîne, un commentaire ou un url() : acceptées ;
-//  3. l'avertissement qui prévient de la zone morte de `const` (un `typeof X` à l'exécution d'un fichier, X déclaré plus loin) : dit pour ce cas, tu pour une référence dans le corps d'une fonction ; et ce cas casserait bien
-//     l'assemblage (exécuté en un morceau, il lève), alors que les fichiers séparés disent « undefined » ;
+//  3. le `typeof Nom` d'un fichier dont `Nom` est déclaré par un fichier PLUS LOIN : mis dans un même morceau, il lève (zone morte de `const`) ou voit une fonction qui n'existe pas encore ; l'outil coupe le morceau avant la
+//     déclaration (le 30/11, la première publication a cassé le vrai site avec js/perf-trace.js : `typeof Templates` à plus d'une seconde de page, ce que le banc rapide ne montrait pas) ; un retard de 1,3 s sur le premier
+//     morceau le reproduit ; le garde renvoie vers index-brut.html (la page d'avant, les fichiers un par un) quand un morceau lève ou qu'un nom manque ;
 //  4. les morceaux : de poids voisins, jamais de petit reste, l'index des fichiers d'origine (assemblage.json : fichier, ligne) retrouve la première ligne de chacun ;
 //  5. sur l'arbre réel (outils/preparer-publication.mjs : commentaires retirés puis assemblage) : ~300 scripts en une douzaine de fichiers, ~80 feuilles en quelques-uns, aucun refus, aucun avertissement, ordre et
 //     contenu des scripts conservés, les feuilles à part (roboto-fonts.css, loop-marks.css), les moteurs paresseux et les scripts en ligne inchangés, chaque fichier cité existe, le préchargement refait ; un groupe qui
@@ -39,9 +40,9 @@ const preload = noms => '<!-- précharge des scripts : début (essai) -->\n' + n
 const page = (tete, corps) => '<!doctype html><html><head><meta charset="utf-8">' + tete + '</head><body>' + corps + '</body></html>';
 // Les scripts d'un arbre, exécutés dans l'ordre dans un même contexte (comme la page : les `const` de premier niveau se voient d'un fichier à l'autre).
 // Comme le navigateur : un script qui lève n'arrête pas les suivants (ce qu'un fichier assemblé, lui, fait pour tout ce qui le suit dans le morceau).
-const executer = (codes) => { const ctx = vm.createContext({ log: [] }); for (const code of codes) { try { vm.runInContext(code, ctx); } catch (e) { ctx.log.push('ERREUR ' + e.name); } } return JSON.stringify(ctx.log); };
+const executer = (codes) => { const ctx = vm.createContext({ log: [] }); ctx.window = ctx; ctx.addEventListener = () => {}; for (const code of codes) { try { vm.runInContext(code, ctx); } catch (e) { ctx.log.push('ERREUR ' + e.name); } } return JSON.stringify(ctx.log); };
 const balisesDe = (html, motif) => [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(motif)].map(m => m[1]);
-const scriptsDe = html => balisesDe(html, /<script src="([^"?]+)/g);
+const scriptsDe = html => balisesDe(html, /<script src="([^"?]+)/g).filter(nom => nom !== 'js/assemblage-garde.js');
 const feuillesDe = html => balisesDe(html, /<link rel="stylesheet" href="([^"?]+)/g);
 
 // --- L'arbre réel est prêt AVANT que le serveur d'essai ne démarre : il lit PP_SITE_OVERLAY à son chargement ---
@@ -49,7 +50,7 @@ const reel = join(travail, 'reel');
 const resumeReel = preparer(DEPOT, reel);
 const originalReel = readFileSync(join(DEPOT, 'index.html'), 'utf8');
 process.env.PP_SITE_OVERLAY = reel;
-const { start, seedModels, overlayServed } = await import('./gfs-page.mjs');
+const { start, seedModels, overlayServed, serveur } = await import('./gfs-page.mjs');
 const t = await start({ name: 'verify-assemblage', port: Number(process.env.ASSEMBLAGE_PORT || 9228) });
 const { check } = t;
 
@@ -107,20 +108,24 @@ const cassee = monter({ 'index.html': page(feuille('css/a.css') + feuille('css/b
 const sortieCassee = lancer(cassee, '--ecrire');
 check('une feuille avec @import, une accolade qui ne se referme pas : REFUSÉES (leurs groupes gardent leurs balises), code 1', sortieCassee.status === 1 && (sortieCassee.stderr.match(/REFUSÉ \(resté tel quel\)/g) || []).length >= 2 && /@import/.test(sortieCassee.stderr) && /accolade/.test(sortieCassee.stderr) && lire(cassee, 'index.html').includes(feuille('css/i.css')) && lire(cassee, 'index.html').includes(feuille('css/o.css')), sortieCassee.stderr);
 
-// --- 3. La zone morte de `const` ---
-const TDZ = monter({ 'index.html': page('', balise('js/t1.js') + balise('js/t2.js') + balise('js/t3.js')), 'js/t1.js': 'log.push(typeof Plus);\nfunction lit() { return Tard; }\n(function () { return typeof Immediat; })();\n', 'js/t2.js': 'const Plus = 1;\nconst Tard = 2;\nvar Immediat = 3;\n', 'js/t3.js': 'class Autre {}\n' });
-const sortieTdz = lancer(TDZ, '--ecrire');
-check('« typeof Plus » à l\'exécution d\'un fichier, Plus étant une const d\'un fichier suivant : AVERTISSEMENT (pas un refus, code 0) ; la référence dans le corps d\'une fonction, non', sortieTdz.status === 0 && /AVERTISSEMENT : js\/t1\.js lit « Plus »/.test(sortieTdz.stderr) && !/« Tard »/.test(sortieTdz.stderr) && !/« Immediat »/.test(sortieTdz.stderr), sortieTdz.stderr);
-check('et l\'avertissement dit vrai : les fichiers séparés disent « undefined », le fichier assemblé lève (zone morte)', executer([lire(TDZ, 'js/t1.js'), lire(TDZ, 'js/t2.js'), lire(TDZ, 'js/t3.js')]) === '["undefined"]' && executer([lire(TDZ, 'js/assemblage-01.js')]) === '["ERREUR ReferenceError"]', { separes: executer([lire(TDZ, 'js/t1.js'), lire(TDZ, 'js/t2.js'), lire(TDZ, 'js/t3.js')]), assemble: executer([lire(TDZ, 'js/assemblage-01.js')]) });
-const IIFE = monter({ 'index.html': page('', balise('js/t1.js') + balise('js/t2.js') + balise('js/t3.js')), 'js/t1.js': '(function () { return Later; })();\n', 'js/t2.js': 'const Later = 1;\n', 'js/t3.js': 'var z = 1;\n' });
-check('une fonction appelée sur place est lue à l\'exécution : « Later » est signalé', /« Later »/.test(lancer(IIFE).stderr));
+// --- 3 bis. `typeof` avant la déclaration : le fichier assemblé est coupé là ---
+// 30/11, le jour de la première publication : js/perf-trace.js (le rapport de fluidité) teste `typeof Templates` dès que la page a plus d'une seconde ; dans le même fichier assemblé que js/templates.js, ce `typeof` levait (zone morte)
+// et tout ce qui suivait dans le morceau ne s'exécutait pas. Le banc rapide (moins d'une seconde) ne le montrait pas.
+const GARDES = monter({ 'index.html': page('', balise('js/g1.js') + balise('js/g2.js') + balise('js/g3.js') + balise('js/g4.js')),
+  'js/g1.js': 'function teste() { return typeof Plus + \',\' + typeof tard; }\nlog.push(teste());\n', 'js/g2.js': 'log.push(\'g2\');\n', 'js/g3.js': 'const Plus = 1;\nfunction tard() {}\n', 'js/g4.js': 'log.push(teste());\n' });
+const sortieGardes = lancer(GARDES, '--ecrire');
+const manifesteGardes = JSON.parse(lire(GARDES, 'assemblage.json'));
+const separes = executer(['g1', 'g2', 'g3', 'g4'].map(n => lire(GARDES, 'js/' + n + '.js')));
+const enUnMorceau = executer([['g1', 'g2', 'g3', 'g4'].map(n => lire(GARDES, 'js/' + n + '.js')).join(';\n')]);
+check('les fichiers séparés disent « undefined,undefined » puis, une fois la déclaration passée, « number,function » ; mis dans UN morceau, le même `typeof` lève (preuve du danger)', separes === '["undefined,undefined","g2","number,function"]' && /ERREUR ReferenceError/.test(enUnMorceau), { separes, enUnMorceau });
+check('l\'outil coupe avant la déclaration (g3) : deux morceaux, code 0, et exécutés l\'un après l\'autre ils font comme les fichiers séparés', sortieGardes.status === 0 && manifesteGardes.js.length === 2 && manifesteGardes.js[1].contient[0].fichier === 'js/g3.js' && executer(manifesteGardes.js.map(m => lire(GARDES, m.fichier))) === separes, { statut: sortieGardes.status, morceaux: manifesteGardes.js.map(m => m.contient.map(c => c.fichier)), apres: executer(manifesteGardes.js.map(m => lire(GARDES, m.fichier))) });
 
 // --- 4. Les morceaux ---
 const gros = {}; const grosIndex = [];
 for (let n = 1; n <= 6; n++) { gros['js/g' + n + '.js'] = 'var big' + n + ' = \'' + 'x'.repeat(210000) + '\';\n'; grosIndex.push(balise('js/g' + n + '.js')); }
 const morceaux = monter(Object.assign({ 'index.html': page('', grosIndex.join('\n')) }, gros));
 const sortieMorceaux = lancer(morceaux, '--ecrire');
-const fichiersMorceaux = readdirSync(join(morceaux, 'js')).filter(n => /^assemblage-/.test(n)).sort();
+const fichiersMorceaux = readdirSync(join(morceaux, 'js')).filter(n => /^assemblage-\d+\.js$/.test(n)).sort();
 const poids = fichiersMorceaux.map(n => lire(morceaux, 'js/' + n).length);
 check('6 fichiers de 210 Ko → 3 morceaux de poids voisins, sans petit reste', sortieMorceaux.status === 0 && fichiersMorceaux.length === 3 && Math.max(...poids) - Math.min(...poids) < 5000, { fichiersMorceaux, poids });
 const manifesteMorceaux = JSON.parse(lire(morceaux, 'assemblage.json'));
@@ -175,11 +180,47 @@ check('l\'éditeur s\'ouvre et le widget est prêt depuis l\'arbre assemblé', /
 check('le serveur d\'essai a servi les fichiers assemblés (js/assemblage-01.js, css/assemblage-01.css) et la page de test est celle de l\'arbre publié', ['/js/assemblage-01.js', '/css/assemblage-01.css'].every(nom => overlayServed.has(nom)), [...overlayServed].filter(n => /assemblage/.test(n)));
 const ressources = await app.evaluate(() => performance.getEntriesByType('resource').map(e => e.name.replace(location.origin, '').replace(/\?.*$/, '')));
 const demandesSeules = contenus.filter(nom => ressources.includes('/' + nom));
-check('AUCUN des scripts d\'origine n\'est demandé seul au démarrage (ils arrivent par les fichiers assemblés)', demandesSeules.length === 0 && ressources.filter(n => /\/js\/assemblage-/.test(n)).length === manifesteReel.js.length, { seuls: demandesSeules.slice(0, 5), assembles: ressources.filter(n => /assemblage/.test(n)).length });
+check('AUCUN des scripts d\'origine n\'est demandé seul au démarrage (ils arrivent par les fichiers assemblés)', demandesSeules.length === 0 && ressources.filter(n => /\/js\/assemblage-\d+\.js/.test(n)).length === manifesteReel.js.length && ressources.includes('/js/assemblage-garde.js'), { seuls: demandesSeules.slice(0, 5), assembles: ressources.filter(n => /assemblage/.test(n)).length });
 const manquants = await app.evaluate((liste) => liste.filter((nom) => { try { (0, eval)(nom); return false; } catch (e) { return true; } }), [...noms]);
 check('chaque nom de premier niveau des ' + contenus.length + ' scripts (' + noms.size + ' fonctions, classes, const, let, var) existe dans la page : aucun fichier assemblé ne s\'est arrêté en route, aucun n\'a levé dans la zone morte', noms.size > 250 && manquants.length === 0, manquants.slice(0, 10));
-const erreurs = await app.evaluate(() => (window.__erreursDeLaPage || []).length);
-check('aucune erreur de page pendant le démarrage depuis l\'arbre assemblé', t.pageErrors ? t.pageErrors().length === 0 : true, t.pageErrors && t.pageErrors().slice(0, 3));
+const garde = await app.evaluate(() => ({ repli: window.__assemblageRepli || null, erreurs: window.__assemblageErreurs || null, chemin: location.pathname }));
+check('démarrage normal : le garde ne renvoie nulle part (pas de repli, aucune erreur relevée par les morceaux, adresse inchangée)', garde.repli === null && Array.isArray(garde.erreurs) && garde.erreurs.length === 0 && garde.chemin === '/_test-harness.html', garde);
+check('le garde attend chaque nom de premier niveau des scripts assemblés (au moins les ' + noms.size + ')', !!manifesteReel.garde && manifesteReel.garde.noms >= noms.size && ['"Templates"', '"PerfTrace"', '"GristAPI"'].every(n => lire(reel, 'js/assemblage-garde.js').includes(n)), manifesteReel.garde);
+// Aucun `typeof` d'un fichier ne précède, dans le MÊME morceau, la déclaration (fonction, classe, const, let) du nom qu'il teste (recalculé ici, indépendamment de l'outil).
+const parcourir = (noeud, fn) => { if (!noeud || typeof noeud.type !== 'string') return; fn(noeud); for (const cle of Object.keys(noeud)) { if (cle === 'type' || cle === 'start' || cle === 'end') continue; const v = noeud[cle]; if (Array.isArray(v)) v.forEach(x => parcourir(x, fn)); else if (v && typeof v.type === 'string') parcourir(v, fn); } };
+const fautives = [];
+for (const m of manifesteReel.js) {
+  const declares = new Map(); const testes = [];
+  m.contient.forEach((c, rang) => {
+    let ast; try { ast = lu.parse(readFileSync(join(DEPOT, c.fichier), 'utf8'), { ecmaVersion: 'latest', sourceType: 'script' }); } catch { return; }
+    for (const n of ast.body) {
+      if ((n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration') && n.id) declares.set(n.id.name, rang);
+      else if (n.type === 'VariableDeclaration' && n.kind !== 'var') for (const d of n.declarations) if (d.id.type === 'Identifier') declares.set(d.id.name, rang);
+    }
+    parcourir(ast, n => { if (n.type === 'UnaryExpression' && n.operator === 'typeof' && n.argument.type === 'Identifier') testes.push({ rang, nom: n.argument.name, fichier: c.fichier }); });
+  });
+  for (const x of testes) { const j = declares.get(x.nom); if (j !== undefined && j > x.rang) fautives.push(m.fichier + ' : ' + x.fichier + ' teste « ' + x.nom + ' » avant sa déclaration'); }
+}
+check('arbre réel : aucun `typeof` ne précède, dans le même fichier assemblé, la déclaration du nom qu\'il teste (celui de js/perf-trace.js cassait le vrai site)', fautives.length === 0 && manifesteReel.js.length > 12, fautives.slice(0, 5));
+
+// Une page qui a plus d'une seconde quand le premier morceau s'exécute (un vrai réseau) : le cas du 30/11.
+serveur.delaiMs = 1300;
+const lente = await t.openPage({ hosted: false, lang: 'fr', seed: seedModels() });
+const lenteInfo = await lente.app.evaluate(() => ({ chaud: performance.getEntriesByType('resource').filter(e => /\/js\/assemblage-01\.js/.test(e.name)).map(e => Math.round(e.responseEnd))[0], repli: window.__assemblageRepli || null, erreurs: window.__assemblageErreurs || null, chemin: location.pathname, pret: typeof EditorCore !== 'undefined' && !!(EditorCore.getEditor && EditorCore.getEditor()) }));
+const lenteManquants = await lente.app.evaluate((liste) => liste.filter((nom) => { try { (0, eval)(nom); return false; } catch (e) { return true; } }), [...noms]);
+check('premier morceau arrivé après plus d\'une seconde (' + lenteInfo.chaud + ' ms) : l\'éditeur est prêt, aucune erreur de morceau, pas de repli, aucun nom manquant', lenteInfo.chaud > 1200 && lenteInfo.pret && lenteInfo.repli === null && lenteInfo.erreurs && lenteInfo.erreurs.length === 0 && lenteManquants.length === 0 && lenteInfo.chemin === '/_test-harness.html', { lenteInfo, manquants: lenteManquants.slice(0, 5) });
+serveur.delaiMs = 0;
+
+// Le repli : un morceau qui ne pose pas ses noms (ici le troisième, servi vide) → le garde renvoie vers index-brut.html, l'app démarre fichier par fichier.
+const brut = readFileSync(join(reel, 'index-brut.html'), 'utf8').replace('<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>', '<script src="dev-tests/grist-stub.js"></script>');
+const replie = await t.openPage({ hosted: false, lang: 'fr', seed: seedModels(), ready: false, before: async (p) => {
+  await p.route('**/js/assemblage-03.js*', route => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: '/* morceau vide : ses noms manquent */\n' }));
+  await p.route('**/index-brut.html*', route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: brut }));
+} });
+await replie.page.waitForURL(/index-brut\.html/, { timeout: 30000 });
+await replie.page.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor() && /prêt|ready/i.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 60000 });
+const replieInfo = await replie.page.evaluate(() => ({ chemin: location.pathname, assembles: [...document.scripts].filter(x => /assemblage-/.test(x.src)).length, seuls: [...document.scripts].filter(x => /\/js\/[^/]+\.js/.test(x.src)).length }));
+check('un morceau qui manque ses noms : le garde renvoie vers index-brut.html, l\'éditeur y est prêt, les scripts y sont chargés un par un (plus aucun fichier assemblé)', replieInfo.chemin === '/index-brut.html' && replieInfo.assembles === 0 && replieInfo.seuls > 250, replieInfo);
 
 // La page de test du dépôt reprend l'index du dépôt (les autres groupes la régénèrent aussi à leur démarrage).
 writeFileSync(join(DEPOT, '_test-harness.html'), originalReel.replace('<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>', '<script src="dev-tests/grist-stub.js"></script>'));

@@ -8,7 +8,8 @@
 # construit la copie, le dit dans le journal, et s'arrête sans erreur (l'ancienne publication continue). Après, chaque envoi sur main publie la copie assemblée.
 # RETOUR EN ARRIÈRE : le même réglage, Source : « Deploy from a branch » (main, dossier racine) : le dépôt est de nouveau servi tel quel, comme avant. Rien n'est perdu dans les deux sens.
 #
-# Si l'allègement ou l'assemblage échoue, le site est publié SANS (fichiers d'origine) et le journal porte un avertissement : voir outils/preparer-publication.mjs.
+# Si l'allègement ou l'assemblage échoue, le site est publié SANS (fichiers d'origine) et le journal porte un avertissement : voir outils/preparer-publication.mjs. Une fois en ligne, la page assemblée se vérifie elle-même
+# (js/assemblage-garde.js) et repart sur index-brut.html, la page d'avant, si un morceau lève ou si un nom manque.
 name: Publier le site
 
 on:
@@ -62,9 +63,12 @@ jobs:
           npm install --prefix "${RUNNER_TEMP}/outils" --no-audit --no-fund acorn@8.18.0
           echo "NODE_PATH=${RUNNER_TEMP}/outils/node_modules" >> "$GITHUB_ENV"
 
-      - name: Préparer la copie à publier (commentaires retirés, fichiers assemblés)
-        # TEMPORAIRE (30/11) : l'assemblage a cassé le démarrage sur le vrai site (voir planning/IDEES.md) ; le site est publié tel quel le temps de le corriger.
-        run: node outils/preparer-publication.mjs "${RUNNER_TEMP}/site" --tel-quel
+      - name: Préparer la copie à publier
+        # ESSAI EN CONDITIONS RÉELLES (30/11) : le site reste celui d'avant (tel quel) ; la copie assemblée est publiée À CÔTÉ, dans assemble/, pour la vérifier sur le vrai réseau sans que personne ne l'ouvre.
+        run: |
+          node outils/preparer-publication.mjs "${RUNNER_TEMP}/site" --tel-quel
+          node outils/preparer-publication.mjs "${RUNNER_TEMP}/site-assemble"
+          cp -r "${RUNNER_TEMP}/site-assemble" "${RUNNER_TEMP}/site/assemble"
 
       - name: Le site tel quel pour Pages
         if: steps.reglage.outputs.publier == 'oui'

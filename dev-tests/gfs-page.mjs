@@ -13,6 +13,9 @@ import { createHash } from 'node:crypto';
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const OVERLAY = process.env.PP_SITE_OVERLAY ? resolve(process.env.PP_SITE_OVERLAY) : '';
 export const overlayServed = new Set();
+// `delaiMs` : retient la réponse du premier fichier assemblé (js/assemblage-01.js) : la page a plus d'une seconde quand il s'exécute, comme sur un vrai réseau (dev-tests/verify-assemblage.mjs : le rapport de
+// fluidité, js/perf-trace.js, ne lit les autres modules qu'après une seconde de page, et c'est ce que le banc rapide ne montrait pas).
+export const serveur = { delaiMs: 0, fichier: /\/js\/assemblage-01\.js$/ };
 export const WIDTH = 700;
 export const HEIGHT = 400;
 // Les drapeaux du cadre où GFS fait tourner chaque app (consigne 011, cahier de GFS section 2) : pas d'`allow-same-origin`, donc une origine « nulle » pour l'app.
@@ -74,6 +77,7 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
         res.end(await readFile(PDFJS_FILE));
         return;
       }
+      if (serveur.delaiMs && serveur.fichier.test(urlPath)) await new Promise(resolve => setTimeout(resolve, serveur.delaiMs));
       const relative = normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
       let filePath = join(ROOT, relative);
       if (!filePath.startsWith(ROOT)) { res.writeHead(403).end(); return; }
