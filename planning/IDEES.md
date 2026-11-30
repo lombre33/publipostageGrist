@@ -55,6 +55,7 @@ C'est une estimation à la louche, faite d'après ce qui existe déjà dans le c
 | 14/09/2026 | **Modèles multi-langues** : une même mise en page proposée en plusieurs langues. | 5 : conception produit d'abord (comment garder les langues d'accord quand on modifie) | idée (conception produit d'abord) |
 | 06/11/2026 | **Incorporer la police dans le Word exporté** : aujourd'hui, si Roboto manque chez le destinataire, Word la remplace. | 3 : l'incorporation de polices dans un fichier Word est un format à part, à vérifier dans Word | idée (« option plus tard ») |
 | 01/10/2026 | **Puces réutilisables** (entreprise, adresse, bloc de signature, coordonnées bancaires…). | 4 | refusé (« Pas pour l'instant », 01/10) |
+| 30/11/2026 | **Pouvoir écrire du LaTeX** (des formules) dans les documents. | 4 : un bloc de formule dans l'éditeur et son rendu (une bibliothèque en plus : seulement avec GFS) ; le gros morceau est la même formule dans le PDF, le Word, l'OpenDocument et l'e-mail (formule native ou image) | idée |
 
 ## Documents générés, envoi et archivage
 
