@@ -63,7 +63,8 @@ export const seedModels = ({ options = null, record = null } = {}) => `
 // `scrollbars` : les barres de défilement restent visibles et prennent leur largeur (Playwright lance Chromium avec `--hide-scrollbars`, qui les ôte) ; c'est ce que voit une personne dont le système les a classiques
 // (Windows, Linux) : le contenu qui entre dans un conteneur de la Lecture lui retire de la largeur, donc change le facteur d'ajustement de la page (dev-tests/verify-reader-entry.mjs).
 export async function start({ name, port, popupBlocker = false, scrollbars = false }) {
-  const html = await readFile(join(ROOT, 'index.html'), 'utf8');
+  // Avec PP_SITE_OVERLAY, la page de test est celle de l'arbre PUBLIÉ quand il porte son index.html (la publication assemblée : outils/assembler-publication.mjs, dev-tests/verify-assemblage.mjs) ; sinon celle du dépôt.
+  const html = await readFile(join(OVERLAY && existsSync(join(OVERLAY, 'index.html')) ? OVERLAY : ROOT, 'index.html'), 'utf8');
   await writeFile(join(ROOT, '_test-harness.html'), html.replace('<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>', '<script src="dev-tests/grist-stub.js"></script>'));
   const server = createServer(async (req, res) => {
     try {
@@ -78,7 +79,7 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
       if (!filePath.startsWith(ROOT)) { res.writeHead(403).end(); return; }
       // PP_SITE_OVERLAY : un dossier qui porte, pour js/, extensions/ et css/, les fichiers SANS commentaires (outils/alleger-publication.mjs) : ce que la page y trouve passe avant ceux du dépôt. Pour
       // vérifier que l'app démarre et marche depuis ce qu'on publierait (dev-tests/verify-allegement.mjs), sans copier les 400 Mo du dépôt.
-      if (OVERLAY) { const over = join(OVERLAY, relative); if (over.startsWith(OVERLAY) && existsSync(over) && !(await stat(over)).isDirectory()) { filePath = over; overlayServed.add(relative); } }
+      if (OVERLAY && !/^[/\\]_test-harness\.html$/.test(relative)) { const over = join(OVERLAY, relative); if (over.startsWith(OVERLAY) && existsSync(over) && !(await stat(over)).isDirectory()) { filePath = over; overlayServed.add(relative); } }
       const info = await stat(filePath);
       const target = info.isDirectory() ? join(filePath, 'index.html') : filePath;
       // Le kit de Grist Factory (kit/, consigne 041 de GFS) et la copie figée de l'éditeur (vendor/editeur/, consigne 066) : des modules ES que l'app importe par import() ; un cadre à origine opaque (ISOLATED_SANDBOX) n'en lit un que si l'hôte répond avec cet en-tête, que GitHub Pages met sur tous ses fichiers.

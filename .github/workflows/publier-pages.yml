@@ -1,0 +1,88 @@
+# Publier le site (GitHub Pages) avec les fichiers ASSEMBLÉS (30/11, Antoine : « c'est encore lent de fou » à l'ouverture depuis GFS).
+#
+# Jusqu'ici GitHub Pages servait le dépôt tel quel (« pages build and deployment ») : le navigateur demandait ~300 scripts et ~80 feuilles de style un par un. Ce flux construit une copie du dépôt dont les commentaires
+# sont retirés (outils/alleger-publication.mjs) et dont les scripts et feuilles de style qui se suivent dans index.html sont mis bout à bout (outils/assembler-publication.mjs) : quinze fichiers au lieu de 375. Le dépôt,
+# lui, ne change pas : les fichiers d'origine restent le code source, les essais (dev-tests/) tournent dessus, et l'arbre publié les garde aussi (les chargements à la demande les demandent par leur nom).
+#
+# CE FLUX NE PUBLIE RIEN TANT QUE LE RÉGLAGE DE PAGES N'EST PAS CHANGÉ : Settings → Pages → Build and deployment → Source : « GitHub Actions » (le propriétaire du dépôt, une fois). Avant, chaque envoi sur main
+# construit la copie, le dit dans le journal, et s'arrête sans erreur (l'ancienne publication continue). Après, chaque envoi sur main publie la copie assemblée.
+# RETOUR EN ARRIÈRE : le même réglage, Source : « Deploy from a branch » (main, dossier racine) : le dépôt est de nouveau servi tel quel, comme avant. Rien n'est perdu dans les deux sens.
+#
+# Si l'allègement ou l'assemblage échoue, le site est publié SANS (fichiers d'origine) et le journal porte un avertissement : voir outils/preparer-publication.mjs.
+name: Publier le site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Une seule publication à la fois ; une publication en cours n'est pas coupée par la suivante (Pages garde la plus récente des attendues).
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    outputs:
+      publier: ${{ steps.reglage.outputs.publier }}
+    steps:
+      - name: Récupérer le dépôt et le kit de Grist Factory
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Le réglage de Pages est-il « GitHub Actions » ?
+        id: reglage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.build_type' 2>/dev/null || echo inconnu)
+          echo "Source de Pages : ${source}"
+          if [ "${source}" = "workflow" ]; then
+            echo "publier=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "publier=non" >> "$GITHUB_OUTPUT"
+            echo "::notice::Pages n'est pas réglé sur « GitHub Actions » (source actuelle : ${source}) : la copie assemblée est construite pour vérification, mais rien n'est publié par ce flux."
+          fi
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: acorn (le seul analyseur de la chaîne)
+        run: |
+          mkdir -p "${RUNNER_TEMP}/outils"
+          npm install --prefix "${RUNNER_TEMP}/outils" --no-audit --no-fund acorn@8.18.0
+          echo "NODE_PATH=${RUNNER_TEMP}/outils/node_modules" >> "$GITHUB_ENV"
+
+      - name: Préparer la copie à publier (commentaires retirés, fichiers assemblés)
+        run: node outils/preparer-publication.mjs "${RUNNER_TEMP}/site"
+
+      - name: Le site tel quel pour Pages
+        if: steps.reglage.outputs.publier == 'oui'
+        uses: actions/configure-pages@v5
+
+      - name: Envoyer la copie
+        if: steps.reglage.outputs.publier == 'oui'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  publier:
+    needs: construire
+    if: needs.construire.outputs.publier == 'oui'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - name: Publier sur GitHub Pages
+        id: deploiement
+        uses: actions/deploy-pages@v4

@@ -6,7 +6,7 @@
 
 **Publipostage+ est un éditeur de texte complet pour [Grist](https://www.getgrist.com/), avec publipostage et puces intelligentes.** Vous rédigez contrats, factures, courriers, e-mails ou étiquettes sans écrire une ligne de code : vous glissez dans le texte des **variables** qui viennent de n'importe quelle table du document (`#Table.Colonne`), vous les reformatez à l'affichage si besoin, puis vous lisez le document rempli avec une ligne de Grist et vous l'exportez en **PDF vectoriel** (le texte reste sélectionnable), en Word, en Excel, en Markdown ou en HTML, ou vous ouvrez un e-mail prérempli. Les exports se font ligne par ligne ou en lot.
 
-Widget personnalisé conçu par [Grist Factory](https://grist-factory.fr). Moteur d'édition : [TipTap](https://tiptap.dev/)/ProseMirror. Le widget est une page statique unique, servie par GitHub Pages : aucune étape de build.
+Widget personnalisé conçu par [Grist Factory](https://grist-factory.fr). Moteur d'édition : [TipTap](https://tiptap.dev/)/ProseMirror. Le widget est une page statique unique, servie par GitHub Pages : le dépôt n'a aucune étape de build (les essais et le développement tournent sur ses fichiers tels quels) ; à la publication seulement, un flux GitHub Actions retire les commentaires et met bout à bout les scripts et les feuilles de style (`outils/preparer-publication.mjs`, `.github/workflows/publier-pages.yml`), pour que la page s'ouvre en une quinzaine de requêtes au lieu de 375.
 
 > **Ce dépôt est celui du développement.** La version publiée (V1.1, 1.1.2) est sur [grist-factory/Publipostage-Plus](https://github.com/grist-factory/Publipostage-Plus), dont le README, lui, s'adresse aux personnes qui utilisent le widget. Ici, `main` est servie en continu à `https://lombre33.github.io/publipostageGrist/` : c'est la version en cours, qui peut avoir de l'avance sur la V1.1.
 
@@ -129,7 +129,7 @@ Copyright (C) 2026 lombre33
 
 **Publipostage+ is a full text editor for [Grist](https://www.getgrist.com/), with mail merge and smart chips.** You write contracts, invoices, letters, e-mails or labels without writing a line of code: you drop **variables** from any table of the document into the text (`#Table.Column`), reformat them on display if needed, then read the document filled with a row of Grist and export it as a **vector PDF** (the text stays selectable), Word, Excel, Markdown or HTML, or open a pre-filled e-mail. Exports run one row at a time or in batch.
 
-A custom widget made by [Grist Factory](https://grist-factory.fr). Editing engine: [TipTap](https://tiptap.dev/)/ProseMirror. The widget is a single static page served by GitHub Pages: no build step.
+A custom widget made by [Grist Factory](https://grist-factory.fr). Editing engine: [TipTap](https://tiptap.dev/)/ProseMirror. The widget is a single static page served by GitHub Pages: the repository has no build step (development and tests run on its files as they are); at publication only, a GitHub Actions workflow strips the comments and concatenates the scripts and stylesheets (`outils/preparer-publication.mjs`, `.github/workflows/publier-pages.yml`), so the page opens in about fifteen requests instead of 375.
 
 > **This is the development repository.** The published version (V1.1, 1.1.2) is at [grist-factory/Publipostage-Plus](https://github.com/grist-factory/Publipostage-Plus), whose README is written for the people who use the widget. Here, `main` is served continuously at `https://lombre33.github.io/publipostageGrist/`: it is the work in progress, which may be ahead of V1.1.
 

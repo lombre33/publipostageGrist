@@ -34,7 +34,7 @@ const DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARTIES = [['js', '.js'], ['extensions', '.js'], ['css', '.css']];
 
 let acornMemo = null;
-function acorn() {
+export function acorn() {
   if (acornMemo) return acornMemo;
   const dossiers = (process.env.NODE_PATH || '').split(delimiter).filter(Boolean).concat('/opt/node-tools/node_modules');
   try { dossiers.push(execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch { /* pas de npm : on cherche ailleurs */ }

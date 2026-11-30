@@ -118,7 +118,7 @@ publipostageGrist/
 ```
 
 - Dépendances tierces chargées via CDN, versions figées, sans bundler ni étape de build — détail complet dans le [`README.md`](README.md#dépendances).
-- GitHub Pages, déploiement direct sur `main`.
+- GitHub Pages, déploiement à chaque envoi sur `main` : le flux `.github/workflows/publier-pages.yml` publie une copie allégée et assemblée de l'arbre (`outils/preparer-publication.mjs`) ; le dépôt lui-même reste sans build.
 
 ---
 
