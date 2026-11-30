@@ -9,7 +9,8 @@
 // Ce que la copie ne reprend pas : `.git` (à la racine et dans kit/), `.github`, `node_modules`, `dev-tests/.offline-cache` (le miroir des CDN des essais, non versionné), `_test-harness.html` (généré par les essais) et le dossier de sortie lui-même.
 // Tout le reste est publié comme avant (le dépôt est servi tel quel depuis le début) : kit/, vendor/, modeles/, vitrine/, templates-gallery/, nouveautes.html…
 //
-// Usage : node outils/preparer-publication.mjs <dossier de sortie> [--source <dépôt>] [--sans-assemblage]
+// Usage : node outils/preparer-publication.mjs <dossier de sortie> [--source <dépôt>] [--sans-assemblage | --tel-quel]
+//   --tel-quel : la copie du dépôt, sans rien y changer (le site comme avant l'assemblage).
 //   --sans-assemblage : n'allège que (le site de repli, ou pour comparer). Le dossier de sortie doit être absent ou vide.
 // Code de sortie : 0 un site publiable est prêt (assemblé ou, avec avertissement, de repli), 1 la copie a échoué, 2 usage.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ const EXCLUS = ['.git', '.github', 'node_modules', 'dev-tests/.offline-cache', '
 const dansGitHub = process.env.GITHUB_ACTIONS === 'true';
 const avertir = texte => console.warn((dansGitHub ? '::warning::' : 'AVERTISSEMENT : ') + texte.replace(/\n/g, ' '));
 
-export function preparer(source, sortie, { assemblage = true } = {}) {
+export function preparer(source, sortie, { assemblage = true, allegement = true } = {}) {
   const resume = { copie: false, allege: null, assemble: null, avertissements: [] };
   const note = (texte) => { resume.avertissements.push(texte); avertir(texte); };
   if (existsSync(sortie) && readdirSync(sortie).length) throw new Error(sortie + ' n\'est pas vide');
@@ -41,6 +42,7 @@ export function preparer(source, sortie, { assemblage = true } = {}) {
   resume.copie = true;
 
   // 1. Les commentaires. Un fichier refusé reste tel quel (publiable) ; une erreur de l'outil laisse ce qui a été écrit (chaque fichier est écrit entier, après sa preuve).
+  if (!allegement) return resume;   // `--tel-quel` : la copie du dépôt, rien d'autre (le site comme avant)
   try {
     const b = alleger(sortie, { ecrire: true });
     resume.allege = { fichiers: b.fichiers, alleges: b.allegés, refuses: b.refusés.length, gzAvant: b.gzAvant, gzApres: b.gzApres };
@@ -79,19 +81,20 @@ function main(args) {
   const source = iSource === -1 ? DEPOT : resolve(args[iSource + 1] || '');
   const valeurSource = iSource === -1 ? -1 : iSource + 1;
   const reste = args.filter((a, i) => !a.startsWith('--') && i !== valeurSource);
-  const inconnues = [...options].filter(o => !['--sans-assemblage', '--help', '-h'].includes(o));
+  const inconnues = [...options].filter(o => !['--sans-assemblage', '--tel-quel', '--help', '-h'].includes(o));
   if (options.has('--help') || reste.length !== 1 || inconnues.length || (iSource !== -1 && !args[iSource + 1])) {
-    console.error('Usage : node outils/preparer-publication.mjs <dossier de sortie> [--source <dépôt>] [--sans-assemblage]');
+    console.error('Usage : node outils/preparer-publication.mjs <dossier de sortie> [--source <dépôt>] [--sans-assemblage | --tel-quel]');
     return 2;
   }
   const sortie = resolve(reste[0]);
   if (sortie === source || source.startsWith(sortie + sep)) { console.error('ERREUR : le dossier de sortie ne peut pas être le dépôt ni un dossier qui le contient'); return 2; }
   try {
-    const r = preparer(source, sortie, { assemblage: !options.has('--sans-assemblage') });
+    const r = preparer(source, sortie, { assemblage: !options.has('--sans-assemblage') && !options.has('--tel-quel'), allegement: !options.has('--tel-quel') });
     const mo = n => (n / 1e6).toFixed(2).replace('.', ',') + ' Mo';
     console.log('Site prêt : ' + sortie);
     if (r.allege) console.log('  commentaires retirés : ' + r.allege.alleges + ' fichiers sur ' + r.allege.fichiers + ' (gzip ' + mo(r.allege.gzAvant) + ' → ' + mo(r.allege.gzApres) + ')');
     if (r.assemble) console.log('  assemblé : ' + r.assemble.scripts + ' scripts → ' + r.assemble.morceauxJs + ', ' + r.assemble.feuilles + ' feuilles → ' + r.assemble.morceauxCss);
+    else if (options.has('--tel-quel')) console.log('  tel quel (demandé) : ni commentaires retirés, ni assemblage');
     else if (options.has('--sans-assemblage')) console.log('  sans assemblage (demandé)');
     else console.log('  SANS ASSEMBLAGE (repli) : voir les avertissements');
     return 0;

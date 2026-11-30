@@ -63,7 +63,8 @@ jobs:
           echo "NODE_PATH=${RUNNER_TEMP}/outils/node_modules" >> "$GITHUB_ENV"
 
       - name: Préparer la copie à publier (commentaires retirés, fichiers assemblés)
-        run: node outils/preparer-publication.mjs "${RUNNER_TEMP}/site"
+        # TEMPORAIRE (30/11) : l'assemblage a cassé le démarrage sur le vrai site (voir planning/IDEES.md) ; le site est publié tel quel le temps de le corriger.
+        run: node outils/preparer-publication.mjs "${RUNNER_TEMP}/site" --tel-quel
 
       - name: Le site tel quel pour Pages
         if: steps.reglage.outputs.publier == 'oui'
