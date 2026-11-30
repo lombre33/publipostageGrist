@@ -2,7 +2,7 @@
 
 Ce fichier recense, au fil de l'eau, **toutes les idées de fonctions et d'études lancées dans le chat du projet**. Une ligne par idée : sa date, ce qu'elle apporte en mots d'usage, l'effort de développement estimé (de 1 à 5) et son état. Il complète [ROADMAP.md](ROADMAP.md) (liste du 14/09/2026, plus tenue à jour) et le classeur `RoadMap_Suite_Grist_Factory_fusionnee.xlsx` du dossier du projet. On y garde ce qui n'est pas réalisé, y compris ce qui a été refusé, pour ne pas le reproposer.
 
-Dernière mise à jour : 27/11/2026.
+Dernière mise à jour : 30/11/2026.
 
 ## États
 
@@ -67,6 +67,7 @@ C'est une estimation à la louche, faite d'après ce qui existe déjà dans le c
 | 06/11/2026 | **Aides pour QR de paiement** (virement SEPA…). | 2 : un gabarit de contenu pour le QR code qui existe déjà | idée |
 | 06/11/2026 | **Tâches d'un compte rendu vers une table Grist.** | 4 : le widget écrirait dans Grist, donc une carte de sécurité d'abord | idée (besoin à vérifier) |
 | 12/11/2026 | **Joindre le PDF de la ligne à l'e-mail `.eml` exporté.** | 2 : la fabrication du PDF par ligne et les pièces jointes de l'e-mail existent | idée (« carte possible plus tard ») |
+| 30/11/2026 | **Export HTML qui se branche directement dans le lecteur Markdown de Grist** (un sujet du forum explique comment faire). Enjeux : garder les variables et échapper le CSS. | 3 : l'export HTML existe déjà ; reste à lire le sujet du forum, à choisir comment les variables restent remplies ligne par ligne et à échapper le CSS pour ce que le lecteur de Grist laisse passer | idée |
 | 10/2026 | **Calculs dans le widget** (sommes, TVA…). | 5 | refusé (« NON », 09/10) |
 | 10/2026 | **Signature électronique.** | 5 | refusé (abandonnée, 09/10) |
 | 10/2026 | **Factur-X.** | 5 | refusé (« on n'aura jamais d'homologation », 09/10) |
