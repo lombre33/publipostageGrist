@@ -64,13 +64,9 @@ jobs:
           echo "NODE_PATH=${RUNNER_TEMP}/outils/node_modules" >> "$GITHUB_ENV"
 
       - name: Préparer la copie à publier
-        # ESSAI EN CONDITIONS RÉELLES (30/11) : le site reste celui d'avant (tel quel) ; la copie assemblée est publiée À CÔTÉ, dans assemble/, pour la vérifier sur le vrai réseau sans que personne ne l'ouvre.
-        run: |
-          node outils/preparer-publication.mjs "${RUNNER_TEMP}/site" --tel-quel
-          node outils/preparer-publication.mjs "${RUNNER_TEMP}/site-assemble"
-          cp -r "${RUNNER_TEMP}/site-assemble" "${RUNNER_TEMP}/site/assemble"
+        run: node outils/preparer-publication.mjs "${RUNNER_TEMP}/site"
 
-      - name: Le site tel quel pour Pages
+      - name: Configurer Pages
         if: steps.reglage.outputs.publier == 'oui'
         uses: actions/configure-pages@v5
 
