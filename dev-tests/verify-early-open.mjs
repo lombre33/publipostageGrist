@@ -215,4 +215,15 @@ const layoutOnly = '<h1>' + SLIDES_TEXT + '</h1><p data-slide-number="1" data-sl
 await fromRow('une présentation qui ne porte que des marques de mise en page (`data-slide-…`, `data-page-…`)', { id: 6, type: 'presentation', text: new RegExp(SLIDES_TEXT), extensions: ['graphique', 'diapositives'], rows: rowsOf({}).map(row => (row.id === 6 ? { id: 6, fields: Object.assign({}, row.fields, { Content: layoutOnly }) } : row)) });
 await fromRow('un document dont le texte ne porte que des marques de mise en page (`data-page-format`, `data-slide-source` d\'un bloc qui garde son HTML)', { id: 2, type: 'document', text: /Texte lu par la seule ligne/, rows: rowsOf({ Content: '<h1>' + ROW_TEXT + '</h1><p data-page-format="A4" data-page-orientation="portrait">Page</p><p><img data-slide-source=\'{"h":"x","m":{},"r":1,"t":2}\' src="x"></p>' }) });
 
+// --- 9. (30/11) Le cache des réglages seuls, pour un PDF à lire : `Templates.seedPartial(null, réglages)` ---
+{
+  const o = await t.openPage({ hosted: false, seed: seedModels(), ready: true });
+  const refused = await o.page.evaluate(() => ({ notArray: Templates.seedPartial(null, null), noArgs: Templates.seedPartial(null), partial: !Templates.isComplete(), cached: Templates.getCached().length }));
+  check('des réglages qui ne sont pas un tableau ne posent rien (le cache reste ce qu\'il est)', refused.notArray === false && refused.noArgs === false, refused);
+  // Un cache déjà lu (la table est arrivée) n'est jamais remplacé par des réglages seuls.
+  const already = await o.page.evaluate(() => Templates.seedPartial(null, [{ id: 9, fields: { Name: 'Réglages du document', TemplateType: 'reglages', Content: '{"a":1}' } }]));
+  check('un cache déjà lu n\'est jamais remplacé par des réglages seuls', already === false, already);
+  await o.context.close();
+}
+
 t.finish();

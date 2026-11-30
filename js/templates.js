@@ -555,11 +555,14 @@ const Templates = (function () {
 
   // Pose la ligne du document (`record`, au format REST : { id, fields }) et celles des réglages du document (`settingsRecords`) comme cache partiel. Rend faux, sans rien poser, au moindre doute : un cache déjà lu
   // ou déjà partiel, une ligne qui n'a pas les colonnes d'un document à jour (une table d'avant les noms anglais : le texte et le nom y manquent, et il faut passer par la migration de loadAll).
+  // `record` null : la lecture d'un PDF (30/11), qui n'ouvre aucun document - seuls les réglages du document (`settingsRecords`, un tableau, vide quand le document n'en a pas encore) se posent, la liste est vide jusqu'à
+  // la lecture de la table entière.
   function seedPartial(record, settingsRecords) {
     if (partial || cacheArrivedAt > 0 || templatesCache.length) return false;
     const fields = record && record.fields;
-    if (!record || !Number.isInteger(record.id) || !fields || typeof fields.Name !== 'string' || typeof fields.Content !== 'string' || !('TemplateType' in fields)) return false;
-    const rows = [record].concat(Array.isArray(settingsRecords) ? settingsRecords : []);
+    if (record === null) { if (!Array.isArray(settingsRecords)) return false; }
+    else if (!record || !Number.isInteger(record.id) || !fields || typeof fields.Name !== 'string' || typeof fields.Content !== 'string' || !('TemplateType' in fields)) return false;
+    const rows = (record ? [record] : []).concat(Array.isArray(settingsRecords) ? settingsRecords : []);
     const columns = { id: rows.map(row => row.id) };
     rows.forEach((row) => { Object.keys(row.fields || {}).forEach((column) => { if (!columns[column]) columns[column] = new Array(rows.length).fill(null); }); });
     rows.forEach((row, at) => { Object.keys(row.fields || {}).forEach((column) => { columns[column][at] = row.fields[column]; }); });

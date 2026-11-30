@@ -662,11 +662,47 @@
   // ensuite il quitte le modèle ouvert par le chemin d'un autre modèle - « Enregistrer / Abandonner / Annuler » s'il est modifié, puis un document vierge en dessous (rien d'écrit, comme « Nouveau ») - et le mode d'avant la
   // lecture est gardé pour être rendu quand un modèle s'ouvre. Un compte en lecture seule lit un PDF comme il lit un modèle. true : on peut continuer ; false : la personne reste (« Annuler »).
   let pdfReturnMode = null;
+  let pdfStartMode = null;   // le PDF du démarrage s'ouvre sur un document vierge : le mode qu'aurait pris le modèle habituel est celui qu'on rend à la fermeture du PDF
   async function leaveForPdf() {
     if (hasEditsToConfirmBeforeLeaving() && !(await askBeforeLeaving())) return false;
-    pdfReturnMode = currentMode;
+    pdfReturnMode = pdfStartMode || currentMode;
+    pdfStartMode = null;
     startBlankDocument();
     return true;
+  }
+
+  // Le modèle habituel (celui de la ligne, de la vue, puis le ★), ouvert APRÈS le démarrage quand le PDF qui devait passer avant lui ne s'est pas ouvert : l'ordre d'avant, simplement plus tard. La liste entière se lit d'abord
+  // (le démarrage avec un PDF n'en a lu que les réglages).
+  async function openUsualModel() {
+    pdfStartMode = null;
+    await Templates.whenComplete();
+    renderTemplateOptions(Templates.getCached());
+    let rowTemplateId = null;
+    if (RowTemplate.isActive() && latestRecord) {
+      try { rowTemplateId = await RowTemplate.pick(latestRecord, latestRecordTableId); }
+      catch (e) { console.error('[main] modèle de la ligne introuvable après un PDF qui ne s’ouvre pas', e); }
+    }
+    const id = [rowTemplateId, ViewTemplate.usableId(), Templates.getDefaultId()].find(candidate => candidate != null);
+    if (id === undefined || PdfReading.isActive()) return;
+    templateSelect.value = id;
+    await onTemplateSelectChange();
+    await switchMode(startMode({ blank: false, importing: false, hasTemplate: true }));
+  }
+
+  // Le PDF du démarrage (js/gfs-open.js `startupDone`, plan « pdf » de js/early-open.js) : rien ne s'est ouvert avant lui. Un PDF qui ne s'ouvre pas laisse le modèle habituel, et le coin d'état garde la phrase de l'échec. Dans tous
+  // les cas la table entière se lit ensuite, en fond.
+  async function readPdfAtStartup(lecture) {
+    let opened = false;
+    try {
+      opened = (await PdfReading.open(lecture)) === true;
+      if (opened) PerfTrace.mark('ouverture : PDF à l’écran', { ms: Math.round(performance.now()) });
+      if (!opened && EarlyOpen.plan() === 'pdf' && !PdfReading.isActive()) {
+        const said = { text: statusMsg.textContent, isError: statusMsg.className === 'error-msg' };
+        await openUsualModel();
+        setStatus(said.text, said.isError);
+      }
+    } finally { EarlyOpen.finish(); }
+    return opened;
   }
   // Le PDF arrive ou part : grisés, feuille de la Lecture, et à son départ le mode d'avant (l'édition) revient AVANT que le modèle qui le ferme se pose (loadTemplateIntoEditor appelle PdfReading.close en tête) : ce modèle
   // se charge dans l'éditeur montré, et ne se dessine pas deux fois dans la Lecture. Resté en Lecture avant le PDF, on y reste : le modèle posé s'y dessine (la fin de loadTemplateIntoEditor).
@@ -1348,6 +1384,8 @@
     const templatesLoaded = early.templates || Templates.loadAll();
     const editorReady = Editor.init();
     editorReady.catch(() => {}); // l'échec se lit plus bas, à l'attente ; ici seulement pas d'« unhandled rejection » le temps que Grist réponde
+    // Un PDF que GFS donne à lire (30/11) : l'extension se charge et le PDF se lit PENDANT que l'éditeur se charge, pas après « Widget prêt. » (js/pdf-reading.js `prefetch`).
+    GfsLink.ready.then(() => { const wanted = GfsOpen.startupReading(); if (wanted) PdfReading.prefetch(wanted); }).catch(() => {});
     try { await gristInit; } catch (e) { setStatus(I18n.t('status.gristApiError'), true); }
     PerfTrace.mark('démarrage : Grist prêt');
     // Lancé dès que les options du widget sont connues (GristAPI.init), attendu seulement avant le premier affichage, en fin d'init().
@@ -1375,7 +1413,7 @@
     // « Nouveau » depuis un dossier de « Mes fichiers » de GFS : la ligne du document naît à son premier enregistrement (js/templates.js `onCreated`), sa ligne de rangement s'écrit alors, dans le dossier que GFS a donné (GfsOpen.takeFolder).
     // Un fichier importé est déjà enregistré quand GFS l'a demandé : GfsOpen le range à la fin de l'import (`file`).
     Templates.onCreated(async (newId) => { await fileInGfsFolder(newId, GfsOpen.takeFolder()); });
-    GfsOpen.init({ file: fileInGfsFolder, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, readPdf: PdfReading.open, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
+    GfsOpen.init({ file: fileInGfsFolder, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
     PdfReading.init({ leave: leaveForPdf, show: () => switchMode('read'), say: (text, isError) => setStatus(text, isError), layoutChanged: () => refreshPageFitZoom() });
     PdfReading.onChange(onPdfReadingChange);
     PdfReading.onLocksChanged(applyPdfLocks);
@@ -1434,6 +1472,9 @@
     // Hébergé par GFS : le modèle qu'il désigne (un double-clic dans son explorateur) passe avant tout l'ordre ci-dessous ; null seul, sans réponse de GFS ou quand ce modèle ne s'ouvre pas. Un modèle rouvert après
     // un rechargement passe avant lui : GFS ne rend l'`ouverture` qu'une fois (contrats 5.2, point 3), mais un GFS plus ancien la rejouerait, et le dernier clic n'est pas là où la personne était.
     const gfsTemplateId = reopenTemplateId == null ? await GfsOpen.startupTemplateId() : null;
+    // Un PDF à lire, et la liste des documents réduite à ses réglages (js/early-open.js, plan « pdf ») : aucun modèle ne s'ouvre avant le PDF - ni celui de la ligne, ni celui de la vue, ni le ★ -, et la table entière se lit
+    // après lui. Le départ est un document vierge, que le PDF remplace ; si le PDF ne s'ouvre pas, le modèle habituel s'ouvre (`openUsualModel`).
+    const pdfFirst = EarlyOpen.plan() === 'pdf';
     // « Nouveau » dans GFS (consigne 014) : un modèle vierge du type demandé s'ouvre à la place de tout l'ordre ci-dessous (le macro-modèle, qui n'a rien à charger, ouvre son écran de composition après le démarrage,
     // par-dessus le modèle habituel). Les droits se lisent d'abord : un document en lecture seule garde l'ordre habituel.
     const gfsBlankType = gfsTemplateId == null && reopenTemplateId == null ? await GfsOpen.startupBlankType() : null;
@@ -1443,13 +1484,15 @@
       gfsBlankOpened = (await openBlankOfType(gfsBlankType)) === true;
     }
     let startupRowTemplateId = null;
-    if (gfsTemplateId == null && reopenTemplateId == null && !gfsBlankOpened && RowTemplate.isActive() && latestRecord) {
+    if (gfsTemplateId == null && reopenTemplateId == null && !gfsBlankOpened && !pdfFirst && RowTemplate.isActive() && latestRecord) {
       try { startupRowTemplateId = await RowTemplate.pick(latestRecord, latestRecordTableId); }
       catch (e) { console.error('[main] modèle de la ligne introuvable au démarrage', e); }
     }
     // Ordre d'ouverture : le modèle rouvert après un rechargement voulu par l'app, puis celui que GFS désigne, puis la ligne qui désigne un modèle, puis le modèle choisi pour cette vue (js/view-template.js), puis
     // le modèle par défaut du document (★, jamais un modèle email ou macro : Templates.getDefaultId les ignore, même quand la colonne les marque encore).
-    const startupTemplateId = [reopenTemplateId, gfsTemplateId, startupRowTemplateId, ViewTemplate.usableId(), Templates.getDefaultId()].find(id => id != null);
+    const startupTemplateId = pdfFirst ? undefined : [reopenTemplateId, gfsTemplateId, startupRowTemplateId, ViewTemplate.usableId(), Templates.getDefaultId()].find(id => id != null);
+    // Le mode que le modèle habituel aurait pris, rendu à la fermeture du PDF (leaveForPdf).
+    if (pdfFirst) pdfStartMode = PersonStore.get(LAST_MODE_KEY) === 'read' ? 'read' : 'edit';
     if (!gfsBlankOpened) {
       if (startupTemplateId !== undefined) templateSelect.value = startupTemplateId;
       await onTemplateSelectChange();
@@ -1457,7 +1500,7 @@
     templateSelect.addEventListener('change', onTemplateSelectChange);
     // Les lignes reçues avant ce point (modèles pas encore chargés) comptent maintenant ; la ligne déjà ouverte au démarrage ne rouvre rien - ni quand c'est GFS qui a désigné le modèle (ou demandé un modèle vierge) ni quand la personne retrouve celui d'avant son rechargement
     // ouvert : la ligne courante est alors tenue pour traitée, les suivantes suivent les règles comme d'habitude.
-    RowTemplate.start(reopenTemplateId != null || gfsTemplateId != null || gfsBlankOpened).catch(e => console.error('[main] modèle selon la ligne non appliqué', e));
+    RowTemplate.start(reopenTemplateId != null || gfsTemplateId != null || gfsBlankOpened || pdfFirst).catch(e => console.error('[main] modèle selon la ligne non appliqué', e));
     wireToolbarButtons();
     wireWidgetControls();
     startAutosaveLoop();
@@ -1470,8 +1513,8 @@
     await switchMode(startMode({ blank: gfsBlankOpened || gfsBlankType !== null, importing: !!opening && (opening.raison === 'importer' || opening.raison === 'modele'), hasTemplate: startupTemplateId !== undefined }));
     FirstContact.ready();
     PerfTrace.mark('démarrage : widget prêt');
-    // Le document s'est ouvert depuis sa seule ligne : la table entière se lit maintenant, en fond (js/early-open.js).
-    EarlyOpen.finish();
+    // Le document s'est ouvert depuis sa seule ligne : la table entière se lit maintenant, en fond (js/early-open.js). Un PDF à lire passe avant elle : elle se lit quand le PDF est à l'écran (readPdfAtStartup).
+    if (!pdfFirst) EarlyOpen.finish();
     setStatus(I18n.t(isReadOnly() ? 'status.readyReadOnly' : 'status.ready'));
     // Juste après « Widget prêt. » : la phrase qui dit pourquoi ce modèle s'est ouvert (GFS) la remplace ; les avertissements de checkAfterOpen passent après elle, et l'import que GFS demande (« Nouveau > Importer ») puis les appels `ouvrir` reçus pendant le démarrage sont traités à la fin de ce tour.
     GfsOpen.startupDone();

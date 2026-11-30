@@ -4,6 +4,8 @@
 // (`bibliotheques.pdfjs` : le fichier assemblé du miroir hors-ligne, dev-tests/.offline-cache/pdfjs-gfs.json, servi comme GFS le servira) ; ce script lit ce que la personne voit et ce que GFS reçoit.
 //  CE QUE L'APP GARDE : `lecture: { id, fichier }` pour la raison `lire` seule, un texte et un `File` (jamais un objet qui lui ressemble) ; rien d'autre.
 //  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « Widget prêt. » se dit, puis le PDF le remplace - jamais un modèle vierge à la place, jamais l'ordre d'arrivée sauté ; une lecture qui échoue laisse le modèle habituel.
+//   Quand les réglages du document se lisent par REST (30/11, plan « pdf ») : le PDF s'ouvre SANS attendre la table des modèles (6 s ici) ni ouvrir le ★ avant, l'extension se charge pendant l'éditeur, la table entière se lit après le PDF ; un PDF qui ne s'ouvre pas
+//   (illisible, extension éteinte) laisse le ★, ouvert après coup, avec la phrase de l'échec ; un mot de passe se demande après « Widget prêt. » ; des réglages refusés : l'ordre d'avant.
 //  L'APPEL `ouvrir` : le PDF s'ouvre dans la Lecture (pages, texte, grisés avec leur raison, mode Lecture seul) ; le suivant le remplace sans recharger l'app ; un PDF vide, qui n'en est pas un, illisible ou dont le mot de
 //   passe est refusé : `{ ouvert: false }`, le PDF d'avant reste ; le mot de passe se demande par une fenêtre de l'app ; la question « Enregistrer / Abandonner / Annuler » se pose APRÈS la lecture du PDF ; un modèle qui
 //   s'ouvre ferme le PDF et rend le mode d'avant ; la ligne de la table qui change ne le remplace pas.
@@ -113,7 +115,7 @@ const TRACK = `
     const original = Templates.setCurrentId;
     Templates.setCurrentId = (id) => { window.__opened.push(String(id)); return original(id); };
     const corner = document.getElementById('status-msg');
-    new MutationObserver(() => { const text = corner.textContent; if (text && window.__said[window.__said.length - 1] !== text) window.__said.push(text); }).observe(corner, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(() => { const text = corner.textContent; if (text && window.__said[window.__said.length - 1] !== text) window.__said.push(text); if (!window.__readyAt && /^(Widget prêt|Widget ready)/.test(text)) window.__readyAt = performance.now(); }).observe(corner, { childList: true, characterData: true, subtree: true });
   });`;
 const INIT = BASE + POLYFILL + TRACK;
 const GFS = (extra = {}) => Object.assign({ extensions: ['lecture-pdf'], pdfjs: LIB, ouverture: null }, extra);
@@ -274,6 +276,118 @@ console.log('\n== Au démarrage : « Lire » ouvre l’app avec le PDF ==');
   const traffic = o.requests.map(u => u.replace(/^https?:\/\/[^/]+\//, '')).filter(u => u.startsWith('extensions/lecture-pdf/')).sort();
   check('l’extension charge chacun de ses fichiers une fois, à la version du registre, et pdf.js seulement par la source que GFS a donnée (une fois)', same(traffic, registryFiles('lecture-pdf')) && o.requests.filter(u => u.endsWith(PDFJS_PATH)).length === 1 && !o.requests.some(u => /pdf\.(?:min|worker)|pdfjs-dist/.test(u) && !u.endsWith(PDFJS_PATH)), { traffic, registre: registryFiles('lecture-pdf') });
   check('aucune boîte native (confirm / alert / prompt) n’a été posée', o.natives.length === 0, o.natives);
+  await o.context.close();
+}
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// LE PDF DU DÉMARRAGE SANS ATTENDRE LA TABLE (30/11 : « ouvrir un PDF depuis GFS et PP qui se lance, c'est lent de fou » ; js/early-open.js plan « pdf », js/early-preview.js `readSettingsOnly`, js/templates.js `seedPartial(null, …)`,
+// js/pdf-reading.js `prefetch`, js/main.js `readPdfAtStartup` / `openUsualModel`). Avant, la table des modèles ENTIÈRE se lisait d'abord (42 Mo chez la personne : 4,6 s), le ★ s'ouvrait, « Widget prêt. » se disait, et seulement
+// alors l'extension se chargeait et le PDF se lisait. Maintenant : les réglages du document seuls se lisent (REST), l'extension et le PDF se préparent PENDANT que l'éditeur se charge, le PDF remplace un document vierge, et la
+// table entière se lit APRÈS lui. Un PDF qui ne s'ouvre pas laisse le modèle habituel (le ★), ouvert après coup.
+const REST_BASE = 'http://grist.test/api/docs/DOC1';
+const SETTINGS_ROW = { id: 9, fields: { Name: 'Réglages du document', TemplateType: 'reglages', Content: JSON.stringify({ marqueur: 'reglages-lus-par-rest' }) } };
+async function restOpen({ key = 'three', stub = GFS(), settingsStatus = 200, slowMs = 6000, init = '', ready = false } = {}) {
+  const rest = [];
+  const o = await t.openPage({
+    seed: seedModels() + `\nstub.state.tokenBaseUrl = ${JSON.stringify(REST_BASE)}; stub.state.slowTable = 'Publipostage_Modeles'; stub.state.slowMs = ${slowMs};`,
+    stub, init: INIT + init + startReading(key), ready,
+    before: async (p) => {
+      await p.route('http://grist.test/**', async (route) => {
+        const asked = new URL(route.request().url());
+        const filter = asked.searchParams.has('filter') ? JSON.parse(asked.searchParams.get('filter')) : {};
+        rest.push({ path: asked.pathname, filter });
+        const cors = { 'Access-Control-Allow-Origin': '*' };
+        const wantsSettings = !!filter.TemplateType && filter.TemplateType.includes('reglages');
+        if (wantsSettings && settingsStatus !== 200) return route.fulfill({ status: settingsStatus, headers: cors, contentType: 'application/json', body: '{"error":"refusé"}' });
+        if (/\/tables\/[^/]+\/records$/.test(asked.pathname) && wantsSettings) return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ records: [SETTINGS_ROW] }) });
+        return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: '{}' });
+      });
+    },
+  });
+  return Object.assign(o, { rest });
+}
+const report = page => page.evaluate(() => PerfTrace.report());
+const lineAt = (text, label) => text.split('\n').findIndex(line => line.includes(label));
+console.log('\n== Au démarrage : le PDF s’ouvre sans attendre la table des modèles (plan « pdf ») ==');
+{
+  const o = await restOpen();
+  const t0 = Date.now();
+  await settled(o.page);
+  const shownAfter = Date.now() - t0;
+  const v = await seen(o.page);
+  const before = await o.page.evaluate(() => ({ plan: EarlyOpen.plan(), complete: Templates.isComplete(), hasLoaded: Templates.hasLoaded(), cached: Templates.getCached().length, settings: Templates.getDocumentSettings(), order: window.__gristStub.state.callOrder.slice() }));
+  check('la table des modèles dure 6 s à se lire : le PDF est pourtant à l’écran bien avant (3 pages, la première dessinée), et le plan est « pdf »', shownAfter < 5000 && before.plan === 'pdf' && v.active && v.frames === 3 && v.firstDark > 200, { shownAfter, plan: before.plan });
+  check('aucun modèle ne s’est ouvert avant lui : ni le ★ (numéro 1), ni celui de la ligne ou de la vue - seulement le document vierge', v.openedList.length >= 1 && v.openedList.every(x => x === 'null'), v.openedList);
+  check('la liste n’est lue qu’en partie quand le PDF s’affiche (réglages seuls) : le cache n’a aucun document, les réglages du document sont déjà là (lus par REST)', before.complete === false && before.hasLoaded === false && before.cached === 0 && before.settings.marqueur === 'reglages-lus-par-rest', before);
+  check('le coin d’état dit le PDF et ses pages, sans erreur ; le seul mode est la Lecture', v.status === PHRASE.fr.opened(NAME('three'), 3) && v.statusClass === '' && v.readerShown && !v.editorShown, v);
+  const asked = o.rest.map(r => (r.filter.TemplateType || []).join('+') + (r.filter.id ? '#' + r.filter.id.join(',') : ''));
+  check('une seule lecture REST part : celle des réglages du document (aucune ligne de document n’est demandée)', same(asked, ['reglages']), o.rest);
+  const text = await report(o.page);
+  const at = label => lineAt(text, label);
+  check('le rapport de fluidité ordonne : le PDF seul, widget prêt, PDF à l’écran - avant que la table entière soit reçue (elle ne part qu’après le PDF)', at('ouverture : le PDF seul') !== -1 && at('ouverture : le PDF seul') < at('démarrage : widget prêt') && at('démarrage : widget prêt') < at('ouverture : PDF à l’écran') && (at('modèles : table reçue') === -1 || at('ouverture : PDF à l’écran') < at('modèles : table reçue')), text.split('\n').filter(line => /ouverture|modèles|widget prêt/.test(line)).join(' / '));
+  const firstModelRead = before.order.findIndex(call => /^fetchTable Publipostage_Modeles/.test(call));
+  const lastLightRead = Math.max(...before.order.map((call, i) => (/^fetchTable (Publipostage_LiensTables|PpDepart)$/.test(call) ? i : -1)));
+  check('la table des modèles n’est demandée qu’APRÈS le démarrage (jamais devant les appels qui le servent)', firstModelRead === -1 || firstModelRead > lastLightRead, before.order);
+  // La table entière arrive ensuite, en fond : la liste devient complète, le PDF reste à l'écran, le ★ est dans la liste.
+  await o.page.waitForFunction(() => Templates.isComplete(), null, { timeout: 30000 });
+  await sleep(500);
+  const after = await o.page.evaluate(() => ({ complete: Templates.isComplete(), cached: Templates.getCached().length, active: PdfReading.isActive(), defaultId: Templates.getDefaultId(), current: Templates.getCurrentId(), options: document.getElementById('template-select').options.length }));
+  check('la table entière arrive après le PDF : la liste est complète (les documents et le ★ y sont), le PDF reste à l’écran, aucun modèle ne le remplace', after.complete && after.cached > 1 && after.active && after.defaultId === 1 && after.options === after.cached + 1 && (after.current == null), after);
+  check('aucune boîte native (confirm / alert / prompt) n’a été posée', o.natives.length === 0, o.natives);
+  await o.context.close();
+}
+{
+  // L'extension et le PDF se préparent pendant le chargement de l'éditeur, pas après « Widget prêt. ».
+  const o = await restOpen();
+  await settled(o.page);
+  const timing = await o.page.evaluate(() => {
+    const started = name => { const e = performance.getEntriesByType('resource').find(r => r.name.includes(name)); return e ? e.startTime : null; };
+    return { engine: started('extensions/lecture-pdf/pdf-engine.js'), view: started('extensions/lecture-pdf/pdf-view.js'), readyAt: window.__readyAt || null };
+  });
+  check('l’extension commence à se charger AVANT « Widget prêt. » (elle se prépare pendant l’éditeur, plus après lui)', timing.engine !== null && timing.readyAt !== null && timing.engine < timing.readyAt && timing.view < timing.readyAt, timing);
+  await o.context.close();
+}
+{
+  // Le PDF illisible : le modèle habituel (le ★) s'ouvre, après coup, le coin d'état garde la phrase de l'échec.
+  const o = await restOpen({ key: 'broken', slowMs: 1500 });
+  await saidBy(o.page, PHRASE.fr.unreadable(NAME('broken')));
+  await o.page.waitForFunction(() => Templates.isComplete() && String(Templates.getCurrentId()) === '1', null, { timeout: 30000 });
+  await sleep(500);
+  const v = await seen(o.page);
+  check('un PDF illisible au démarrage (plan « pdf ») : le ★ s’ouvre quand la liste est lue, le coin d’état garde la phrase de l’échec (en erreur), aucun grisé', !v.active && v.name === 'Départ A défaut' && v.editorText === 'Contenu A' && v.status === PHRASE.fr.unreadable(NAME('broken')) && v.statusClass === 'error-msg' && v.locked.length === 0, v);
+  check('… le ★ est bien le DERNIER document ouvert, après le document vierge de départ', v.openedList[v.openedList.length - 1] === '1' && v.openedList.slice(0, -1).every(x => x === 'null'), v.openedList);
+  await o.context.close();
+}
+{
+  // L'extension éteinte : pareil, rien d'extension ni de pdf.js n'est demandé.
+  const o = await restOpen({ stub: GFS({ extensions: [] }), slowMs: 1500 });
+  await saidBy(o.page, PHRASE.fr.off);
+  await o.page.waitForFunction(() => Templates.isComplete() && String(Templates.getCurrentId()) === '1', null, { timeout: 30000 });
+  await sleep(500);
+  const v = await seen(o.page);
+  check('l’extension éteinte au démarrage (plan « pdf ») : le ★ s’ouvre après coup, le coin d’état dit pourquoi (en erreur), rien de la lecture de PDF n’est demandé au réseau', !v.active && v.name === 'Départ A défaut' && v.status === PHRASE.fr.off && v.statusClass === 'error-msg' && !o.requests.some(u => /extensions\/lecture-pdf|pdfjs/.test(u)), { status: v.status, name: v.name, requests: o.requests.filter(u => /lecture-pdf|pdfjs/.test(u)) });
+  await o.context.close();
+}
+{
+  // Des réglages que REST refuse : au moindre doute, le démarrage est celui d'avant (la table entière, puis le ★, puis le PDF qui le remplace).
+  const o = await restOpen({ settingsStatus: 403, slowMs: 1500 });
+  await settled(o.page);
+  const v = await seen(o.page);
+  const plan = await o.page.evaluate(() => EarlyOpen.plan());
+  check('des réglages refusés (403) : le plan est « table entière », le ★ s’ouvre d’abord puis le PDF le remplace, comme avant', plan === 'full' && v.openedList[0] === '1' && v.active && v.frames === 3, { plan, opened: v.openedList });
+  await o.context.close();
+}
+{
+  // Un PDF protégé : la question du mot de passe attend que l'app soit prête (jamais une fenêtre qui s'ouvre pendant le chargement), puis le PDF s'ouvre.
+  const o = await restOpen({ key: 'locked', slowMs: 1500 });
+  await waitDialog(o.page);
+  const d = await dialogOf(o.page);
+  const said = await o.page.evaluate(() => ({ said: window.__said.slice(), readyAt: window.__readyAt || null }));
+  check('un PDF protégé : la fenêtre du mot de passe ne s’ouvre qu’après « Widget prêt. » (elle attend l’app), champ masqué', d.open && d.inputType === 'password' && said.said.indexOf(PHRASE.fr.ready) >= 0, { d, said });
+  await o.page.fill('#pp-dialog-input', 'secret');
+  await o.page.keyboard.press('Enter');
+  await settled(o.page);
+  const v = await seen(o.page);
+  check('… le bon mot de passe ouvre le PDF protégé dans la Lecture, sans modèle derrière lui', v.active && v.info && v.info.name === NAME('locked') && v.openedList.every(x => x === 'null'), { info: v.info, opened: v.openedList });
   await o.context.close();
 }
 {

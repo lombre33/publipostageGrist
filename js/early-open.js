@@ -9,6 +9,8 @@
 // personne n'est pas revenue d'un changement de langue (le modèle qu'elle rouvre est celui du fragment de l'adresse, et il n'est pas forcément la ligne désignée). Au moindre doute, le démarrage est celui d'avant : la
 // liste se lit tout de suite, comme avant (par SQL et sans les longs textes quand la table est lourde : js/templates.js, lecture légère), et le fichier se lit ensuite, lui et ceux qu'il désigne, ligne à ligne par numéros.
 //
+// La lecture d'un PDF (30/11, plan « pdf ») : seuls les RÉGLAGES du document se lisent (aucune ligne de document), la liste n'a aucun document et aucun modèle ne s'ouvre avant le PDF ; la table entière se lit après lui (`finish`).
+//
 // Ce que le cache partiel ne sait pas : les autres documents. Tout geste qui s'en sert (la liste, « Organiser », le ★, l'e-mail lié, un nom à rendre unique, un autre document que GFS demande d'ouvrir) l'attend
 // (Templates.whenComplete), et toute écriture aussi. Le rapport de fluidité (js/perf-trace.js) dit les étapes (`modèles : cache partiel`, `modèles : liste complète`, `ouverture : …`).
 const EarlyOpen = (function () {
@@ -23,7 +25,7 @@ const EarlyOpen = (function () {
   // Au plus ce temps pour que la ligne arrive : au-delà, la table entière se lit sans elle (une ligne qui n'arrive pas ne doit pas retarder la lecture d'avant de plus que cela). Une présentation pèse des Mo : sa ligne a
   // le temps de sa lecture (EarlyPreview.longReadMs) - sans elle il n'y a rien à ouvrir, et la lire à part, ensuite, la ferait lire deux fois.
   const ROW_WAIT_MS = 2500;
-  // 'idle' : pas décidé ; 'partial' : le document s'ouvre depuis son cache ; 'full' : la table entière se lit, comme avant.
+  // 'idle' : pas décidé ; 'partial' : le document s'ouvre depuis son cache ; 'pdf' : un PDF se lit, sans aucun document derrière lui ; 'full' : la table entière se lit, comme avant.
   let plan = 'idle';
 
   const trace = (label, extra) => { if (typeof PerfTrace !== 'undefined') { try { PerfTrace.mark(label, extra); } catch (e) { /* le rapport ne doit rien casser */ } } };
@@ -44,19 +46,38 @@ const EarlyOpen = (function () {
     return Templates.seedPartial(row.record, settings) ? '' : 'ligne sans les colonnes d’aujourd’hui';
   }
 
+  // La lecture d'un PDF que GFS donne (raison `lire`, avec sa `lecture`) : aucun modèle ne s'ouvre avant lui ni derrière lui (30/11 : « ouvrir un pdf depuis GFS, c'est lent de fou » - la table entière se lisait d'abord,
+  // 4,6 s chez la personne, puis le ★ s'ouvrait, puis seulement l'extension et le PDF se chargeaient). Seuls les réglages du document se lisent (js/early-preview.js : `readSettingsOnly`) ; la table entière, le ★ et la ligne
+  // de la vue viennent après le PDF (`finish`), ou tout de suite quand il ne s'ouvre pas (js/main.js `openUsualModel`).
+  const isReading = opening => !!opening && opening.raison === 'lire' && !!opening.lecture;
+
+  async function seedForReading() {
+    if (reopens()) return 'rechargement qui rouvre un modèle';
+    const row = await waitFor(EarlyPreview.row(), ROW_WAIT_MS);
+    if (!row) return 'réglages du document non demandés';
+    const settings = await waitFor(row.settings, ROW_WAIT_MS);
+    if (!settings) return 'réglages du document illisibles';
+    return Templates.seedPartial(null, settings) ? '' : 'cache des modèles déjà posé';
+  }
+
   // Le cache qui sert au démarrage : la même promesse que Templates.loadAll() (la liste des modèles), prête dès que le document est lu quand le cache partiel convient, après la table entière sinon.
   async function startupTemplates() {
     let reason = '';
+    let reading = false;
     try {
       // GFS dit le type du fichier qu'il désigne : un macro-modèle (ses emplacements désignent d'autres documents) ou un type que cette version ne connaît pas ne s'ouvre pas depuis sa seule ligne, et la liste n'attend
       // pas la demande de sa ligne (jeton compris).
       await GfsLink.ready;
-      const kind = EarlyPreview.kindOf(GfsLink.opening());
-      reason = !EarlyPreview.covers(kind) ? 'GFS désigne un fichier de type ' + kind : await seedFrom(await waitFor(EarlyPreview.row(), kind && kind !== 'document' ? EarlyPreview.longReadMs : ROW_WAIT_MS));
+      reading = isReading(GfsLink.opening());
+      if (reading) reason = await seedForReading();
+      else {
+        const kind = EarlyPreview.kindOf(GfsLink.opening());
+        reason = !EarlyPreview.covers(kind) ? 'GFS désigne un fichier de type ' + kind : await seedFrom(await waitFor(EarlyPreview.row(), kind && kind !== 'document' ? EarlyPreview.longReadMs : ROW_WAIT_MS));
+      }
     } catch (e) { reason = 'erreur : ' + ((e && e.message) || e); }
     if (!reason) {
-      plan = 'partial';
-      trace('ouverture : le document seul', { ms: Math.round(performance.now()) });
+      plan = reading ? 'pdf' : 'partial';
+      trace(reading ? 'ouverture : le PDF seul' : 'ouverture : le document seul', { ms: Math.round(performance.now()) });
       return Templates.getCached();
     }
     plan = 'full';
@@ -66,11 +87,11 @@ const EarlyOpen = (function () {
 
   // À la fin du démarrage : la table entière se lit, en fond, et prend la place du cache partiel (js/main.js redessine alors la liste). Rien quand la table entière est déjà lue.
   function finish() {
-    if (plan !== 'partial' || Templates.isComplete()) return;
+    if ((plan !== 'partial' && plan !== 'pdf') || Templates.isComplete()) return;
     // Le rapport de fluidité compte cette lecture avec l'ouverture (js/perf-trace.js : « ouverture ») : c'est la fin du démarrage, pas une relecture d'après.
     const read = () => Templates.loadAll();
     (typeof PerfTrace !== 'undefined' && typeof PerfTrace.phase === 'function' ? PerfTrace.phase('ouverture', read) : read()).catch((e) => { console.warn('[EarlyOpen] la liste des documents n’a pas pu être lue', e); });
   }
 
-  return { startupTemplates, finish, plan: () => plan };
+  return { startupTemplates, finish, plan: () => plan, isReading: () => plan === 'pdf' };
 })();

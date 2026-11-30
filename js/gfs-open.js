@@ -15,8 +15,9 @@
 //    Une ouverture de raison `lire` porte `lecture: { id, fichier: File }` (consigne 040 : GFS garde le PDF, le télécharge lui-même et le donne, une seule fois) : ce n'est jamais un « Nouveau » du type, ni un
 //    modèle à ouvrir, ni l'ordre habituel qui prend sa place (le PDF serait perdu sans un mot). Le PDF se lit par js/pdf-reading.js (hook `readPdf` de js/main.js, extension « lecture-pdf ») dans le mode Lecture ;
 //    la question « Enregistrer / Abandonner / Annuler » d'un modèle modifié se pose avant de le quitter, après la lecture du PDF (un PDF illisible ne coûte rien). Une ouverture `lire` sans `lecture` bien formée
-//    (js/gfs-link.js ne la garde que bien formée) n'ouvre rien, et jamais un modèle vierge à la place. Au démarrage, comme l'import : l'ordre habituel ouvre son modèle, « Widget prêt. » se dit, puis le PDF le
-//    remplace (avant les appels `ouvrir` qui attendaient) ; un PDF qui ne s'ouvre pas laisse le modèle habituel, et le coin d'état dit pourquoi.
+//    (js/gfs-link.js ne la garde que bien formée) n'ouvre rien, et jamais un modèle vierge à la place. Au démarrage (30/11) : l'extension et le PDF se préparent PENDANT que l'éditeur se charge (js/pdf-reading.js `prefetch`) ; seuls les réglages du document se lisent (js/early-open.js, plan « pdf »), aucun modèle ne s'ouvre avant le PDF - un document vierge est dessous -,
+//    « Widget prêt. » se dit, puis le PDF s'ouvre (avant les appels `ouvrir` qui attendaient) et la table entière se lit après lui. Un PDF qui ne s'ouvre pas laisse le modèle habituel (celui de la ligne, de la vue, le ★), ouvert après coup, et le coin d'état dit pourquoi ; au moindre doute
+//    (réglages illisibles...), l'ordre d'avant : le modèle habituel d'abord, puis le PDF qui le remplace.
 //    Une ouverture de raison `modele` porte `modele: { id }` (consigne 075, « Nouveau > Depuis un modèle » : la personne a choisi un modèle de départ dans la fenêtre de GFS, parmi le catalogue `modeles/modeles.json` de l'app) : c'est
 //    un modèle NON ENREGISTRÉ fait d'après la galerie de l'app (js/template-gallery-modal.js `openFromGfs`), comme un « Nouveau » vierge qui aurait déjà son texte - ni le modèle d'un fichier, ni un « Nouveau » du type, ni
 //    l'ordre habituel qui prend sa place, même quand `modele` est illisible (js/gfs-link.js ne le garde que bien formé). Rien n'est écrit dans la table des modèles avant le premier « Enregistrer » ; un modèle qui vient avec ses tables
@@ -35,7 +36,7 @@
 //    (« Annuler » : faux, tout reste en place). Elle ne se ferme pas d'elle-même et ne répond jamais vrai avant d'avoir fini d'écrire. La réponse ne dépend ni de la raison ni du démarrage : un `fermer` reçu avant
 //    l'inscription attend `init`, un autre pendant que le démarrage s'achève trouve un modèle sans rien à enregistrer.
 // Seule (adresse sans `gfs=`), GfsLink ne rend aucune ouverture et n'appelle jamais : l'ordre d'arrivée est celui d'avant. Ce fichier n'écrit ni n'écoute aucun message : tout passe par js/gfs-link.js.
-//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, readPdf(lecture) -> Promise<bool>, openModel(id) -> Promise<bool>, say(text),
+//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>, openModel(id) -> Promise<bool>, say(text),
 //                  saveBeforeLeaving() -> Promise, leave(raison) -> Promise<bool>, file(id, dossier) -> Promise })  s'inscrit aux appels `ouvrir` et `fermer` ;
 //                                                                                                       `openTemplate` rend vrai si le modèle est ouvert à la fin, `openBlank` si le modèle vierge de ce type l'est,
 //                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `readPdf` si le PDF (`lecture`) est lu à l'écran,
@@ -44,6 +45,7 @@
 //                                                                                                       s'ouvre (sans rien poser comme question), `leave` répond à `fermer` : vrai si l'app peut laisser la place
 //   GfsOpen.startupTemplateId() -> Promise<id | null>               à attendre avant de choisir le modèle de départ
 //   GfsOpen.startupBlankType() -> Promise<type | null>              le type du modèle vierge que « Nouveau » demande au démarrage, ou null : à attendre de même
+//   GfsOpen.startupReading() -> lecture | null                      le PDF que l'ouverture du démarrage demande de lire (après GfsLink.ready), pour le préparer pendant que l'éditeur se charge
 //   GfsOpen.takeFolder() -> dossier ('' : aucun)                    le dossier que GFS a donné à la création en attente, une seule fois : js/main.js l'appelle à la naissance de la ligne du modèle (Templates.onCreated)
 //   GfsOpen.forgetFolder()                                          l'oublie : un autre document s'ouvre, le dossier ne vaut que pour celui que GFS a demandé
 //   GfsOpen.startupDone() / startupFailed()                         la fin du démarrage : dit pourquoi le modèle s'est ouvert, lance l'import que l'ouverture demandait ; libère (ou refuse) les appels `ouvrir` qui attendaient
@@ -127,7 +129,7 @@ const GfsOpen = (function () {
     if (isImport(opening)) {
       startupTask = Promise.resolve().then(() => importFrom(opening)).catch((e) => { console.warn('[GfsOpen] import demandé au démarrage en échec', e); return false; });
     } else if (isReading(opening)) {
-      startupTask = Promise.resolve().then(() => readFrom(opening)).catch((e) => { console.warn('[GfsOpen] lecture de PDF demandée au démarrage en échec', e); return false; });
+      startupTask = Promise.resolve().then(() => readFrom(opening, true)).catch((e) => { console.warn('[GfsOpen] lecture de PDF demandée au démarrage en échec', e); return false; });
     } else if (isModel(opening)) {
       startupTask = Promise.resolve().then(() => modelFrom(opening)).catch((e) => { console.warn('[GfsOpen] modèle de départ demandé au démarrage en échec', e); return false; });
     } else if (requestedBlank(opening) !== null) {
@@ -156,10 +158,18 @@ const GfsOpen = (function () {
   }
 
   // Le PDF que cette ouverture demande de lire : vrai quand il est lu à l'écran à la fin ; faux sans `lecture` bien formée, quand le PDF est illisible, vide ou refusé, ou quand la personne annule (js/main.js `readPdfFromGfs`).
-  async function readFrom(opening) {
+  // `atStartup` : la lecture du démarrage passe par le hook `readPdfAtStartup` quand js/main.js en donne un (30/11 : le PDF s'ouvre alors sans modèle devant lui, et le modèle habituel s'ouvre s'il ne s'ouvre pas).
+  async function readFrom(opening, atStartup) {
     const wanted = opening.lecture;
     if (!wanted) return false;
-    return (await hooks.readPdf(wanted)) === true;
+    const read = atStartup && hooks.readPdfAtStartup ? hooks.readPdfAtStartup : hooks.readPdf;
+    return (await read(wanted)) === true;
+  }
+
+  // Le PDF que l'ouverture du démarrage demande de lire (`lecture`), ou null : js/main.js le fait préparer (js/pdf-reading.js `prefetch`) pendant que l'éditeur se charge. À appeler après GfsLink.ready.
+  function startupReading() {
+    const opening = GfsLink.opening();
+    return isReading(opening) && opening.lecture ? opening.lecture : null;
   }
 
   // Le modèle de départ que cette ouverture demande : vrai quand il est à l'écran à la fin, non enregistré ; faux sans `modele` bien formé, pour un `id` inconnu de la galerie, un `type` refusé, un modèle illisible, une présentation sans
@@ -224,5 +234,5 @@ const GfsOpen = (function () {
     GfsLink.onClose(handleClose);
   }
 
-  return { init, startupTemplateId, startupBlankType, startupDone, startupFailed, takeFolder, forgetFolder };
+  return { init, startupTemplateId, startupBlankType, startupReading, startupDone, startupFailed, takeFolder, forgetFolder };
 })();

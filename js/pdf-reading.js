@@ -3,13 +3,14 @@
 // « lecture-pdf » (extensions/lecture-pdf/ : pdf-engine.js, pdf-view.js et sa feuille de style), que GFS active ou non ; ce fichier garde ce qui reste quand elle est absente et le SEUL point d'entrée par lequel
 // le reste du widget (js/main.js, js/gfs-open.js) l'atteint :
 //  - la LECTURE `open(lecture)` : rend vrai quand le PDF est à l'écran, faux quand l'extension est éteinte ou que GFS ne donne pas pdf.js (le coin d'état dit pourquoi), que le PDF est vide, n'en est pas un, ne se lit
-//    pas, demande un mot de passe que la personne ne donne pas ou ne trouve pas, ou que la personne répond « Annuler » à la question d'enregistrement. Dans l'ordre : l'extension se charge (au premier PDF seulement),
-//    le PDF se lit (une fenêtre de l'app demande le mot de passe d'un PDF protégé, jamais `prompt()`), PUIS le modèle ouvert se quitte (« Enregistrer / Abandonner / Annuler » s'il est modifié : un PDF illisible ne
+//    pas, demande un mot de passe que la personne ne donne pas ou ne trouve pas, ou que la personne répond « Annuler » à la question d'enregistrement. Dans l'ordre : l'extension se charge (au premier PDF seulement ; au démarrage, `prefetch` l'a déjà chargée
+//    et a déjà lu le PDF pendant que l'éditeur se chargeait), le PDF se lit (une fenêtre de l'app demande le mot de passe d'un PDF protégé, jamais `prompt()`), PUIS le modèle ouvert se quitte (« Enregistrer / Abandonner / Annuler » s'il est modifié : un PDF illisible ne
 //    coûte rien) et le mode Lecture montre le PDF. Un PDF déjà à l'écran est remplacé par le suivant sans recharger l'app et sans nouvelle question (il n'y a plus de modèle à quitter) ;
 //  - ce qui reste vrai PENDANT la lecture : `isActive` (js/main.js garde le PDF quand la ligne de la table change, grise ce qui ne s'applique pas à lui - l'édition, l'enregistrement, l'export, les commentaires -
 //    avec sa raison, et ferme le PDF quand un modèle s'ouvre), `render(container)` (la Lecture dessine le PDF à la place du modèle), `close`. Lire n'écrit rien dans le document ;
 //  - seul (adresse sans `gfs=`) : aucune ouverture n'arrive, rien ne change.
 //   PdfReading.init({ leave() -> Promise<bool>, show() -> Promise<void>, say(texte, erreur?), layoutChanged() })   ce que js/main.js fournit
+//   PdfReading.prefetch(lecture)    prépare la lecture pendant que l'app se charge (l'extension, le PDF) ; `open` la reprend
 //   PdfReading.open(lecture) -> Promise<bool>    PdfReading.close()    PdfReading.render(container) -> Promise<void>    PdfReading.isActive()    PdfReading.info() -> { id, name, pages } | null
 //   PdfReading.onChange(fn(actif)) -> se désabonner    PdfReading.reasons() -> les phrases des grisés (js/main.js)
 //  - les COMMENTAIRES (consigne GFS 045) : le geste « Commenter » (js/comments.js) vient ici quand un PDF est à l'écran, `comment()` le passe au module des fils (extensions/lecture-pdf/pdf-comments.js, chargé avec l'extension) ;
@@ -70,20 +71,52 @@ const PdfReading = (function () {
     notify();
   }
 
+  // LA PRÉPARATION (30/11, « ouvrir un PDF depuis GFS, c'est lent de fou ») : charger l'extension et lire le PDF ne touchent à aucun modèle ni à l'écran - ils peuvent se faire PENDANT que l'éditeur se charge, au lieu
+  // de ne commencer qu'après « Widget prêt. ». `prefetch(lecture)` la lance (js/main.js, dès que GFS a donné l'ouverture) ; `open` reprend la même promesse quand elle est pour le même fichier, sinon la lance lui-même.
+  // La question du mot de passe d'un PDF protégé attend l'ordre de `open` : jamais une fenêtre qui s'ouvre avant que l'app soit prête.
+  // Rend `{ doc }` quand le PDF est lu, `{ reason }` sinon (la clé de sa phrase : `loadFailed`, ou celle de PdfEngine.openFile).
+  let prefetched = null;     // { file, promise } : la préparation du fichier que le démarrage va lire
+  let releasePrompts = () => {};
+  let promptsReleased = Promise.resolve();
+
+  function prepare(lecture, name, wait) {
+    return (async () => {
+      try { await Extensions.ensure(ID); }
+      catch (e) {
+        console.warn('[PdfReading] extension non chargée', e);
+        return { reason: 'loadFailed' };
+      }
+      const result = await PdfEngine.openFile(lecture.fichier, { askPassword: again => wait.then(() => askPassword(name, again)) });
+      return result.ok ? { doc: result.doc } : { reason: result.reason };
+    })();
+  }
+
+  // L'extension est-elle en état de lire (allumée, avec le moteur que GFS donne) ? Sinon la phrase de la raison, que `open` dit.
+  function unavailable() {
+    if (!Extensions.isActive(ID)) return 'off';
+    // Une extension active dont GFS ne donne pas le moteur : on le dit comme tel (rien d'autre n'est chargé), pas comme un échec de chargement.
+    if (!Extensions.library(LIBRARY)) return 'engine';
+    return '';
+  }
+
+  function prefetch(lecture) {
+    if (!lecture || !lecture.fichier || unavailable()) return;
+    if (prefetched && prefetched.file === lecture.fichier) return;
+    promptsReleased = new Promise((resolve) => { releasePrompts = resolve; });
+    prefetched = { file: lecture.fichier, promise: prepare(lecture, fileName(lecture.fichier), promptsReleased) };
+    prefetched.promise.catch(() => {});   // l'échec se lit à `open`, qui attend la même promesse
+  }
+
   async function open(lecture) {
     const name = fileName(lecture && lecture.fichier);
-    if (!Extensions.isActive(ID)) { host.say(I18n.t('pdf.status.off'), true); return false; }
-    // Une extension active dont GFS ne donne pas le moteur : on le dit comme tel (rien d'autre n'est chargé), pas comme un échec de chargement.
-    if (!Extensions.library(LIBRARY)) { host.say(I18n.t('pdf.status.engine'), true); return false; }
+    const off = unavailable();
+    if (off) { host.say(I18n.t('pdf.status.' + off), true); return false; }
     host.say(I18n.t('pdf.status.reading', { name }));
-    try { await Extensions.ensure(ID); }
-    catch (e) {
-      console.warn('[PdfReading] extension non chargée', e);
-      host.say(I18n.t('pdf.status.loadFailed'), true);
-      return false;
-    }
-    const result = await PdfEngine.openFile(lecture.fichier, { askPassword: again => askPassword(name, again) });
-    if (!result.ok) { host.say(I18n.t('pdf.status.' + result.reason, { name }), true); return false; }
+    let job;
+    if (prefetched && prefetched.file === lecture.fichier) { job = prefetched.promise; prefetched = null; releasePrompts(); }
+    else job = prepare(lecture, name, Promise.resolve());
+    const result = await job;
+    if (!result.doc) { host.say(I18n.t('pdf.status.' + result.reason, { name }), true); return false; }
     // Le PDF est lu : le modèle ouvert se quitte maintenant (pas avant : un PDF refusé ne coûte rien). Un PDF déjà à l'écran n'a plus de modèle derrière lui.
     if (!current && !(await host.leave())) { result.doc.destroy(); host.say(''); return false; }
     const old = current;
@@ -117,5 +150,5 @@ const PdfReading = (function () {
     comment: typeof PdfComments !== 'undefined' ? PdfComments.lockReason() : I18n.t('pdf.locked.comment'),
   });
 
-  return { init, open, close, render, isActive, info, onChange, reasons, comment, say, onLocksChanged, locksChanged };
+  return { init, open, prefetch, close, render, isActive, info, onChange, reasons, comment, say, onLocksChanged, locksChanged };
 })();

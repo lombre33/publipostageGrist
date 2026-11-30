@@ -28,7 +28,7 @@ const EarlyPreview = (function () {
   let host = null;
   let beganAt = 0;
   // La ligne que cette lecture rapporte, pour js/early-open.js (qui ouvre le document depuis elle, sans attendre la table entière) : { record, tpl, settings } - `settings` : la promesse des lignes de réglages du document,
-  // lues en même temps (jamais rejetée : null quand elle échoue) -, ou null quand rien n'est sûr (pas de fichier désigné, jeton ou ligne refusés, ce n'est pas un document, la table entière est arrivée la première).
+  // lues en même temps (jamais rejetée : null quand elle échoue ; `record` et `tpl` valent null pour une lecture de PDF, dont seuls les réglages se lisent) -, ou null quand rien n'est sûr (pas de fichier désigné, jeton ou ligne refusés, ce n'est pas un document, la table entière est arrivée la première).
   let settleRow = () => {};
   const rowRead = new Promise((resolve) => { settleRow = resolve; });
 
@@ -122,9 +122,21 @@ const EarlyPreview = (function () {
     return true;
   }
 
+  // La lecture d'un PDF (raison `lire`, 30/11) n'ouvre aucun document : seuls les réglages du document se lisent, pour que le PDF s'ouvre sans attendre la table entière (js/early-open.js, plan « pdf »). Le jeton est celui
+  // de l'aperçu, parti avant la table ; la demande ne porte que la ligne des réglages. Jamais rejetée : `settings` vaut null quand elle échoue.
+  async function readSettingsOnly() {
+    const token = await tokenReady;
+    if (state !== 'reading') return undefined;
+    if (!token) return end('jeton refusé');
+    const settings = GristAPI.lightRecords(Templates.TABLE_NAME, null, READ_TIMEOUT_MS, { TemplateType: [Templates.SETTINGS_TYPE] }).then(result => result.records, () => null);
+    settleRow({ record: null, tpl: null, settings });
+    return end('lecture de PDF : réglages seuls, rien à montrer');
+  }
+
   async function run() {
     await GfsLink.ready;
     const opening = GfsLink.opening();
+    if (opening && opening.raison === 'lire' && opening.lecture) return readSettingsOnly();
     const id = designatedId(opening);
     if (id === null) return end('pas de document désigné');
     const kind = kindOf(opening);
