@@ -2,7 +2,7 @@
 
 Ce fichier recense, au fil de l'eau, **toutes les idées de fonctions et d'études lancées dans le chat du projet**. Une ligne par idée : sa date, ce qu'elle apporte en mots d'usage, l'effort de développement estimé (de 1 à 5) et son état. Il complète [ROADMAP.md](ROADMAP.md) (liste du 14/09/2026, plus tenue à jour) et le classeur `RoadMap_Suite_Grist_Factory_fusionnee.xlsx` du dossier du projet. On y garde ce qui n'est pas réalisé, y compris ce qui a été refusé, pour ne pas le reproposer.
 
-Dernière mise à jour : 30/11/2026.
+Dernière mise à jour : 01/12/2026.
 
 ## États
 
@@ -61,6 +61,10 @@ C'est une estimation à la louche, faite d'après ce qui existe déjà dans le c
 
 | Date | Idée | Effort | État |
 |---|---|---|---|
+| 01/12/2026 | **Remplir un modèle comme un formulaire, depuis la Lecture** (extension GFS « Champs à remplir », `champs-a-remplir`, idée d'Antoine : « une sorte de formulaire mais pas forcément en one shot »). Lot 1 : une bulle marquée « à remplir » devient un champ dans la Lecture et la valeur s'écrit dans UNE cellule de la ligne affichée (tous les types courants, tout en option, sur les tables telles qu'elles sont, dernière écriture gagne). Étude : `/mnt/project-files/formulaire-modele-2026-12-01/etude.md`. | 3 pour le lot 1 ; 4 pour l'ensemble | fait pour le lot 1 (01/12 ; hash à la poussée) ; lots 2 à 4 : idée |
+| 01/12/2026 | **Champs à remplir, lot 2 : chacun sa ligne** : réglage « Qui remplit ce modèle ? » (ligne affichée, ou ma ligne retrouvée par e-mail), création ou lignes préparées, colonne Statut facultative, « Envoyer ma fiche », champs obligatoires. | 3 : l'identité de la personne (consigne 098) suffit | idée (à lancer après le lot 1) |
+| 01/12/2026 | **Champs à remplir, lot 3 : champs réservés et règles à copier** : « Réservé à » par pastille, les règles d'accès de Grist affichées prêtes à coller, un diagnostic. | 3 | idée (après le lot 2) |
+| 01/12/2026 | **Champs à remplir, lot 4 : ma ligne dans un tableau** : le champ actif seulement sur le tour de la personne dans la Boucle. | 4 : la Boucle et l'identité ensemble | idée (après le lot 3) |
 | 06/11/2026 | **Journal des documents générés** : une ligne par document produit, dans une table compagne (`Publipostage_Journal`). | 3 : une table de plus et une écriture à la fin de chaque lot | refusé (« Rien pour l'instant », 11/11) |
 | 06/11/2026 | **Envoi automatique depuis le PDF gardé dans la ligne** (case « Prêt à envoyer » et automatisation). | 5 : le widget n'envoie jamais de données sans carte de sécurité | refusé (« Rien pour l'instant », 11/11) |
 | 06/11/2026 | **PDF accessible (balisé)**. PDF/A est fait (`00881fd`). Le balisage a un prototype mesuré le 11/11 : facture et devis conformes PDF/UA-1, rendu identique, +4 à +22 Ko. Reste à l'intégrer et à l'essayer avec un vrai lecteur d'écran. | 4 : 4 à 6 lots (texte de remplacement des images, listes, rôle de chaque bloc, langue) | à l'étude |
