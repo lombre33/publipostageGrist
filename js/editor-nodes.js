@@ -170,6 +170,8 @@ const EditorNodes = (function () {
       if (nodeAttrs.condition) attrs['data-condition'] = JSON.stringify(nodeAttrs.condition);
       // La mise en forme selon la ligne (js/conditional-style.js) : un seul attribut JSON, écrit seulement quand elle existe.
       if (nodeAttrs.condStyle) attrs['data-cond-style'] = JSON.stringify(nodeAttrs.condStyle);
+      // Le champ à remplir (js/fill-entry.js, extension « Champs à remplir ») : un attribut JSON, écrit seulement quand il existe, tel quel - avec ou sans l'extension, le modèle se réenregistre à l'identique.
+      if (nodeAttrs.fill) attrs['data-fill'] = JSON.stringify(nodeAttrs.fill);
       // Le texte « Avant » / « Après » (js/variable-condition.js) : deux attributs simples, écrits seulement quand ils existent.
       const around = VariableFormat.affixes(nodeAttrs.before, nodeAttrs.after);
       if (around && around.before) attrs['data-before'] = around.before;
@@ -191,7 +193,7 @@ const EditorNodes = (function () {
         format: jsonAttr(el, 'data-format'), locale: VariableFormat.isRegion(el.getAttribute('data-locale')) ? el.getAttribute('data-locale') : null,
         condition: jsonAttr(el, 'data-condition'), condStyle: ConditionalStyle.parse(el.getAttribute('data-cond-style')), loop: jsonAttr(el, 'data-loop'),
         before: VariableFormat.affix(el.getAttribute('data-before')), after: VariableFormat.affix(el.getAttribute('data-after')),
-        otherwise: VariableOtherwise.fromElement(el), otherwiseText: VariableOtherwise.typedFromElement(el),
+        otherwise: VariableOtherwise.fromElement(el), otherwiseText: VariableOtherwise.typedFromElement(el), fill: jsonAttr(el, 'data-fill'),
       };
     }
     // Le HTML d'une bulle, comme renderHTML l'écrit (préfixe décoratif compris, cf. ci-dessous).
@@ -226,12 +228,13 @@ const EditorNodes = (function () {
           // `condStyle` : { rules: [{ condition, style }] } - la mise en forme selon la ligne (js/conditional-style.js), appliquée à la valeur en lecture et à l'export ; `null` = aucune.
           // `before` et `after` : le texte collé à la valeur, écrit seulement quand la bulle s'affiche avec une valeur (VariableFormat.withAffixes) ;
           // `null` = rien.
+          // `fill` : { hint? } - la bulle est un champ à remplir dans la Lecture (extension « Champs à remplir », js/fill-entry.js) ; `null` = une bulle ordinaire.
           // `otherwise` : { table, column, key, before, after } - la variable que la bulle écrit à sa place quand sa condition n'est pas remplie
           // (js/variable-otherwise.js, ligne « Sinon afficher » de js/variable-condition.js) ; `null` = pas de sinon. `otherwiseText` : le sinon quand il est autre
           // chose que cette seule variable - du texte et des variables, tel que le champ de la fenêtre l'enregistre (js/field-codec.js) ; jamais avec `otherwise`.
           return {
             table: internalAttr(null), column: internalAttr(null), key: internalAttr(null), format: internalAttr(null), locale: internalAttr(null), condition: internalAttr(null), loop: internalAttr(null),
-            condStyle: internalAttr(null), before: internalAttr(null), after: internalAttr(null), otherwise: internalAttr(null), otherwiseText: internalAttr(null),
+            condStyle: internalAttr(null), before: internalAttr(null), after: internalAttr(null), otherwise: internalAttr(null), otherwiseText: internalAttr(null), fill: internalAttr(null),
           };
         },
         parseHTML() {

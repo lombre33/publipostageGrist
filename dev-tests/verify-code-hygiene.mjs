@@ -2239,6 +2239,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   const WIDGET_TABLE = /^(?:TABLE_NAME|TABLE|LINKS_TABLE_NAME|USER_PROBE_TABLE_NAME|Templates\.TABLE_NAME)$/;
   const WRITERS = {
     'extensions/edition/live-channel.js': { cible: 'document', actions: ['AddColumn', 'BulkAddOrUpdateRecord', 'BulkAddRecord', 'BulkRemoveRecord'], pourquoi: 'l\'écriture en direct : les lignes de la table que la personne édite dans le widget' },
+    'extensions/champs-a-remplir/fill-field.js': { cible: 'document', actions: ['UpdateRecord'], pourquoi: 'l\'extension « Champs à remplir » : la personne qui lit écrit UNE valeur, dans UNE cellule de la ligne qu\'elle voit (une colonne de la table de la page que le modèle a marquée), après un geste (Entrée, un clic sur un choix, une case) ; jamais plusieurs lignes, jamais une colonne à formule' },
     'extensions/lecture-pdf/pdf-comments.js': { cible: 'widget', actions: ['AddColumn', 'AddRecord', 'RemoveRecord', 'UpdateRecord'] },
     'js/comments.js': { cible: 'widget', actions: ['AddRecord', 'RemoveRecord'] },
     'js/export-date.js': { cible: 'document', actions: ['BulkUpdateRecord'], pourquoi: 'la colonne de date d\'export que la personne a choisie dans sa table' },

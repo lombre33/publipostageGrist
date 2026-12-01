@@ -177,6 +177,8 @@ const Icons = (function () {
       // Barre flottante d'une bulle #Variable (js/floating-toolbars.js) : condition d'affichage (embranchement) et autres attributs de la même ligne
       // (maillons de chaîne).
       varCondition: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/>',
+      // « Champ à remplir » (js/fill-entry.js) : un champ de saisie avec son curseur, ce que la personne remplit dans la Lecture.
+      varFill: '<path d="M5 4h1a3 3 0 0 1 3 3 3 3 0 0 1 3-3h1"/><path d="M13 20h-1a3 3 0 0 1-3-3 3 3 0 0 1-3 3H5"/><path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1"/><path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/><path d="M9 7v10"/>',
       // Mise en forme conditionnelle (js/conditional-style-window.js) : une lettre « A » et une étincelle, le texte qui change d'aspect. Ni le « A » de la couleur du texte de la
       // barre d'outils, ni le seau du fond : une icône = une fonction.
       varStyle: '<path d="M3 20 8 7l5 13"/><path d="M4.9 15.5h6.2"/><path d="M18 3l1.2 3.3L22.5 7.5l-3.3 1.2L18 12l-1.2-3.3L13.5 7.5l3.3-1.2z"/>',

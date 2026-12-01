@@ -35,7 +35,8 @@ const MainReader = (function () {
         return;
       }
       const turn = ReadingValue.turn(tableId, record, Editor.getHeaderFooterData(), [tableId, record.id, Templates.getCurrentId()].join('#'));
-      await ReaderMode.render(async () => turn.pin(await html()), tableId, record, turn.headerFooterData);
+      // Les champs à remplir (js/fill-entry.js) : la Lecture à l'écran seulement - ni l'e-mail ni le document entier ci-dessus.
+      await ReaderMode.render(async () => turn.pin(await html()), tableId, record, turn.headerFooterData, { fill: FillEntry.wanted() });
       ReadingValue.refresh();
     }
 

@@ -55,6 +55,15 @@ const Extensions = (function () {
       scripts: ['woff.js', 'marianne.js', 'libres.js'],
       styles: [],
     },
+    // Les champs à remplir dans la Lecture (extensions/champs-a-remplir/, demande du 01/12) : une bulle devient un champ que la personne remplit DEPUIS le document, et la valeur s'écrit dans la cellule de
+    // la ligne affichée. fill-field.js : le champ dans la Lecture, l'écriture d'une cellule, la bande « 5 sur 8 » ; fill-window.js : la fenêtre « Champ à remplir » de la bulle ; fill.css : leurs styles.
+    // Posés par js/fill-entry.js, qui garde la forme (l'attribut `fill` de la bulle) : sans l'extension rien ne s'offre - on ne peut même pas créer un champ - et la Lecture écrit la valeur comme avant.
+    'champs-a-remplir': {
+      nameKey: 'extension.fill.name',
+      version: '0.1',
+      scripts: ['fill-field.js', 'fill-window.js'],
+      styles: ['fill.css'],
+    },
     // Le mode « Identité de l'État » (DSFR, étude du 13/11) : couleurs, styles, modèles et contrôle qui reprennent l'identité visuelle de l'État, réservés à l'administration. Au premier lot l'extension n'est que
     // le premier verrou du mode (js/state-mode.js : sans GFS, ou sans qu'elle soit active, tout est grisé) : elle n'a pas de code à charger. Le bloc-marque et les modèles (extensions/etat/) viendront avec elle.
     etat: {

@@ -1208,7 +1208,9 @@
     // Réglage « Modèle selon la ligne » coupé (le cas général) : un test, rien d'autre. Activé et le modèle de la ligne change :
     // loadTemplateIntoEditor a déjà redessiné la Lecture.
     const switched = await RowTemplate.follow(record, latestRecordTableId);
-    if (currentMode === 'read' && record && !switched) await renderReader(record, latestRecordTableId);
+    // Une ligne identique à celle que la Lecture montre déjà, quand elle porte des champs à remplir (js/fill-entry.js) : l'écho d'une écriture dans une autre ligne ou de la même valeur réécrite ne redessine rien,
+    // la saisie en cours de la personne reste où elle est. Toujours faux sans l'extension.
+    if (currentMode === 'read' && record && !switched && !FillEntry.sameAsShown(record, latestRecordTableId)) await renderReader(record, latestRecordTableId);
     if (currentMode === 'read') await updateEmailFieldsDisplay();
     await updateEmailLengthGauge();
     ReadingLine.refresh();
@@ -1298,6 +1300,12 @@
     DropImport.wire({ importFile: importDroppedFile, importSet: importDroppedSet, setStatus }); // déposer un fichier Word, PowerPoint, Excel, HTML ou Markdown (ou un dossier, ou une page HTML avec ses images) pour l'importer (js/drop-import.js)
     ReadingLine.wire({ currentRecord: () => ({ record: latestRecord, tableId: latestRecordTableId }), readsAllRows: () => ReaderMode.readsAllRows(), showsNoRow: () => ReaderMode.showsNoRow(), isLinked: () => GristAPI.getLinkState() === 'linked', openHelp: () => ReaderGuide.openHelp(), setStatus }); // « ‹ Martin · ligne 2 sur 3 › » en Lecture, « Aucune ligne sélectionnée » quand la Lecture n'a pas de ligne (js/reading-line.js)
     ReadingValue.wire({ rerender: () => renderReader(), setStatus }); // « ‹ Santé · valeur 1 sur 2 › » : la valeur lue d'une liste réglée « Un document par valeur » (js/reading-value.js)
+    // Les champs à remplir (extension « Champs à remplir », js/fill-entry.js) : une écriture que Grist n'a pas renvoyée redessine la Lecture avec la valeur écrite ; l'extension activée ou retirée dans GFS fait
+    // apparaître ou disparaître les champs.
+    FillEntry.init({
+      rerender: (record) => { if (currentMode !== 'read') return undefined; if (record) latestRecord = record; return renderReader(record || latestRecord, latestRecordTableId); },
+      onActivation: () => { if (currentMode === 'read') renderReader(); },
+    });
     VariableReview.wire(); // le coin d'état « N variables à revoir » (js/variable-review.js)
     MarkFields.wire(); // la case « Repérer les champs » du menu Mode lecture (js/mark-fields.js)
     BarFold.wire(); // la languette qui replie le panneau du haut (js/bar-fold.js)

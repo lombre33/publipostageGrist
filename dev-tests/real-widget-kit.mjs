@@ -82,7 +82,8 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
   }
 
   // `slides` : le modèle est une présentation ; le widget s'ouvre hébergé par le GFS simulé, l'extension « diapositives » active (sans elle, la galerie ne la crée pas).
-  async function openWidget(browser, images, { slides = false, extensions = [] } = {}) {
+  // `hosted` : le widget s'ouvre hébergé par le GFS simulé (`gfs=0` dans son adresse) avec les `extensions` données, comme `slides` mais sans l'extension « diapositives » ; sans lui ni `slides`, il est seul.
+  async function openWidget(browser, images, { slides = false, extensions = [], hosted = false } = {}) {
     const context = await browser.newContext({ viewport: { width: VIEW_W, height: VIEW_H }, acceptDownloads: true });
     const page = await context.newPage();
     const problems = [];
@@ -110,11 +111,11 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
     if (slides) {
       await page.addInitScript({ path: GFS_STUB });
       await page.addInitScript((list) => { window.__gfsStub.extensions = list; }, ['diapositives'].concat(extensions.filter(id => id !== 'diapositives')));
-    } else if (extensions.length) {
+    } else if (extensions.length || hosted) {
       await page.addInitScript({ path: GFS_STUB });
       await page.addInitScript((list) => { window.__gfsStub.extensions = list; }, extensions);
     }
-    await page.goto(`${BASE}/_captures.html?${slides ? 'gfs=0&' : ''}dev`, { waitUntil: 'load' });
+    await page.goto(`${BASE}/_captures.html?${slides || hosted ? 'gfs=0&' : ''}dev`, { waitUntil: 'load' });
     await page.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
     await page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
     return { context, page, problems };
@@ -244,7 +245,8 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
 
   // Un widget « vide » pour les documents fabriqués : un petit modèle de la galerie l'installe (il donne au widget une table et une ligne d'exemple, sans quoi rien ne s'affiche), puis le document est remplacé
   // par setDocument. Rend { page, context, main, rowId, problems }.
-  async function openBlankSession(browser) {
+  // `options.extensions` / `options.hosted` : les extensions que le GFS simulé active en plus de celles du modèle de départ, et le widget hébergé (cf. openWidget).
+  async function openBlankSession(browser, options) {
     const root = join(ROOT, 'templates-gallery');
     const catalogue = readJson(join(root, 'catalogue.json'));
     const entry = catalogue.find((e) => e.pack && e.id === 'attestation') || catalogue.find((e) => e.pack);
@@ -255,7 +257,8 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
     const imageSpecs = Object.assign({}, files.familyExemple && files.familyExemple.images, files.exemple.images);
     const images = {};
     Object.keys(imageSpecs).forEach((id) => { images[id] = makeImage(imageSpecs[id]); });
-    const session = await openWidget(browser, images, { extensions: files.exemple.extensions || [] });
+    const extra = options || {};
+    const session = await openWidget(browser, images, { extensions: (files.exemple.extensions || []).concat(extra.extensions || []), hosted: !!extra.hosted });
     await installFromGallery(session.page, entry.name);
     const main = files.pack.main || tables[0].id;
     await fillRows(session.page, tables.map((t) => ({ id: t.id, columns: t.columns })), rows);

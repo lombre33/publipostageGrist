@@ -1,0 +1,47 @@
+/* Les champs à remplir dans la Lecture (extension « Champs à remplir », extensions/champs-a-remplir/fill-field.js) : la valeur d'une bulle marquée « à remplir » prend un fond léger et se remplit d'un clic ;
+   vide, elle montre son texte d'aide. Un fond seul, et un trait INTÉRIEUR (`inset`) au survol : jamais de marge ni de bordure, et rien qui déborde sur le texte voisin (un halo extérieur de 2 px cachait les deux-points d'un libellé collé au champ). La mise en page
+   de la Lecture ne bouge pas (seul un champ VIDE a une place, de quoi cliquer dessus).
+   Le champ est posé sur la PAGE, blanche dans les deux thèmes : ses couleurs sont des jetons de papier (définis ici seulement, les blocs sombres ne les redéfinissent pas), comme `--paper-text-faint` de css/style.css ; le texte d'aide
+   sur le fond du champ fait 5,6:1, le trait de focus 4,6:1 sur la page. La bande et la saisie, elles, sont du décor de l'interface : jetons de css/style.css, clair et sombre. Rien à l'impression. */
+:root { --paper-fill: #eaf2ff; --paper-fill-line: #b7cdf2; --paper-fill-hint: #56606f; --paper-fill-accent: #2f6fed; }
+#reader-container .pp-fill { background: var(--paper-fill); border-radius: 3px; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+#reader-container .pp-fill:hover { box-shadow: inset 0 0 0 1px var(--paper-fill-line); }
+#reader-container .pp-fill:focus-visible { outline: 2px solid var(--paper-fill-accent); outline-offset: 0; }
+#reader-container .pp-fill.pp-fill-open { box-shadow: inset 0 0 0 2px var(--paper-fill-accent); }
+/* Un champ vide : une petite place (7 caractères) où son texte d'aide s'écrit en gris, un peu détachée du libellé (la Lecture ne garde pas l'espace avant une valeur vide) ; rempli, il reprend la seule place de sa valeur. */
+#reader-container .pp-fill.pp-fill-empty { display: inline-block; min-width: 7ch; margin-left: 0.3em; vertical-align: baseline; }
+#reader-container .pp-fill.pp-fill-empty::before { content: attr(data-fill-hint); color: var(--paper-fill-hint); font-style: italic; }
+/* Un champ qui ne se remplit pas (colonne à formule, document en lecture seule) : sa valeur, sans le fond d'un champ ; la raison est son info-bulle. */
+#reader-container .pp-fill.pp-fill-locked { background: none; box-shadow: none; cursor: default; text-decoration: underline dotted var(--paper-text-faint); text-underline-offset: 3px; }
+/* La bande du haut : « Champs à remplir : 5 sur 8 » et l'état de l'écriture. Elle suit la Lecture quand elle défile. */
+.pp-fill-bar { position: sticky; top: 0; z-index: var(--z-table-strips); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 12px; background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); font: 13px/1.3 var(--font-ui); }
+.pp-fill-bar[hidden] { display: none; }
+.pp-fill-bar .pp-fill-state { color: var(--text-muted); }
+.pp-fill-bar .pp-fill-state.is-saved { color: var(--good); }
+.pp-fill-bar .pp-fill-state.is-failed { color: var(--danger-ink); }
+/* La saisie d'un champ : une petite fenêtre sous lui. */
+.pp-fill-pop { position: fixed; z-index: var(--z-menu); box-sizing: border-box; min-width: 220px; max-width: min(380px, calc(100vw - 16px)); padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-float); font: 13px/1.35 var(--font-ui); }
+.pp-fill-pop .pp-fill-label { margin: 0 0 6px; color: var(--text-muted); font-size: 12px; }
+.pp-fill-pop input[type="text"], .pp-fill-pop input[type="date"], .pp-fill-pop textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.pp-fill-pop textarea { min-height: 4.5em; resize: vertical; }
+.pp-fill-pop input:focus-visible, .pp-fill-pop textarea:focus-visible, .pp-fill-pop button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pp-fill-pop .pp-fill-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.pp-fill-pop .pp-fill-option { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; text-align: left; color: var(--text); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.pp-fill-pop .pp-fill-option:hover { background: var(--surface-sunken); }
+.pp-fill-pop .pp-fill-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.pp-fill-pop .pp-fill-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.pp-fill-pop .pp-fill-actions button { padding: 5px 10px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; cursor: pointer; }
+.pp-fill-pop .pp-fill-actions button.pp-fill-primary { color: var(--on-accent); background: var(--accent-solid); border-color: var(--accent-solid); }
+.pp-fill-pop .pp-fill-actions button.pp-fill-primary:hover { background: var(--accent-solid-hover); }
+.pp-fill-pop .pp-fill-actions .pp-fill-spacer { flex: 1; }
+.pp-fill-pop .pp-fill-note { margin-top: 8px; padding: 6px 8px; color: var(--warn-ink); background: var(--warn-soft); border: 1px solid var(--warn-soft-border); border-radius: 6px; }
+.pp-fill-pop .pp-fill-note button { display: block; margin-top: 4px; padding: 0; font: inherit; color: var(--warn-ink); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.pp-fill-pop .pp-fill-error { margin-top: 6px; color: var(--danger-ink); }
+/* La fenêtre « Champ à remplir » d'une bulle (extensions/champs-a-remplir/fill-window.js). */
+.pp-fill-window .pp-fill-intro { margin: 0 0 12px; color: var(--text-muted); }
+.pp-fill-window .pp-fill-check { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 600; }
+.pp-fill-window .pp-fill-field-label { display: block; margin-bottom: 4px; }
+.pp-fill-window input[type="text"] { display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.pp-fill-window .pp-fill-field-note { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; }
+.pp-fill-window .pp-fill-why { margin: 8px 0 0; padding: 6px 8px; color: var(--warn-ink); background: var(--warn-soft); border: 1px solid var(--warn-soft-border); border-radius: 6px; }
+@media print { .pp-fill-bar, .pp-fill-pop { display: none; } #reader-container .pp-fill { background: none; box-shadow: none; } #reader-container .pp-fill.pp-fill-empty::before { content: none; } }

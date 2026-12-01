@@ -1259,7 +1259,7 @@ const FloatingToolbars = (function () {
 
     const { syncConditionalState, syncBoolButtons } = createConditionalState({ greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit });
 
-    const { syncVariableState } = createVariableState({ editor, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons });
+    const { syncVariableState } = createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons });
 
     const { wireToolbar } = createVariableToolbarWiring({ editor, options, inField, rawText, loopWindowTaken, setRefreshToolbar: value => { refreshToolbar = value; }, variableToolbarHtml, isFormatKind, variableTarget, variableColumnType, onVariableAction, onVariableInput, syncConditionalState, syncBoolButtons, syncVariableState, syncStyleButton });
 
@@ -1289,6 +1289,8 @@ const FloatingToolbars = (function () {
         `<button data-action="var-linked" title="${I18n.t('varToolbar.linked')}" aria-label="${I18n.t('varToolbar.linked')}">${Icons.svg('varLinked')}</button>`,
         `<button data-action="var-loop" title="${I18n.t('varToolbar.loop')}" aria-label="${I18n.t('varToolbar.loop')}">${Icons.svg('varLoop')}</button>`,
         `<button data-action="var-list" title="${I18n.t('varToolbar.list')}" aria-label="${I18n.t('varToolbar.list')}">${Icons.svg('varList')}</button>`,
+        // « Champ à remplir » (extension « Champs à remplir », js/fill-entry.js:syncButton) : là seulement quand GFS a activé l'extension - sans elle on ne peut pas créer de champ, et rien n'est grisé à la place.
+        `<button data-action="var-fill" title="${I18n.t('fill.toolbar.title')}" aria-label="${I18n.t('fill.toolbar.title')}" hidden>${Icons.svg('varFill')}</button>`,
         `<button data-action="var-column" title="${I18n.t('varToolbar.columnBroken')}" aria-label="${I18n.t('varToolbar.columnBroken')}" hidden>${Icons.svg('varColumn')}</button>`,
         // « Lien… » : le bouton d'une bulle dont le lien ne trouve aucune ligne pour la ligne sélectionnée (orange, VariableColumn.isMissAt). Un mot et non une icône : aucune icône ne dit
         // « revoir la règle de liaison » sans faire doublon avec « Colonne… », et une icône est une fonction.
@@ -1469,6 +1471,7 @@ const FloatingToolbars = (function () {
       'var-loop': (node, pos) => { if (VariableLoop.status(editor, pos, node).enabled && !loopWindowTaken()) VariableLoop.openAt(editor, pos, { inlineOnly: inField }); },
       'var-list': (node, pos) => { if (VariableList.status(node).enabled) VariableList.openAt(editor, pos, { field: inField }); },
       'var-column': (node, pos) => VariableColumn.openAt(editor, pos),
+      'var-fill': (node, pos) => FillEntry.openAt(editor, pos),
       // La fenêtre du lien de la table de la bulle : la règle enregistrée, Editor.refreshLinkState relit alors le verdict (Variables.editLinkRule).
       'var-link': node => { Variables.editLinkRule(node.attrs.table).catch(e => console.warn('[floating-toolbars] fenêtre du lien impossible', e)); },
     };
@@ -1598,6 +1601,7 @@ const FloatingToolbars = (function () {
       greyOut(ui, 'var-loop', why.loop);
       syncListButton(ui, { active: false, enabled: false, title: I18n.t(why.list) });
       syncColumnButton(ui, node);
+      FillEntry.syncButton(ui, node, true);
     }
 
     // Les boutons des styles de case : celui du style en cours est allumé et enfoncé. « vrai / faux » (`text`) est le style d'une bulle sans
@@ -1614,7 +1618,7 @@ const FloatingToolbars = (function () {
     return { syncConditionalState, syncBoolButtons };
   }
 
-  function createVariableState({ editor, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons }) {
+  function createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons }) {
     // Une variable ou un calcul : la condition, les boutons de gauche et le sous-panneau de format que choisit le type de la colonne
 
     function syncVariableState(ui, node, pos) {
@@ -1649,6 +1653,7 @@ const FloatingToolbars = (function () {
       // La condition d'affichage est la même pour un calcul que pour une variable (la même fenêtre, la même évaluation sur la ligne affichée).
       syncConditionButton(ui, node, 'varToolbar.condition');
       syncColumnButton(ui, node, pos);
+      FillEntry.syncButton(ui, node, inField);
       if (isCalc) {
         // Un calcul n'a ni autre attribut de sa ligne ni boucle : les deux boutons restent à leur place, grisés, avec leur raison en info-bulle.
         greyOut(ui, 'var-linked', 'varToolbar.notForCalc');

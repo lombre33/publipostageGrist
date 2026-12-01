@@ -1454,7 +1454,8 @@ const ReaderMode = (function () {
     displayedReadsAll = false;
     noRowShown = false;
   }
-  async function render(htmlContent, tableId, record, headerFooterData) {
+  // `options.fill` : la Lecture à l'écran, où les bulles marquées « à remplir » deviennent des champs (js/fill-entry.js, extension « Champs à remplir ») ; absent ailleurs (l'e-mail, l'aperçu d'un autre mode).
+  async function render(htmlContent, tableId, record, headerFooterData, options) {
     if (lent) return;
     // `htmlContent` : le HTML du document, ou une fonction qui le donne (js/main.js : un macro-modèle assemble ses modèles contre la ligne courante,
     // ce qui relit des tables : l'appel se fait donc dans les lectures partagées de ce rendu, cf. GristAPI.withReadPass).
@@ -1475,7 +1476,7 @@ const ReaderMode = (function () {
       return;
     }
     noRowShown = !record;
-    return GristAPI.withReadPass(() => renderRecord(renderId, container, htmlContent, tableId, record, headerFooterData));
+    return GristAPI.withReadPass(() => renderRecord(renderId, container, htmlContent, tableId, record, headerFooterData, options));
   }
   // ---- La diapositive où l'on est (demande du 11/11 : passer de l'Édition à la Lecture d'une présentation, et en revenir, sans retomber sur la première) ----
   // Le haut de chaque diapositive de la Lecture affichée, en pixels d'ÉCRAN (le défilement compris), dans l'ordre : le haut de la feuille pour la première ; pour les suivantes, le haut de la page que leur saut de diapositive
@@ -1544,7 +1545,7 @@ const ReaderMode = (function () {
     wrapper.dataset.headingStyle = (configEl && configEl.dataset.style) || 'none';
     return wrapper;
   }
-  async function resolveReaderBody(wrapper, tableId, record, stale, columnTypes) {
+  async function resolveReaderBody(wrapper, tableId, record, stale, columnTypes, options) {
     // Résout le contenu de `wrapper` pour `record` (boucles, blocs conditionnels, bulles, images, codes QR, puces, sommaire). Rend `{ hasError }`
     // (une bulle n'a pas pu être résolue), ou `null` dès qu'un rendu plus récent a démarré (`stale`) : le reste de ses lectures serait inutile.
     // Rafraîchit les types de colonnes avant de résoudre les bulles : resolveBadgeNode a besoin de GristAPI.getColumnType à jour pour détecter une
@@ -1571,7 +1572,12 @@ const ReaderMode = (function () {
       return { badge, node, isError };
     }));
     if (stale()) return null;
-    for (const r of results) { if (r.isError) hasError = true; carryReaderAtom(r.badge, r.node); putValue(r.badge, r.node); }
+    for (const r of results) {
+      if (r.isError) hasError = true;
+      else if (options && options.fill) FillEntry.mark(r.badge, r.node);
+      carryReaderAtom(r.badge, r.node);
+      putValue(r.badge, r.node);
+    }
     LoopRules.removeHiddenBlocks(wrapper);
     // Ensemble : ces cinq résolutions touchent chacune ses propres éléments (images de variable, codes QR, textes alternatifs, graphiques, puces) et lisent le document par la même lecture partagée du rendu
     // (GristAPI.withReadPass) ; l'une après l'autre, chaque série de lectures de Grist attendait la fin de la précédente, quatre allers-retours de suite avant la première image.
@@ -1605,7 +1611,7 @@ const ReaderMode = (function () {
     if (stale()) return null;
     return { hasError, readsAll: loopCtx.readsAll };
   }
-  async function renderRecord(renderId, container, htmlContent, tableId, record, headerFooterData) {
+  async function renderRecord(renderId, container, htmlContent, tableId, record, headerFooterData, options) {
     // Un rendu plus récent a démarré : celui-ci sera écarté au remplacement final, inutile de poursuivre ses lectures et ses résolutions.
     const stale = () => renderId !== renderGeneration;
     // Les types de colonnes se lisent dans Grist pendant que le HTML se construit (resolveReaderBody les attend ensuite) : le HTML d'un macro-modèle lit lui aussi des tables, les deux
@@ -1617,12 +1623,14 @@ const ReaderMode = (function () {
     if (typeof headerFooterData === 'function') headerFooterData = headerFooterData();
     if (stale()) return;
     const wrapper = readerWrapperFrom(htmlContent);
-    const resolved = await resolveReaderBody(wrapper, tableId, record, stale, columnTypes);
+    const resolved = await resolveReaderBody(wrapper, tableId, record, stale, columnTypes, options);
     if (!resolved) return;
     displayedReadsAll = resolved.readsAll;
     container.innerHTML = '';
     if (resolved.hasError) { const warn = document.createElement('p'); warn.className = 'error-msg'; warn.textContent = I18n.t('reader.unresolvedVariables'); container.appendChild(warn); }
     container.appendChild(wrapper);
+    // Les champs à remplir (js/fill-entry.js) : branchés avant la mise en page, un champ vide a sa place. Sans extension ou sans champ, rien ne change.
+    if (options && options.fill) await FillEntry.attach(container, wrapper, tableId, record);
     // Les diapositives posées en bloc : leurs mots, en texte invisible sur la photo (js/slide-words.js), se sélectionnent et se copient. Avant la mise en page : le cadre de la photo en fait partie.
     SlideWords.readIn(wrapper);
     const zones = container.classList.contains('a4-preview') ? await resolvePaginationZones(headerFooterData, tableId, record) : null;
