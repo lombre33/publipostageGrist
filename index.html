@@ -112,7 +112,7 @@
 })();
 </script>
 <link rel="stylesheet" href="css/roboto-fonts.css?v=0.69">
-<link rel="stylesheet" href="css/style.css?v=0.114">
+<link rel="stylesheet" href="css/style.css?v=0.115">
 <link rel="stylesheet" href="css/reader-guide.css?v=0.6">
 <link rel="stylesheet" href="css/mail-help.css?v=0.1">
 <link rel="stylesheet" href="css/editor-v2.css?v=0.156">
@@ -232,7 +232,7 @@
 <link rel="preload" as="script" href="js/i18n-texts-review.js?v=0.10">
 <link rel="preload" as="script" href="js/i18n-texts-slides.js?v=0.6">
 <link rel="preload" as="script" href="js/i18n-texts-motion.js?v=0.3">
-<link rel="preload" as="script" href="js/i18n-texts-settings.js?v=0.35">
+<link rel="preload" as="script" href="js/i18n-texts-settings.js?v=0.36">
 <link rel="preload" as="script" href="js/i18n-texts-status.js?v=0.21">
 <link rel="preload" as="script" href="js/i18n-texts-variables.js?v=0.17">
 <link rel="preload" as="script" href="js/i18n-texts-eml.js?v=0.3">
@@ -343,7 +343,7 @@
 <link rel="preload" as="script" href="js/template-gallery.js?v=0.16">
 <link rel="preload" as="script" href="js/template-pack.js?v=0.5">
 <link rel="preload" as="script" href="js/template-gallery-modal.js?v=0.14">
-<link rel="preload" as="script" href="js/settings.js?v=0.37">
+<link rel="preload" as="script" href="js/settings.js?v=0.38">
 <link rel="preload" as="script" href="js/condition-rules.js?v=0.18">
 <link rel="preload" as="script" href="js/condition-fields.js?v=0.30">
 <link rel="preload" as="script" href="js/modal-base.js?v=0.8">
@@ -1150,6 +1150,16 @@
           <label class="settings-alt-reminder" for="settings-var-tip"><input type="checkbox" id="settings-var-tip" aria-describedby="settings-var-tip-hint"><span data-i18n="settings.varTip.label">Montrer la valeur d’une variable quand la souris s’arrête dessus</span></label>
           <p class="settings-access-hint" id="settings-var-tip-hint" data-i18n="settings.varTip.hint">Une info-bulle donne la valeur de la bulle pour la ligne sélectionnée dans Grist, comme la Lecture l’écrit ; dans une zone répétée, les premières lignes. Au clavier, une bulle sélectionnée aux flèches la montre aussi. Ce choix est propre à ce navigateur.</p>
         </section>
+        <!-- Couleurs (js/settings.js:setPalette, clé pp_palette) : « Grist Factory » (nos couleurs, au départ) ou « Grist » (l'app suit l'instance de Grist au plus près : data-palette sur <html>, css/style.css). Grisé sous une ambiance de GFS. -->
+        <section class="settings-section settings-theme-section" aria-labelledby="settings-palette-title">
+          <h4 class="settings-section-title" id="settings-palette-title" data-i18n="settings.palette.title">Couleurs</h4>
+          <p class="settings-panel-intro" data-i18n="settings.palette.intro">« Grist Factory » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.</p>
+          <div class="settings-radio-row" role="radiogroup" aria-labelledby="settings-palette-title">
+            <label><input type="radio" name="settings-palette" value="factory"><span data-i18n="settings.palette.factory">Grist Factory</span></label>
+            <label><input type="radio" name="settings-palette" value="grist"><span data-i18n="settings.palette.grist">Grist</span></label>
+          </div>
+          <p class="settings-access-hint" id="settings-palette-gfs-note" data-i18n="settings.palette.gfsNote" hidden>Dans Grist Factory Suite, les couleurs sont celles de l’ambiance choisie dans GFS (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.</p>
+        </section>
         <!-- Saisie (js/french-typography.js) : la typographie française à la frappe ; sans choix, elle suit la langue de l'interface. -->
         <section class="settings-section settings-theme-section" aria-labelledby="settings-typing-title">
           <h4 class="settings-section-title" id="settings-typing-title" data-i18n="settings.typing.title">Saisie</h4>
@@ -1499,7 +1509,7 @@
 <script src="js/i18n-texts-review.js?v=0.10"></script>
 <script src="js/i18n-texts-slides.js?v=0.6"></script>
 <script src="js/i18n-texts-motion.js?v=0.3"></script>
-<script src="js/i18n-texts-settings.js?v=0.35"></script>
+<script src="js/i18n-texts-settings.js?v=0.36"></script>
 <script src="js/i18n-texts-status.js?v=0.21"></script>
 <script src="js/i18n-texts-variables.js?v=0.17"></script>
 <script src="js/i18n-texts-eml.js?v=0.3"></script>
@@ -1637,7 +1647,7 @@
 <script src="js/template-gallery.js?v=0.16"></script>
 <script src="js/template-pack.js?v=0.5"></script>
 <script src="js/template-gallery-modal.js?v=0.14"></script>
-<script src="js/settings.js?v=0.37"></script>
+<script src="js/settings.js?v=0.38"></script>
 <script src="js/condition-rules.js?v=0.18"></script>
 <script src="js/condition-fields.js?v=0.30"></script>
 <script src="js/modal-base.js?v=0.8"></script>

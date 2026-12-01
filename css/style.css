@@ -194,16 +194,22 @@
   }
 }
 
-/* Le thème de Grist (`--grist-theme-*`, `data-grist-appearance`, posés sur <html> par grist-plugin-api.js, que Grist remplit avant d'afficher le cadre) : les jetons NEUTRES de l'app (plan de travail, surfaces,
-   bordures, texte) lisent ses variables, la valeur de l'app en repli (hors Grist, ou si une variable manque). Un jeton ne prend que ce qui garde 4,5:1 avec tout ce qu'on pose dessus (dev-tests/verify-grist-theme.mjs
-   le mesure dans les trois thèmes de Grist : GristLight, GristDark, HighContrastLight) :
+/* Les deux thèmes de couleurs de l'app (Réglages > Thème > Couleurs, `pp_palette`, js/settings.js ; `data-palette="grist"` sur <html> quand « Grist » est choisi, rien pour « Grist Factory ») :
+   - « Grist Factory », au départ, garde NOS couleurs (les jetons ci-dessus : gris ardoise, bleu) ; seul son MODE clair ou sombre suit Grist (blocs ci-dessus) ;
+   - « Grist » suit l'instance de Grist au plus près : les jetons lisent le thème que Grist envoie au widget (`--grist-theme-*`, `data-grist-appearance`, posés sur <html> par grist-plugin-api.js, que Grist remplit
+     avant d'afficher le cadre) - plan de travail, surfaces, bordures, texte, l'accent vert -, avec en repli la valeur de Grist relevée (hors Grist, ou si une variable manque) ; l'angle des boutons et des champs et
+     la police de l'interface sont aussi les siens.
+   Un jeton ne prend de Grist que ce qui garde 4,5:1 avec tout ce qu'on pose dessus (dev-tests/verify-grist-theme.mjs le mesure dans les trois thèmes de Grist : GristLight, GristDark, HighContrastLight) :
    - le texte discret n'est JAMAIS le `secondary` de Grist (3,09:1 sur son blanc) : 75 % du texte de Grist fondu dans le fond de la surface (4,94:1 au pire) ;
-   - le fond creusé n'est qu'à 40 % du survol de Grist (`control-secondary-hover-bg`), fondu dans sa surface : à 100 % notre rouge et notre bleu de texte y tombent à 3,98 - 4,46:1 ;
-   - l'accent, le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app (le vert de Grist ne tient que 2,71:1 sous du texte blanc, son rouge sombre 2,23:1 sur son fond).
-   Le mode de l'app suit le thème de Grist (blocs ci-dessus) : ces jetons ne s'appliquent que lorsque le mode affiché est celui de Grist, sinon (choix explicite de l'autre thème dans Réglages) l'app garde ses valeurs. L'ambiance
-   de GFS, posée en ligne sur <html>, passe devant (et Grist n'est pas lu quand l'app est hébergée par GFS : `data-gfs-hosted`). `.pp-print-host` redit tous ces jetons ci-dessus : l'impression ne change pas.
+   - le fond creusé n'est qu'à 40 % du survol de Grist (`control-secondary-hover-bg`), fondu dans sa surface : à 100 % le rouge et le texte d'accent y tombent à 3,98 - 4,46:1 ;
+   - l'accent n'est PAS le vert `primary` de Grist (2,71:1 sous du texte blanc) mais son `primary-dim` (5,77:1 en clair, 5,32:1 en sombre : le fond des boutons pleins à texte blanc), et en sombre `primary-emphasis`
+     (6,69:1 sur son fond) pour le texte et les icônes d'accent ;
+   - le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app (le rouge sombre de Grist ne tient que 2,23:1 sur son fond ; le vert ne dit jamais un état).
+   Ces jetons ne s'appliquent que lorsque le mode affiché est celui de Grist, sinon (choix explicite de l'autre thème dans Réglages) l'app prend les valeurs de Grist relevées dans ce mode : le vert ci-dessous est
+   posé en dur pour chaque mode, puis lu chez Grist quand Grist a dit le même mode. L'ambiance de GFS, posée en ligne sur <html>, passe devant (et Grist n'est pas lu quand l'app est hébergée par GFS :
+   `data-gfs-hosted`). `.pp-print-host` redit tous ces jetons ci-dessus : l'impression ne change pas.
    `--pp-grist-*` : un mélange (`color-mix`) dont une variable de Grist manque est invalide, et `var(--pp-grist-muted, <valeur de l'app>)` retombe alors sur la valeur de l'app. */
-:root[data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
   --bg: var(--grist-theme-page-bg, #f4f6fa);
   --surface: var(--grist-theme-bg-default, #ffffff);
   --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
@@ -216,7 +222,7 @@
   --text-faint: var(--text-muted);
   --pp-page-gutter: var(--grist-theme-decoration-secondary, #e4e8ef);
 }
-:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
   --bg: var(--grist-theme-page-bg, #171b23);
   --surface: var(--grist-theme-bg-default, #1e2430);
   --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
@@ -228,6 +234,71 @@
   --text-muted: var(--pp-grist-muted, #9aa6bb);
   --text-faint: var(--text-muted);
   --pp-page-gutter: var(--grist-theme-bg-secondary, #10141b);
+}
+
+/* « Grist » : l'accent vert. Clair d'abord (les valeurs de GristLight), puis le mode sombre sous ses trois entrées (le choix de la personne, Grist, le système : les mêmes sélecteurs que les blocs sombres ci-dessus,
+   un attribut de plus pour passer devant leur bleu), puis ce que Grist dit lui-même quand son mode est celui qu'on affiche. Contrastes : texte blanc sur `--accent-solid` 5,77:1 (clair) et 5,32:1 (sombre), survol plus
+   foncé donc plus contrasté ; `--accent` et `--accent-ink` 4,5:1 au moins sur la surface, le plan de travail, le fond creusé et `--accent-soft` (dev-tests/verify-grist-theme.mjs). */
+:root[data-palette="grist"] {
+  /* Les cases, les boutons radio et les curseurs natifs prennent le vert aussi (lu à l'arrivée sur <html> : la valeur de chaque mode ci-dessous). */
+  accent-color: var(--accent);
+  --accent: #007548;
+  --accent-hover: #005c39;
+  --accent-solid: #007548;
+  --accent-solid-hover: #005c39;
+  --accent-ink: #007548;
+  --accent-soft: #dcf4eb;
+  --accent-soft-border: #aee4d0;
+}
+:root[data-theme="dark"][data-palette="grist"],
+:root[data-grist-appearance="dark"][data-palette="grist"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+  --accent: #13d78d;
+  --accent-hover: #5ee6b0;
+  --accent-solid: #157a54;
+  --accent-solid-hover: #106243;
+  --accent-ink: #13d78d;
+  --accent-soft: #2f4748;
+  --accent-soft-border: #276656;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="grist"]:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) {
+    --accent: #13d78d;
+    --accent-hover: #5ee6b0;
+    --accent-solid: #157a54;
+    --accent-solid-hover: #106243;
+    --accent-ink: #13d78d;
+    --accent-soft: #2f4748;
+    --accent-soft-border: #276656;
+  }
+}
+:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+  --pp-grist-accent-hover: color-mix(in srgb, var(--grist-theme-primary-dim) 80%, #000);
+  --pp-grist-accent-border: color-mix(in srgb, var(--grist-theme-primary) 35%, var(--grist-theme-bg-default));
+  --accent: var(--grist-theme-primary-dim, #007548);
+  --accent-hover: var(--pp-grist-accent-hover, #005c39);
+  --accent-solid: var(--grist-theme-primary-dim, #007548);
+  --accent-solid-hover: var(--pp-grist-accent-hover, #005c39);
+  --accent-ink: var(--grist-theme-primary-dim, #007548);
+  --accent-soft: var(--grist-theme-token-selection-opaque, #dcf4eb);
+  --accent-soft-border: var(--pp-grist-accent-border, #aee4d0);
+}
+:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+  --pp-grist-accent-hover: color-mix(in srgb, var(--grist-theme-primary-emphasis) 85%, #fff);
+  --pp-grist-solid-hover: color-mix(in srgb, var(--grist-theme-primary-dim) 80%, #000);
+  --pp-grist-accent-border: color-mix(in srgb, var(--grist-theme-primary) 40%, var(--grist-theme-bg-default));
+  --accent: var(--grist-theme-primary-emphasis, #13d78d);
+  --accent-hover: var(--pp-grist-accent-hover, #5ee6b0);
+  --accent-solid: var(--grist-theme-primary-dim, #157a54);
+  --accent-solid-hover: var(--pp-grist-solid-hover, #106243);
+  --accent-ink: var(--grist-theme-primary-emphasis, #13d78d);
+  --accent-soft: var(--grist-theme-token-selection-opaque, #2f4748);
+  --accent-soft-border: var(--pp-grist-accent-border, #276656);
+}
+/* « Grist » : l'angle des boutons et des champs (`control-border-radius`, 4 px) et la police de l'interface (`font-family`) sont ceux de Grist, nos valeurs en repli ; hébergée par GFS, ou sans Grist, rien ne change. */
+:root[data-palette="grist"][data-grist-appearance]:not([data-gfs-hosted]) {
+  --radius-btn: var(--grist-theme-control-border-radius, var(--radius-sm));
+  --radius-input: var(--grist-theme-control-border-radius, var(--radius-sm));
+  --font-ui: var(--grist-theme-font-family, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
 }
 
 /* Texte d'aide des champs (« Valeur », « Rechercher un modèle… ») : le gris par défaut du navigateur tombe à 3,4:1 sur les fonds sombres ; en

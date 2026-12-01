@@ -1,4 +1,4 @@
-// Panneau Réglages : Langue (rechargement de la page, I18n.storeLang), Thème (js/person-store.js + data-theme sur <html>, et le choix « Par défaut » / « Mise en forme » des bulles et des puces de l'éditeur,
+// Panneau Réglages : Langue (rechargement de la page, I18n.storeLang), Thème (js/person-store.js + data-theme sur <html>, les couleurs « Grist Factory » ou « Grist » : data-palette, et le choix « Par défaut » / « Mise en forme » des bulles et des puces de l'éditeur,
 // data-bubble-marks sur <html>, et la case « Éditeur hors ligne » : la clé du navigateur que lit le script de index.html pour démarrer l'éditeur depuis vendor/editeur), Touche de déclenchement (js/person-store.js, relue par
 // Variables.triggerChar), Email (la messagerie qui ouvre le lien du mode Email, gardée par MailtoExport.setMailClient, et la case de l'avertissement « Email trop long », MailtoExport.setLengthWarning), Marges de page (par modèle, avec quatre préréglages, la chaîne qui lie les quatre marges et la
 // mention d'un macro-modèle) et Crédits (statique). Le thème, les bulles et les puces, la touche de déclenchement et la messagerie se défont par Ctrl + Z (js/settings-history.js). Même convention d'ouverture et de fermeture que les autres fenêtres (style.display, pas de fermeture au
@@ -33,6 +33,26 @@ const Settings = (function () {
   applyTheme(getTheme());
   PersonStore.onLoaded(() => applyTheme(getTheme()));
 
+  // Les couleurs de l'app (Thème > Couleurs, demande du 01/12) : « Grist Factory » (`factory`, au départ : nos couleurs) ou « Grist » (`grist` : l'app suit l'instance de Grist au plus près, css/style.css). Un seul
+  // attribut sur <html>, `data-palette="grist"`, que « Grist Factory » retire : rien à redessiner, et le choix s'applique à l'instant comme le thème. Dans GFS, l'ambiance choisie chez GFS passe devant (css/gfs-ambiance.css) :
+  // la case est alors grisée avec la raison (applyPaletteLock).
+  const PALETTE_STORAGE = 'pp_palette';
+  const getPalette = () => (PersonStore.get(PALETTE_STORAGE) === 'grist' ? 'grist' : 'factory');
+
+  function applyPalette(value) {
+    if (value === 'grist') document.documentElement.setAttribute('data-palette', 'grist');
+    else document.documentElement.removeAttribute('data-palette');
+  }
+
+  function setPalette(value) {
+    const next = value === 'grist' ? 'grist' : 'factory';
+    PersonStore.set(PALETTE_STORAGE, next); // non retenu (stockage indisponible) : le choix ne survivra pas au rechargement
+    applyPalette(next);
+  }
+
+  applyPalette(getPalette());
+  PersonStore.onLoaded(() => applyPalette(getPalette()));
+
   // Les bulles de variable, les bulles « Calcul », les puces (date, heure, email, nom, numéro de ligne) et les fiches « @ » de l'éditeur : « Par défaut » elles gardent leur aspect pâle, toujours facile à repérer ;
   // « Mise en forme » elles montrent la couleur, le surlignage, le souligné et le barré qu'on leur a donnés (js/editor-nodes.js:showTextMarks les relève dans la vue, css/variable-actions.css les montre sous
   // l'attribut). Un seul choix pour tous, propre à la personne (demande du 22/10). Comme le thème, il s'applique à l'instant (un attribut sur <html>, rien à redessiner) et dès le chargement de ce fichier ;
@@ -62,6 +82,11 @@ const Settings = (function () {
     read: () => document.documentElement.getAttribute('data-theme') || 'system',
     write: setTheme,
     say: said('settings.tab.theme', value => I18n.t('settings.theme.' + value)),
+  };
+  const PALETTE_SETTING = {
+    read: () => (document.documentElement.getAttribute('data-palette') === 'grist' ? 'grist' : 'factory'),
+    write: setPalette,
+    say: said('settings.palette.title', value => I18n.t('settings.palette.' + value)),
   };
   const BUBBLE_MARKS_SETTING = {
     read: () => (document.documentElement.getAttribute('data-bubble-marks') === 'marks' ? 'marks' : 'default'),
@@ -274,6 +299,19 @@ const Settings = (function () {
     if (note) note.hidden = !locked;
   }
 
+  // Réglages > Thème > Couleurs : sous une ambiance de GFS (`data-gfs-ambiance` sur <html>, js/gfs-ambiance.js) les couleurs sont celles que la personne a choisies chez GFS, qui passent devant : les cases sont
+  // grisées, la phrase dessous dit pourquoi. Relu à chaque ouverture des Réglages (GFS peut changer d'ambiance entre deux).
+  function applyPaletteLock() {
+    const locked = document.documentElement.hasAttribute('data-gfs-ambiance');
+    all('input[name="settings-palette"]').forEach((radio) => {
+      radio.disabled = locked;
+      if (locked) radio.setAttribute('aria-describedby', 'settings-palette-gfs-note'); else radio.removeAttribute('aria-describedby');
+      if (radio.parentElement) radio.parentElement.classList.toggle('is-disabled', locked);
+    });
+    const note = byId('settings-palette-gfs-note');
+    if (note) note.hidden = !locked;
+  }
+
   // L'adresse du webmail Zimbra (Réglages > Email) : grisée tant que « Webmail Zimbra » n'est pas choisi (la phrase dessous dit pourquoi), signalée quand il est choisi sans adresse utilisable. `fill` : le champ reprend l'adresse en vigueur
   // (à l'ouverture, après un Ctrl + Z) ; sans lui il garde ce que la personne tape, même une adresse refusée, pour qu'elle la corrige. L'adresse refusée n'est jamais retenue : le champ garde le texte tapé, la phrase le dit.
   function syncZimbraUrl(fill) {
@@ -298,6 +336,7 @@ const Settings = (function () {
   // Ouverture : les choix affichés sont ceux en vigueur (langue, thème, bulles et puces, touche de déclenchement, messagerie, marges) ; fermeture : un simple masquage.
   function wireOpenAndClose(modal, openBtn, closeBtn, marginInputs) {
     const themeRadios = all('input[name="settings-theme"]');
+    const paletteRadios = all('input[name="settings-palette"]');
     const bubbleMarksRadios = all('input[name="settings-bubble-marks"]');
     const altReminderBox = byId('settings-alt-reminder');
     const varTipBox = byId('settings-var-tip');
@@ -313,6 +352,8 @@ const Settings = (function () {
       checkLangRadios();
       applyLanguageLock();
       themeRadios.forEach(r => { r.checked = (r.value === getTheme()); });
+      paletteRadios.forEach(r => { r.checked = (r.value === getPalette()); });
+      applyPaletteLock();
       bubbleMarksRadios.forEach(r => { r.checked = (r.value === getBubbleMarks()); });
       if (altReminderBox) altReminderBox.checked = AltReminder.isOn();
       if (varTipBox) varTipBox.checked = VariableTip.isOn();
@@ -458,6 +499,7 @@ const Settings = (function () {
     wireTabs();
     wireRadios('settings-lang', value => changeLanguage(value, leave));
     wireRadios('settings-theme', value => SettingsHistory.track(THEME_SETTING, () => setTheme(value)));
+    wireRadios('settings-palette', value => SettingsHistory.track(PALETTE_SETTING, () => setPalette(value)));
     wireRadios('settings-bubble-marks', value => SettingsHistory.track(BUBBLE_MARKS_SETTING, () => setBubbleMarks(value)));
     const altReminderBox = byId('settings-alt-reminder');
     // Stockage refusé (le choix ne serait pas retenu) : la case revient à ce qui est en vigueur, comme les radios de langue.
@@ -531,5 +573,5 @@ const Settings = (function () {
     if (note) note.hidden = !on;
   }
 
-  return { setTheme, setBubbleMarks, getBubbleMarks, setMacroMode, wireSettingsModal, takeReopenId, followGfsLanguage };
+  return { setTheme, setPalette, getPalette, setBubbleMarks, getBubbleMarks, setMacroMode, wireSettingsModal, takeReopenId, followGfsLanguage };
 })();

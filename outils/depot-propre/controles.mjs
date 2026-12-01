@@ -407,6 +407,7 @@ if (has('README.md')) {
   const STORED = {
     pp_lang: ['langue', 'language'],
     pp_theme: ['thème', 'theme'],
+    pp_palette: ['palette de couleurs', 'color palette'],
     pp_bubble_marks: ['mise en forme des bulles', 'formatting of bubbles'],
     pp_alt_reminder: ['rappel des images sans texte alternatif', 'reminder about images without alternative text'],
     pp_etat_declaration: ['déclaration du mode identité de l\'état', 'declaration for the state identity mode'],

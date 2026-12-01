@@ -1,18 +1,24 @@
 #!/usr/bin/env node
-// Le thème de Grist dans l'app (demande du 01/12 : « adopter les variables CSS du thème Grist »). Grist envoie à chaque widget son thème : grist-plugin-api.js (déjà chargé par index.html) pose sur <html> une feuille de
-// variables `--grist-theme-*`, `data-grist-appearance="light|dark"` et `data-grist-theme` (GristLight, GristDark, HighContrastLight). Le mode de l'app (clair ou sombre) et ses jetons NEUTRES (plan de travail, surfaces,
-// bordures, texte) les suivent ; l'accent, le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app. 700x400, le vrai widget (index.html servi tel quel, faux Grist de dev-tests/grist-stub.js) ;
-// ce faux Grist ne pose pas le thème : l'essai le pose À LA MAIN comme le fait grist-plugin-api.js, avec les valeurs BRUTES d'un vrai Grist (dev-tests/fixtures/grist-themes.json, relevées dans grist-static 0.1.6).
-//  1) LA MATRICE DES PRIORITÉS, en direct (sans recharger) : choix de la personne (rien, clair, sombre) x thème de Grist (rien, GristLight, GristDark, HighContrastLight) x système (clair, sombre). Le mode est le choix de la
-//     personne, puis celui de Grist, puis celui du système ; les jetons neutres lisent Grist quand le mode affiché est celui de Grist, sinon ce sont ceux de l'app dans ce mode. C'est le cas qui échouait avant : Grist sombre sur un
-//     système clair laissait l'app en îlot clair.
+// Les couleurs de l'app face au thème de Grist (demandes du 01/12 : « adopter les variables CSS du thème Grist », puis « un thème qui suive l'instance de Grist avec son css au plus proche, et notre version à nous dans un
+// thème par défaut Grist Factory »). Grist envoie à chaque widget son thème : grist-plugin-api.js (déjà chargé par index.html) pose sur <html> une feuille de variables `--grist-theme-*`, `data-grist-appearance="light|dark"` et
+// `data-grist-theme` (GristLight, GristDark, HighContrastLight). Deux thèmes de couleurs (Réglages > Thème > Couleurs, `pp_palette`, `data-palette="grist"` sur <html>) :
+//   - « Grist Factory » (au départ) : NOS couleurs (gris ardoise, bleu) ; seul le MODE clair ou sombre suit Grist ;
+//   - « Grist » : les jetons neutres (plan de travail, surfaces, bordures, texte), l'accent vert (le `primary-dim` de Grist, `primary-emphasis` en sombre), l'angle des boutons et des champs et la police de l'interface suivent
+//     Grist ; le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app.
+// 700x400, le vrai widget (index.html servi tel quel, faux Grist de dev-tests/grist-stub.js) ; ce faux Grist ne pose pas le thème : l'essai le pose À LA MAIN comme le fait grist-plugin-api.js, avec les valeurs d'un vrai Grist
+// (dev-tests/fixtures/grist-themes.json, relevées dans grist-static 0.1.6).
+//  1) LA MATRICE DES PRIORITÉS, en direct (sans recharger), pour chacun des deux thèmes : choix de la personne (rien, clair, sombre) x thème de Grist (rien, GristLight, GristDark, HighContrastLight) x système (clair, sombre). Le mode
+//     est le choix de la personne, puis celui de Grist, puis celui du système ; « Grist Factory » garde ses neutres et son bleu dans tous les cas ; « Grist » lit Grist (neutres et vert) quand le mode affiché est celui de Grist,
+//     sinon ce sont les valeurs de Grist relevées pour ce mode (le vert en dur) et les neutres de l'app. C'est le cas qui échouait avant : Grist sombre sur un système clair laissait l'app en îlot clair.
 //  2) 4,5:1 : le texte, le texte discret, l'encre de l'accent, le rouge, l'ambre, le vert et le violet de l'e-mail tiennent 4,5:1 sur le plan de travail, la surface et le fond creusé dans les trois thèmes de Grist (3:1 pour les
-//     couleurs de sorte de modèle, des icônes) ; le blanc sur le bouton plein aussi.
-//  3) CE QUI NE BOUGE PAS : le papier (la feuille de la page et son texte) est le même dans tous les thèmes de Grist ; `.pp-print-host` (l'impression) garde les couleurs claires de la charte même dans un Grist sombre ;
-//     l'accent, le rouge et l'ambre sont ceux de l'app ; une variable qui manque (l'attribut sans la feuille) laisse les valeurs de l'app.
+//     couleurs de sorte de modèle, des icônes, et pour l'accent seul), pour chacun des deux thèmes ; le blanc sur le bouton plein et sur son survol aussi, et l'encre de l'accent sur le fond teinté de l'accent.
+//  3) CE QUI NE BOUGE PAS : le papier (la feuille de la page et son texte) est le même dans tous les cas ; `.pp-print-host` (l'impression) garde les couleurs claires et le bleu de la charte même dans un Grist sombre et sous
+//     « Grist » ; le rouge et l'ambre sont ceux de l'app ; une variable qui manque (l'attribut sans la feuille) laisse les valeurs de l'app (et le vert de Grist en dur sous « Grist »).
 //  4) HÉBERGÉE PAR GFS (`?gfs=`, `data-gfs-hosted`) : le thème de Grist n'est PAS lu (le kit de GFS repeint l'ambiance d'après `data-theme` et le système seulement) ; le mode est celui de Réglages, à défaut du système,
-//     et `GfsAmbiance.isDark()` dit la même chose que les feuilles.
-//  5) RÉGLAGES : « Système » devient « Automatique » (« Automatic »), le texte du thème dit que Grist passe avant le système ; `Settings.setTheme('system')` retire `data-theme` et rend la main à Grist.
+//     et `GfsAmbiance.isDark()` dit la même chose que les feuilles ; sous « Grist » elle prend le vert en dur de son mode.
+//  5) L'ANGLE ET LA POLICE : sous « Grist » dans Grist, `--radius-btn` et `--radius-input` valent `control-border-radius` de Grist et `--font-ui` sa police ; sous « Grist Factory », hébergée ou sans Grist, rien ne change.
+//  6) RÉGLAGES : « Système » devient « Automatique » (« Automatic »), le texte du thème dit que Grist passe avant le système ; la section « Couleurs » (Grist Factory, Grist) est cochée sur « Grist Factory » au départ, le clic
+//     sur « Grist » pose `data-palette` et garde `pp_palette`, le rechargement le relit, Ctrl + Z le défait, « Grist Factory » le retire ; sous une ambiance de GFS les deux cases sont grisées avec la raison.
 // Lancé par run-headless.mjs (groupe Node « gristTheme », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-grist-theme.mjs
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,7 +50,7 @@ const grist = (name, key, depth = 0) => {
   return ref && depth < 10 ? grist(name, ref[1], depth + 1) : String(raw).trim();
 };
 
-// Les valeurs de l'app dans chaque mode (css/style.css) pour les jetons que le thème de Grist remplace.
+// Les valeurs de l'app dans chaque mode (css/style.css) pour les jetons que le thème « Grist » remplace.
 const OURS = {
   light: { '--bg': '#f4f6fa', '--surface': '#ffffff', '--surface-sunken': '#eef1f6', '--border': '#dde2ea', '--border-strong': '#c3cad6', '--text': '#1b2430', '--text-muted': '#5f6b7e', '--text-faint': '#5f6b7e', '--pp-page-gutter': '#e4e8ef' },
   dark: { '--bg': '#171b23', '--surface': '#1e2430', '--surface-sunken': '#262e3c', '--border': '#323b4b', '--border-strong': '#465166', '--text': '#e7ecf5', '--text-muted': '#9aa6bb', '--text-faint': '#9aa6bb', '--pp-page-gutter': '#10141b' },
@@ -62,7 +68,27 @@ const fromGrist = (name) => {
 };
 const ours = mode => Object.fromEntries(Object.entries(OURS[mode]).map(([k, v]) => [k, hex(v)]));
 const TOKENS = Object.keys(OURS.light);
-const KEPT = ['--accent', '--accent-solid', '--accent-ink', '--danger-ink', '--warn-ink', '--good', '--t-doc', '--t-grid', '--t-slides', '--t-email', '--on-accent'];
+// L'accent : sept jetons. Le bleu de l'app (« Grist Factory »), le vert en dur de « Grist » (les valeurs de GristLight, de GristDark pour le sombre) et ce que Grist donne quand son mode est celui qu'on affiche.
+const ACCENT = ['--accent', '--accent-hover', '--accent-solid', '--accent-solid-hover', '--accent-ink', '--accent-soft', '--accent-soft-border'];
+const BLUE = {
+  light: ['#2f6fed', '#2558c4', '#2f6fed', '#2558c4', '#2558c4', '#e8f0fe', '#c7dbfd'],
+  dark: ['#5b91f5', '#74a3f7', '#2f6fed', '#2558c4', '#74a3f7', '#24324b', '#35507d'],
+};
+const GREEN = {
+  light: ['#007548', '#005c39', '#007548', '#005c39', '#007548', '#dcf4eb', '#aee4d0'],
+  dark: ['#13d78d', '#5ee6b0', '#157a54', '#106243', '#13d78d', '#2f4748', '#276656'],
+};
+const accentOf = (list) => Object.fromEntries(ACCENT.map((k, i) => [k, hex(list[i])]));
+const accentFromGrist = (name) => {
+  const dark = GRIST[name].appearance === 'dark';
+  const white = [255, 255, 255], black = [0, 0, 0];
+  const dim = hex(grist(name, 'primary-dim')), emphasis = hex(grist(name, 'primary-emphasis')), primary = hex(grist(name, 'primary')), surface = hex(grist(name, 'bg-default'));
+  const soft = hex(grist(name, 'token-selection-opaque'));
+  return dark
+    ? { '--accent': emphasis, '--accent-hover': mix(emphasis, white, 85), '--accent-solid': dim, '--accent-solid-hover': mix(dim, black, 80), '--accent-ink': emphasis, '--accent-soft': soft, '--accent-soft-border': mix(primary, surface, 40) }
+    : { '--accent': dim, '--accent-hover': mix(dim, black, 80), '--accent-solid': dim, '--accent-solid-hover': mix(dim, black, 80), '--accent-ink': dim, '--accent-soft': soft, '--accent-soft-border': mix(primary, surface, 35) };
+};
+const KEPT = ['--danger-ink', '--warn-ink', '--good', '--t-doc', '--t-grid', '--t-slides', '--t-email', '--on-accent'];
 
 // --- ce que la page lit
 // Pose (ou retire) le thème de Grist comme grist-plugin-api.js : la feuille dans une couche, `color-scheme` en ligne et les deux attributs.
@@ -77,6 +103,8 @@ const setGrist = (app, theme) => app.evaluate(({ theme }) => {
   root.style.setProperty('color-scheme', theme.appearance);
 }, { theme });
 const setChoice = (app, choice) => app.evaluate((c) => { if (c) document.documentElement.setAttribute('data-theme', c); else document.documentElement.removeAttribute('data-theme'); }, choice);
+// Le thème de couleurs, par ce que fait la case de Réglages (Settings.setPalette : l'attribut et `pp_palette`).
+const setPalette = (app, value) => app.evaluate((v) => Settings.setPalette(v), value);
 // Les couleurs des jetons, lues comme le navigateur les peint (un `color-mix` n'est calculé qu'une fois posé sur une propriété), sur `<html>` ou, pour l'impression, dans un `.pp-print-host`.
 const read = (app, tokens, printHost = false) => app.evaluate(({ tokens, printHost }) => {
   const host = document.createElement('div');
@@ -90,7 +118,8 @@ const read = (app, tokens, printHost = false) => app.evaluate(({ tokens, printHo
   return out;
 }, { tokens, printHost });
 const toRgb = values => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, rgbOf(v)]));
-const same = (got, expected, tol = 2) => TOKENS.every(k => close(got[k], expected[k], tol));
+const sameOn = (keys, got, expected, tol = 2) => keys.every(k => close(got[k], expected[k], tol));
+const same = (got, expected, tol = 2) => sameOn(TOKENS, got, expected, tol);
 const show = values => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v && v.map(Math.round).join(',')]));
 
 const standalone = await t.openPage({ hosted: false, seed: SEED, lang: 'fr' });
@@ -99,12 +128,17 @@ const sa = standalone.app, hs = hosted.app;
 const marker = app => app.evaluate(() => document.documentElement.hasAttribute('data-gfs-hosted'));
 check('l\'app seule ne porte pas data-gfs-hosted', (await marker(sa)) === false);
 check('hébergée par GFS (?gfs=), elle porte data-gfs-hosted', (await marker(hs)) === true);
+const paletteAttr = app => app.evaluate(() => document.documentElement.getAttribute('data-palette'));
+check('au départ l\'app est en « Grist Factory » : pas de data-palette', (await paletteAttr(sa)) === null && (await sa.evaluate(() => Settings.getPalette())) === 'factory');
 
 // --- 1) la matrice des priorités, en direct
 const CHOICES = [null, 'light', 'dark'];
 const GRISTS = [null, ...NAMES];
 const SYSTEMS = ['light', 'dark'];
-async function matrix(app, page, { honorsGrist, label }) {
+// `palette` : 'factory' ou 'grist'. Sous « Grist Factory » les neutres et l'accent restent ceux de l'app dans le mode affiché ; sous « Grist » ils sont ceux de Grist quand son mode est celui qu'on affiche, sinon les neutres de
+// l'app et le vert en dur du mode affiché.
+async function matrix(app, page, { honorsGrist, palette, label }) {
+  await setPalette(app, palette);
   const bad = [];
   let count = 0;
   for (const os of SYSTEMS) {
@@ -115,53 +149,79 @@ async function matrix(app, page, { honorsGrist, label }) {
         await setChoice(app, choice);
         const gristMode = honorsGrist && g ? GRIST[g].appearance : null;
         const mode = choice || gristMode || os;
-        const follows = !!g && honorsGrist && GRIST[g].appearance === mode;
+        const follows = palette === 'grist' && !!g && honorsGrist && GRIST[g].appearance === mode;
         const expected = follows ? fromGrist(g) : ours(mode);
-        const got = toRgb(await read(app, TOKENS));
+        const expectedAccent = palette === 'factory' ? accentOf(BLUE[mode]) : follows ? accentFromGrist(g) : accentOf(GREEN[mode]);
+        const got = toRgb(await read(app, [...TOKENS, ...ACCENT]));
         count++;
-        if (!same(got, expected)) bad.push({ os, grist: g, choice, mode, follows, got: show(got), expected: show(expected) });
+        if (!same(got, expected) || !sameOn(ACCENT, got, expectedAccent)) bad.push({ os, grist: g, choice, mode, follows, got: show(got), expected: show({ ...expected, ...expectedAccent }) });
       }
     }
   }
-  check(`${label} : ${count} combinaisons (choix x thème de Grist x système), le mode et les jetons neutres sont ceux qu'on attend`, bad.length === 0, bad.slice(0, 2));
-  await setGrist(app, null); await setChoice(app, null); await page.emulateMedia({ colorScheme: 'light' });
+  check(`${label} : ${count} combinaisons (choix x thème de Grist x système), le mode, les jetons neutres et l'accent sont ceux qu'on attend`, bad.length === 0, bad.slice(0, 2));
+  await setGrist(app, null); await setChoice(app, null); await page.emulateMedia({ colorScheme: 'light' }); await setPalette(app, 'factory');
 }
-await matrix(sa, standalone.page, { honorsGrist: true, label: 'l\'app seule' });
-// Le cas qui échouait avant, dit en clair : Grist sombre, système clair, aucun choix.
+await matrix(sa, standalone.page, { honorsGrist: true, palette: 'factory', label: 'l\'app seule, « Grist Factory »' });
+await matrix(sa, standalone.page, { honorsGrist: true, palette: 'grist', label: 'l\'app seule, « Grist »' });
+// Le cas qui échouait avant, dit en clair : Grist sombre, système clair, aucun choix. Le mode suit Grist sous les deux thèmes ; les neutres de Grist et le vert sous « Grist » seulement.
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
+const islandFactory = toRgb(await read(sa, TOKENS));
+check('Grist sombre sur un système clair, « Grist Factory » : l\'app est sombre (plus un îlot clair), avec ses neutres à elle', luminance(islandFactory['--surface']) < 0.1 && same(islandFactory, ours('dark')), show(islandFactory));
+await setPalette(sa, 'grist');
 const island = toRgb(await read(sa, TOKENS));
-check('Grist sombre sur un système clair : la surface est celle de Grist (sombre), plus un îlot clair', luminance(island['--surface']) < 0.1 && close(island['--surface'], hex(grist('GristDark', 'bg-default'))), show(island));
+check('Grist sombre sur un système clair, « Grist » : la surface est celle de Grist (sombre), plus un îlot clair', luminance(island['--surface']) < 0.1 && close(island['--surface'], hex(grist('GristDark', 'bg-default'))), show(island));
 await setGrist(sa, null);
 await setGrist(sa, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
 await standalone.page.emulateMedia({ colorScheme: 'dark' });
 const island2 = toRgb(await read(sa, TOKENS));
-check('Grist clair sur un système sombre : la surface est celle de Grist (claire), plus un îlot sombre', luminance(island2['--surface']) > 0.8, show(island2));
+check('Grist clair sur un système sombre, « Grist » : la surface est celle de Grist (claire), plus un îlot sombre', luminance(island2['--surface']) > 0.8, show(island2));
 await setGrist(sa, null); await standalone.page.emulateMedia({ colorScheme: 'light' });
 // Une feuille de Grist qui change en direct (l'utilisateur change de thème dans Grist) repeint sans recharger.
 await setGrist(sa, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
-const live1 = toRgb(await read(sa, ['--surface', '--bg']));
+const live1 = toRgb(await read(sa, ['--surface', '--bg', '--accent-solid']));
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
-const live2 = toRgb(await read(sa, ['--surface', '--bg']));
-check('un changement de thème dans Grist repeint l\'app sans la recharger', close(live1['--bg'], hex(grist('GristLight', 'page-bg'))) && close(live2['--bg'], hex(grist('GristDark', 'page-bg'))), { live1: show(live1), live2: show(live2) });
-await setGrist(sa, null);
+const live2 = toRgb(await read(sa, ['--surface', '--bg', '--accent-solid']));
+check('un changement de thème dans Grist repeint l\'app sans la recharger (« Grist » : plan de travail et vert)', close(live1['--bg'], hex(grist('GristLight', 'page-bg'))) && close(live2['--bg'], hex(grist('GristDark', 'page-bg')))
+  && close(live1['--accent-solid'], hex(grist('GristLight', 'primary-dim'))) && close(live2['--accent-solid'], hex(grist('GristDark', 'primary-dim'))), { live1: show(live1), live2: show(live2) });
+await setGrist(sa, null); await setPalette(sa, 'factory');
 
-// --- 2) 4,5:1 dans les trois thèmes de Grist
+// --- 2) 4,5:1 dans les trois thèmes de Grist, pour chacun des deux thèmes de couleurs, dans le mode de Grist
 const INK = ['--text', '--text-muted', '--accent-ink', '--danger-ink', '--warn-ink', '--good', '--t-email'];
-const ICON = ['--t-doc', '--t-grid', '--t-slides'];
+const ICON = ['--t-doc', '--t-grid', '--t-slides', '--accent'];
 const GROUNDS = ['--bg', '--surface', '--surface-sunken'];
 const failing = [];
 let measured = 0;
-for (const name of NAMES) {
-  await setGrist(sa, { name, appearance: GRIST[name].appearance, vars: GRIST[name].vars });
-  const c = toRgb(await read(sa, [...TOKENS, ...KEPT]));
+const measure = async (name, mode, palette) => {
+  const c = toRgb(await read(sa, [...TOKENS, ...ACCENT, ...KEPT]));
+  const note = { name, mode, palette };
   for (const ground of GROUNDS) {
-    for (const ink of INK) { measured++; const r = contrast(c[ink], c[ground]); if (r < 4.5) failing.push({ name, ink, ground, ratio: +r.toFixed(2) }); }
-    for (const icon of ICON) { measured++; const r = contrast(c[icon], c[ground]); if (r < 3) failing.push({ name, icon, ground, ratio: +r.toFixed(2) }); }
+    for (const ink of INK) { measured++; const r = contrast(c[ink], c[ground]); if (r < 4.5) failing.push({ ...note, ink, ground, ratio: +r.toFixed(2) }); }
+    for (const icon of ICON) { measured++; const r = contrast(c[icon], c[ground]); if (r < 3) failing.push({ ...note, icon, ground, ratio: +r.toFixed(2) }); }
   }
-  measured++; const solid = contrast(c['--on-accent'], c['--accent-solid']); if (solid < 4.5) failing.push({ name, pair: 'on-accent / accent-solid', ratio: +solid.toFixed(2) });
+  for (const solid of ['--accent-solid', '--accent-solid-hover']) { measured++; const r = contrast(c['--on-accent'], c[solid]); if (r < 4.5) failing.push({ ...note, pair: `on-accent / ${solid}`, ratio: +r.toFixed(2) }); }
+  measured++; const onSoft = contrast(c['--accent-ink'], c['--accent-soft']); if (onSoft < 4.5) failing.push({ ...note, pair: 'accent-ink / accent-soft', ratio: +onSoft.toFixed(2) });
+  measured++; const onSoftText = contrast(c['--text'], c['--accent-soft']); if (onSoftText < 4.5) failing.push({ ...note, pair: 'text / accent-soft', ratio: +onSoftText.toFixed(2) });
+};
+for (const palette of ['factory', 'grist']) {
+  await setPalette(sa, palette);
+  for (const name of NAMES) {
+    await setGrist(sa, { name, appearance: GRIST[name].appearance, vars: GRIST[name].vars });
+    await measure(name, GRIST[name].appearance, palette);
+  }
+  // Sans thème de Grist (hors Grist), clair puis sombre : les valeurs en dur de chaque thème tiennent aussi, y compris sous « Grist ».
+  await setGrist(sa, null);
+  for (const mode of SYSTEMS) { await standalone.page.emulateMedia({ colorScheme: mode }); await measure('hors Grist', mode, palette); }
+  // Un choix de Réglages qui n'est pas le mode de Grist : le vert en dur de ce mode sur les neutres de l'app.
+  for (const name of NAMES) {
+    const other = GRIST[name].appearance === 'dark' ? 'light' : 'dark';
+    await setGrist(sa, { name, appearance: GRIST[name].appearance, vars: GRIST[name].vars }); await setChoice(sa, other);
+    await measure(name, other + ' (choisi)', palette);
+    await setChoice(sa, null);
+  }
+  await setGrist(sa, null); await standalone.page.emulateMedia({ colorScheme: 'light' });
 }
-await setGrist(sa, null);
-check(`4,5:1 (3:1 pour les icônes de sorte) tenus sur le plan de travail, la surface et le fond creusé dans les trois thèmes de Grist (${measured} mesures)`, failing.length === 0, failing.slice(0, 4));
+await setPalette(sa, 'factory');
+check(`4,5:1 (3:1 pour les icônes de sorte et l'accent seul) tenus sur le plan de travail, la surface et le fond creusé, le blanc sur le bouton plein et son survol, l'encre de l'accent sur son fond teinté, pour « Grist Factory » et « Grist » dans les trois thèmes de Grist, hors Grist et avec un mode choisi (${measured} mesures)`, failing.length === 0, failing.slice(0, 4));
 
 // --- 3) ce qui ne bouge pas : la référence est l'app SANS thème de Grist, dans le même mode (clair, puis sombre sur un système sombre)
 const paperOf = app => app.evaluate(() => {
@@ -171,41 +231,56 @@ const paperOf = app => app.evaluate(() => {
 const reference = {};
 for (const mode of SYSTEMS) {
   await standalone.page.emulateMedia({ colorScheme: mode });
-  reference[mode] = { kept: toRgb(await read(sa, KEPT)), paper: await paperOf(sa), print: toRgb(await read(sa, TOKENS, true)) };
+  reference[mode] = { kept: toRgb(await read(sa, KEPT)), accent: toRgb(await read(sa, ACCENT)), paper: await paperOf(sa), print: toRgb(await read(sa, [...TOKENS, ...ACCENT], true)) };
 }
 check('la feuille du papier existe et son texte aussi', !!reference.light.paper.feuille && !!reference.light.paper.texte, reference.light.paper);
-const keptMoved = [], paperMoved = [], printMoved = [];
-for (const name of NAMES) {
-  const mode = GRIST[name].appearance;
-  await standalone.page.emulateMedia({ colorScheme: mode });
-  await setGrist(sa, { name, appearance: mode, vars: GRIST[name].vars });
-  const kept = toRgb(await read(sa, KEPT));
-  if (!KEPT.every(k => close(kept[k], reference[mode].kept[k], 0))) keptMoved.push({ name, kept: show(kept), reference: show(reference[mode].kept) });
-  const paper = await paperOf(sa);
-  if (JSON.stringify(paper) !== JSON.stringify(reference[mode].paper)) paperMoved.push({ name, paper, reference: reference[mode].paper });
-  const print = toRgb(await read(sa, TOKENS, true));
-  if (!same(print, reference[mode].print, 0)) printMoved.push({ name, print: show(print) });
+const keptMoved = [], paperMoved = [], printMoved = [], blueMoved = [];
+for (const palette of ['factory', 'grist']) {
+  await setPalette(sa, palette);
+  for (const name of NAMES) {
+    const mode = GRIST[name].appearance;
+    await standalone.page.emulateMedia({ colorScheme: mode });
+    await setGrist(sa, { name, appearance: mode, vars: GRIST[name].vars });
+    const kept = toRgb(await read(sa, KEPT));
+    if (!KEPT.every(k => close(kept[k], reference[mode].kept[k], 0))) keptMoved.push({ palette, name, kept: show(kept), reference: show(reference[mode].kept) });
+    if (palette === 'factory') { const acc = toRgb(await read(sa, ACCENT)); if (!sameOn(ACCENT, acc, reference[mode].accent, 0)) blueMoved.push({ name, acc: show(acc) }); }
+    const paper = await paperOf(sa);
+    if (JSON.stringify(paper) !== JSON.stringify(reference[mode].paper)) paperMoved.push({ palette, name, paper, reference: reference[mode].paper });
+    const print = toRgb(await read(sa, [...TOKENS, ...ACCENT], true));
+    if (!sameOn([...TOKENS, ...ACCENT], print, reference[mode].print, 0)) printMoved.push({ palette, name, print: show(print) });
+  }
 }
-// Et un Grist sombre posé sur un système clair (le cas du changement) ne change ni le papier ni l'impression.
+// Et un Grist sombre posé sur un système clair (le cas du changement) ne change ni le papier ni l'impression, sous les deux thèmes.
 await standalone.page.emulateMedia({ colorScheme: 'light' });
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
-const paperInDark = await paperOf(sa);
-const printInDark = toRgb(await read(sa, TOKENS, true));
-check('l\'accent, le rouge, l\'ambre, le vert d\'état et les couleurs de sorte sont ceux de l\'app dans les trois thèmes de Grist', keptMoved.length === 0, keptMoved.slice(0, 2));
-check('le papier (feuille et texte) est le même dans les trois thèmes de Grist, et dans un Grist sombre sur un système clair', paperMoved.length === 0 && JSON.stringify(paperInDark) === JSON.stringify(reference.light.paper), { paperMoved: paperMoved.slice(0, 2), paperInDark });
-check('l\'impression (.pp-print-host) garde les couleurs claires de la charte dans un Grist sombre', printMoved.length === 0 && same(printInDark, reference.light.print, 0) && close(reference.light.print['--surface'], hex('#ffffff'), 0) && close(reference.light.print['--bg'], hex('#f4f6fa'), 0), { printMoved: printMoved.slice(0, 1), printInDark: show(printInDark) });
-// Une variable qui manque : l'attribut sans la feuille laisse les valeurs de l'app, exactement ; une feuille où il ne reste que le texte de Grist ne casse ni le texte discret ni le fond creusé (un mélange sans l'une de ses variables retombe sur l'app).
+const inDark = {};
+for (const palette of ['factory', 'grist']) {
+  await setPalette(sa, palette);
+  inDark[palette] = { paper: await paperOf(sa), print: toRgb(await read(sa, [...TOKENS, ...ACCENT], true)) };
+}
+check('le rouge, l\'ambre, le vert d\'état, les couleurs de sorte et le blanc sur l\'accent sont ceux de l\'app dans les trois thèmes de Grist, sous les deux thèmes de couleurs', keptMoved.length === 0, keptMoved.slice(0, 2));
+check('« Grist Factory » garde le bleu de l\'app (accent, survol, encre, fond teinté) dans les trois thèmes de Grist', blueMoved.length === 0, blueMoved.slice(0, 2));
+check('le papier (feuille et texte) est le même dans les trois thèmes de Grist, sous les deux thèmes de couleurs, et dans un Grist sombre sur un système clair', paperMoved.length === 0
+  && ['factory', 'grist'].every(p => JSON.stringify(inDark[p].paper) === JSON.stringify(reference.light.paper)), { paperMoved: paperMoved.slice(0, 2), inDark: inDark.grist.paper });
+check('l\'impression (.pp-print-host) garde les couleurs claires et le bleu de la charte dans un Grist sombre, sous « Grist » comme sous « Grist Factory »', printMoved.length === 0
+  && ['factory', 'grist'].every(p => sameOn([...TOKENS, ...ACCENT], inDark[p].print, reference.light.print, 0)) && close(reference.light.print['--surface'], hex('#ffffff'), 0) && close(reference.light.print['--bg'], hex('#f4f6fa'), 0)
+  && close(reference.light.print['--accent-solid'], hex('#2f6fed'), 0), { printMoved: printMoved.slice(0, 2), print: show(inDark.grist.print) });
+// Une variable qui manque : l'attribut sans la feuille laisse les valeurs de l'app (le vert en dur sous « Grist »), exactement ; une feuille où il ne reste que le texte de Grist ne casse ni le texte discret ni le fond creusé
+// (un mélange sans l'une de ses variables retombe sur l'app).
 await standalone.page.emulateMedia({ colorScheme: 'light' });
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: null });
-const noVars = toRgb(await read(sa, TOKENS));
-check('l\'attribut de Grist sans sa feuille de variables : les valeurs de l\'app (mode sombre) restent, exactement', same(noVars, ours('dark'), 0), show(noVars));
+await setPalette(sa, 'grist');
+const noVars = toRgb(await read(sa, [...TOKENS, ...ACCENT]));
+check('l\'attribut de Grist sans sa feuille de variables, sous « Grist » : les neutres de l\'app et le vert en dur (mode sombre) restent, exactement', same(noVars, ours('dark'), 0) && sameOn(ACCENT, noVars, accentOf(GREEN.dark), 0), show(noVars));
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: { body: GRIST.GristDark.vars.body } });
-const partial = toRgb(await read(sa, TOKENS));
-check('une feuille où il ne reste que le texte de Grist : le texte le suit, le texte discret, le fond creusé et le reste gardent la valeur de l\'app', close(partial['--text'], hex(grist('GristDark', 'body'))) && close(partial['--text-muted'], hex(OURS.dark['--text-muted']), 0) && close(partial['--surface-sunken'], hex(OURS.dark['--surface-sunken']), 0) && close(partial['--surface'], hex(OURS.dark['--surface']), 0), show(partial));
-await setGrist(sa, null);
+const partial = toRgb(await read(sa, [...TOKENS, ...ACCENT]));
+check('une feuille où il ne reste que le texte de Grist : le texte le suit, le texte discret, le fond creusé et le vert en dur gardent la valeur de l\'app', close(partial['--text'], hex(grist('GristDark', 'body'))) && close(partial['--text-muted'], hex(OURS.dark['--text-muted']), 0)
+  && close(partial['--surface-sunken'], hex(OURS.dark['--surface-sunken']), 0) && sameOn(ACCENT, partial, accentOf(GREEN.dark), 0), show(partial));
+await setGrist(sa, null); await setPalette(sa, 'factory');
 
 // --- 4) hébergée par GFS : Grist n'est pas lu
-await matrix(hs, hosted.page, { honorsGrist: false, label: 'hébergée par GFS (Grist non lu)' });
+await matrix(hs, hosted.page, { honorsGrist: false, palette: 'factory', label: 'hébergée par GFS (Grist non lu), « Grist Factory »' });
+await matrix(hs, hosted.page, { honorsGrist: false, palette: 'grist', label: 'hébergée par GFS (Grist non lu), « Grist »' });
 await setGrist(hs, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
 const hostedDark = toRgb(await read(hs, TOKENS));
 check('hébergée par GFS, dans un Grist sombre sur un système clair : l\'app garde son mode clair et ses valeurs', same(hostedDark, ours('light')), show(hostedDark));
@@ -220,7 +295,37 @@ await setGrist(hs, null);
 await standalone.page.emulateMedia({ colorScheme: 'light' });
 await hosted.page.emulateMedia({ colorScheme: 'light' });
 
-// --- 5) Réglages
+// --- 5) l'angle des boutons et des champs, la police : sous « Grist » dans Grist seulement
+const shape = app => app.evaluate(() => {
+  const root = getComputedStyle(document.documentElement);
+  const button = document.getElementById('v2-btn-settings');
+  const field = document.querySelector('#toolbar-top select, #toolbar-top input[type="text"]');
+  return {
+    btn: root.getPropertyValue('--radius-btn').trim(), input: root.getPropertyValue('--radius-input').trim(), font: root.getPropertyValue('--font-ui').replace(/\s+/g, ' ').trim(),
+    buttonRadius: button ? getComputedStyle(button).borderTopLeftRadius : null, buttonFont: button ? getComputedStyle(button).fontFamily : null, fieldRadius: field ? getComputedStyle(field).borderTopLeftRadius : null,
+  };
+});
+const OUR_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+const gristFont = GRIST.GristLight.vars['font-family'].replace(/\s+/g, ' ').trim();
+const base = await shape(sa);
+check('« Grist Factory », hors Grist : angle et police de l\'app (aucun `--radius-btn` posé, `--font-ui` à nous)', base.btn === '' && base.input === '' && base.font === OUR_FONT && base.buttonRadius !== '4px', base);
+await setGrist(sa, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
+const factoryInGrist = await shape(sa);
+check('« Grist Factory », dans Grist : toujours l\'angle et la police de l\'app', factoryInGrist.btn === '' && factoryInGrist.font === OUR_FONT && factoryInGrist.buttonRadius === base.buttonRadius, factoryInGrist);
+await setPalette(sa, 'grist');
+const gristShape = await shape(sa);
+check('« Grist », dans Grist : l\'angle des boutons et des champs est celui de Grist (4 px) et la police de l\'interface la sienne', gristShape.btn === '4px' && gristShape.input === '4px' && gristShape.buttonRadius === '4px' && gristShape.fieldRadius === '4px'
+  && gristShape.font === gristFont && /apple-system/.test(gristShape.buttonFont || ''), gristShape);
+await setGrist(sa, null);
+const gristAlone = await shape(sa);
+check('« Grist », sans Grist (variables absentes) : l\'angle et la police de l\'app, rien de cassé', gristAlone.btn === '' && gristAlone.font === OUR_FONT && gristAlone.buttonRadius === base.buttonRadius, gristAlone);
+await setPalette(hs, 'grist');
+await setGrist(hs, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
+const gristHosted = await shape(hs);
+check('« Grist », hébergée par GFS : Grist n\'est pas lu, angle et police de l\'app', gristHosted.btn === '' && gristHosted.font === OUR_FONT, gristHosted);
+await setGrist(hs, null); await setPalette(hs, 'factory'); await setPalette(sa, 'factory');
+
+// --- 6) Réglages
 const labels = await sa.evaluate(() => ({
   fr: (document.querySelector('input[name="settings-theme"][value="system"]').parentElement.textContent || '').trim(),
   intro: (document.querySelector('[data-settings-panel="theme"] .settings-panel-intro').textContent || '').trim(),
@@ -229,6 +334,8 @@ const labels = await sa.evaluate(() => ({
 check('Réglages > Thème : « Système » devient « Automatique », et le texte dit que Grist passe avant le système', labels.fr === 'Automatique' && /Grist/.test(labels.intro) && /système/.test(labels.intro), labels);
 const sources = readFileSync(join(ROOT, 'js', 'i18n-texts-settings.js'), 'utf8');
 check('le même texte existe en anglais : « Automatic » et la phrase sur Grist', /'settings\.theme\.system': \{ fr: 'Automatique', en: 'Automatic' \}/.test(sources) && /“Automatic” follows the Grist theme/.test(sources));
+check('la section « Couleurs » a ses textes en français et en anglais (titre, phrase, les deux thèmes, la note de GFS)', /'settings\.palette\.title': \{ fr: 'Couleurs', en: 'Colors' \}/.test(sources) && /'settings\.palette\.factory': \{ fr: 'Grist Factory', en: 'Grist Factory' \}/.test(sources)
+  && /'settings\.palette\.grist': \{ fr: 'Grist', en: 'Grist' \}/.test(sources) && /“Grist Factory” keeps our colors/.test(sources) && /'settings\.palette\.gfsNote'/.test(sources));
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
 const viaSettings = await sa.evaluate(() => {
   Settings.setTheme('light');
@@ -238,9 +345,60 @@ const viaSettings = await sa.evaluate(() => {
   const system = document.documentElement.getAttribute('data-theme');
   return { light, lightSurface, system };
 });
-const backToGrist = toRgb(await read(sa, TOKENS));
-check('Settings.setTheme(\'light\') pose le choix, qui passe devant Grist sombre ; \'system\' retire data-theme et rend la main à Grist',
-  viaSettings.light === 'light' && viaSettings.lightSurface.toLowerCase() === '#ffffff' && viaSettings.system === null && close(backToGrist['--surface'], hex(grist('GristDark', 'bg-default'))), { viaSettings, back: show(backToGrist) });
+check('Settings.setTheme(\'light\') pose le choix, qui passe devant Grist sombre ; \'system\' retire data-theme et rend la main à Grist', viaSettings.light === 'light' && viaSettings.lightSurface.toLowerCase() === '#ffffff' && viaSettings.system === null, viaSettings);
 await setGrist(sa, null);
+
+// La case « Couleurs » au vrai clic : cochée sur « Grist Factory » au départ, « Grist » pose l'attribut et garde la clé, le rechargement la relit, Ctrl + Z la défait.
+const page = standalone.page;
+await page.setViewportSize({ width: 700, height: 400 });
+const opened = await sa.evaluate(() => { document.getElementById('v2-btn-settings').click(); document.querySelector('[data-settings-tab="theme"]').click(); return true; });
+const radioState = () => sa.evaluate(() => ({ factory: document.querySelector('input[name="settings-palette"][value="factory"]').checked, grist: document.querySelector('input[name="settings-palette"][value="grist"]').checked,
+  disabled: [...document.querySelectorAll('input[name="settings-palette"]')].map(r => r.disabled), noteHidden: document.getElementById('settings-palette-gfs-note').hidden, attr: document.documentElement.getAttribute('data-palette'),
+  stored: (() => { try { return localStorage.getItem('pp_palette'); } catch (e) { return 'refusé'; } })() }));
+const first = await radioState();
+check('Réglages > Thème > Couleurs : « Grist Factory » est coché au départ, les deux cases sont libres et la note de GFS est cachée', opened && first.factory && !first.grist && first.disabled.every(d => d === false) && first.noteHidden && first.attr === null, first);
+await sa.locator('label:has(input[name="settings-palette"][value="grist"])').click();
+const afterClick = await radioState();
+check('le clic sur « Grist » pose data-palette="grist" et garde pp_palette = grist', afterClick.grist && afterClick.attr === 'grist' && afterClick.stored === 'grist', afterClick);
+const nativeAccent = () => sa.evaluate(() => getComputedStyle(document.documentElement).accentColor);
+const green = toRgb(await read(sa, ['--accent-solid']));
+const nativeGreen = await nativeAccent();
+check('et l\'app passe au vert de Grist à l\'instant (sans recharger), les cases et les boutons radio natifs aussi (accent-color)', close(green['--accent-solid'], hex(GREEN.light[2])) && close(rgbOf(nativeGreen), hex(GREEN.light[0])), { green: show(green), nativeGreen });
+await page.reload();
+await sa.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
+await sa.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready|ouvert|opened|non enregistré|not saved/i.test(el.textContent || ''); }, null, { timeout: 90000 });
+const afterReload = await sa.evaluate(() => ({ attr: document.documentElement.getAttribute('data-palette'), palette: Settings.getPalette() }));
+check('au rechargement la page relit le choix : data-palette="grist" dès le départ', afterReload.attr === 'grist' && afterReload.palette === 'grist', afterReload);
+await sa.evaluate(() => { document.getElementById('v2-btn-settings').click(); document.querySelector('[data-settings-tab="theme"]').click(); });
+const reopened = await radioState();
+check('et la case « Grist » est cochée à la réouverture des Réglages', reopened.grist && !reopened.factory, reopened);
+// Ctrl + Z : le geste se défait (le registre d'annulation, js/settings-history.js).
+await sa.locator('label:has(input[name="settings-palette"][value="factory"])').click();
+const backFactory = await radioState();
+const nativeBack = await nativeAccent();
+check('« Grist Factory » retire l\'attribut, garde pp_palette = factory et rend aux cases natives leur couleur d\'origine (accent-color: auto)', backFactory.factory && backFactory.attr === null && backFactory.stored === 'factory' && nativeBack === 'auto', { backFactory, nativeBack });
+// Ctrl + Z n'agit pas sous la fenêtre ouverte : on la ferme, on rend le clavier à l'éditeur (comme verify-undo-settings-mouse.mjs).
+const keyInEditor = async (combo) => {
+  await sa.evaluate(() => { document.getElementById('settings-close').click(); EditorCore.getEditor().commands.focus('end'); });
+  await page.waitForTimeout(250);
+  await page.keyboard.press(combo);
+  await page.waitForTimeout(900);
+  await sa.evaluate(() => { document.getElementById('v2-btn-settings').click(); document.querySelector('[data-settings-tab="theme"]').click(); });
+};
+await keyInEditor('Control+z');
+const afterUndo = await radioState();
+check('Ctrl + Z défait le choix (retour à « Grist » : l\'attribut et la clé)', afterUndo.attr === 'grist' && afterUndo.stored === 'grist', afterUndo);
+await keyInEditor('Control+y');
+const afterRedo = await radioState();
+check('et le rétablit (« Grist Factory »)', afterRedo.attr === null && afterRedo.stored === 'factory', afterRedo);
+// Sous une ambiance de GFS les cases sont grisées avec la raison, et libres à nouveau quand l'ambiance part.
+await sa.evaluate(() => { document.getElementById('settings-close').click(); document.documentElement.setAttribute('data-gfs-ambiance', 'pop'); document.getElementById('v2-btn-settings').click(); document.querySelector('[data-settings-tab="theme"]').click(); });
+const locked = await radioState();
+const describedBy = await sa.evaluate(() => [...document.querySelectorAll('input[name="settings-palette"]')].map(r => r.getAttribute('aria-describedby')));
+check('sous une ambiance de GFS, les deux cases « Couleurs » sont grisées et la note de GFS les explique', locked.disabled.every(d => d === true) && locked.noteHidden === false && describedBy.every(d => d === 'settings-palette-gfs-note'), { locked, describedBy });
+await sa.evaluate(() => { document.getElementById('settings-close').click(); document.documentElement.removeAttribute('data-gfs-ambiance'); document.getElementById('v2-btn-settings').click(); document.querySelector('[data-settings-tab="theme"]').click(); });
+const unlocked = await radioState();
+check('l\'ambiance partie, les cases sont libres de nouveau et la note est cachée', unlocked.disabled.every(d => d === false) && unlocked.noteHidden === true, unlocked);
+await sa.evaluate(() => document.getElementById('settings-close').click());
 
 await t.finish();

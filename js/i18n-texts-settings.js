@@ -16,6 +16,18 @@ const I18nTextsSettings = {
   'settings.theme.system': { fr: 'Automatique', en: 'Automatic' },
   'settings.theme.light': { fr: 'Clair', en: 'Light' },
   'settings.theme.dark': { fr: 'Sombre', en: 'Dark' },
+  // Réglages > Thème > Couleurs (js/settings.js:setPalette, clé pp_palette) : « Grist Factory » (nos couleurs, au départ) ou « Grist » (l'app suit l'instance de Grist au plus près, css/style.css).
+  'settings.palette.title': { fr: 'Couleurs', en: 'Colors' },
+  'settings.palette.intro': {
+    fr: '« Grist Factory » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.',
+    en: '“Grist Factory” keeps our colors. “Grist” follows your Grist instance as closely as it can: its grays, its green, the corners of its buttons and its font. The document page stays white.',
+  },
+  'settings.palette.factory': { fr: 'Grist Factory', en: 'Grist Factory' },
+  'settings.palette.grist': { fr: 'Grist', en: 'Grist' },
+  'settings.palette.gfsNote': {
+    fr: 'Dans Grist Factory Suite, les couleurs sont celles de l’ambiance choisie dans GFS (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.',
+    en: 'In Grist Factory Suite the colors are those of the ambiance chosen in GFS (the explorer’s Theme window): this choice changes nothing while it is applied.',
+  },
   'settings.bubbleMarks.title': { fr: 'Bulles et puces dans l’éditeur', en: 'Bubbles and chips in the editor' },
   'settings.bubbleMarks.intro': {
     fr: 'Les bulles de variable, les bulles de calcul, les puces (date, heure, email, nom, n° de ligne, n° de page, note de bas de page, case conditionnelle) et les fiches « @ » peuvent montrer dans l’éditeur la mise en forme qu’on leur donne : couleur, surlignage, souligné, barré.',
