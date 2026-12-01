@@ -66,6 +66,8 @@ const SchemaColumns = (function () {
         ['LinkedEmail', 'EmailLie', 'Email lié'],
         // La notice du modèle (js/template-notice.js) : née en anglais (rien d'avant à renommer), son nom d'avant est donc le même.
         ['Notice', 'Notice'],
+        // Le nombre de propositions de modification en attente du modèle (js/templates.js, consigne 113 de GFS) : née en anglais comme la notice, son nom d'avant est le même.
+        ['Proposals', 'Proposals'],
       ],
     },
     {

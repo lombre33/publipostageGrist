@@ -17,7 +17,9 @@ const MainAutosave = (function () {
     function saveScreenAs(id, nom, suiviModifications, html = Editor.getHTML(), alsoWrite = null) {
       const written = id != null && getTitleNameBase() !== null && nom === getTitleNameBase() ? null : nom;
       const epoch = persist.autosaveEpoch;
-      return Templates.save(id, written, html, getPdfFilenameTemplate(), Editor.getHeaderFooterData(), PageLayout.getMarginsMm(), getCurrentTypeModele(), getEmailFieldsFromInputs(), suiviModifications, alsoWrite).then(saved => {
+      // Les propositions de modification en attente (colonne `Proposals`, consigne 113 de GFS) : comptées dans le même bloc synchrone que le HTML, celles que le volet « Modifications » montre ; aucune pour un macro-modèle (ni suivi ni document).
+      const proposals = suiviModifications ? Editor.countPendingProposals() : 0;
+      return Templates.save(id, written, html, getPdfFilenameTemplate(), Editor.getHeaderFooterData(), PageLayout.getMarginsMm(), getCurrentTypeModele(), getEmailFieldsFromInputs(), suiviModifications, alsoWrite, null, proposals).then(saved => {
         if (written !== null && epoch === persist.autosaveEpoch) setTitleNameBase(written); // un autre modèle ouvert pendant l'écriture a pris le sien (showTemplateNames)
         return saved;
       });

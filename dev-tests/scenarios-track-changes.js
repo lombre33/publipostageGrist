@@ -3515,6 +3515,82 @@
     },
   });
 
+  // === La colonne « Proposals » (consigne 113 de Grist Factory Suite, 01/12) ===
+  // Ce bloc passe AVANT « trackchanges_macro_template_excluded_from_suivi » : ce cas laisse un macro-modèle comme modèle courant, dont les boutons de suivi sont verrouillés (aucune modification suivie, donc `Proposals` à 0).
+  // La cloche de GFS annonce « une proposition de modification de plus » en LISANT la colonne entière `Proposals` de la ligne du modèle (jamais son contenu) : le nombre de modifications suivies que personne n'a encore acceptées ni
+  // refusées. Chaque enregistrement l'écrit dans le MÊME UpdateRecord que le texte, la date, l'auteur et le suivi (js/templates.js:saveRow), avec le nombre que le volet « Modifications » affiche (Editor.countPendingProposals) : accepter ou
+  // refuser une modification fait donc redescendre le nombre à l'enregistrement qui suit. La création de la colonne, son refus et ses noms sont éprouvés sans navigateur (dev-tests/unit-template-proposals.mjs).
+  async function saveCounted(h, name) {
+    document.getElementById('template-name').value = name;
+    stub().clearActionLog();
+    await h.clickButton('btn-save');
+    await h.sleep(700);
+    const row = stub().getRow(TABLE, Templates.getCurrentId());
+    const writes = stub().getActionLog().filter(a => (a[0] === 'UpdateRecord' || a[0] === 'AddRecord') && a[1] === TABLE && a[3]);
+    return { row, writes, pane: Editor.getSuggestionEntries().length };
+  }
+  // Chaque écriture qui porte `Proposals` porte aussi le texte et la date : jamais une écriture de la colonne seule.
+  const proposalsTravelWithTheText = writes => writes.filter(a => 'Proposals' in a[3]).length >= 1 && writes.filter(a => 'Proposals' in a[3]).every(a => ['Contenu', 'DateModif', 'ModifiePar', 'SuiviModifications'].every(c => c in a[3]));
+
+  cases.push({
+    id: 'trackchanges_proposals_column_follows_the_pending_changes_with_each_save',
+    description: "Chaque Enregistrer écrit la colonne `Proposals` de la ligne du modèle dans le MÊME enregistrement que le texte, la date, l'auteur et le suivi, avec le nombre que le volet « Modifications » compte : 0 sans modification suivie, 1 après une insertion, 2 avec une suppression de plus, 1 quand on en accepte une, 0 quand on refuse l'autre",
+    run: async (h) => {
+      try {
+        await h.resetEditor();
+        await enableTrackChanges(h);
+        Editor.setHTML('<p>Garder ceci, retirer cela, fin.</p>');
+        const out = {};
+        const none = await saveCounted(h, 'Propositions comptées');
+        out.none = none.pane === 0 && none.row.Proposals === 0 && proposalsTravelWithTheText(none.writes);
+        await h.focusAtEnd();
+        await h.typeText(' Ajout suivi.');
+        const one = await saveCounted(h, 'Propositions comptées');
+        out.one = one.pane === 1 && one.row.Proposals === 1 && proposalsTravelWithTheText(one.writes);
+        if (!selectSubstring(document.querySelector('.tiptap p'), 'retirer cela')) throw new Error('texte à supprimer introuvable - scénario mal construit');
+        await h.sleep(30);
+        document.execCommand('delete');
+        await h.sleep(60);
+        const two = await saveCounted(h, 'Propositions comptées');
+        out.two = two.pane === 2 && two.row.Proposals === 2 && proposalsTravelWithTheText(two.writes);
+        out.accepts = Editor.resolveSuggestionEntry(Editor.getSuggestionEntries()[0], true) === true;
+        await h.sleep(100);
+        const accepted = await saveCounted(h, 'Propositions comptées');
+        out.accepted = accepted.pane === 1 && accepted.row.Proposals === 1 && proposalsTravelWithTheText(accepted.writes);
+        out.refuses = Editor.resolveSuggestionEntry(Editor.getSuggestionEntries()[0], false) === true;
+        await h.sleep(100);
+        const refused = await saveCounted(h, 'Propositions comptées');
+        out.refused = refused.pane === 0 && refused.row.Proposals === 0 && proposalsTravelWithTheText(refused.writes) && !Editor.hasPendingTrackedChanges();
+        out.integer = [none, one, two, accepted, refused].every(step => Number.isInteger(step.row.Proposals));
+        return { pass: Object.values(out).every(Boolean), notes: JSON.stringify(out) + ' ' + JSON.stringify([none, one, two, accepted, refused].map(step => [step.pane, step.row.Proposals])) };
+      } finally { await disableTrackChangesIfOn(h); }
+    },
+  });
+
+  cases.push({
+    id: 'trackchanges_proposals_column_counts_an_added_table_column_as_one_proposal',
+    description: "Une colonne ajoutée à un tableau avec le suivi porte un identifiant de modification par case mais n'est qu'UNE proposition dans le volet : la colonne `Proposals` écrit 1 (comme le volet), pas le nombre d'identifiants que le suivi garde ; la refuser la ramène à 0",
+    run: async (h) => {
+      try {
+        await loadTable(h, TABLE_3X2, 'b1', true);
+        await pressTableButton(h, 'col-after');
+        const out = {};
+        out.paneOne = Editor.getSuggestionEntries().length === 1;
+        const added = await saveCounted(h, 'Colonne ajoutée comptée');
+        let suivi = {};
+        try { suivi = JSON.parse(added.row.SuiviModifications || '{}'); } catch (e) { /* jugé plus bas */ }
+        out.manyIds = Object.keys(suivi).length >= 2;
+        out.counted = added.row.Proposals === 1 && added.pane === 1;
+        out.together = proposalsTravelWithTheText(added.writes);
+        out.refuses = Editor.resolveSuggestionEntry(Editor.getSuggestionEntries()[0], false) === true;
+        await h.sleep(150);
+        const back = await saveCounted(h, 'Colonne ajoutée comptée');
+        out.zero = back.row.Proposals === 0 && back.pane === 0;
+        return { pass: Object.values(out).every(Boolean), notes: JSON.stringify(out) + ' ids=' + Object.keys(suivi).length + ' proposals=' + added.row.Proposals + '/' + back.row.Proposals };
+      } finally { await disableTrackChangesIfOn(h); }
+    },
+  });
+
   cases.push({
     id: 'trackchanges_macro_template_excluded_from_suivi',
     description: "Un macro-modèle (TypeModele='macro') n'a jamais de suiviModifications exploitable (null, jamais un objet) et verrouille les 3 boutons de suivi dans la barre - son JSON de composition ne passe jamais par l'éditeur suivi",

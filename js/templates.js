@@ -7,6 +7,8 @@ const Templates = (function () {
   const NOTICE_COLUMN = 'Notice';
   // La colonne où un document ou une grille garde l'email que la personne lui a lié (cf. setLinkedEmail plus bas) : le JETON de cet email, jamais son numéro de ligne.
   const LINKED_EMAIL_COLUMN = 'LinkedEmail';
+  // La colonne où chaque modèle garde le nombre de ses propositions de modification en attente (cf. ensureProposalsColumn, proposalCount ; consigne 113 de GFS) : GFS la lit pour annoncer une proposition de plus, ce widget ne la relit jamais.
+  const PROPOSALS_COLUMN = 'Proposals';
   let templatesCache = [];
   // Les mises à jour du cache que les écritures de CE widget font (cf. settleWritten) : un compteur, et pour chaque ligne sa valeur à la dernière mise à jour. loadAll s'en sert pour ne pas
   // remettre dans le cache l'état d'avant d'une ligne que ce widget a écrite pendant sa lecture (cf. keepWrittenSince).
@@ -164,14 +166,17 @@ const Templates = (function () {
     // email n'a pas de colonne de plus ; elle se crée au premier lien posé - et un enregistrement n'écrit jamais cette colonne : un document enregistré garde son lien, et un enregistrement automatique qui part d'un cache
     // en retard ne défait pas le lien qu'une autre personne vient de poser.
     const ensureLinkedEmailColumn = ensureColumns([[LINKED_EMAIL_COLUMN, 'Text']]);
+    // Le nombre de propositions de modification en attente d'un modèle (consigne 113 de GFS : sa cloche annonce « une proposition de plus » en lisant cette colonne, jamais le contenu) : une colonne entière, écrite dans le même UpdateRecord que Content,
+    // ModifiedAt et ModifiedBy (cf. saveRow). Créée à l'enregistrement comme « Modifié par », jamais écrite avant d'exister : une personne qui n'a pas le droit d'ajouter une colonne enregistre quand même, sans elle (cf. proposalsColumnReady).
+    const ensureProposalsColumn = ensureColumns([[PROPOSALS_COLUMN, 'Int']]);
     return {
       ensureHeaderFooterColumn, ensureMarginsColumn, ensureDateModifColumn, ensureDefaultColumn, ensureEmailColumns, ensurePjColumn, ensureTrackChangesColumn, ensureTokenColumn, ensurePdfPasswordColumn, ensureModifiedByColumn,
-      ensureLinkedEmailColumn, ensureNoticeColumn,
+      ensureLinkedEmailColumn, ensureNoticeColumn, ensureProposalsColumn,
     };
   }
   const {
     ensureHeaderFooterColumn, ensureMarginsColumn, ensureDateModifColumn, ensureDefaultColumn, ensureEmailColumns, ensurePjColumn, ensureTrackChangesColumn, ensureTokenColumn, ensurePdfPasswordColumn, ensureModifiedByColumn,
-    ensureLinkedEmailColumn, ensureNoticeColumn,
+    ensureLinkedEmailColumn, ensureNoticeColumn, ensureProposalsColumn,
   } = defineColumnMigrations();
 
   // La colonne « Modifié par » existe-t-elle (ou vient-elle d'être créée) ? Faux quand la personne n'a pas le droit d'ajouter une colonne : l'enregistrement la laisse alors de côté (un UpdateRecord sur une
@@ -192,6 +197,23 @@ const Templates = (function () {
     try { if (await ensurePjColumn(known)) return true; } catch (e) { /* refus de créer la table : l'enregistrement le dira lui-même */ }
     pjRetryAt = Date.now() + 10 * 60 * 1000;
     return false;
+  }
+
+  // La colonne « Proposals » existe-t-elle (ou vient-elle d'être créée) ? Même règle que « Modifié par » et « Attachments » : faux quand la personne n'a pas le droit d'ajouter une colonne, l'enregistrement la laisse alors de côté
+  // (un UpdateRecord sur une colonne inconnue annulerait tout le lot, et aucun modèle ne s'enregistrerait plus) et ne retente pas avant dix minutes.
+  let proposalsRetryAt = 0;
+  async function proposalsColumnReady(known) {
+    if (Date.now() < proposalsRetryAt) return false;
+    try { if (await ensureProposalsColumn(known)) return true; } catch (e) { /* refus de créer la table : l'enregistrement le dira lui-même */ }
+    proposalsRetryAt = Date.now() + 10 * 60 * 1000;
+    return false;
+  }
+
+  // Le nombre de propositions de modification en attente que l'enregistrement écrit (colonne `Proposals`) : celui que le volet « Modifications » compte (`counted`, js/editor.js:countPendingProposals - une colonne ajoutée à un tableau
+  // porte un identifiant par case et ne fait qu'une proposition) ; sans lui (une version restaurée, qui n'a pas d'éditeur sous la main), le nombre d'identifiants que les métadonnées du suivi gardent, qui ne contiennent que des modifications en attente.
+  function proposalCount(counted, suiviModifications) {
+    if (Number.isInteger(counted) && counted >= 0) return counted;
+    return suiviModifications && typeof suiviModifications === 'object' ? Object.keys(suiviModifications).length : 0;
   }
 
   function safeParseHeaderFooter(json) {
@@ -1396,7 +1418,7 @@ const Templates = (function () {
     return result;
   }
 
-  async function saveRow(id, nom, contenuHtml, nomFichierPDF, headerFooterData, marginsData, typeModele = 'document', emailFields = null, suiviModifications = null, alsoWrite = null, versionOptions = null) {
+  async function saveRow(id, nom, contenuHtml, nomFichierPDF, headerFooterData, marginsData, typeModele = 'document', emailFields = null, suiviModifications = null, alsoWrite = null, versionOptions = null, proposals = null) {
     // `nom` : le nom que la personne a donné ici, ou null pour une ligne existante dont elle n'a pas changé le nom : la colonne Name n'est alors pas dans le lot et la ligne garde celui qu'elle porte (GFS
     // renomme un fichier en n'écrivant que cette colonne : un nom d'avant remis dans chaque lot le défaisait, consigne GFS 029). Une ligne neuve porte toujours le sien.
     // Rend { id, dateModif } (pas seulement l'id) : js/main.js (auto-save) doit connaître le ModifiedAt qu'il vient d'écrire pour le distinguer d'un
@@ -1410,6 +1432,7 @@ const Templates = (function () {
     // dans le MÊME applyUserActions que la ligne du document : Grist applique le lot en entier ou pas du tout, jamais le document sans le modèle ni l'inverse (un modèle supprimé
     // entre-temps refuse le lot, et rien n'est écrit). Leur ModifiedAt est noté et leur contenu mis dans le cache comme le fait saveContent.
     // `versionOptions` : { force, genre } de l'historique des versions (cf. prepareVersionCopy) ; l'état que l'enregistrement remplace s'y garde dans le même lot, quand les règles de VersionsStore le demandent.
+    // `proposals` : le nombre de propositions de modification en attente que le volet « Modifications » compte, écrit dans la colonne `Proposals` avec le reste de la ligne (cf. proposalCount) ; null : celui des métadonnées du suivi.
     refuseUnwritable(id, typeModele);
     (alsoWrite || []).forEach(other => refuseUnwritable(other.id));
     if (partial) await whenComplete();
@@ -1421,6 +1444,7 @@ const Templates = (function () {
     const writesPj = await pjColumnReady();
     await ensureTrackChangesColumn();
     const writesModifiedBy = await modifiedByColumnReady();
+    const writesProposals = await proposalsColumnReady();
     const now = new Date().toISOString();
     const email = emailFields || {};
     const columns = {
@@ -1434,6 +1458,7 @@ const Templates = (function () {
     // Jamais une colonne que la table n'a pas : Grist refuserait tout le lot (cf. modifiedByColumnReady, pjColumnReady).
     if (writesPj) columns.Attachments = email.pj || '';
     if (writesModifiedBy) columns.ModifiedBy = currentAuthorLabel();
+    if (writesProposals) columns[PROPOSALS_COLUMN] = proposalCount(proposals, suiviModifications);
     if (nom != null || !id) columns.Name = nom == null ? '' : nom;
     const others = alsoWrite || [];
     // Le poids de ce qui part : readBackDateModifs ne relit pas une table lourde pour une date qu'il sait prévoir.
@@ -1705,7 +1730,7 @@ const Templates = (function () {
 
   // Les colonnes qu'une ligne de la table porte pour le widget (celles que templateFromRow lit et que saveRow écrit) : de quoi rendre une ligne supprimée telle qu'elle était. Pas les autres colonnes du document : Grist
   // refuse toute valeur dans une colonne à formule, et tout le lot sur une colonne qu'il ne connaît pas.
-  const ROW_COLUMNS = ['Name', 'Content', 'PdfFileName', 'ModifiedAt', 'HeaderFooter', 'Margins', 'IsDefault', 'TemplateType', 'To', 'Cc', 'Bcc', 'Subject', 'Attachments', 'TrackedChanges', 'Token', 'ModifiedBy', LINKED_EMAIL_COLUMN, NOTICE_COLUMN];
+  const ROW_COLUMNS = ['Name', 'Content', 'PdfFileName', 'ModifiedAt', 'HeaderFooter', 'Margins', 'IsDefault', 'TemplateType', 'To', 'Cc', 'Bcc', 'Subject', 'Attachments', 'TrackedChanges', 'Token', 'ModifiedBy', LINKED_EMAIL_COLUMN, NOTICE_COLUMN, PROPOSALS_COLUMN];
 
   // La ligne `id` telle que Grist la garde en ce moment - relue, pas celle du cache : une autre personne a pu l'enregistrer depuis -, à lire AVANT de la supprimer (Annuler la rend, cf. restoreRow). { id, values } ; null si la
   // ligne n'existe plus ou si la table ne se lit pas.
@@ -1773,7 +1798,7 @@ const Templates = (function () {
     loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
     isOpenableType, isKnownType, declareExtensionType, unavailableOf, unavailableText,
     getWriteSeq: writes.seq, isWriting: writes.isWriting, whenIdle: writes.whenIdle, lastWritten: writes.lastWritten,
-    sameDateModif, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,
+    sameDateModif, proposalCount, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,
     ensureLoaded, ensureAllLoaded, ensureCiting, ensureWithReferences, declareReferences, referencedIds, needsReading, noteRewritten, onEntriesLoaded, getUnloadedReads, clearUnloadedReads, getLightState, refreshRows,
     get PDF_PASSWORD_LOCATION() { return pdfPasswordLocation(); },
   };

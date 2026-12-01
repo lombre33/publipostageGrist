@@ -672,6 +672,7 @@ const Editor = (function () {
     const libs = await loadLibraries();
     htmlOfFragment = libs.getHTMLFromFragment;
     domSerializerClass = libs.PMDOMSerializer;
+    domParserClass = libs.PMDOMParser;
     configureModules(libs);
     // Les marques de suivi et le pont ProseMirror se construisent une fois, avant les extensions qui s'en servent.
     trackChangesApi = await TrackChanges.createExtensions(libs.Node, libs.Mark, libs.Extension, libs.mergeAttributes);
@@ -797,6 +798,7 @@ const Editor = (function () {
 
   let htmlOfFragment = null;
   let domSerializerClass = null;
+  let domParserClass = null;
   // Le HTML du document, un bloc de premier niveau après l'autre : l'enregistrement automatique le relit toutes les 2,5 s tant qu'on écrit (90 ms pour « Présentation commerciale », 590 blocs de premier niveau), alors
   // qu'une frappe n'en change qu'un. ProseMirror ne remplace que les nœuds qu'un pas touche, les autres gardent leur identité : le HTML d'un bloc se garde donc par nœud (WeakMap, il s'en va avec lui)
   // et seuls les blocs neufs se sérialisent. Même sérialiseur que `editor.getHTML()` (celui du schéma, qui écrit les marques de suivi des cases) sur le même nœud ; les blocs d'un document ne
@@ -1405,6 +1407,22 @@ const Editor = (function () {
     return !!editor && TrackChanges.hasPendingSuggestions(editor.state);
   }
 
+  // Le nombre de propositions de modification en attente dans le document à l'écran (le volet « Modifications » le compte aussi), pour la colonne `Proposals` du modèle que l'enregistrement écrit (js/main-autosave.js:saveScreenAs).
+  function countPendingProposals() {
+    return editor ? TrackChanges.countPending(editor.state) : 0;
+  }
+
+  // Le même compte pour un TEXTE qui n'est pas dans l'éditeur - le Word que l'import en coulisse range sans rien afficher (js/main-import.js `importQuietly`, consigne GFS 111) : le texte est lu par le schéma de l'éditeur,
+  // sans lui être donné (rien ne change à l'écran, ni dans l'historique), puis compté comme le volet « Modifications » le compte. null : l'éditeur n'est pas prêt ou le texte ne se lit pas ; l'appelant se rabat alors sur les métadonnées du suivi.
+  function countProposalsInHtml(html) {
+    if (!editor || !domParserClass || typeof html !== 'string') return null;
+    try {
+      return TrackChanges.countPending({ doc: domParserClass.fromSchema(editor.schema).parse(HtmlSanitize.parseInert(html)) });
+    } catch (e) {
+      return null;
+    }
+  }
+
   function readCurrentAuthor() {
     // Qui est devant l'écran, lu une fois (les demandes qui se chevauchent n'en font qu'une). Le nom d'abord demandé ajoute une colonne à la table
     // interne de l'identification (js/grist-api.js) : une personne sans droit sur la structure du document ne l'obtient pas, son adresse suffit
@@ -1511,7 +1529,7 @@ const Editor = (function () {
     // se relit sur leur grille.
     refreshPaginationPreview,
     refreshLayout, fitTablesToPage, openFootnoteEditorAt, isEditingHeaderFooter: HeaderFooterPreview.isEditingHeaderFooter, isTrackChangesOn, setTrackChanges, isFormatTrackingOn, setFormatTracking,
-    hasPendingTrackedChanges, selectedColumnsCrossMergedCell, selectedRowsCrossMergedCell, getSuiviModificationsForSave, getSuggestionAuthors,
+    hasPendingTrackedChanges, countPendingProposals, countProposalsInHtml, selectedColumnsCrossMergedCell, selectedRowsCrossMergedCell, getSuiviModificationsForSave, getSuggestionAuthors,
     onSuggestionAuthorsChange, getSuggestionEntries, resolveSuggestionEntry, resolveSuggestionEntries, revealSuggestion, goToSuggestion,
   };
 })();

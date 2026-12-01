@@ -63,6 +63,12 @@ const TrackChanges = (function () {
     return Array.from(people.values());
   }
 
+  // Combien de propositions de modification attendent dans `state` : autant que d'entrées dans la liste du volet « Modifications » (une colonne ajoutée à un tableau porte un identifiant par case et ne compte que pour une), 0 sans aucune marque.
+  // La colonne `Proposals` des modèles (js/templates.js:proposalCount, consigne 113 de GFS) l'écrit avec chaque enregistrement. Rien n'est parcouru en entier tant que le document n'a aucune modification en attente.
+  function countPending(state) {
+    return hasPendingSuggestions(state) ? collectEntries(state.doc).length : 0;
+  }
+
   // La liste des modifications en attente, pour le volet « Modifications » : une entrée par modification, dans l'ordre du document (TrackChangesList.collect), avec la personne
   // et la date que les métadonnées donnent. `author` : { name, email }, ou null quand le document ne la connaît pas ; une modification que les métadonnées ne connaissent pas est
   // celle de la personne devant l'écran (`current`, null tant que son identité n'est pas lue : `authorPending` le dit). `createdAt` : la date de l'enregistrement, null avant le
@@ -265,7 +271,7 @@ const TrackChanges = (function () {
   }
 
   return {
-    extendForTracking, hasPendingSuggestions, collectPendingIds, computeMetadata, seedMetadata, authorsOfSuggestions, setKnownSuggestionIds, createExtensions, skipTracking,
+    extendForTracking, hasPendingSuggestions, collectPendingIds, countPending, computeMetadata, seedMetadata, authorsOfSuggestions, setKnownSuggestionIds, createExtensions, skipTracking,
     isSkipped, selectionSuggestionIds, acceptedView, isBulkResolution, isFormatTracking, setFormatTracking, suggestionEntries, resolveIds, entryIndexAt: indexAt, entryNeighbor: neighbor, entryPeople: peopleOf,
   };
 })();
