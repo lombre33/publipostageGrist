@@ -58,6 +58,10 @@
 //    (`acces`, `lecture-seule`, `inconnue` : GFS n'en est pas sûr) ; un GFS d'avant la consigne répond `GFS_INCONNU`. `section()` rend l'identifiant, ou null pour tout le reste, et seule (sans rien envoyer) ; la réponse est gardée pour la vie du cadre,
 //    null comprise (GFS ne la change pas : une vue défaite ou une page recopiée en change le numéro, pas la vie du cadre). js/view-source.js (readLinkedRows), le seul à s'en servir, prend alors cette section au lieu de « toutes les sections de la table à
 //    l'adresse de GFS » ; sans identifiant il garde sa recherche par adresse.
+//  - `behind()` et `onShown(fn)` (consigne 117, contrats 5.4 point 1 : une app en coulisse ne montre rien) : vrai tant que l'app est CACHÉE derrière l'explorateur de GFS - un import en coulisse a été demandé (l'appel `ouvrir` de raison
+//    `importer-en-coulisse`, ou l'`ouverture` du contexte) et GFS ne l'a pas montrée depuis : il le fait en lui rendant le clavier (js/broker/session.js `show` puis `focus` : l'événement `focus` de la page) ; une ouverture ordinaire la montre aussi.
+//    `fn()` est rappelée à chaque fois que GFS la montre. Faux seule. Le contexte n'a pas de champ de visibilité : c'est tout ce que l'app peut savoir. js/schema-columns.js, le seul à s'en servir, y retient la fenêtre de mise à jour des noms.
+//    Un import en coulisse reçu avant l'inscription de js/gfs-open.js (`onEarlyQuiet`) lui est annoncé à son inscription : l'appel de GFS suit le contexte de 150 ms, le script n'est chargé que bien après.
 // Une app sait qu'elle est hébergée par `gfs=<n>` dans sa propre adresse (<n> : le contrat de GFS), pas par une question : seule, il n'y a ni écouteur ni message, `extensions()` est vide,
 // `library()` et `native()` ne rendent rien, `widgetAddress()` rend '', `opening()` rend null, `language()` rend null, `hasStorage()` rend faux, `bar()` rend null, `players()` rend [], `player()` rend faux, `settingsSaved()` rend null, `ambiance()` rend null, `role()` rend `{ owner: null }`, `correcteurs()` rend { coupes: false }, `identity()` rend null, `section()` rend null, `hideBar()` rend faux, `tell()` rend faux, `opensInNewTab()` rend faux et `deposit()` et `attach()` rejettent sans rien envoyer (et rien du kit n'est chargé). Un message n'est lu que s'il vient du cadre parent (`event.source`) et porte le contrat de GFS (le premier de ceux-là dit, par `event.origin`, l'origine que viseront les envois suivants) ; l'écouteur est un addEventListener, jamais `window.onmessage =`,
 // qui remplacerait celui du script d'API de Grist. Le reste du widget passe par js/extensions.js, js/gfs-open.js, js/person-store.js et js/gfs-bar.js, jamais par ce fichier (sauf `opensInNewTab`, que trois liens consultent, consigne 011).
@@ -115,6 +119,10 @@ const GfsLink = (function () {
   let openHandler = null;      // celui qui s'est inscrit pour l'appel `ouvrir` (onOpen)
   const earlyOpens = [];       // les appels `ouvrir` arrivés avant lui : ils attendent son inscription
   let earlyQuiet = null;       // qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse (consigne 111) arrive : js/gfs-open.js (onEarlyQuiet)
+  // Vrai dès qu'un import en coulisse est demandé (l'appel `ouvrir` de raison `importer-en-coulisse`, ou l'`ouverture` du contexte) : l'app est CACHÉE derrière l'explorateur de GFS, et le reste jusqu'à ce qu'il la montre et lui rende le clavier
+  // (js/broker/session.js `show` puis `focus` : l'événement `focus` de la page) ; une ouverture ordinaire que GFS envoie (il montre l'app avant) la montre aussi. Rien d'autre ne le dit : le contexte n'a pas de champ de visibilité (consigne 117).
+  let behind = false;
+  const shownListeners = new Set();
   let closeHandler = null;     // celui qui s'est inscrit pour l'appel `fermer` (onClose)
   const earlyCloses = [];      // les appels `fermer` arrivés avant lui : ils attendent son inscription
   let known = false;          // le contexte (ou un événement) est arrivé
@@ -246,6 +254,7 @@ const GfsLink = (function () {
     if (!data || typeof data !== 'object') return;
     if (typeof data.adresseWidget === 'string' && data.adresseWidget.trim()) address = data.adresseWidget.trim();
     if ('ouverture' in data) opening = normalizeOpening(data.ouverture);
+    if (opening && opening.raison === QUIET_IMPORT_REASON) behind = true;
     if (data.langue === 'fr' || data.langue === 'en') language = data.langue;
     if ('stockage' in data) storage = normalizeStorage(data.stockage);
     if ('barre' in data) bar = normalizeBar(data.barre);
@@ -441,13 +450,33 @@ const GfsLink = (function () {
       return;
     }
     const call = { id, args: normalizeOpening(message.args) };
+    const quiet = !!call.args && call.args.raison === QUIET_IMPORT_REASON;
+    // L'app est derrière l'explorateur dès l'appel d'un import en coulisse ; une ouverture ordinaire la montre (GFS l'a montrée avant de l'envoyer).
+    if (quiet) behind = true; else markShown();
     if (openHandler) { deliverOpen(call); return; }
     // Un import en coulisse (consigne 111) reçu avant l'inscription de `onOpen` : le démarrage de l'app peut attendre la personne - « Créer les tables du widget dans ce document ? » - et derrière l'explorateur personne ne répond.
-    // L'abonné en est prévenu tout de suite (il retire cette question : GFS pose la sienne) ; l'appel, lui, attend l'abonné comme les autres. Un abonné qui échoue ne retient rien.
-    if (earlyQuiet && call.args && call.args.raison === QUIET_IMPORT_REASON) {
-      try { earlyQuiet(call.args); } catch (e) { console.warn('[GfsLink] import en coulisse annoncé avant l\'inscription en échec', e); }
-    }
+    // L'abonné en est prévenu tout de suite (il retire cette question : GFS pose la sienne) ; l'appel, lui, attend l'abonné comme les autres. Un abonné qui échoue ne retient rien. Un abonné qui rend `false` refuse l'import tout de
+    // suite (consigne 117 : le démarrage attend déjà une fenêtre que personne ne voit, derrière l'explorateur) : GFS reçoit `{ ouvert: false }` sans que l'appel attende le démarrage. Sans abonné encore (l'appel de GFS suit le contexte de
+    // 150 ms, js/gfs-open.js n'est chargé que bien après), il est prévenu à son inscription (`onEarlyQuiet`).
+    if (quiet && earlyQuiet && !announceQuiet(call)) return;
     earlyOpens.push(call);
+  }
+
+  // Prévient celui qui suit les imports en coulisse (`earlyQuiet`) d'un appel que l'app n'a pas encore ouvert ; faux quand il le refuse sur-le-champ (GFS reçoit `{ ouvert: false }`, l'appel ne passe jamais par `onOpen`). Une fois par appel.
+  function announceQuiet(call) {
+    call.announced = true;
+    let verdict;
+    try { verdict = earlyQuiet(call.args); } catch (e) { console.warn('[GfsLink] import en coulisse annoncé avant l\'inscription en échec', e); }
+    if (verdict !== false) return true;
+    if (call.id !== null) reply(call.id, { type: 'reponse', data: { ouvert: false } });
+    return false;
+  }
+
+  // GFS a montré l'app : ceux qui attendaient qu'elle ne soit plus cachée sont prévenus, une fois (la page reprend le clavier : `focus`).
+  function markShown() {
+    if (!behind) return;
+    behind = false;
+    shownListeners.forEach((fn) => { try { fn(); } catch (e) { console.warn('[GfsLink] l\'abonné de « app montrée » a échoué', e); } });
   }
 
   // Donne l'appel `ouvrir` à l'abonné et renvoie sa réponse à GFS : `{ ouvert: true }` si l'abonné rend vrai, `{ ouvert: false }` sinon - et quand il échoue, qui n'a rien ouvert.
@@ -578,8 +607,20 @@ const GfsLink = (function () {
     earlyOpens.splice(0).forEach(deliverOpen);
   }
 
-  // Inscrit celui qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse est demandé (`fn(ouverture)` : l'ouverture normalisée, la même que `onOpen` recevra ; js/gfs-open.js). Un seul abonné.
-  function onEarlyQuiet(fn) { earlyQuiet = fn; }
+  // Inscrit celui qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse est demandé (`fn(ouverture)` : l'ouverture normalisée, la même que `onOpen` recevra ; js/gfs-open.js). Un seul abonné. Il rend `false` pour refuser l'import
+  // sur-le-champ : GFS reçoit `{ ouvert: false }` et l'appel ne passe jamais par `onOpen`.
+  // Les imports en coulisse arrivés avant son inscription lui sont annoncés tout de suite, dans l'ordre : ceux qu'il refuse sont répondus `{ ouvert: false }` et ne sont jamais donnés à `onOpen`.
+  function onEarlyQuiet(fn) {
+    earlyQuiet = fn;
+    earlyOpens.filter(call => !call.announced && call.args && call.args.raison === QUIET_IMPORT_REASON).forEach((call) => {
+      if (!announceQuiet(call)) earlyOpens.splice(earlyOpens.indexOf(call), 1);
+    });
+  }
+
+  // Vrai tant que l'app est cachée derrière l'explorateur de GFS (un import en coulisse a été demandé, GFS ne l'a pas montrée depuis) : rien de ce qu'elle ouvrirait ne serait vu (consigne 117). Faux seule.
+  function isBehind() { return hosted && behind; }
+  // `fn()` à chaque fois que GFS montre l'app après l'avoir tenue cachée (js/schema-columns.js : la fenêtre des noms retenue s'ouvre alors). Rend de quoi se désabonner.
+  function onShown(fn) { shownListeners.add(fn); return () => shownListeners.delete(fn); }
 
   // Inscrit celui qui répond à `fermer` (consigne 047) : `fn(raison)` rend (une promesse de) vrai quand l'app peut laisser la place - rien n'attend, tout ce qui attendait est enregistré, ou la personne a répondu « Abandonner » -,
   // faux quand la personne reste. GFS en reçoit `{ ferme }` et ne détruit le cadre qu'après `{ ferme: true }` ; il n'y a pas de délai à tenir (au bout de 10 secondes, c'est lui qui demande à la personne). Un seul abonné ; les
@@ -689,10 +730,11 @@ const GfsLink = (function () {
 
   if (hosted) {
     window.addEventListener('message', onMessage);
+    window.addEventListener('focus', markShown);
     // `ready` attend aussi le lecteur du kit (1,5 seconde au plus) quand le contexte porte une ambiance : elle est lue avant que l'app ne s'affiche. Sans ambiance, rien à attendre.
     const readerIfNeeded = () => (ambianceRaw !== null && readAmbiance === null ? Promise.race([ambianceReader, new Promise(resolve => setTimeout(resolve, AMBIANCE_WAIT_MS))]) : undefined);
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, onClose, install, choosePerson, deposit, attach };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, install, choosePerson, deposit, attach };
 })();

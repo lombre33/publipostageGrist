@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // L'ambiance de GFS dans l'éditeur (consigne GFS 041, contrats de GFS 5.2 point 10, guide des apps règle 15) : la personne choisit dans la fenêtre « Thème » de Grist Factory Suite une ambiance (Grist Factory, Pop, Papier,
-// Brut, Néon) et, si elle veut, sa couleur ; UN seul choix pour GFS et toutes ses apps. 700x400, le vrai widget (index.html servi tel quel) dans le GFS simulé (dev-tests/gfs-stub.js : `ambiance` rend `contexte.ambiance`,
-// `setAmbiance(message)` envoie l'événement `ambiance`) avec les vrais messages du moteur de GFS (dev-tests/fixtures/ambiances-gfs.json : cinq ambiances, trois couleurs libres).
+// Brut, Comme Grist) et, si elle veut, sa couleur ; UN seul choix pour GFS et toutes ses apps. 700x400, le vrai widget (index.html servi tel quel) dans le GFS simulé (dev-tests/gfs-stub.js : `ambiance` rend `contexte.ambiance`,
+// `setAmbiance(message)` envoie l'événement `ambiance`) avec les vrais messages du moteur de GFS (dev-tests/fixtures/ambiances-gfs.json : cinq ambiances, dont « Comme Grist » (`grist`, consigne 116 de GFS du 01/12 : GFS lit Grist et pose de vrais jetons) et Néon, que GFS a retiré et que le message sait encore dire, trois couleurs libres).
 //  1) SANS AMBIANCE rien ne change : l'app seule (adresse sans `gfs=`) ne demande jamais le kit ; un GFS d'avant la consigne 041, ou qui dit `null` (Grist Factory sans couleur), laisse la page aux couleurs de la charte,
 //     mêmes styles calculés qu'en l'app seule, fenêtre de Réglages comprise.
 //  2) AU DÉPART le contexte porte Pop : les dix-neuf couleurs du mode et les jetons de forme sont posés sur <html> (ni plus ni moins, et rien d'autre ne bouge), `data-gfs-ambiance` et `data-gfs-forme` les marquent ; le fond,
@@ -283,7 +283,7 @@ const choiceDark = await bgIs(mode.app, FIXTURES.pop.sombre['--bg']);
 check('le choix « sombre » de la personne l\'emporte sur le système (clair)', choiceDark && diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)).length === 0, diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)));
 await closeOf(mode);
 
-console.log('— 5) cinq ambiances et trois couleurs libres, clair et sombre');
+console.log('— 5) cinq ambiances (dont « Comme Grist ») et trois couleurs libres, clair et sombre');
 const all = await open({ stub: { ambiance: null } });
 await settle(all.app);
 const bad = { jetons: [], marques: [], tenue: [], papier: [], couleurs: [] };

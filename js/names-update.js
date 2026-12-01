@@ -9,15 +9,23 @@
 //    de js/first-contact.js est suspendu pendant que la fenêtre attend la personne (ce temps n'est pas une lenteur du réseau), comme pour la question de js/table-consent.js. Elle ne se fait qu'une fois la preuve rendue vraie : une personne qui n'a pas
 //    à voir la fenêtre ne coûte rien de plus que la preuve.
 // Le module du kit (une dizaine de fichiers) ne se charge que quand il y a quelque chose à faire : js/schema-columns.js n'appelle `run` que pour un document qui porte une table du widget sous son nom d'avant.
-//   NamesUpdateBridge.run({ readSchema, plan, apply, readOnly }) -> Promise<{ state, held, … }>   l'état du kit : none, wait, blocked, done, already ou skipped (voir kit/js/names-update/index.js) ; `wait` aussi quand le module du kit ne se charge pas
+//   NamesUpdateBridge.run({ readSchema, plan, apply, readOnly, hold }) -> Promise<{ state, held, deferred?, … }>   l'état du kit : none, wait, blocked, done, already ou skipped (voir kit/js/names-update/index.js) ; `wait` aussi quand le module du kit ne se charge pas.
+//     `hold()` (facultatif) : vrai quand personne ne verrait la fenêtre (l'app est cachée derrière l'explorateur de GFS, import en coulisse : consigne 117, contrats 5.4 point 1 « ne montre rien »). Elle ne s'ouvre alors pas : l'état est `wait`, rien n'est renommé, et
+//     `deferred` dit qu'elle était due (la personne peut la faire, il y a des noms à changer) et reste à offrir (js/schema-columns.js `holdNamesWindow`, GfsLink.onShown). Une app hébergée attend COULISSE_WAIT_MS avant de s'ouvrir : l'appel `ouvrir` d'un import en coulisse suit de peu le contexte.
 //   NamesUpdateBridge.proveOwner() -> Promise<true | false | null>   la preuve de propriété seule (essais)
 //   NamesUpdateBridge.announceStale() -> Promise<boolean>   « Rechargez la page » (consigne 104 f) : js/schema-columns.js l'appelle quand une écriture échoue deux fois sur des noms qui ont changé ailleurs (un autre onglet, une autre personne ou une restauration a renommé
 //     les tables du document depuis que cette page les a lues). Une seule fenêtre par page ; « Fermer » laisse copier ce que la page n'avait pas enregistré. Vrai quand la fenêtre s'est ouverte.
+//   NamesUpdateBridge.isWindowOpen() -> boolean   vrai de la preuve de propriété à la réponse de la personne : une fenêtre des noms est à l'écran (js/gfs-open.js : un import en coulisse qui arrive alors ne l'attend pas)
 //   NamesUpdateBridge.useKitForTests(chargeur | null) -> remplace le chargement du kit par `chargeur()` -> Promise<{ NamesUpdate, kitI18n }> (essais : le produit ne l'appelle jamais) ; null le rend
 const NamesUpdateBridge = (function () {
   const APP_NAME = 'Publipostage+';
   // La preuve REST attend Grist au plus ce temps : au-delà, pas de preuve (le démarrage de l'app attend la fenêtre, il n'attend pas Grist sans fin).
   const PROOF_TIMEOUT_MS = 8000;
+  // Hébergée, l'app laisse passer ce temps entre la preuve de propriété et l'ouverture de la fenêtre : GFS démarre derrière l'explorateur l'app d'un fichier déposé, lui sert son contexte, puis lui envoie l'appel `ouvrir` (`importer-en-coulisse`) à son
+  // sondage suivant (150 ms, js/broker/quiet-import.js de GFS). Sans ce délai, une fenêtre prête plus vite que l'appel s'ouvrirait avant que l'app sache que personne ne la voit.
+  const COULISSE_WAIT_MS = 400;
+  // Une fenêtre des noms est à l'écran dans cette page (consigne 117 : js/gfs-open.js ne l'attend pas, derrière l'explorateur ; de la préparation de la fenêtre à la fin de `run`).
+  let windowOpen = false;
 
   const loadKitFromImportMap = () => Promise.all([import('kit/names-update'), import('kit/i18n')])
     .then(([names, i18n]) => ({ NamesUpdate: names.NamesUpdate, kitI18n: i18n.I18n }));
@@ -70,7 +78,20 @@ const NamesUpdateBridge = (function () {
     if (typeof FirstContact !== 'undefined') FirstContact.resume();
   }
 
-  async function run({ readSchema, plan, apply, readOnly }) {
+  // Tenir la fenêtre fermée ? `hold()` le dit au moment où elle allait s'ouvrir (js/schema-columns.js : GfsLink.behind, depuis l'appel d'un import en coulisse) ; hébergée, l'app attend d'abord COULISSE_WAIT_MS pour que cet appel, arrivé
+  // juste derrière le contexte, ait le temps d'être reçu. Une seule fois par page : la fenêtre qu'on offre à la personne quand elle montre l'app ne se fait plus attendre.
+  let graceSpent = false;
+  async function mustStayClosed(hold) {
+    if (typeof hold !== 'function') return false;
+    const first = !graceSpent;
+    graceSpent = true;
+    if (hold()) return true;
+    if (!first || typeof GfsLink === 'undefined' || !GfsLink.hosted) return false;
+    await new Promise(resolve => setTimeout(resolve, COULISSE_WAIT_MS));
+    return hold();
+  }
+
+  async function run({ readSchema, plan, apply, readOnly, hold }) {
     let kit;
     try { kit = await loadKit(); }
     catch (e) {
@@ -78,22 +99,34 @@ const NamesUpdateBridge = (function () {
       return { state: 'wait', reason: 'module', held: [] };
     }
     let prepared = false;
+    let kept = false;
     const port = {
       readSchema,
       readOnly,
       apply,
       isOwner: async () => {
         const owner = await proveOwner();
-        if (owner === true) { await beforeWindow(kit); prepared = true; }
+        if (owner !== true) return owner;
+        // Personne ne verrait la fenêtre (consigne 117) : la preuve est faite, elle reste fermée et rien ne se renomme sans elle. Pour le kit, cette personne « ne peut pas » : l'app continue sur les noms que le document a.
+        if (await mustStayClosed(hold)) { kept = true; return false; }
+        windowOpen = true;
+        await beforeWindow(kit);
+        prepared = true;
         return owner;
       },
     };
     try {
-      return await kit.NamesUpdate.run({ port, plan, appName: APP_NAME });
+      const outcome = await kit.NamesUpdate.run({ port, plan, appName: APP_NAME });
+      if (!kept) return outcome;
+      // La fenêtre était-elle due ? Un lot qui ne passerait pas (un nom d'arrivée déjà pris) n'en aurait ouvert aucune : le kit le dit en préparant, sans rien montrer.
+      let due = true;
+      try { due = (await kit.NamesUpdate.prepare({ port: { readSchema, readOnly, apply, isOwner: async () => true }, plan })).state === 'ready'; } catch (e) { /* on ne sait pas : due, par prudence */ }
+      return Object.assign({}, outcome, { deferred: due });
     } catch (e) {
       console.warn('[NamesUpdate] la mise à jour des noms a échoué : le document garde ses noms, lus tels quels', e);
       return { state: 'wait', reason: 'error', held: [] };
     } finally {
+      windowOpen = false;
       if (prepared) afterWindow();
     }
   }
@@ -120,5 +153,5 @@ const NamesUpdateBridge = (function () {
     }
   }
 
-  return { run, proveOwner, useKitForTests, announceStale };
+  return { run, proveOwner, useKitForTests, announceStale, isWindowOpen: () => windowOpen };
 })();

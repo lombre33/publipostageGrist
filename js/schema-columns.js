@@ -31,6 +31,9 @@
 //   SchemaColumns.columnIds(table) -> les colonnes de la table sous leurs noms anglais, lues dans les métadonnées de Grist et jamais dans la table (null : le document n'a pas la table)
 //   SchemaColumns.columnMap(table) -> { table: son nom réel, columns: Map(nom anglais -> nom réel) }, lue de même : de quoi parler au document sans docApi (une lecture par SQL)
 //   SchemaColumns.setEnglishOnDisk(vrai | faux), SchemaColumns.reset() -> l'interrupteur, et l'oubli de ce qui a été lu du document (essais)
+//   SchemaColumns.holdNamesWindow(vrai | faux) -> vrai : la fenêtre des noms ne s'ouvre pas (consigne 117 : personne ne la verrait) ; faux : la fenêtre retenue s'offre à la personne. Seul, GfsLink.behind() la retient déjà, depuis l'appel d'un import en coulisse
+//     jusqu'à ce que GFS montre l'app (GfsLink.onShown)
+//   SchemaColumns.namesUpdateDue() -> Promise<boolean> : une fenêtre de mise à jour des noms attend la personne (à l'écran ou retenue) ; n'en ouvre aucune
 const SchemaColumns = (function () {
   // Faux : le document garde (et reçoit) les noms français d'avant. Vrai : les noms anglais.
   const testMode = typeof globalThis !== 'undefined' ? globalThis.__schemaNames : undefined;
@@ -160,6 +163,12 @@ const SchemaColumns = (function () {
   let documentEpoch = 0;
   // Vrai dès qu'une écriture de ce widget a échoué DEUX fois sur des noms qui ont changé ailleurs : cette page ne sait plus où ranger ses données, elle n'écrit plus rien dans ses tables jusqu'au rechargement, et la personne le lit.
   let namesChangedElsewhere = false;
+  // Un import en coulisse (consigne 117 de GFS) : l'app est cachée derrière l'explorateur, personne ne verrait la fenêtre des noms (contrats 5.4 point 1 : « ne montre rien »). `namesHold` : la fenêtre reste fermée à la demande de l'appelant
+  // (holdNamesWindow) ; elle l'est aussi tant que GFS dit l'app cachée (GfsLink.behind). `namesDeferred` : elle était due (la personne peut la faire, il y a des noms à changer) et attend la personne (holdNamesWindow(false), GfsLink.onShown).
+  let namesHold = false;
+  let namesDeferred = false;
+  const behindExplorer = () => typeof GfsLink !== 'undefined' && !!GfsLink && typeof GfsLink.behind === 'function' && GfsLink.behind() === true;
+  const holdingNamesWindow = () => namesHold || behindExplorer();
 
   function real() { return grist.docApi; }
 
@@ -168,7 +177,7 @@ const SchemaColumns = (function () {
   // Oublie ce qui a été lu du document (le document a changé sous nos pieds : un renommage, une autre fenêtre).
   function forgetDocument() { tableNames = null; columnsByTable = new Map(); namesRead = null; documentEpoch++; }
   // Oublie aussi la reprise du document (essais : chaque scénario repart d'un widget qui n'a rien lu ni renommé).
-  function reset() { forgetDocument(); migration = null; migrationResult = null; lastPlan = null; namesChangedElsewhere = false; }
+  function reset() { forgetDocument(); migration = null; migrationResult = null; lastPlan = null; namesChangedElsewhere = false; namesHold = false; namesDeferred = false; }
 
   // Le nom réel d'une table de la liste : celui que le document porte ; quand il porte les deux, celui que l'interrupteur préfère ; quand il n'en porte aucun
   // (ou qu'on ne sait pas encore), celui que l'interrupteur dit pour une table à créer.
@@ -336,12 +345,15 @@ const SchemaColumns = (function () {
     if (!renameDocuments || !englishOnDisk || typeof NamesUpdateBridge === 'undefined') return null;
     let outcome;
     try {
-      outcome = await NamesUpdateBridge.run({ readSchema: readNamesSchema, plan: planNamesUpdate, apply: applyNamesUpdate, readOnly: isReadOnlyDocument });
+      outcome = await NamesUpdateBridge.run({ readSchema: readNamesSchema, plan: planNamesUpdate, apply: applyNamesUpdate, readOnly: isReadOnlyDocument, hold: holdingNamesWindow });
     } catch (e) {
       console.warn('[SchemaColumns] la mise à jour des noms a échoué, les noms d\'avant sont gardés', e);
       forgetDocument();
       return null;
     }
+    // La fenêtre était due et n'a pas été ouverte (l'app est cachée) : elle reste à offrir, les noms d'avant sont gardés d'ici là. Si GFS a montré l'app entre-temps (la reprise l'a manqué), elle s'offre tout de suite.
+    namesDeferred = !!(outcome && outcome.deferred);
+    if (namesDeferred && !holdingNamesWindow()) setTimeout(offerNamesUpdate, 0);
     const state = outcome && outcome.state;
     const held = (outcome && outcome.held) || [];
     // Rien n'a changé dans le document : les noms qui ont été lus restent valables.
@@ -374,6 +386,31 @@ const SchemaColumns = (function () {
     await ensureMigrated();
   }
   function lastMigration() { return migrationResult; }
+
+  // La fenêtre retenue s'offre : la même reprise que celle du démarrage (preuve de propriété, fenêtre), relancée une fois ; tout ce qui attend les noms l'attend avec elle. Rend la reprise, ou null quand rien n'était retenu.
+  function offerNamesUpdate() {
+    if (!namesDeferred) return null;
+    namesDeferred = false;
+    migration = null;
+    return ensureMigrated();
+  }
+  // Consigne 117 : `true` retient la fenêtre des noms (l'app est cachée derrière l'explorateur de GFS, personne ne la verrait ; GfsLink.behind le dit seul, depuis l'appel d'un import en coulisse) ; `false` la lâche : la fenêtre retenue,
+  // s'il y en avait une, s'ouvre alors devant la personne. GFS montre l'app (GfsLink.onShown, ci-dessous) : même chose.
+  function holdNamesWindow(on) {
+    namesHold = !!on;
+    if (!holdingNamesWindow()) offerNamesUpdate();
+  }
+  if (typeof GfsLink !== 'undefined' && GfsLink && typeof GfsLink.onShown === 'function') GfsLink.onShown(() => { if (!namesHold) offerNamesUpdate(); });
+  // Une fenêtre de mise à jour des noms attend la personne : à l'écran (cadre caché : elle est arrivée avant l'import) ou retenue. Faux quand le document n'a rien à mettre à jour ou que cette personne ne peut pas le faire (elle n'aurait jamais vu la
+  // fenêtre : l'import suit les noms que le document a, comme « Importer »). N'ouvre rien : à lire pendant que la fenêtre est retenue.
+  async function namesUpdateDue() {
+    if (!renameDocuments || !englishOnDisk) return false;
+    const open = () => typeof NamesUpdateBridge !== 'undefined' && !!NamesUpdateBridge && typeof NamesUpdateBridge.isWindowOpen === 'function' && NamesUpdateBridge.isWindowOpen();
+    if (open()) return true;
+    if (migration) await migration;
+    else if (!tableNames) await readTableNames();
+    return namesDeferred || open();
+  }
   // `listener(result)` quand la reprise a renommé quelque chose ; tout de suite quand elle l'a déjà fait.
   function onMigrated(listener) {
     if (migrationResult && !migrationResult.failed) listener(migrationResult);
@@ -595,5 +632,5 @@ const SchemaColumns = (function () {
     },
   };
 
-  return { docApi, columnIds, columnMap, actualTable, whereIs, setEnglishOnDisk, setRenameDocuments, reset, TABLES, planRenames, lastMigration, onMigrated, isStale: () => namesChangedElsewhere };
+  return { docApi, columnIds, columnMap, actualTable, whereIs, setEnglishOnDisk, setRenameDocuments, reset, TABLES, planRenames, lastMigration, onMigrated, holdNamesWindow, namesUpdateDue, isStale: () => namesChangedElsewhere };
 })();

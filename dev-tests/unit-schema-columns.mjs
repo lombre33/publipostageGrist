@@ -17,6 +17,8 @@
 //    fenêtres qui reprennent en même temps ; un document déjà repris n'est plus touché. Le noyau du kit (kit/js/names-update/run.js : prepare et execute) est le VRAI ; seule la fenêtre (window.js) est remplacée par un clic
 //    automatique, elle a son essai à la souris (dev-tests/verify-names-update.mjs).
 //  - la preuve de propriété de la fenêtre (NamesUpdateBridge.proveOwner) : celle de GFS (`role`), seule celle de `GET /webhooks` avec un jeton d'écriture jeté après, et tout ce qui ne prouve rien.
+//  - l'app cachée derrière l'explorateur de GFS (consigne 117 : un import en coulisse ne montre aucune fenêtre ; GfsLink.behind et onShown, SchemaColumns.holdNamesWindow, namesUpdateDue, NamesUpdateBridge.isWindowOpen) : la fenêtre des noms reste fermée, rien n'est renommé,
+//    le document se lit et s'écrit sous ses noms d'avant, la fenêtre s'offre à la personne quand elle montre l'app, et ne se retient que pour qui l'aurait vue (propriétaire, noms d'avant, rien de bloqué).
 // Lancer : node dev-tests/unit-schema-columns.mjs
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
@@ -34,6 +36,7 @@ try { kitCore = await import(pathToFileURL(KIT_RUN).href); } catch (e) { kitCore
 function fakeKit(spy, { decline = false } = {}) {
   return {
     NamesUpdate: {
+      prepare: ({ port, plan }) => kitCore.prepare({ port, plan }),
       async run({ port, plan, appName }) {
         const prepared = await kitCore.prepare({ port, plan });
         const outcome = { state: prepared.state, held: prepared.held, reason: prepared.reason || null, taken: prepared.taken || [], missing: prepared.missing || [], result: null };
@@ -61,7 +64,11 @@ function bridgeGlobals(spy, { owner, hosted, readOnly }) {
     setTimeout, clearTimeout, AbortController,   // ce que la page a et que le contexte d'essai n'a pas : le pont pose un compte à rebours à la preuve
   };
   if (hosted) {
-    globals.GfsLink = { hosted: true, ready: hosted.ready || Promise.resolve(), role: () => ({ owner: hosted.owner }) };
+    // `behind` : GFS tient l'app cachée derrière son explorateur (un import en coulisse a été demandé : js/gfs-link.js `behind`), `spy.show()` la montre (`onShown`).
+    spy.behind = !!hosted.behind;
+    spy.shown = [];
+    spy.show = () => { spy.behind = false; spy.shown.forEach((fn) => fn()); };
+    globals.GfsLink = { hosted: true, ready: hosted.ready || Promise.resolve(), role: () => ({ owner: hosted.owner }), behind: () => spy.behind, onShown: (fn) => { spy.shown.push(fn); } };
     globals.GristAPI = { isDocumentReadOnly: () => !!readOnly };
     return globals;
   }
@@ -692,6 +699,129 @@ async function main() {
     listeners.forEach((fn) => fn());
     const rows = await pending;
     check('DOMContentLoaded : la langue, la pause, la fenêtre, le lot', same(spy.order, ['langue:en', 'pause', 'fenêtre', 'resume']) && doc.bundles.length === 1 && same(rows.Name, ['Facture', 'Devis']), JSON.stringify(spy.order));
+  });
+
+  // --- L'app cachée derrière l'explorateur de GFS : la fenêtre des noms ne s'ouvre pas (consigne 117) -------------------------------------------------------------------------
+  // `hosted: { owner, behind: true }` : GFS a demandé un import en coulisse (GfsLink.behind() vrai), `spy.show()` : GFS montre l'app (GfsLink.onShown).
+  const until = async (condition, ms = 3000) => { const end = Date.now() + ms; while (!condition() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10)); return !!condition(); };
+
+  await section('117 : cachée derrière l\'explorateur, la fenêtre reste fermée, rien n\'est renommé, la fenêtre s\'offre quand GFS montre l\'app', async () => {
+    const doc = legacyDoc();
+    const { api, schema, bridge, spy } = fresh(doc, { migrate: true, hosted: { owner: true, behind: true } });
+    const rows = await api.fetchTable('Publipostage_Templates');
+    check('propriétaire, noms d\'avant, app cachée : aucune fenêtre (ni langue ni pause du chargement), aucun lot, aucune écriture', spy.windows.length === 0 && spy.order.length === 0 && spy.loads === 1 && doc.bundles.length === 0 && doc.journal.length === 0, JSON.stringify({ windows: spy.windows.length, order: spy.order, bundles: doc.bundles.length }));
+    check('le document se lit sous ses noms d\'avant, les six tables n\'ont pas bougé', same(rows.Name, ['Facture', 'Devis']) && stillLegacy(doc).length === 6 && !('Publipostage_Templates' in doc.tables), Object.keys(doc.tables));
+    check('rien dans la console, aucune fenêtre à l\'écran', spy.warnings.length === 0 && bridge.isWindowOpen() === false, JSON.stringify(spy.warnings));
+    check('la fenêtre est due : `namesUpdateDue` le dit, sans rien ouvrir', await schema.namesUpdateDue() === true && spy.windows.length === 0 && doc.journal.length === 0, spy.windows.length);
+    await api.applyUserActions([['UpdateRecord', 'Publipostage_Templates', 1, { Content: '<p>z</p>' }]]);
+    check('une écriture qui arrive d\'ici là suit les noms d\'avant, sans table anglaise créée', same(doc.last(), ['UpdateRecord', 'Publipostage_Modeles', 1, { Contenu: '<p>z</p>' }]) && !('Publipostage_Templates' in doc.tables), doc.last());
+    spy.show();
+    check('GFS montre l\'app : la fenêtre s\'ouvre, le lot passe, le document est aux noms d\'après', await until(() => doc.bundles.length === 2 && stillLegacy(doc).length === 0), JSON.stringify({ bundles: doc.bundles.length, legacy: stillLegacy(doc) }));
+    check('la fenêtre s\'est ouverte une fois, devant six tables, et la ligne écrite entre-temps est dans la table renommée', spy.windows.length === 1 && spy.windows[0].summary.tables.length === 6 && doc.tables.Publipostage_Templates.rows[0].Content === '<p>z</p>', JSON.stringify(spy.windows));
+    check('avant la fenêtre : la langue, la pause, puis la reprise, une seule fois', same(spy.order, ['langue:en', 'pause', 'fenêtre', 'resume']), JSON.stringify(spy.order));
+    check('plus rien n\'est dû', await schema.namesUpdateDue() === false && bridge.isWindowOpen() === false, 'due');
+    spy.behind = true;
+    spy.show();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    check('cacher puis montrer l\'app une seconde fois n\'ouvre rien de plus', spy.windows.length === 1 && doc.bundles.length === 2, JSON.stringify({ windows: spy.windows.length, bundles: doc.bundles.length }));
+  });
+
+  await section('117 : `holdNamesWindow` retient la fenêtre à la demande, sans GFS ; la lâcher l\'offre', async () => {
+    const doc = legacyDoc();
+    const { api, schema, spy } = fresh(doc, { migrate: true });
+    schema.holdNamesWindow(true);
+    const rows = await api.fetchTable('Publipostage_Templates');
+    check('retenue : aucune fenêtre, aucun lot, le document se lit sous ses noms d\'avant, elle est due', spy.windows.length === 0 && doc.bundles.length === 0 && same(rows.Name, ['Facture', 'Devis']) && await schema.namesUpdateDue() === true, JSON.stringify(spy.order));
+    schema.holdNamesWindow(false);
+    check('lâchée : la fenêtre s\'ouvre et le document est mis à jour', await until(() => doc.bundles.length === 1 && stillLegacy(doc).length === 0) && spy.windows.length === 1, JSON.stringify({ bundles: doc.bundles.length }));
+    schema.holdNamesWindow(true);
+    schema.holdNamesWindow(false);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    check('retenir puis lâcher une seconde fois n\'ouvre rien de plus', spy.windows.length === 1 && doc.bundles.length === 1, JSON.stringify({ windows: spy.windows.length }));
+  });
+
+  await section('117 : le premier contact avec le document est l\'import en coulisse (aucune lecture avant) : la question est posée sans rien ouvrir', async () => {
+    const doc = legacyDoc();
+    const { schema, spy } = fresh(doc, { migrate: true, hosted: { owner: true, behind: true } });
+    check('`namesUpdateDue` lit les noms seul (la reprise, retenue) et répond oui', await schema.namesUpdateDue() === true, 'due');
+    check('aucune fenêtre, aucun lot, aucune écriture, le module du kit chargé pour la preuve et c\'est tout', spy.windows.length === 0 && spy.order.length === 0 && doc.bundles.length === 0 && doc.journal.length === 0, JSON.stringify(spy.order));
+    check('la même question une seconde fois ne relance rien', await schema.namesUpdateDue() === true && spy.loads === 1, spy.loads);
+  });
+
+  await section('117 : l\'appel de GFS arrive pendant l\'attente de l\'app (150 ms après le contexte) : la fenêtre n\'a pas eu le temps de s\'ouvrir', async () => {
+    const doc = legacyDoc();
+    const { api, schema, spy } = fresh(doc, { migrate: true, hosted: { owner: true } });
+    const pending = api.fetchTable('Publipostage_Templates');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    check('la preuve est faite, la fenêtre attend encore : rien à l\'écran à 150 ms', spy.windows.length === 0 && spy.order.length === 0, JSON.stringify(spy.order));
+    spy.behind = true;   // l'appel `ouvrir` de GFS arrive
+    const rows = await pending;
+    check('la fenêtre n\'a jamais été ouverte, rien n\'est écrit, la lecture a eu les noms d\'avant', spy.windows.length === 0 && spy.order.length === 0 && doc.bundles.length === 0 && doc.journal.length === 0 && same(rows.Name, ['Facture', 'Devis']), JSON.stringify(spy.order));
+    check('et elle reste due', await schema.namesUpdateDue() === true, 'due');
+  });
+
+  await section('117 : GFS montre l\'app pendant que la reprise décide : la fenêtre s\'offre quand même', async () => {
+    const doc = legacyDoc();
+    const { api, spy } = fresh(doc, { migrate: true, hosted: { owner: true, behind: true } });
+    const pending = api.fetchTable('Publipostage_Templates');
+    // GFS montre l'app juste après que la reprise a décidé de se retenir : l'abonné prévenu trouve la reprise encore en route, elle s'offre à sa fin.
+    spy.show();
+    await pending;
+    check('la fenêtre s\'ouvre, le document est mis à jour (rien n\'est resté retenu pour toujours)', await until(() => doc.bundles.length === 1 && stillLegacy(doc).length === 0) && spy.windows.length === 1, JSON.stringify({ windows: spy.windows.length, bundles: doc.bundles.length }));
+  });
+
+  await section('117 : déjà à l\'écran quand l\'import arrive : elle y reste, l\'import le sait et ne l\'attend pas', async () => {
+    const doc = legacyDoc();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const { api, schema, bridge, spy } = fresh(doc, { migrate: true, hosted: { owner: true }, gate });
+    const first = api.fetchTable('Publipostage_Templates');
+    check('la fenêtre s\'ouvre (devant personne : le cadre est caché) et le pont le dit', await until(() => spy.windows.length === 1) && bridge.isWindowOpen() === true, JSON.stringify(spy.order));
+    spy.behind = true;   // l'appel `ouvrir` arrive, trop tard pour la retenir
+    const started = Date.now();
+    check('`namesUpdateDue` répond oui tout de suite, sans attendre la personne', await schema.namesUpdateDue() === true && Date.now() - started < 200, String(Date.now() - started));
+    check('la fenêtre ne se ferme pas toute seule et rien n\'est écrit', bridge.isWindowOpen() === true && doc.bundles.length === 0, doc.bundles.length);
+    release();
+    await first;
+    check('la personne la voit, répond : le lot passe, le pont ne signale plus de fenêtre', doc.bundles.length === 1 && stillLegacy(doc).length === 0 && bridge.isWindowOpen() === false, JSON.stringify({ bundles: doc.bundles.length, legacy: stillLegacy(doc) }));
+    check('plus rien n\'est dû', await schema.namesUpdateDue() === false, 'due');
+  });
+
+  await section('117 : rien n\'est retenu pour qui n\'aurait pas vu la fenêtre, ni quand il n\'y a rien à changer', async () => {
+    for (const [label, doc, options] of [
+      ['pas propriétaire (GFS dit non)', legacyDoc(), { hosted: { owner: false, behind: true } }],
+      ['propriétaire inconnu (GFS ne sait pas)', legacyDoc(), { hosted: { owner: null, behind: true } }],
+      ['compte Lecteur', legacyDoc(), { hosted: { owner: true, behind: true }, readOnly: true }],
+      ['aucun nom d\'avant (le document est déjà aux noms anglais)', new Doc({ Publipostage_Templates: ENGLISH_COLS }), { hosted: { owner: true, behind: true } }],
+      ['la seule table à renommer a son nom d\'arrivée déjà pris : le plan est vide', new Doc({ Publipostage_Modeles: LEGACY_COLS, Publipostage_Templates: ['Name'] }), { hosted: { owner: true, behind: true } }],
+      ['un document neuf (aucune table du widget)', new Doc({ Missions: ['Nom'] }), { hosted: { owner: true, behind: true } }],
+    ]) {
+      const { api, schema, spy } = fresh(doc, Object.assign({ migrate: true }, options));
+      await api.listTables();
+      check(label + ' : la fenêtre n\'est pas due', await schema.namesUpdateDue() === false, 'due');
+      spy.show();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      check(label + ' : montrer l\'app n\'ouvre rien, rien n\'est écrit', spy.windows.length === 0 && doc.bundles.length === 0 && doc.journal.filter((a) => a[0] !== 'AddTable').length === 0 && spy.warnings.length === 0, JSON.stringify({ windows: spy.windows.length, journal: doc.journal.length }));
+    }
+  });
+
+  await section('117 : sans GFS, rien ne retient la fenêtre et rien n\'attend (le délai est celui d\'une app hébergée)', async () => {
+    const doc = legacyDoc();
+    const { api, spy } = fresh(doc, { migrate: true });
+    const started = Date.now();
+    const rows = await api.fetchTable('Publipostage_Templates');
+    check('la fenêtre s\'ouvre tout de suite (aucun délai de coulisse) et le document est renommé', Date.now() - started < 300 && spy.windows.length === 1 && doc.bundles.length === 1 && same(rows.Name, ['Facture', 'Devis']), String(Date.now() - started));
+  });
+
+  await section('117 : dans GFS, l\'app montrée à la personne dès le départ n\'est retardée que d\'un court délai, une seule fois', async () => {
+    const doc = legacyDoc();
+    const { api, schema, spy } = fresh(doc, { migrate: true, hosted: { owner: true } });
+    const started = Date.now();
+    await api.fetchTable('Publipostage_Templates');
+    const took = Date.now() - started;
+    check('la fenêtre s\'est ouverte après le délai de coulisse (400 ms), pas avant ni bien après', spy.windows.length === 1 && took >= 380 && took < 1500, String(took));
+    check('personne n\'a retenu la fenêtre : le document est renommé', doc.bundles.length === 1 && stillLegacy(doc).length === 0, doc.bundles.length);
+    check('et plus rien n\'est dû', await schema.namesUpdateDue() === false, 'due');
   });
 
   // --- La preuve de propriété de la fenêtre --------------------------------------------------------------------------------------------------------------------------------------

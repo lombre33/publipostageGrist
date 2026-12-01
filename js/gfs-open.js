@@ -18,6 +18,9 @@
 //    fichier est refusé - rien n'est alors écrit. Ce n'est jamais un « Nouveau » du type (`fichier: null` et un `type` : un vierge s'ouvrirait et GFS entendrait « ouvert »), ni le modèle d'un fichier, ni un « Importer » qui pose la question d'enregistrement ; une `importation` illisible ne donne rien, `false`. Même demandée au démarrage.
 //    Les tables du widget qu'un document neuf n'a pas encore : l'app ne pose pas SA question (personne ne la verrait), c'est GFS qui demande (« Créer des tables pour importer ce fichier ? », contrats 5.4, point 1) devant le premier lot qui crée une table, et la personne qui refuse reçoit de lui
 //    `GFS_ANNULE` : rien n'est écrit, la réponse est `{ ouvert: false }` (js/grist-api.js `delegateTableConsent`, `isHostDeclined`). Les tables des fils d'un Word et du rangement en dossier sont créées AVANT la ligne du modèle (js/main-import.js) : un refus ne laisse jamais un modèle écrit sans elles.
+//    La fenêtre « Mise à jour des noms de vos tables » (js/names-update.js, kit) ne s'ouvre JAMAIS derrière l'explorateur (consigne 117, contrats 5.4 point 1 : une app en coulisse ne montre ni fenêtre ni message) : dès qu'un import en coulisse est annoncé - par l'appel, par le
+//    contexte - et jusqu'à ce que GFS montre l'app (la page reprend le clavier : l'événement `focus`), elle reste fermée (js/gfs-link.js `behind`, js/schema-columns.js) et rien ne se renomme sans elle. Un document dont une table du widget porte son nom d'avant et dont la personne peut en demander la mise
+//    à jour n'a donc pas ses noms à jour : l'import répond `{ ouvert: false }` tout de suite, sans rien écrire (`SchemaColumns.namesUpdateDue`) ; la fenêtre s'offre à la personne dès qu'elle montre l'app. Pour qui ne peut pas la faire (pas propriétaire, lecture seule), l'import suit les noms que le document a, comme « Importer ».
 //    Une ouverture de raison `lire` porte `lecture: { id, fichier: File }` (consigne 040 : GFS garde le PDF, le télécharge lui-même et le donne, une seule fois) : ce n'est jamais un « Nouveau » du type, ni un
 //    modèle à ouvrir, ni l'ordre habituel qui prend sa place (le PDF serait perdu sans un mot). Le PDF se lit par js/pdf-reading.js (hook `readPdf` de js/main.js, extension « lecture-pdf ») dans le mode Lecture ;
 //    la question « Enregistrer / Abandonner / Annuler » d'un modèle modifié se pose avant de le quitter, après la lecture du PDF (un PDF illisible ne coûte rien). Une ouverture `lire` sans `lecture` bien formée
@@ -177,6 +180,8 @@ const GfsOpen = (function () {
   async function quietFrom(opening) {
     const wanted = opening.importation;
     if (!wanted || typeof hooks.importQuietly !== 'function') return false;
+    // Un document aux noms d'avant dont la fenêtre des noms attend la personne (retenue, ou déjà à l'écran dans le cadre caché) : rien ne s'écrit avant qu'elle l'ait vue (consigne 117), la réponse est non, tout de suite.
+    if (await namesUpdateDue()) return false;
     delegateTables(opening, true);
     try {
       const folder = folderOf(opening);
@@ -258,11 +263,25 @@ const GfsOpen = (function () {
   function delegateTables(token, on) {
     if (typeof GristAPI !== 'undefined' && typeof GristAPI.delegateTableConsent === 'function') GristAPI.delegateTableConsent(token, on);
   }
-  GfsLink.onEarlyQuiet(opening => delegateTables(opening, true));
+  // La fenêtre des noms (consigne 117) : elle ne s'ouvre pas tant que l'app est cachée derrière l'explorateur (js/gfs-link.js `behind`, js/schema-columns.js) ; une fenêtre DÉJÀ à l'écran dans le cadre caché (elle est arrivée avant l'appel) retient
+  // le démarrage et personne ne la verra : l'import ne l'attend pas, la réponse est `{ ouvert: false }` tout de suite.
+  const namesWindowOpen = () => typeof NamesUpdateBridge !== 'undefined' && !!NamesUpdateBridge && typeof NamesUpdateBridge.isWindowOpen === 'function' && NamesUpdateBridge.isWindowOpen();
+  function namesUpdateDue() {
+    return typeof SchemaColumns !== 'undefined' && typeof SchemaColumns.namesUpdateDue === 'function' ? SchemaColumns.namesUpdateDue() : Promise.resolve(false);
+  }
+  // Un import en coulisse reçu avant l'inscription de `onOpen` (js/gfs-link.js l'annonce aussi à celui qui s'inscrit après l'appel) : la question des tables de l'app est retirée ; faux (réponse `{ ouvert: false }` tout de suite) quand la fenêtre des noms
+  // est déjà là.
+  GfsLink.onEarlyQuiet(opening => {
+    if (namesWindowOpen()) return false;
+    delegateTables(opening, true);
+    return true;
+  });
 
   // L'appel `ouvrir` : à la suite des précédents (la question d'enregistrement de l'un ne se pose pas par-dessus celle d'un autre) et après la fin du démarrage.
   function handleCall(opening) {
     const quiet = isQuiet(opening);
+    // Une fenêtre des noms déjà à l'écran dans le cadre caché retient le démarrage : l'appel ne l'attend pas (consigne 117), il ne passe pas par la file.
+    if (quiet && namesWindowOpen()) { delegateTables(opening, false); return Promise.resolve(false); }
     const run = queue.then(async () => {
       if (quiet) delegateTables(opening, true);
       try {

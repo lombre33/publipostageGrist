@@ -1,5 +1,5 @@
 {
- "_source": "Messages d'ambiance produits par le moteur d'ambiances de GFS (prototype/js/ambiance.js et ambiance-forme.js, grist-widget-GFS à f615cfd) : ambiancePalette(id, couleur) puis { id, couleur, ajustee, clair, sombre, forme }, comme GFS les envoie dans contexte.ambiance et dans l'événement ambiance (contrats 5.2, point 10). Grist Factory sans couleur n'a pas de message : GFS envoie null.",
+ "_source": "Messages d'ambiance produits par le moteur d'ambiances de GFS (prototype/js/ambiance.js et ambiance-forme.js, grist-widget-GFS à f615cfd) : ambiancePalette(id, couleur) puis { id, couleur, ajustee, clair, sombre, forme }, comme GFS les envoie dans contexte.ambiance et dans l'événement ambiance (contrats 5.2, point 10). Grist Factory sans couleur n'a pas de message : GFS envoie null. « Comme Grist » (`grist`, consigne 116 du 01/12) : ambianceMessage('grist', null, false, readGristTheme(GristLight)) de GFS à 1744882 (js/theme/theme.js, ambiance-grist.js, grist-sheet.js, relevé d'un vrai Grist de test/fixtures/grist-themes.json) - le message est le même qu'une instance de Grist soit claire ou sombre : les deux jeux de couleurs y sont ; GFS ne lui donne jamais de couleur libre.",
  "pop": {
   "id": "pop",
   "couleur": null,
@@ -287,6 +287,67 @@
    "--avatar-bg": "transparent",
    "--avatar-fg": "var(--accent-ink)",
    "--avatar-line": "var(--accent)"
+  }
+ },
+ "grist": {
+  "id": "grist",
+  "couleur": null,
+  "ajustee": false,
+  "clair": {
+   "--bg": "#f7f7f7",
+   "--surface": "#ffffff",
+   "--surface-sunken": "#f6f6f6",
+   "--border": "#e8e8e8",
+   "--border-strong": "#d9d9d9",
+   "--text": "#262633",
+   "--text-muted": "#5c5c66",
+   "--accent": "#007548",
+   "--accent-solid": "#007548",
+   "--accent-solid-hover": "#005e3a",
+   "--on-accent": "#ffffff",
+   "--accent-end": "#007548",
+   "--accent-hover": "#005e3a",
+   "--accent-ink": "#007548",
+   "--accent-soft": "#dcf4eb",
+   "--accent-soft-border": "#ade4d0",
+   "--accent-2": "#dd962c",
+   "--accent-3": "#3b82f6",
+   "--hard": "#262633"
+  },
+  "sombre": {
+   "--bg": "#262633",
+   "--surface": "#32323f",
+   "--surface-sunken": "#383845",
+   "--border": "#60606d",
+   "--border-strong": "#70707d",
+   "--text": "#efefef",
+   "--text-muted": "#c0c0c3",
+   "--accent": "#13d78d",
+   "--accent-solid": "#157a54",
+   "--accent-solid-hover": "#116243",
+   "--on-accent": "#ffffff",
+   "--accent-end": "#157a54",
+   "--accent-hover": "#36dd9e",
+   "--accent-ink": "#13d78d",
+   "--accent-soft": "#2f4748",
+   "--accent-soft-border": "#276656",
+   "--accent-2": "#dd962c",
+   "--accent-3": "#3b82f6",
+   "--hard": "#000000"
+  },
+  "forme": {
+   "--font-ui": "-apple-system,BlinkMacSystemFont,Segoe UI,Liberation Sans, Helvetica,Arial,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol",
+   "--radius-xs": "2px",
+   "--radius-sm": "3px",
+   "--radius-md": "4px",
+   "--radius-lg": "4px",
+   "--radius-pill": "3px",
+   "--radius-btn": "4px",
+   "--radius-input": "3px",
+   "--radius-panel": "0px",
+   "--divider-w": "1px",
+   "--divider": "var(--border)",
+   "--shadow-float": "0 2px 20px 0 color-mix(in srgb, var(--hard) 60%, transparent)"
   }
  },
  "defaut-couleur-rose": {
