@@ -19,8 +19,9 @@
 #editor-container.v2-grid-mode .tiptap .tableWrapper { overflow: visible; }
 #editor-container.v2-grid-mode .tiptap table { margin: 0; width: auto; background: #fff; }
 #editor-container.v2-grid-mode .tiptap table col { min-width: 0 !important; }
-/* Hauteur de départ d'une ligne (28 px = une ligne de texte plus les marges de case) ; la hauteur réglée par la personne (`rowHeight`, style en
-   ligne) la remplace. */
+/* Hauteur de départ d'une ligne (28 px = une ligne de texte plus les marges de case « Normal ») ; la hauteur réglée par la personne (`rowHeight`, style en
+   ligne) la remplace. Une grille NEUVE porte la sienne sur chaque ligne : 23 px aux marges « Compact » de départ (js/grid-editor.js:buildDefaultTable, 01/12), 28 px si la
+   personne a choisi « Normal » ou « Large » dans Réglages ; cette valeur-ci ne sert qu'aux lignes sans hauteur, qui gardent l'allure d'avant. */
 #editor-container.v2-grid-mode .tiptap table tr { height: var(--grid-row-default); }
 /* L'alignement vertical d'une case est le sien (`verticalAlign`, style en ligne posé par GridEditor) : la Lecture, le PDF et l'Excel le lisent au
    même endroit. */

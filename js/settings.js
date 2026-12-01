@@ -568,6 +568,11 @@ const Settings = (function () {
       SettingsHistory.track(CellPadding.START_SETTING, () => CellPadding.setStartLevel(value));
       all('input[name="settings-table-padding"]').forEach(r => { r.checked = (r.value === CellPadding.startLevel()); });
     });
+    // « Normal » est déjà coché tant que rien n'est enregistré : un clic dessus ne lance pas `change`, et ce serait le seul niveau qu'on ne puisse pas choisir (une grille neuve part en « Compact » sans choix, CellPadding.gridStartLevel).
+    // Le clic sur le niveau en vigueur, quand rien n'est enregistré, l'enregistre ; un clic sur un autre niveau passe par `change`, ci-dessus.
+    all('input[name="settings-table-padding"]').forEach(radio => radio.addEventListener('click', () => {
+      if (radio.value === CellPadding.startLevel() && CellPadding.LEVELS.indexOf(PersonStore.get(CellPadding.STORAGE)) === -1) CellPadding.setStartLevel(radio.value);
+    }));
     wireRadios('settings-mail-client', value => {
       SettingsHistory.track(MAIL_CLIENT_SETTING, () => MailtoExport.setMailClient(value));
       syncZimbraUrl(false);

@@ -117,8 +117,8 @@ const I18nTextsSettings = {
     en: 'The inner margins of a table’s cells: the space between the text and the edges of its cell. Compact fits more data on the page.',
   },
   'settings.tablePadding.hint': {
-    fr: 'Ce choix est celui de chaque tableau que vous insérez ensuite ; un tableau déjà posé ne change pas. Pour en régler un, ouvrez le menu « Bordures » de sa barre : « Marges des cases ». Normal est le rendu d’avant.',
-    en: 'This is the level of each table you insert from now on; a table already in place does not change. To set one, open the “Borders” menu on its bar: “Cell padding”. Normal is the look it always had.',
+    fr: 'Ce choix est celui de chaque tableau que vous insérez ensuite ; un tableau déjà posé ne change pas. Pour en régler un, ouvrez le menu « Bordures » de sa barre : « Marges des cases ». Normal est le rendu d’avant. Une nouvelle grille part en Compact tant que vous n’avez rien choisi ici.',
+    en: 'This is the level of each table you insert from now on; a table already in place does not change. To set one, open the “Borders” menu on its bar: “Cell padding”. Normal is the look it always had. A new grid starts Compact until you choose here.',
   },
   'settings.tablePadding.perBrowser': { fr: 'Ce choix est propre à ce navigateur, comme la langue et le thème.', en: 'This choice is specific to this browser, like the language and the theme.' },
   // Mode « Identité de l'État » (DSFR, js/state-mode.js) : une section de l'onglet Thème, puis la fenêtre où la personne déclare son droit de l'allumer. Jamais « officiel » ni « conforme au DSFR » : le mode reprend des couleurs et des styles, il ne certifie rien.

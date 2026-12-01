@@ -22,6 +22,13 @@ Maquette validée : <https://claude.ai/artifact/CC98edDfx54GyxEhhswFBu> (v4). Le
 
 - Un modèle de type `grille` (colonne `TypeModele`, comme `email` et `macro`), créé par « + » ▸ « Nouvelle grille ». L'entrée a été cachée sans `?dev` dans l'adresse du widget
   tant que l'export Excel complet (lot E : toutes les valeurs de la table) n'était pas livré ; elle est dans le menu de tout widget depuis le lot E.
+- Densité de départ (01/12, Antoine : « en arrivant en mode grille tout est gros, contrairement à un Gsheet ») : la grille neuve faisait 28,9 px la ligne (marges de case « Normal » 4 px / 6 px,
+  interligne 1,42 de la police 10,5 pt), contre ~22 px dans Sheets et Grist, soit 6 lignes entières dans le panneau de 700 x 400 (barre d'outils et barre de la case : 185 px). Elle part maintenant
+  en marges « Compact » (1 px / 3 px, `js/cell-padding.js`) à 23 px la ligne : 8 lignes dans le même panneau. Le niveau suit le réglage de départ des tableaux (Réglages > Thème > Tableaux, clé
+  `pp_table_padding`) dès qu'il est enregistré, « Normal » compris (28 px comme avant) ; sans choix, « Compact » (`CellPadding.gridStartLevel`). Les grilles déjà posées, les grilles de la
+  galerie et les classeurs importés ne changent pas (`rowHeight` sur chaque ligne, pas de marque de marge = « Normal »). La police reste celle des documents (10,5 pt) : la baisser aurait
+  touché la Lecture, le PDF et l'Excel. Le réglage « Marges des cases » du menu « Bordures » reste le choix par grille. Pas traité : le texte passe à la ligne dans une case par défaut
+  (une case trop pleine double la ligne), là où un tableur coupe ou déborde.
 - Même éditeur TipTap que les documents, aucun second éditeur. `js/grid-editor.js` ajoute seulement ce qui fait d'un document « un tableau et rien d'autre » :
   - le **garde-fou** (`filterTransaction`) : le document reste UN tableau en tête (+ le paragraphe vide que `StarterKit` range sous un tableau final, caché par CSS) ; refusés :
     second tableau, deux colonnes, sommaire, saut de page de document, citation, encadré, bloc de code, trait horizontal, note de bas de page, numéro de page, image en calque ;

@@ -299,6 +299,14 @@ async function runSettings() {
   const radios = () => page.evaluate(() => Array.from(document.querySelectorAll('input[name="settings-table-padding"]')).map(r => ({ value: r.value, checked: r.checked, text: r.parentElement.textContent.trim() })));
   let state = await radios();
   check('Réglages - la section « Tableaux » a trois choix, « Normal » coché au départ', state.map(r => r.value).join() === 'compact,normal,large' && state.filter(r => r.checked).map(r => r.value).join() === 'normal' && state.map(r => r.text).join() === 'Compact,Normal,Large', state);
+  // Une grille neuve part en « Compact » tant que rien n'est enregistré (CellPadding.gridStartLevel) : « Normal », déjà coché au départ, ne lance pas `change`, mais un vrai clic dessus enregistre le choix.
+  await page.evaluate(() => document.querySelector('input[name="settings-table-padding"][value="normal"]').scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(150);
+  await realClick(page, 'input[name="settings-table-padding"][value="normal"]');
+  state = await radios();
+  check('Réglages - un vrai clic sur « Normal », déjà coché au départ, enregistre le choix (sans lui, les grilles neuves partiraient en Compact sans qu\'on puisse les garder normales)',
+    state.filter(r => r.checked).map(r => r.value).join() === 'normal' && (await page.evaluate(() => PersonStore.get('pp_table_padding'))) === 'normal' && (await page.evaluate(() => CellPadding.gridStartLevel())) === 'normal', state);
+  await page.evaluate(() => PersonStore.remove('pp_table_padding'));
   await page.evaluate(() => document.querySelector('input[name="settings-table-padding"][value="compact"]').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);
   const point = await boxOf(page, 'input[name="settings-table-padding"][value="compact"]');

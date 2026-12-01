@@ -99,8 +99,9 @@
 
   cases.push({
     id: 'grid_new_gives_a_default_table_and_no_a4_sheet',
-    description: 'Nouvelle grille : un seul tableau de 15 lignes x 6 colonnes (case de 100 px, ligne de 28 px), sans feuille A4 ni zone d\'en-tête/pied, quelle que soit la case « Aperçu A4 » ; retour à un document : la feuille revient',
+    description: 'Nouvelle grille : un seul tableau de 15 lignes x 6 colonnes (case de 100 px, ligne de 23 px aux marges « Compact » de départ), sans feuille A4 ni zone d\'en-tête/pied, quelle que soit la case « Aperçu A4 » ; retour à un document : la feuille revient',
     run: async (h) => {
+      PersonStore.remove(CellPadding.STORAGE);
       await h.resetEditor();
       const box = editorBox();
       box.classList.add('a4-preview'); // l'état de production (case Aperçu A4 cochée) : le harnais le retire entre deux scénarios
@@ -120,6 +121,7 @@
           shape: t.childCount + 'x' + t.firstChild.childCount,
           widths: Array.from(widths).join('|'),
           heights: Array.from(heights).join('|'),
+          padding: String(t.attrs.cellPadding),
           children: Array.from({ length: doc().childCount }, (_, i) => doc().child(i).type.name).join(','),
           zones: document.querySelectorAll('.v2-hf-zone').length,
         };
@@ -127,9 +129,49 @@
       const after = { gridClass: box.classList.contains('v2-grid-mode') || document.body.classList.contains('pp-grid-mode'), sheetBack: box.classList.contains('a4-preview'), toggleFree: !toggle.disabled, active: GridEditor.isActive() };
       box.classList.remove('a4-preview');
       const pass = inside.active && inside.gridClass && inside.noSheet && inside.toggleKeepsItsValue && inside.toggleGreyed && inside.shape === '15x6' && inside.widths === '100'
-        && inside.heights === '28' && /^table(,paragraph)?$/.test(inside.children) && inside.zones === 0
+        && inside.heights === '23' && inside.padding === 'compact' && /^table(,paragraph)?$/.test(inside.children) && inside.zones === 0
         && !after.gridClass && after.sheetBack && after.toggleFree && !after.active;
       return { pass, notes: JSON.stringify({ inside, after }) };
+    },
+  });
+
+  // « Tout paraît gros comparé à un Gsheet » (Antoine, 01/12) : la grille neuve faisait 28,9 px la ligne (marges « Normal » 4 px / 6 px, interligne 1,42 de 14 px), contre ~22 px dans Sheets et Grist ; elle part maintenant en « Compact »
+  // (1 px / 3 px) à 23 px la ligne, sauf choix enregistré dans Réglages > Thème > Tableaux (CellPadding.gridStartLevel). Les grilles déjà posées ne bougent pas.
+  cases.push({
+    id: 'grid_new_starts_compact_unless_a_padding_level_was_chosen_and_an_old_grid_keeps_its_look',
+    description: 'Une grille neuve part en marges « Compact » et lignes de 23 px (l\'attribut vaut la hauteur à l\'écran : le texte et les marges n\'en demandent que 22,9 ; 8 lignes dans le panneau de 700 x 400 au lieu de 6, vérifié à la souris) quand rien n\'est choisi dans Réglages > Thème > Tableaux ou que la valeur est abîmée ; « Normal » et « Large » choisis la rendent comme avant (lignes de 28 px, 28,9 px à l\'écran pour « Normal ») ; une grille déjà posée (lignes de 28 px, sans marque de marge) garde ses 28,9 px et ses marges',
+    run: async (h) => {
+      const before = PersonStore.get(CellPadding.STORAGE);
+      const shown = async (choice) => {
+        if (choice === null) PersonStore.remove(CellPadding.STORAGE); else PersonStore.set(CellPadding.STORAGE, choice);
+        await enterGrid(h);
+        try {
+          const heights = new Set(); tableNode().forEach(row => heights.add(row.attrs.rowHeight));
+          const live = document.querySelector('.tiptap table');
+          const cell = live.querySelector('td, th');
+          return { attr: String(tableNode().attrs.cellPadding), mark: live.getAttribute('data-cell-padding'), heights: Array.from(heights).join('|'), pad: getComputedStyle(cell).paddingTop, row: Math.round(rowEls()[1].getBoundingClientRect().height * 100) / 100, level: GridEditor.cellPaddingLevel(ed()) };
+        } finally { await leaveGrid(h); }
+      };
+      let results = null;
+      try {
+        results = { none: await shown(null), normal: await shown('normal'), large: await shown('large'), compact: await shown('compact'), broken: await shown('enorme') };
+        GridEditor.setActive(false);
+        PersonStore.remove(CellPadding.STORAGE);
+        await loadGrid(gridHtml([100, 100], [28, 28, 28], [['a', 'b'], ['c', 'd'], ['e', 'f']]));
+        const old = { attr: String(tableNode().attrs.cellPadding), heights: [0, 1, 2].map(i => tableNode().child(i).attrs.rowHeight).join(','), level: GridEditor.cellPaddingLevel(ed()), row: Math.round(rowEls()[1].getBoundingClientRect().height * 10) / 10 };
+        results.old = old;
+      } finally {
+        GridEditor.setActive(false); MainToolbar.setGridMode(false); Editor.setHTML('<p></p>');
+        if (before === null) PersonStore.remove(CellPadding.STORAGE); else PersonStore.set(CellPadding.STORAGE, before);
+      }
+      const r = results;
+      const compact = x => x.attr === 'compact' && x.mark === 'compact' && x.heights === '23' && x.pad === '1px' && x.level === 'compact' && near(x.row, 23, 0.3);
+      const pass = compact(r.none) && compact(r.compact) && compact(r.broken)
+        && r.normal.attr === 'null' && r.normal.mark === null && r.normal.heights === '28' && r.normal.pad === '4px' && r.normal.level === 'normal' && near(r.normal.row, 28.9, 0.3)
+        && r.large.attr === 'large' && r.large.mark === 'large' && r.large.heights === '28' && r.large.pad === '8px' && r.large.level === 'large' && r.large.row > 36
+        && r.none.row < r.normal.row - 5
+        && r.old.attr === 'null' && r.old.heights === '28,28,28' && r.old.level === 'normal' && near(r.old.row, 28.9, 0.3);
+      return { pass, notes: JSON.stringify(results) };
     },
   });
 
@@ -477,7 +519,7 @@
       const head = rowHeads()[0].getBoundingClientRect().height;
       const other = rowEls()[1].getBoundingClientRect().height;
       const attr = tableNode().child(0).attrs.rowHeight;
-      return { pass: after > before + 20 && near(head, after, 1) && attr === 28 && near(rowHeads()[1].getBoundingClientRect().height, other, 1), notes: JSON.stringify({ before, after, head, attr }) };
+      return { pass: after > before + 20 && near(head, after, 1) && attr === 23 && near(rowHeads()[1].getBoundingClientRect().height, other, 1), notes: JSON.stringify({ before, after, head, attr }) };
     }),
   });
 
@@ -716,7 +758,7 @@
         };
       } finally { await leaveGrid(h); }
       const pass = !!record && record.typeModele === 'grille' && documentIsPlain && reopened.active && reopened.shape === '15x6' && reopened.texts === 'Nom/Montant' && reopened.widths === '100,150,100,100,100,100'
-        && reopened.heights === '44,28' && reopened.strips === '6x15' && !reopened.a4;
+        && reopened.heights === '44,23' && reopened.strips === '6x15' && !reopened.a4;
       return { pass, notes: JSON.stringify({ type: record && record.typeModele, documentIsPlain, reopened }) };
     },
   });
@@ -905,6 +947,35 @@
         && rowGaps.every(g => g !== null && Math.abs(g) <= 1) && alignGaps.every(g => g !== null && Math.abs(g) <= 1) && wantedZ[2] > wantedZ[1] && wantedZ[1] > 0
         && text.includes('Alpha Durand') && text.includes('234,5');
       return { pass, notes: JSON.stringify({ pages: truth.pages.length, heights: tableBlock && tableBlock.table.heights, rowGaps, alignGaps, wanted, wantedZ, ys, zs }) };
+    }),
+  });
+
+  // La grille neuve est « Compact » (1 px / 3 px, 23 px la ligne) : son PDF suit l'éditeur comme celui d'une grille « Normal » (le PDF relit la marge sur la première case mesurée, js/cell-padding.js).
+  cases.push({
+    id: 'grid_pdf_of_a_compact_grid_keeps_the_row_heights_and_the_text_place_of_the_editor',
+    description: 'PDF d\'une grille aux marges « Compact » (celle qu\'une grille neuve prend au départ) : une seule page, une hauteur par ligne, et le texte de chaque case à la même hauteur que dans l\'éditeur (au milieu, en haut, en bas), comme pour une grille « Normal »',
+    run: async (h) => inGrid(h, async () => {
+      await useReadRecord();
+      const heights = [23, 23, 46, 23, 40];
+      await loadGrid(gridHtml(SAMPLE_WIDTHS, heights, SAMPLE_CELLS).replace('<table style=', '<table data-cell-padding="compact" style='));
+      const marked = document.querySelector('.tiptap table').getAttribute('data-cell-padding');
+      const inEditor = measureTable(document.querySelector('.tiptap'));
+      const pdf = await h.exportPdfContent(Editor.getHTML(), null, undefined, { tableId: READ_TABLE, record: READ_RECORD });
+      const truth = await h.extractPdfGroundTruth(pdf.base64);
+      const items = truth.pages[0].textItems;
+      const yOf = str => { const item = items.find(i => i.str === str); return item ? item.y : null; };
+      const tableBlock = pdf.content.find(b => b.table);
+      const firstTexts = ['Nom', 'Alpha', 'milieu', 'fin', 'haut'];
+      const ys = firstTexts.map(yOf);
+      const wanted = firstTexts.map((_, i) => ((inEditor.tops[i] + inEditor.centers[i][0]) - (inEditor.tops[0] + inEditor.centers[0][0])) * 0.75);
+      const rowGaps = ys.map((y, i) => (y === null || ys[0] === null) ? null : Math.round(((y - ys[0]) - wanted[i]) * 100) / 100);
+      const zs = ['haut', 'centre', 'bas'].map(yOf);
+      const wantedZ = [0, 1, 2].map(k => (inEditor.centers[4][k] - inEditor.centers[4][0]) * 0.75);
+      const alignGaps = zs.map((y, k) => (y === null || zs[0] === null) ? null : Math.round(((y - zs[0]) - wantedZ[k]) * 100) / 100);
+      const shown = rowEls().map(tr => Math.round(tr.getBoundingClientRect().height * 10) / 10);
+      const pass = marked === 'compact' && [0, 2, 3, 4].every(i => shown[i] === heights[i]) && shown[1] > heights[1] && truth.pages.length === 1 && !!tableBlock && Array.isArray(tableBlock.table.heights) && tableBlock.table.heights.length === heights.length
+        && rowGaps.every(g => g !== null && Math.abs(g) <= 1) && alignGaps.every(g => g !== null && Math.abs(g) <= 1) && wantedZ[2] > wantedZ[1] && wantedZ[1] > 0;
+      return { pass, notes: JSON.stringify({ marked, shown, pages: truth.pages.length, heights: tableBlock && tableBlock.table.heights, rowGaps, alignGaps, wanted, wantedZ }) };
     }),
   });
 

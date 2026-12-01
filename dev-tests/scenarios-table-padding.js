@@ -192,6 +192,41 @@
     }),
   });
 
+  // Une GRILLE neuve se lit comme un tableur (Antoine, 01/12 : « tout est gros comparé à un Gsheet ») : sans choix enregistré elle part en « Compact », alors que le tableau d'un document reste « Normal » (le niveau de départ des tableaux
+  // insérés ne bouge pas). Le bâti de la grille et ses 23 px sont dans dev-tests/scenarios-grid.js (`grid_new_starts_compact_unless_a_padding_level_was_chosen_and_an_old_grid_keeps_its_look`).
+  cases.push({
+    id: NS + 'a_new_grid_starts_compact_without_a_choice_and_normal_can_be_chosen_by_a_click_on_the_checked_radio',
+    description: 'CellPadding.gridStartLevel : « compact » sans choix enregistré ou avec une valeur abîmée, le choix sinon ; le niveau de départ d\'un tableau de document (startLevel) reste « normal » sans choix ; un clic sur « Normal », déjà coché au départ, enregistre le choix (sans lui, « Normal » serait le seul niveau qu\'on ne puisse pas choisir pour des grilles qui partent en Compact) ; un clic sur « Compact » passe par `change` et l\'enregistre une seule fois',
+    run: async (h) => withTable(h, '<p>début</p>', async () => {
+      const { bad, expect } = checker();
+      PersonStore.remove(CellPadding.STORAGE);
+      expect('sans choix : la grille part en « compact »', CellPadding.gridStartLevel() === 'compact', CellPadding.gridStartLevel());
+      expect('sans choix : le tableau d\'un document reste « normal »', CellPadding.startLevel() === 'normal' && CellPadding.startAttrs().cellPadding === null, CellPadding.startLevel());
+      for (const level of ['compact', 'normal', 'large']) {
+        PersonStore.set(CellPadding.STORAGE, level);
+        expect('choix « ' + level + ' » : la grille le suit', CellPadding.gridStartLevel() === level, CellPadding.gridStartLevel());
+      }
+      PersonStore.set(CellPadding.STORAGE, 'enorme');
+      expect('valeur abîmée : la grille part en « compact »', CellPadding.gridStartLevel() === 'compact', CellPadding.gridStartLevel());
+      PersonStore.remove(CellPadding.STORAGE);
+      const radio = value => document.querySelector('input[name="settings-table-padding"][value="' + value + '"]');
+      expect('les trois choix de Réglages existent', !!radio('compact') && !!radio('normal') && !!radio('large'));
+      // Comme à l'ouverture de la fenêtre : « Normal » coché, rien d'enregistré. Le clic ne lance pas `change` (déjà coché), il enregistre quand même.
+      ['compact', 'normal', 'large'].forEach(v => { radio(v).checked = v === 'normal'; });
+      radio('normal').click();
+      expect('un clic sur « Normal » déjà coché enregistre « normal »', PersonStore.get(CellPadding.STORAGE) === 'normal' && CellPadding.gridStartLevel() === 'normal', PersonStore.get(CellPadding.STORAGE));
+      PersonStore.remove(CellPadding.STORAGE);
+      ['compact', 'normal', 'large'].forEach(v => { radio(v).checked = v === 'normal'; });
+      radio('compact').click();
+      await sleep(30);
+      expect('un clic sur « Compact » enregistre « compact »', PersonStore.get(CellPadding.STORAGE) === 'compact', PersonStore.get(CellPadding.STORAGE));
+      radio('normal').click();
+      await sleep(30);
+      expect('puis un clic sur « Normal » enregistre « normal »', PersonStore.get(CellPadding.STORAGE) === 'normal', PersonStore.get(CellPadding.STORAGE));
+      return { pass: !bad.length, notes: bad.join(' | ') };
+    }),
+  });
+
   cases.push({
     id: NS + 'html_and_email_export_write_the_padding_of_the_table',
     description: 'L\'export HTML (et l\'e-mail, qui le prend) écrit `padding` sur chaque case d\'après le niveau du tableau : « 4px 6px » pour un tableau normal comme avant, « 1px 3px » compact, « 8px 12px » large ; deux tableaux d\'un même document gardent chacun le leur',

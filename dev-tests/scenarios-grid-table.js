@@ -514,7 +514,7 @@ td
 
   cases.push({
     id: 'gridTable_pasting_past_the_edge_of_the_grid_adds_the_rows_and_columns_it_needs',
-    description: 'Une plage de trois colonnes collée sur la colonne 5 d\'une grille de six, à la ligne 14 d\'une grille de quinze : la grille gagne la colonne et les lignes qui lui manquent, prises à la taille de leurs voisines (colonne 100 px, lignes 28 px), sans toucher aux autres cases ; les fusions restent justes.',
+    description: 'Une plage de trois colonnes collée sur la colonne 5 d\'une grille de six, à la ligne 14 d\'une grille de quinze : la grille gagne la colonne et les lignes qui lui manquent, prises à la taille de leurs voisines (colonne 100 px, lignes de 23 px : celles d\'une grille neuve, aux marges « Compact »), sans toucher aux autres cases ; les fusions restent justes.',
     run: async (h) => inGrid(h, async () => {
       const rows = tableNode().childCount, cols = tableNode().child(0).childCount;
       await pasteAt(13, 4, { html: EXCEL_HTML, text: EXCEL_TEXT, png: true });
@@ -523,7 +523,7 @@ td
       const title = cellAt(13, 4), merged = cellAt(15, 5), last = cellAt(17, 4);
       const checks = {
         grown: tableNode().childCount === 18 && slots()['0,6'] !== undefined && rows === 15 && cols === 6,
-        sizes: widths.length === 7 && widths.every(w => w === 100) && heights.every(x => x === 28),
+        sizes: widths.length === 7 && widths.every(w => w === 100) && heights.every(x => x === 23),
         title: title.text === 'Facture Alpha' && title.colspan === 3 && title.fill === '#ffc000',
         merged: merged.text === 'Vis à boiszinguée 4x40' && merged.rowspan === 2,
         last: last.text === 'Total' && last.colspan === 2 && cellAt(17, 6).text === '20,50 €',

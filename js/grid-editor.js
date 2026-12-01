@@ -29,7 +29,7 @@ const GridEditor = (function () {
   const el = Dom.el;
 
   const {
-    TYPE, GRID_LINES_OFF, DEFAULT_LINE_COLOR, DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_COL_WIDTH_PX, DEFAULT_ROW_HEIGHT_PX, MIN_COL_WIDTH_PX, MAX_COL_WIDTH_PX,
+    TYPE, GRID_LINES_OFF, DEFAULT_LINE_COLOR, DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_COL_WIDTH_PX, DEFAULT_ROW_HEIGHT_PX, COMPACT_ROW_HEIGHT_PX, MIN_COL_WIDTH_PX, MAX_COL_WIDTH_PX,
     MAX_ROW_HEIGHT_PX, FORBIDDEN_NODES, CELL_NODES, VALIGNS, DEFAULT_VALIGN, DOCUMENT_VALIGN, BORDER_ATTRS, ROW_EDGES, COLUMN_EDGES,
   } = (function () {
     // Les constantes de la grille : tailles, nœuds interdits, alignement vertical, bords des cases.
@@ -43,6 +43,9 @@ const GridEditor = (function () {
     const DEFAULT_ROWS = 15;
     const DEFAULT_COL_WIDTH_PX = 100;
     const DEFAULT_ROW_HEIGHT_PX = 28;
+    // Hauteur de départ d'une ligne de grille NEUVE aux marges de case « Compact » (1 px en haut et en bas : une ligne de texte de 19,9 px, ses marges et le trait font 22,9 px) ; DEFAULT_ROW_HEIGHT_PX reste celle d'un
+    // niveau choisi « Normal » ou « Large » et le repli des lignes sans hauteur d'une grille ou d'un tableau de document déjà posés.
+    const COMPACT_ROW_HEIGHT_PX = 23;
     const MIN_COL_WIDTH_PX = 24;
     const MAX_COL_WIDTH_PX = 1200;
     const MAX_ROW_HEIGHT_PX = 1000;
@@ -68,7 +71,7 @@ const GridEditor = (function () {
     const ROW_EDGES = { before: BORDER_ATTRS.top, after: BORDER_ATTRS.bottom, sides: [BORDER_ATTRS.left, BORDER_ATTRS.right] };
     const COLUMN_EDGES = { before: BORDER_ATTRS.left, after: BORDER_ATTRS.right, sides: [BORDER_ATTRS.top, BORDER_ATTRS.bottom] };
     return {
-      TYPE, GRID_LINES_OFF, DEFAULT_LINE_COLOR, DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_COL_WIDTH_PX, DEFAULT_ROW_HEIGHT_PX, MIN_COL_WIDTH_PX, MAX_COL_WIDTH_PX,
+      TYPE, GRID_LINES_OFF, DEFAULT_LINE_COLOR, DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_COL_WIDTH_PX, DEFAULT_ROW_HEIGHT_PX, COMPACT_ROW_HEIGHT_PX, MIN_COL_WIDTH_PX, MAX_COL_WIDTH_PX,
       MAX_ROW_HEIGHT_PX, FORBIDDEN_NODES, CELL_NODES, VALIGNS, DEFAULT_VALIGN, DOCUMENT_VALIGN, BORDER_ATTRS, ROW_EDGES, COLUMN_EDGES,
     };
   })();
@@ -268,15 +271,19 @@ const GridEditor = (function () {
       return ok;
     }
 
+    // La grille de départ. Ses marges de case sont le niveau de départ des grilles (CellPadding.gridStartLevel : « Compact » tant que la personne n'a rien choisi dans Réglages, son choix sinon) et ses lignes la hauteur qui va
+    // avec : 23 px en « Compact » (8 lignes dans un panneau de 700 x 400, 6 avec les 28,9 px d'avant), 28 px sinon, comme avant.
     function buildDefaultTable(schema) {
       const { table, tableRow, tableCell } = schema.nodes;
+      const level = CellPadding.gridStartLevel();
+      const rowHeight = level === CellPadding.COMPACT ? COMPACT_ROW_HEIGHT_PX : DEFAULT_ROW_HEIGHT_PX;
       const rows = [];
       for (let r = 0; r < DEFAULT_ROWS; r++) {
         const cells = [];
         for (let col = 0; col < DEFAULT_COLS; col++) cells.push(tableCell.createAndFill({ colwidth: [DEFAULT_COL_WIDTH_PX], verticalAlign: DEFAULT_VALIGN }));
-        rows.push(tableRow.create({ rowHeight: DEFAULT_ROW_HEIGHT_PX }, cells));
+        rows.push(tableRow.create({ rowHeight }, cells));
       }
-      return table.create(null, rows);
+      return table.create({ cellPadding: CellPadding.normalize(level) }, rows);
     }
 
     // Chaque case une seule fois (une case fusionnée occupe plusieurs emplacements de la grille), avec l'emplacement de son coin haut gauche, dans

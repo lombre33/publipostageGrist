@@ -20,6 +20,8 @@ const CACHE = join(ROOT, 'dev-tests', '.offline-cache');
 const PORT = Number(process.env.GRID_MOUSE_PORT || 8909);
 const WIDTH = 700;
 const HEIGHT = 400;
+// Hauteur de départ d'une ligne de grille neuve (marges « Compact », js/grid-editor.js:COMPACT_ROW_HEIGHT_PX) ; 28 avant le 01/12.
+const START_ROW = 23;
 
 // Même régénération du harnais et même miroir hors-ligne que dev-tests/verify-read-mode-mouse.mjs.
 async function regenerateHarness() {
@@ -221,8 +223,17 @@ async function runTheme(theme) {
   const entry = await freshGrid(page);
   check(`${label} - le menu « + » montre « Nouvelle grille » (sans rien dans l'adresse), dans le panneau`, !!entry && entry.inViewport && entry.w > 0, entry);
   const start = await gridState(page);
-  check(`${label} - vrai clic sur « Nouvelle grille » : une grille de 15 lignes x 6 colonnes de 100 px, lignes de 28 px`,
-    start.rows === 15 && start.cols === 6 && start.widths.every(w => w === 100) && start.heights.every(h => h === 28), start);
+  check(`${label} - vrai clic sur « Nouvelle grille » : une grille de 15 lignes x 6 colonnes de 100 px, lignes de ${START_ROW} px (marges « Compact » de départ)`,
+    start.rows === 15 && start.cols === 6 && start.widths.every(w => w === 100) && start.heights.every(h => h === START_ROW), start);
+  // « Tout paraît gros comparé à un Gsheet » (Antoine, 01/12) : à 700x400 la grille neuve montrait 6 lignes entières (28,9 px la ligne) ; en « Compact » (23 px) elle en montre 8.
+  const fit = await page.evaluate(() => {
+    const panel = document.getElementById('editor-container').getBoundingClientRect();
+    const rows = Array.from(document.querySelectorAll('.tiptap table > tbody > tr'));
+    const whole = rows.filter(tr => { const r = tr.getBoundingClientRect(); return r.top >= panel.top - 0.5 && r.bottom <= panel.bottom + 0.5; }).length;
+    return { whole, row: Math.round(rows[1].getBoundingClientRect().height * 100) / 100, panelHeight: Math.round(panel.height), mark: document.querySelector('.tiptap table').getAttribute('data-cell-padding') };
+  });
+  check(`${label} - la grille neuve est compacte à l'écran : marque « compact », lignes de 23 px, au moins 7 lignes entières dans le panneau de ${WIDTH}x${HEIGHT} (6 avec les 28,9 px d'avant)`,
+    fit.mark === 'compact' && Math.abs(fit.row - START_ROW) <= 0.3 && fit.whole >= 7, fit);
 
   // 2) Ce qui se voit dans le panneau : les bandeaux et la première case sont à portée de souris, rien ne les recouvre.
   const layout = await page.evaluate(() => {
@@ -276,9 +287,9 @@ async function runTheme(theme) {
   })));
   const afterRow = await gridState(page);
   const shownRow = await rowHeightNow(page, 0);
-  check(`${label} - tirer le trait sous le 1 de 40 px : la ligne passe à ~69 px EN DIRECT (la vraie ligne, pas seulement le bandeau), l'info-bulle l'annonce, puis 69 px enregistrés`,
-    Math.abs(liveRow.height - 68.9) <= 2 && Math.abs(liveRow.head - liveRow.height) <= 1.5 && /^\d+ px$/.test(liveRow.tip || '') && liveRow.cursor === 'row-resize'
-      && afterRow.heights[0] >= 66 && afterRow.heights[0] <= 70 && afterRow.heights.slice(1).every(h => h === 28) && Math.abs(shownRow - liveRow.height) <= 1.5, { liveRow, shownRow, heights: afterRow.heights.slice(0, 3) });
+  check(`${label} - tirer le trait sous le 1 de 40 px : la ligne passe à ~63 px EN DIRECT (la vraie ligne, pas seulement le bandeau), l'info-bulle l'annonce, puis 63 px enregistrés`,
+    Math.abs(liveRow.height - (START_ROW + 40)) <= 2 && Math.abs(liveRow.head - liveRow.height) <= 1.5 && /^\d+ px$/.test(liveRow.tip || '') && liveRow.cursor === 'row-resize'
+      && afterRow.heights[0] >= START_ROW + 38 && afterRow.heights[0] <= START_ROW + 42 && afterRow.heights.slice(1).every(h => h === START_ROW) && Math.abs(shownRow - liveRow.height) <= 1.5, { liveRow, shownRow, heights: afterRow.heights.slice(0, 3) });
   await clickInPanel(page, '.tiptap table tr:nth-child(2) td:nth-child(2)', `${label} - plancher`);
   await page.keyboard.type('Une ligne de texte assez longue pour passer sur trois lignes dans cette case');
   await page.waitForTimeout(250);

@@ -80,5 +80,13 @@ const CellPadding = (function () {
   // Les attributs d'un tableau neuf d'après le niveau de départ : rien pour « Normal ».
   const startAttrs = () => ({ cellPadding: normalize(startLevel()) });
 
-  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, START_SETTING };
+  // Le niveau de départ d'une GRILLE neuve (« Nouvelle grille », js/grid-editor.js:buildDefaultTable). Une grille se lit comme un tableur (Sheets, Grist : ~22 px la ligne, 28,9 px avec « Normal », retour d'un utilisateur du 01/12) :
+  // tant que la personne n'a rien choisi dans Réglages > Thème > Tableaux (rien d'enregistré sous `pp_table_padding`), elle part en « Compact » ; un choix enregistré, « Normal » compris, est suivi tel quel. Une valeur abîmée
+  // n'est pas un choix. Les grilles déjà posées gardent leurs marges et leurs hauteurs (une marque `rowHeight` sur chaque ligne, pas de marque de marge = « Normal »).
+  const gridStartLevel = () => {
+    const chosen = PersonStore.get(STORAGE);
+    return LEVELS.indexOf(chosen) !== -1 ? chosen : COMPACT;
+  };
+
+  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, gridStartLevel, START_SETTING };
 })();
