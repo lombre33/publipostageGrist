@@ -10,10 +10,10 @@ const I18nTextsSettings = {
   'settings.tab.pageMargins': { fr: 'Marges', en: 'Margins' },
   'settings.tab.theme': { fr: 'Thème', en: 'Theme' },
   'settings.theme.intro': {
-    fr: 'Apparence de l’interface. La page du document reste blanche dans les deux thèmes : c’est elle qui part à l’impression.',
-    en: 'Interface appearance. The document page stays white in both themes: it is what gets printed.',
+    fr: 'Apparence de l’interface. « Automatique » reprend le thème de Grist, à défaut celui de votre système. La page du document reste blanche dans les deux thèmes : c’est elle qui part à l’impression.',
+    en: 'Interface appearance. “Automatic” follows the Grist theme, or else your system’s. The document page stays white in both themes: it is what gets printed.',
   },
-  'settings.theme.system': { fr: 'Système', en: 'System' },
+  'settings.theme.system': { fr: 'Automatique', en: 'Automatic' },
   'settings.theme.light': { fr: 'Clair', en: 'Light' },
   'settings.theme.dark': { fr: 'Sombre', en: 'Dark' },
   'settings.bubbleMarks.title': { fr: 'Bulles et puces dans l’éditeur', en: 'Bubbles and chips in the editor' },

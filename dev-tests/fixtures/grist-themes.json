@@ -1,0 +1,82 @@
+{
+ "_note": "Ce que grist-plugin-api.js pose sur <html> dans un VRAI Grist (grist-static 0.1.6, relevé du 01/12/2026, dev-tests/fixtures/grist-themes.json) : les valeurs BRUTES envoyées par Grist (certaines renvoient à une autre variable : var(--grist-theme-...)), limitées aux variables que l'app lit, à leur chaîne de renvois et à quelques autres (493 au total chez Grist). `appearance` et `name` sont ceux de data-grist-appearance et data-grist-theme.",
+ "GristLight": {
+  "appearance": "light",
+  "vars": {
+   "bg-default": "var(--grist-theme-white)",
+   "bg-secondary": "#f7f7f7",
+   "black": "#000000",
+   "body": "#262633",
+   "control-primary-bg": "var(--grist-theme-primary)",
+   "control-secondary-hover-bg": "var(--grist-theme-decoration-secondary)",
+   "decoration": "#d9d9d9",
+   "decoration-secondary": "#e8e8e8",
+   "error": "#d0021b",
+   "input-border": "var(--grist-theme-decoration)",
+   "menu-bg": "var(--grist-theme-bg-default)",
+   "page-bg": "var(--grist-theme-bg-secondary)",
+   "primary": "#16b378",
+   "primary-dim": "#007548",
+   "primary-emphasis": "#b1ffe2",
+   "primary-muted": "#009058",
+   "secondary": "#929299",
+   "secondary-muted": "#777777",
+   "text": "var(--grist-theme-body)",
+   "text-light": "var(--grist-theme-secondary)",
+   "white": "#ffffff"
+  }
+ },
+ "GristDark": {
+  "appearance": "dark",
+  "vars": {
+   "bg-default": "#32323f",
+   "bg-secondary": "#262633",
+   "black": "#000000",
+   "body": "#efefef",
+   "control-primary-bg": "var(--grist-theme-primary-dim)",
+   "control-secondary-hover-bg": "#41414e",
+   "decoration": "#70707d",
+   "decoration-secondary": "#60606d",
+   "error": "#d0021b",
+   "input-border": "var(--grist-theme-decoration)",
+   "menu-bg": "var(--grist-theme-bg-default)",
+   "page-bg": "var(--grist-theme-bg-secondary)",
+   "primary": "#17b378",
+   "primary-dim": "#157a54",
+   "primary-emphasis": "#13d78d",
+   "primary-muted": "#1da270",
+   "secondary": "#a4a4b1",
+   "secondary-muted": "#bebebe",
+   "text": "var(--grist-theme-body)",
+   "text-light": "var(--grist-theme-secondary)",
+   "white": "#ffffff"
+  }
+ },
+ "HighContrastLight": {
+  "appearance": "light",
+  "vars": {
+   "bg-default": "var(--grist-theme-white)",
+   "bg-secondary": "#f7f7f7",
+   "black": "#000000",
+   "body": "#262633",
+   "control-primary-bg": "var(--grist-theme-primary)",
+   "control-secondary-hover-bg": "var(--grist-theme-decoration-tertiary)",
+   "decoration": "#8F8F8F",
+   "decoration-secondary": "#cfcfcf",
+   "decoration-tertiary": "#dfdfdf",
+   "error": "#d0021b",
+   "input-border": "var(--grist-theme-decoration)",
+   "menu-bg": "var(--grist-theme-bg-default)",
+   "page-bg": "var(--grist-theme-bg-secondary)",
+   "primary": "#0f7b51",
+   "primary-dim": "#196C47",
+   "primary-emphasis": "#b1ffe2",
+   "primary-muted": "#196C47",
+   "secondary": "#717178",
+   "secondary-muted": "#777777",
+   "text": "var(--grist-theme-body)",
+   "text-light": "var(--grist-theme-secondary)",
+   "white": "#ffffff"
+  }
+ }
+}

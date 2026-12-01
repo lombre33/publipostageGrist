@@ -111,10 +111,13 @@
 
 /* Thème sombre : il ne concerne que le chrome de l'application (barre du haut, plan de travail autour de la page, modales, panneaux flottants). La
    page reste blanche avec son texte sombre dans les deux thèmes : c'est du papier, et ses couleurs sont celles qui partent au PDF et au Word ; les
-   inverser ferait mentir l'aperçu sur le document produit. Deux points d'entrée, dans cet ordre : le choix explicite de la personne (`data-theme`
-   sur `<html>`, js/settings.js), puis à défaut la préférence du système. La requête média est neutralisée quand le thème clair a été choisi
-   explicitement. */
-:root[data-theme="dark"] {
+   inverser ferait mentir l'aperçu sur le document produit. Trois points d'entrée, dans cet ordre : le choix explicite de la personne (`data-theme`
+   sur `<html>`, js/settings.js), puis le thème de Grist (`data-grist-appearance="light|dark"`, posé sur `<html>` par grist-plugin-api.js avec les variables
+   `--grist-theme-*`), puis à défaut la préférence du système. La requête média est neutralisée quand la personne ou Grist a tranché. Hébergée par GFS
+   (`data-gfs-hosted`, js/gfs-ambiance.js), l'app ne lit pas le thème de Grist : le kit de GFS, qui repeint l'ambiance, observe `data-theme` et le système mais
+   pas encore `data-grist-appearance`, et peindrait sinon les jetons d'un mode pendant que l'app en affiche un autre. */
+:root[data-theme="dark"],
+:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
   --bg: #171b23;
   --surface: #1e2430;
   --surface-sunken: #262e3c;
@@ -151,9 +154,9 @@
   --pp-scrim: rgba(3, 6, 12, .62);
 }
 
-/* Même palette, appliquée d'après la préférence du système, sauf si le thème clair a été demandé explicitement. */
+/* Même palette, appliquée d'après la préférence du système, sauf si la personne a choisi un thème ou si Grist a dit le sien (hébergée par GFS : Grist n'est pas lu). */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) {
     --bg: #171b23;
     --surface: #1e2430;
     --surface-sunken: #262e3c;
@@ -191,11 +194,48 @@
   }
 }
 
+/* Le thème de Grist (`--grist-theme-*`, `data-grist-appearance`, posés sur <html> par grist-plugin-api.js, que Grist remplit avant d'afficher le cadre) : les jetons NEUTRES de l'app (plan de travail, surfaces,
+   bordures, texte) lisent ses variables, la valeur de l'app en repli (hors Grist, ou si une variable manque). Un jeton ne prend que ce qui garde 4,5:1 avec tout ce qu'on pose dessus (dev-tests/verify-grist-theme.mjs
+   le mesure dans les trois thèmes de Grist : GristLight, GristDark, HighContrastLight) :
+   - le texte discret n'est JAMAIS le `secondary` de Grist (3,09:1 sur son blanc) : 75 % du texte de Grist fondu dans le fond de la surface (4,94:1 au pire) ;
+   - le fond creusé n'est qu'à 40 % du survol de Grist (`control-secondary-hover-bg`), fondu dans sa surface : à 100 % notre rouge et notre bleu de texte y tombent à 3,98 - 4,46:1 ;
+   - l'accent, le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app (le vert de Grist ne tient que 2,71:1 sous du texte blanc, son rouge sombre 2,23:1 sur son fond).
+   Le mode de l'app suit le thème de Grist (blocs ci-dessus) : ces jetons ne s'appliquent que lorsque le mode affiché est celui de Grist, sinon (choix explicite de l'autre thème dans Réglages) l'app garde ses valeurs. L'ambiance
+   de GFS, posée en ligne sur <html>, passe devant (et Grist n'est pas lu quand l'app est hébergée par GFS : `data-gfs-hosted`). `.pp-print-host` redit tous ces jetons ci-dessus : l'impression ne change pas.
+   `--pp-grist-*` : un mélange (`color-mix`) dont une variable de Grist manque est invalide, et `var(--pp-grist-muted, <valeur de l'app>)` retombe alors sur la valeur de l'app. */
+:root[data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+  --bg: var(--grist-theme-page-bg, #f4f6fa);
+  --surface: var(--grist-theme-bg-default, #ffffff);
+  --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
+  --surface-sunken: var(--pp-grist-sunken, #eef1f6);
+  --border: var(--grist-theme-decoration-secondary, #dde2ea);
+  --border-strong: var(--grist-theme-decoration, #c3cad6);
+  --text: var(--grist-theme-body, #1b2430);
+  --pp-grist-muted: color-mix(in srgb, var(--grist-theme-body) 75%, var(--grist-theme-bg-default));
+  --text-muted: var(--pp-grist-muted, #5f6b7e);
+  --text-faint: var(--text-muted);
+  --pp-page-gutter: var(--grist-theme-decoration-secondary, #e4e8ef);
+}
+:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+  --bg: var(--grist-theme-page-bg, #171b23);
+  --surface: var(--grist-theme-bg-default, #1e2430);
+  --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
+  --surface-sunken: var(--pp-grist-sunken, #262e3c);
+  --border: var(--grist-theme-decoration-secondary, #323b4b);
+  --border-strong: var(--grist-theme-decoration, #465166);
+  --text: var(--grist-theme-body, #e7ecf5);
+  --pp-grist-muted: color-mix(in srgb, var(--grist-theme-body) 75%, var(--grist-theme-bg-default));
+  --text-muted: var(--pp-grist-muted, #9aa6bb);
+  --text-faint: var(--text-muted);
+  --pp-page-gutter: var(--grist-theme-bg-secondary, #10141b);
+}
+
 /* Texte d'aide des champs (« Valeur », « Rechercher un modèle… ») : le gris par défaut du navigateur tombe à 3,4:1 sur les fonds sombres ; en
    clair il reste celui du navigateur. Même couleur que le texte secondaire, sans l'atténuation d'opacité que Firefox y ajoute. */
-:root[data-theme="dark"] :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
+:root[data-theme="dark"] :is(input, textarea)::placeholder,
+:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
+  :root:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 }
 
 html, body { margin:0; padding:0; height:100%; font-family: Arial, sans-serif; background: var(--bg); }
