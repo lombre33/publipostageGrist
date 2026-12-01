@@ -30,6 +30,10 @@
 //  - `identite` (contrats 5.2, point 9, consignes 094 et 095), au contexte puis par l'événement `identite` `{ identite }` (une fois par changement : GFS apprend l'adresse après le contexte, ou la perd) : `{ email }`, l'adresse de la personne telle que Grist la
 //    donne (la casse est gardée), que GFS ne dit qu'à l'app qui a déclaré `permissions.identite` dans son manifeste, ou null (GFS ne la connaît pas encore, un compte Lecteur, un document sans sa table de rangement). Elle remplace la sonde de
 //    l'ouverture (une ligne écrite, relue et retirée dans une table interne) : js/grist-api.js (getCurrentUserEmail), le seul à s'en servir, ne passe par la sonde que quand `identity()` rend null ;
+//  - `choosePerson({ titre? })` (contrats 5.4, point 16, consigne 113 de GFS, kit 0.32.0) : GFS ouvre « Choisir une personne dans l'annuaire », une fenêtre à lui par-dessus l'app, et rend `{ nom, email, titre, telephone, annuaire }` (des textes,
+//    lus par `normalizePerson` du kit : kit/js/person-message.js, une carte d'importation de index.html le nomme) ou `null` quand la personne annule ou n'a aucun annuaire à lire. `titre` : le texte de la fenêtre, déjà traduit. Un refus
+//    de GFS (`GFS_REFUSE` : le manifeste de l'app ne déclare pas encore `actions.personnes.choisir`, ou un choix est déjà en cours) garde son `code` ; seule, la promesse est rejetée. L'app ne lit jamais l'annuaire : js/person-tag.js, le seul à s'en
+//    servir, écrit le tag `@[Nom](adresse)` d'une personne dans le texte d'un commentaire ;
 //  - `role` (contrats 5.2, point 8, consigne 104), au contexte seulement (sans événement : GFS le relit à chaque appel `contexte`, et seule une règle posée recharge la page) : `{ proprietaire: true | false | null }` (et `responsableDe`, que l'app ne lit pas).
 //    `true` ou `false` quand GFS a prouvé que la personne est propriétaire du document ou non (`GET /webhooks` de l'API REST, que Grist ne rend qu'aux propriétaires : 200, ou 403 « No owner access »), `null` quand il ne sait pas (le cas de départ, pas de
 //    jeton, pas de réponse). Gardé tel quel (`role()`, `{ owner }`) : la fenêtre de mise à jour des noms (js/names-update.js, le seul à s'en servir) ne s'ouvre que pour `true`, et la personne que GFS ne connaît pas encore continue sur les noms d'avant ;
@@ -380,6 +384,14 @@ const GfsLink = (function () {
     setCorrecteurs(correcteursRaw);
   }).catch(e => console.warn('[GfsLink] le lecteur des correcteurs du kit ne se charge pas : l\'app ne coupe rien', e));
 
+  // Le lecteur des personnes du kit : kit/js/person-message.js par la carte d'importation de index.html, une seule adresse (le kit la demande). Seule l'app hébergée le charge, dès le départ ; seule, rien n'est téléchargé. Un module qui
+  // ne se charge pas (le dépôt de l'app sans son kit, un réseau qui le coupe) ne casse rien : l'app ne tague personne et le dit une fois dans la console.
+  let readPerson = null;       // `normalizePerson` du kit, une fois son module chargé (hébergée seulement)
+  const personReader = !hosted ? Promise.resolve() : import('kit/person-message').then((module) => {
+    if (typeof module.normalizePerson !== 'function') throw new TypeError('normalizePerson manque au module');
+    readPerson = module.normalizePerson;
+  }).catch(e => console.warn('[GfsLink] le lecteur de personnes du kit ne se charge pas : l\'app ne tague personne', e));
+
   function onMessage(event) {
     if (event.source !== window.parent) return;
     const message = event.data;
@@ -624,6 +636,25 @@ const GfsLink = (function () {
     return call('ranger', args).then(normalizeDeposit);
   }
 
+  // Fait désigner à la personne une personne de l'annuaire du document, dans une fenêtre de GFS par-dessus l'app (contrats 5.4, point 16 ; consigne 113, point 2) : l'appel `choisirPersonne { titre? }`, sans délai (la personne
+  // prend le temps qu'elle veut). Rend `{ nom, email, titre, telephone, annuaire }` ou `null` (elle annule, ou GFS n'a aucun annuaire à lui lire) ; rejette avec le `code` de GFS quand il refuse : `GFS_REFUSE` (le manifeste de l'app
+  // ne déclare pas `actions.personnes.choisir`), `GFS_INCONNU` (un GFS d'avant ce geste). Un second choix pendant le premier est refusé, le même (deux gestes de suite) rend la même promesse. Seule, rejette sans rien envoyer.
+  let personChoice = null;   // { key, promise } : le choix en cours
+  function choosePerson(request) {
+    if (!hosted) return Promise.reject(new Error('GFS absent'));
+    const args = request && typeof request.titre === 'string' ? { titre: request.titre } : {};
+    const key = JSON.stringify(args);
+    if (personChoice) return personChoice.key === key ? personChoice.promise : failure('Un choix de personne est déjà en cours', 'GFS_REFUSE');
+    const promise = personReader.then(() => {
+      if (readPerson === null) throw Object.assign(new Error('Le lecteur de personnes du kit manque'), { code: 'GFS_ECHEC' });
+      return call('choisirPersonne', args);
+    }).then(data => readPerson(data));
+    const settled = () => { if (personChoice && personChoice.promise === promise) personChoice = null; };
+    promise.then(settled, settled);
+    personChoice = { key, promise };
+    return promise;
+  }
+
   const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const asText = value => (typeof value === 'string' ? value : '');
   const isBlob = value => typeof Blob === 'function' && value instanceof Blob;
@@ -663,5 +694,5 @@ const GfsLink = (function () {
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, onClose, install, deposit, attach };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, onClose, install, choosePerson, deposit, attach };
 })();

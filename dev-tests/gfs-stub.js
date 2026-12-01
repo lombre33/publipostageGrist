@@ -55,6 +55,10 @@
 //   window.__gfsStub.section : l'appel `section` (contrats 5.4 point 15, consigne 097 : « quelle ligne de `_grist_Views_section` est la tienne ? ») - null : un GFS d'avant la consigne 097, dont l'appel reçoit `GFS_INCONNU` (par
 //   défaut) ; sinon un objet de réglage : `reponse` (ce que GFS rend : `{ id: 6 }`, ou `{ id: null, raison: 'inconnue' }` ; ou une fonction `(rang, args) => réponse`), `erreur` ({ code, message } : l'appel est refusé), `delai`
 //   (millisecondes avant la réponse), `silence` (vrai : GFS ne répond jamais). Sans argument de l'app : GFS les ignore (`sectionAppels` garde ceux qu'il a reçus, `{ rang, args }`, dans l'ordre : de quoi compter les demandes).
+//   window.__gfsStub.personnes : l'appel `choisirPersonne { titre? }` (contrats 5.4 point 16, consigne 113 ; le kit 0.32.0 l'enveloppe en `GfsLink.choosePerson`) - null : un GFS d'avant ce geste, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de
+//   réglage que le test pose (`{}` : un GFS dont la fenêtre « Choisir une personne dans l'annuaire » rend `null`, la personne annule) : `reponse` (la personne choisie `{ nom, email, titre, telephone, annuaire }`, `null` quand elle annule, ou une fonction `(rang, args) =>
+//   réponse`), `erreur` ({ code, message } : l'appel est refusé, `GFS_REFUSE` quand l'app ne déclare pas `actions.personnes.choisir`), `delai` (millisecondes avant la réponse : le temps que la personne prend), `silence` (vrai : GFS ne répond jamais). Il tient le contrat : `titre`
+//   est un texte d'une ligne de 120 signes au plus (sinon `GFS_REFUSE`), un second appel pendant le premier est refusé (`GFS_REFUSE`). `personnesAppels` garde ce qu'il a reçu, `{ rang, args }`, dans l'ordre ; `personnesEnCours` compte les fenêtres ouvertes.
 //   window.__gfsStub.ranger : l'appel `ranger { fichier, nom, type?, lot?, suivants?, dossier? }` (contrats 5.4 point 9, consigne 043) - null : un GFS d'avant la consigne 043, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de réglage que le
 //   test pose (`{}` : un GFS qui sait ranger) : `quandPris` ('copie' par défaut, 'remplace' ou 'ignore', ou une fonction `(nom, args, rang) => …` : ce que la personne répond à la fenêtre « Ce nom est déjà pris »), `erreur` ({ code, message } : toutes les
 //   demandes échouent ainsi), `erreurs` ({ rang: { code, message } } : celle-là seule, `rang` compté de 1 dans l'ordre des appels), `delai` (millisecondes avant la réponse : le temps que la personne prend). Il tient le contrat : le nom reçoit « .pdf » s'il lui
@@ -122,6 +126,9 @@
     lecteurAppels: [],
     lecteurRefus: [],
     installReply: null,
+    personnes: null,
+    personnesAppels: [],
+    personnesEnCours: 0,
     ranger: null,
     section: null,
     sectionAppels: [],
@@ -456,6 +463,24 @@
         stub.post({ type: 'reponse', id: message.id, data: typeof setting.reponse === 'function' ? setting.reponse(rang, message.args) : setting.reponse });
       }, setting.delai || 0);
     },
+    // L'appel `choisirPersonne` (contrats 5.4 point 16) : voir `personnes` plus haut. Rien n'est écrit dans la page : le stub rend la personne que le test a posée.
+    choosePerson(message) {
+      const rang = stub.personnesAppels.push({ rang: stub.personnesAppels.length + 1, args: message.args });
+      const setting = stub.personnes;
+      const fail = (code, text) => stub.post({ type: 'erreur', id: message.id, code, message: text });
+      if (!setting) { fail('GFS_INCONNU', 'appel inconnu : choisirPersonne'); return; }
+      const titre = message.args && message.args.titre;
+      if (titre !== undefined && (typeof titre !== 'string' || titre.length > 120 || /[\r\n]/.test(titre))) { fail('GFS_REFUSE', 'choisirPersonne : titre est un texte d\'une ligne de 120 signes au plus'); return; }
+      if (stub.personnesEnCours > 0) { fail('GFS_REFUSE', 'choisirPersonne : un choix de personne est déjà en cours'); return; }
+      if (setting.silence) return;
+      stub.personnesEnCours += 1;
+      setTimeout(() => {
+        stub.personnesEnCours -= 1;
+        if (setting.erreur) { fail(setting.erreur.code || 'GFS_ECHEC', setting.erreur.message || 'erreur'); return; }
+        const reply = typeof setting.reponse === 'function' ? setting.reponse(rang, message.args) : setting.reponse;
+        stub.post({ type: 'reponse', id: message.id, data: reply === undefined ? null : reply });
+      }, setting.delai || 0);
+    },
     post(message) { deliver(Object.assign({ gfs: CONTRACT }, message), '*'); },
     // Un appel de GFS vers l'app (contrats 5.1) : la promesse rend la réponse ou l'erreur de l'app.
     call(nom, args) {
@@ -530,6 +555,8 @@
       stub.attach(message).catch((e) => { console.error('[gfs-stub] joindre en échec', e); if (Number.isInteger(message.id)) stub.post({ type: 'erreur', id: message.id, code: 'GFS_ECHEC', message: String(e && e.message || e) }); });
     } else if (message.nom === 'section') {
       stub.locate(message);
+    } else if (message.nom === 'choisirPersonne') {
+      stub.choosePerson(message);
     } else if (message.nom === 'securite') {
       // Sans `id` : GFS n'a rien à répondre ; l'appel est déjà dans `calls`.
     } else if (message.nom === 'installer') {

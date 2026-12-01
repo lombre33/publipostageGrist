@@ -1,0 +1,6 @@
+/* Tag d'une personne dans un commentaire (js/person-tag.js, consigne 113 de GFS) : son nom en pastille, son adresse en info-bulle. Le « @ » est dessiné ici et n'est pas dans le texte affiché : le texte du message garde
+   `@[Nom](adresse)`, que GFS lit tel quel pour prévenir la personne. Des jetons seulement, donc la pastille suit le thème : texte 5,6:1 sur son fond en clair, 5,1:1 en sombre. */
+.pp-person-tag { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 0 5px; border: 1px solid var(--accent-soft-border); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-ink); font-size: .96em; line-height: 1.4; overflow-wrap: anywhere; vertical-align: baseline; }
+.pp-person-tag::before { content: "@"; }
+/* La phrase sous la zone de saisie quand la personne choisie n'a pas d'adresse utilisable : elle part à la frappe suivante. */
+.pp-person-tag-note { margin: 4px 0 0; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }

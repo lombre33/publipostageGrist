@@ -10,6 +10,9 @@
 // Les fils d'un PDF lu dans la Lecture (consigne GFS 045) vivent dans la même table : un PDF n'a pas de document où poser une marque, l'ancre du passage (page, positions dans le texte de la page, citation) et l'état « résolu » sont donc
 // des colonnes, sur la ligne du premier message du fil, et la clé du PDF (`lecture.id`, que GFS donne) remplace le `ModeleId`. Leur code est dans l'extension (extensions/lecture-pdf/pdf-comments.js) ; ce fichier lui prête le cadre et les
 // morceaux de la fenêtre d'un fil (`kit`), pour qu'elle soit la même, et lui passe le geste « Commenter » quand un PDF est à l'écran.
+//
+// Taguer une personne (consigne 113 de GFS) : taper « @ » en début de mot dans la zone d'un fil fait choisir une personne de l'annuaire du document, et le texte du message garde `@[Nom](adresse)` (js/person-tag.js, qui écrit le tag, le
+// lit et le montre en pastille) : GFS lit ce texte tel quel dans la table pour prévenir la personne. La fenêtre d'un fil montre le tag en pastille ; sa zone de saisie, `popupReplyArea`, est celle que le module écoute.
 const Comments = (function () {
   const element = Dom.el;
 
@@ -544,7 +547,10 @@ const Comments = (function () {
     messages.forEach(m => {
       const item = element('div', 'v2-comment-popup-message');
       const meta = element('div', 'v2-comment-popup-meta', (m.auteur || I18n.t('comments.anonymous')) + ' · ' + formatWhen(m.creeLe));
-      item.append(meta, element('div', 'v2-comment-popup-text', m.texte));
+      // Le texte est écrit tel quel (jamais en HTML) ; un tag `@[Nom](adresse)` y devient une pastille avec le nom (js/person-tag.js:render).
+      const text = element('div', 'v2-comment-popup-text');
+      text.appendChild(PersonTag.render(m.texte));
+      item.append(meta, text);
       list.appendChild(item);
     });
     return list;
@@ -560,6 +566,8 @@ const Comments = (function () {
     replyArea.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); (onEscape || closePopup)(); }
     });
+    // « @ » en début de mot : choisir une personne de l'annuaire de GFS et taguer (consigne 113) ; hors de GFS, « @ » reste du texte.
+    PersonTag.wire(replyArea);
     return replyArea;
   }
 
@@ -893,6 +901,7 @@ const Comments = (function () {
     header: popupHeader,
     list: popupThreadList,
     replyArea: popupReplyArea,
+    plain: PersonTag.plain,   // le texte d'un message en une ligne lisible : « @Nom » à la place d'un tag
     button: popupButton,
     place: positionPopup,
     closeModelPopup: closePopup,

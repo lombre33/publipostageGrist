@@ -246,7 +246,7 @@ const TrackChangesPane = (function () {
     const quote = thread.quote || (thread.objects.length ? t('commentList.noText') : '');
     if (quote) go.append(el('span', 'pp-trackpane-quote', quote));
     if (thread.last) {
-      const text = flatText(thread.last.texte).slice(0, 400);
+      const text = flatText(PersonTag.plain(thread.last.texte)).slice(0, 400);   // « @Nom » à la place d'un tag `@[Nom](adresse)` (js/person-tag.js)
       go.append(el('span', 'pp-trackpane-excerpt', thread.count > 1 ? nameOfMessage(thread.last) + ' : ' + text : text));
     } else go.append(el('span', 'pp-trackpane-what', t('commentList.noMessages')));
     const meta = [];

@@ -11,6 +11,12 @@ const I18nTextsReview = {
   'comments.anonymous': { fr: 'Anonyme', en: 'Anonymous' },
   'comments.replyPlaceholder': { fr: 'Répondre…', en: 'Reply…' },
   'comments.firstMessagePlaceholder': { fr: 'Écrivez un commentaire…', en: 'Write a comment…' },
+  // Taguer une personne (js/person-tag.js, consigne 113 de GFS) : `tagTitle` est le titre de la fenêtre que GFS ouvre par-dessus l'app (120 signes au plus, sur une ligne) ; `tagNoAddress` se lit sous la zone de saisie.
+  'comments.tagTitle': { fr: 'Taguer une personne', en: 'Tag a person' },
+  'comments.tagNoAddress': {
+    fr: '{name} n’a pas d’adresse email utilisable dans l’annuaire : la personne n’est pas taguée.',
+    en: '{name} has no usable email address in the directory: the person is not tagged.',
+  },
   'comments.post': { fr: 'Publier', en: 'Post' },
   'comments.reply': { fr: 'Répondre', en: 'Reply' },
   'comments.resolve': { fr: 'Résoudre', en: 'Resolve' },

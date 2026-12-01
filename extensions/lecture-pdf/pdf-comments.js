@@ -263,7 +263,7 @@ const PdfComments = (function () {
       row.type = 'button';
       row.setAttribute('data-comment-id', thread.id);
       const quote = Dom.el('span', 'pp-pdf-bar-quote');
-      quote.textContent = thread.citation || (thread.messages[0] ? thread.messages[0].texte : '');
+      quote.textContent = thread.citation || (thread.messages[0] ? kit.plain(thread.messages[0].texte) : '');
       const meta = Dom.el('span', 'pp-pdf-bar-meta');
       meta.textContent = [Number.isFinite(thread.page) ? I18n.t('pdf.comment.lost.page', { page: thread.page }) : '', thread.resolved ? I18n.t('comments.resolvedBadge') : ''].filter(Boolean).join(' · ');
       row.append(quote, meta);
