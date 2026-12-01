@@ -17,23 +17,36 @@ const TableConsent = (function () {
     return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   }
 
-  // Vrai quand la personne accepte, faux quand elle refuse (Échap compris). Le démarrage attend sa réponse : le compte à rebours du « chargement long »
-  // (js/first-contact.js) est suspendu pendant ce temps.
+  // Vrai quand la personne accepte, faux quand elle refuse (Échap compris), null quand la question est RETIRÉE avant sa réponse (`withdraw` : GFS pose lui-même la sienne pour un import en coulisse que la personne ne voit pas,
+  // js/grist-api.js `delegateTableConsent`) - ni oui ni non, rien n'est gardé. Le démarrage attend sa réponse : le compte à rebours du « chargement long » (js/first-contact.js) est suspendu pendant ce temps.
+  let asking = null;   // la question en cours : son AbortController (elle se retire en l'interrompant)
   async function ask() {
-    await whenPageIsLoaded();
-    FirstContact.pause();
+    const controller = new AbortController();
+    asking = controller;
     try {
-      return await Dialogs.confirm({
-        title: I18n.t('tableConsent.title'),
-        message: I18n.t('tableConsent.message'),
-        confirmLabel: I18n.t('tableConsent.create'),
-        cancelLabel: I18n.t('tableConsent.decline'),
-      });
+      await whenPageIsLoaded();
+      if (controller.signal.aborted) return null;
+      FirstContact.pause();
+      try {
+        const answer = await Dialogs.confirm({
+          title: I18n.t('tableConsent.title'),
+          message: I18n.t('tableConsent.message'),
+          confirmLabel: I18n.t('tableConsent.create'),
+          cancelLabel: I18n.t('tableConsent.decline'),
+          signal: controller.signal,
+        });
+        return controller.signal.aborted ? null : answer;
+      } finally {
+        FirstContact.resume();
+      }
     } finally {
-      FirstContact.resume();
+      if (asking === controller) asking = null;
     }
   }
 
-  GristAPI.setTableConsent({ ask, gesture: () => gestures });
+  // Retire la question ouverte (ou en route : la page n'a pas fini de charger), sans réponse. Sans question, rien.
+  function withdraw() { if (asking) asking.abort(); }
+
+  GristAPI.setTableConsent({ ask, withdraw, gesture: () => gestures });
   return {};
 })();

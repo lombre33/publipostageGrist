@@ -65,6 +65,7 @@ const GfsLink = (function () {
   const STORAGE_KEY = /^[A-Za-z0-9_.:-]{1,64}$/;   // contrats 5.3 : la forme d'une clé de l'espace d'une app (1 à 64 caractères)
   const BAR_EDGES = { gauche: 'left', haut: 'top', droite: 'right', bas: 'bottom' };   // contrats 5.2, point 7 : les quatre bords où GFS pose sa barre, nommés comme le reste de l'app
   const IMPORT_REASON = 'importer';   // contrats 5.2, point 3 (consigne 035) : la raison d'une ouverture qui porte `importation`
+  const QUIET_IMPORT_REASON = 'importer-en-coulisse';   // contrats 5.2, point 3 et 5.4, point 1 (consigne 111) : la même `importation`, pour un fichier déposé dans l'explorateur que l'app enregistre sans rien montrer
   const READ_REASON = 'lire';         // contrats 5.2, point 3 (consigne 040) : la raison d'une ouverture qui porte `lecture`
   const MODEL_REASON = 'modele';      // contrats 5.2, point 3 (consigne 075) : la raison d'une ouverture qui porte `modele`
   const PLAYER_PROVIDERS = ['youtube', 'vimeo'];   // les sites dont l'app sait monter l'identifiant (js/video-frame.js) : un autre nom que GFS annoncerait n'est pas gardé
@@ -109,6 +110,7 @@ const GfsLink = (function () {
   const correcteursListeners = new Set();
   let openHandler = null;      // celui qui s'est inscrit pour l'appel `ouvrir` (onOpen)
   const earlyOpens = [];       // les appels `ouvrir` arrivés avant lui : ils attendent son inscription
+  let earlyQuiet = null;       // qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse (consigne 111) arrive : js/gfs-open.js (onEarlyQuiet)
   let closeHandler = null;     // celui qui s'est inscrit pour l'appel `fermer` (onClose)
   const earlyCloses = [];      // les appels `fermer` arrivés avant lui : ils attendent son inscription
   let known = false;          // le contexte (ou un événement) est arrivé
@@ -148,8 +150,8 @@ const GfsLink = (function () {
 
   // `ouverture` (contrats 5.2, point 3) ou `args` de l'appel `ouvrir` (5.4) : { fichier, type, dossier, raison } où `fichier` est null ou { id, type }, l'`id` pris comme texte (le numéro de
   // ligne du modèle). Pour la raison `importer` (« Nouveau > Importer », consigne 035 : GFS a ouvert le sélecteur lui-même et donne le fichier choisi, une seule fois), s'y ajoute
-  // `importation: { valeur, fichier }` : `valeur` un texte (`excel`, `markdown`, `html`, `powerpoint`, `word` ou `opendocument`) et `fichier` un `File`. Pour toute autre raison, ou si `valeur` n'est pas un texte ou `fichier` pas un
-  // `File`, l'ouverture est lue sans importation. Pour la raison `lire` (« Lire » sur un PDF, consigne 040 : GFS garde le PDF, le télécharge lui-même et le donne, une seule fois), s'y ajoute
+  // `importation: { valeur, fichier }` : `valeur` un texte (`excel`, `markdown`, `html`, `powerpoint`, `word` ou `opendocument`) et `fichier` un `File` ; la raison `importer-en-coulisse` (consigne 111 : un fichier déposé dans l'explorateur de GFS, que l'app enregistre
+  // sans rien montrer) porte la même. Pour toute autre raison, ou si `valeur` n'est pas un texte ou `fichier` pas un `File`, l'ouverture est lue sans importation. Pour la raison `lire` (« Lire » sur un PDF, consigne 040 : GFS garde le PDF, le télécharge lui-même et le donne, une seule fois), s'y ajoute
   // `lecture: { id, fichier }` : `id` un texte (l'identifiant du PDF chez GFS) et `fichier` un `File` (le PDF, à son nom) ; pour toute autre raison, ou si `id` n'est pas un texte ou `fichier` pas un `File`,
   // l'ouverture est lue sans lecture. Pour la raison `modele` (« Nouveau > Depuis un modèle », consigne 075 : la personne a choisi un modèle de départ dans la fenêtre de GFS, parmi le catalogue `modeles/modeles.json` de
   // cette app), s'y ajoute `modele: { id }` : `id` un texte, l'identifiant d'une entrée de ce catalogue (rogné) ; pour toute autre raison, ou si `id` n'est pas un texte ou est vide, l'ouverture est lue sans modèle
@@ -160,7 +162,7 @@ const GfsLink = (function () {
     const text = value => (typeof value === 'string' ? value : '');
     const found = { fichier: file ? { id: String(file.id).trim(), type: text(file.type) } : null, type: text(raw.type), dossier: text(raw.dossier), raison: text(raw.raison) };
     const imported = raw.importation;
-    if (found.raison === IMPORT_REASON && imported && typeof imported === 'object' && typeof imported.valeur === 'string' && typeof File === 'function' && imported.fichier instanceof File) {
+    if ((found.raison === IMPORT_REASON || found.raison === QUIET_IMPORT_REASON) && imported && typeof imported === 'object' && typeof imported.valeur === 'string' && typeof File === 'function' && imported.fichier instanceof File) {
       found.importation = { valeur: imported.valeur, fichier: imported.fichier };
     }
     const reading = raw.lecture;
@@ -427,7 +429,13 @@ const GfsLink = (function () {
       return;
     }
     const call = { id, args: normalizeOpening(message.args) };
-    if (openHandler) deliverOpen(call); else earlyOpens.push(call);
+    if (openHandler) { deliverOpen(call); return; }
+    // Un import en coulisse (consigne 111) reçu avant l'inscription de `onOpen` : le démarrage de l'app peut attendre la personne - « Créer les tables du widget dans ce document ? » - et derrière l'explorateur personne ne répond.
+    // L'abonné en est prévenu tout de suite (il retire cette question : GFS pose la sienne) ; l'appel, lui, attend l'abonné comme les autres. Un abonné qui échoue ne retient rien.
+    if (earlyQuiet && call.args && call.args.raison === QUIET_IMPORT_REASON) {
+      try { earlyQuiet(call.args); } catch (e) { console.warn('[GfsLink] import en coulisse annoncé avant l\'inscription en échec', e); }
+    }
+    earlyOpens.push(call);
   }
 
   // Donne l'appel `ouvrir` à l'abonné et renvoie sa réponse à GFS : `{ ouvert: true }` si l'abonné rend vrai, `{ ouvert: false }` sinon - et quand il échoue, qui n'a rien ouvert.
@@ -558,6 +566,9 @@ const GfsLink = (function () {
     earlyOpens.splice(0).forEach(deliverOpen);
   }
 
+  // Inscrit celui qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse est demandé (`fn(ouverture)` : l'ouverture normalisée, la même que `onOpen` recevra ; js/gfs-open.js). Un seul abonné.
+  function onEarlyQuiet(fn) { earlyQuiet = fn; }
+
   // Inscrit celui qui répond à `fermer` (consigne 047) : `fn(raison)` rend (une promesse de) vrai quand l'app peut laisser la place - rien n'attend, tout ce qui attendait est enregistré, ou la personne a répondu « Abandonner » -,
   // faux quand la personne reste. GFS en reçoit `{ ferme }` et ne détruit le cadre qu'après `{ ferme: true }` ; il n'y a pas de délai à tenir (au bout de 10 secondes, c'est lui qui demande à la personne). Un seul abonné ; les
   // appels arrivés avant lui lui sont donnés dans l'ordre.
@@ -652,5 +663,5 @@ const GfsLink = (function () {
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onClose, install, deposit, attach };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, onClose, install, deposit, attach };
 })();

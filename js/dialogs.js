@@ -2,7 +2,8 @@
 // boutons fixes, Tab et Échap tenus, thème).
 //  Dialogs.prompt({ title, label?, message?, value?, placeholder?, confirmLabel?, secret? }) -> Promise<string | null> (null : annulé ; '' : champ laissé
 //  vide ; `secret` : le champ masque ce qui s'y tape, un mot de passe)
-//  Dialogs.confirm({ title, message, confirmLabel?, danger? }) -> Promise<boolean>
+//  Dialogs.confirm({ title, message, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`signal` : un AbortSignal ; qu'il soit interrompu et CETTE fenêtre se ferme comme sous un clic sur Annuler - la question est retirée par celui qui la posait
+//    (js/table-consent.js, quand GFS pose lui-même la sienne pour un import en coulisse) ; sans effet sur une autre fenêtre ouverte depuis)
 //  Dialogs.confirmWithCheckbox({ title, message, confirmLabel?, danger?, checkboxLabel, helpLabel?, onHelp? }) -> Promise<{ confirmed, checked }> (la même confirmation, avec une case sous le message - « Ne plus afficher » - décochée à
 //    l'ouverture ; `checked` n'est vrai que si la personne a coché la case ET confirmé : « Annuler » et Échap n'en retiennent rien. `helpLabel` et `onHelp` (facultatifs, ensemble) : un lien sous le message qui ouvre une aide par-dessus la fenêtre,
 //    sans la fermer - la question reste posée derrière l'aide)
@@ -123,6 +124,11 @@ const Dialogs = (function () {
         resolve(value);
       };
       current = { finish, cancelValue };
+      // Une question retirée avant même d'être montrée, ou pendant qu'elle l'est : elle se ferme comme sous « Annuler » ; `finish` est sans effet quand une autre demande l'a déjà remplacée.
+      if (opts.signal) {
+        if (opts.signal.aborted) { finish(cancelValue); return; }
+        opts.signal.addEventListener('abort', () => finish(cancelValue), { once: true });
+      }
       // Une information n'a qu'un bouton, « Fermer » : celui d'« Annuler », sous son nom ; « Valider » est caché comme pour un choix.
       fill(isNotice ? Object.assign({}, opts, { cancelLabel: opts.closeLabel || I18n.t('common.close') }) : opts, isPrompt, !!choices || isNotice, withCheckbox);
       cancel.onclick = () => finish(cancelValue);

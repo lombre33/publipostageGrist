@@ -712,6 +712,23 @@ if (!window.__templatesLight) window.__templatesLight = 'off';
     const refused = actions.find(a => Object.prototype.hasOwnProperty.call(state.failWritesTo, a[1]));
     if (refused) throw new Error(state.failWritesTo[refused[1]]);
   }
+  // GFS qui demande l'accord de la personne pour les tables d'un import en coulisse (contrats 5.4, point 1 ; GFS js/broker/quiet-import.js `agreeTables`) : `state.hostTables.mode` vaut 'accept' ou 'refuse' (null : GFS ne demande rien, comme avant).
+  // Une seule fenêtre par fichier déposé : le premier lot qui contient un `AddTable` l'ouvre (`windows` garde les noms de ses tables, `holdMs` fait durer la lecture de la personne), sa réponse tient pour tous les lots suivants. Un refus lève `GFS_ANNULE`
+  // - le code arrive tel quel - AVANT d'écrire ou de journaliser quoi que ce soit. Avec `mode`, une table du widget créée est listée ensuite, comme le fait un vrai Grist (le faux Grist, lui, ne liste pas
+  // d'ordinaire ses tables internes : ses essais comptent sur des AddTable répétés). `reset()` : le fichier suivant repart d'une question neuve.
+  state.hostTables = { mode: null, windows: [], verdict: null, holdMs: 0, reset() { this.windows = []; this.verdict = null; } };
+  async function agreeHostTables(actions) {
+    const host = state.hostTables;
+    if (!host.mode) return;
+    const names = actions.filter(a => a[0] === 'AddTable').map(a => a[1]);
+    if (!names.length) return;
+    if (host.verdict === null) {
+      host.windows.push(names);
+      host.verdict = host.mode === 'accept';
+      if (host.holdMs) await new Promise(resolve => setTimeout(resolve, host.holdMs));
+    }
+    if (!host.verdict) { actions.forEach(a => state.deniedWrites.push(a)); throw Object.assign(new Error('La personne a refusé que cette app crée ces tables.'), { code: 'GFS_ANNULE' }); }
+  }
   async function applyUserActions(actions) {
     state.writeAttempts++;
     if (state.viewer) {
@@ -721,6 +738,7 @@ if (!window.__templatesLight) window.__templatesLight = 'off';
     checkDenied(actions);
     checkStrict(actions);
     checkInjectedFailures(actions);
+    await agreeHostTables(actions);
     actions.forEach(a => state.actionLog.push(a));
     // Une écriture dans la table des modèles vient d'avoir lieu : la prochaine lecture de cette table peut échouer (failReadBackOnce). Synchrone, aucun tour de microtâche de plus.
     if (actions.some(a => a[1] === NAMES.models && (a[0] === 'UpdateRecord' || a[0] === 'AddRecord'))) state.modelsWriteSeen = true;
@@ -730,7 +748,7 @@ if (!window.__templatesLight) window.__templatesLight = 'off';
       if (type === 'AddTable') {
         const cols = action[2] || [];
         if (isWidgetTable(tableId)) {
-          if (state.tables.indexOf(tableId) === -1 && INTERNAL_TABLES.indexOf(tableId) === -1) state.tables.push(tableId);
+          if (state.tables.indexOf(tableId) === -1 && (INTERNAL_TABLES.indexOf(tableId) === -1 || state.hostTables.mode)) state.tables.push(tableId);
           if (!state.rows[tableId]) state.rows[tableId] = columnarEmpty(cols.map(c => c.id));
           if (!state.primaryViewOf[tableId]) addPage(tableId, 0);
           retValues.push({ table_id: tableId, columns: cols.map(c => c.id), views: [] });

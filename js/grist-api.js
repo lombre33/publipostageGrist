@@ -73,10 +73,15 @@ const GristAPI = (function () {
   //    ensemble) attendent la même réponse. « Oui » vaut pour la session.
   //  - « Non » n'est jamais gardé : une création demandée après un geste de la personne (clic, touche) repose la question ; sans geste depuis le refus,
   //    elle est refusée sans bruit (ce que le même geste demande ensuite, la lecture du démarrage, l'enregistrement automatique).
+  //  - Un import en coulisse de GFS (consigne 111 : un fichier déposé dans l'explorateur, l'app cachée derrière lui) ne pose pas SA question - personne ne la verrait : GFS pose la sienne (« Créer des tables pour importer ce fichier ? »,
+  //    contrats 5.4, point 1) devant le premier lot qui crée une table, et refuse ce lot par `GFS_ANNULE` quand la personne dit non. Le temps de cet import (`delegateTableConsent`) l'accord est donc donné d'avance, SANS rien garder (ni
+  //    « oui » pour la session, ni refus) : la création part, GFS décide, et son refus se lit comme celui de la personne (`tablesDeclinedError`). Une question de l'app déjà ouverte à ce moment-là - le démarrage d'un document sans
+  //    table l'a posée - est retirée.
   let _consentHooks = null;
   let _consentGranted = false;
   let _consentAsking = null;
   let _declinedAtGesture = null;
+  const _delegations = new Set();   // les imports en coulisse en cours (leur jeton) : tant qu'il y en a un, GFS pose la question
   function setTableConsent(hooks) { _consentHooks = hooks; }
   // Le refus : une erreur à part, que les gestes de la personne (Enregistrer, règle de liaison...) reconnaissent pour s'arrêter sans message d'échec ni
   // journal d'erreur.
@@ -131,10 +136,13 @@ const GristAPI = (function () {
   function isDocumentReadOnly() {
     return isReadOnlyAddress(typeof location === 'undefined' ? '' : location.search);
   }
+  // Vrai : la personne accepte ; faux : elle refuse ; null : la question a été retirée (delegateTableConsent) - ni accord ni refus, rien n'est gardé.
   async function askToCreateTables(hooks) {
-    let granted = false;
-    try { granted = (await hooks.ask()) === true; }
+    let answer = false;
+    try { answer = await hooks.ask(); }
     catch (e) { console.error('[GristAPI] la question de création des tables a échoué', e); }
+    if (answer === null) return null;
+    const granted = answer === true;
     if (granted) _consentGranted = true;
     else _declinedAtGesture = hooks.gesture();
     return granted;
@@ -145,16 +153,33 @@ const GristAPI = (function () {
     if (isDocumentReadOnly()) return { granted: false, asked: false };
     if (_consentGranted) return { granted: true, asked: false };
     if (tables.some(name => INTERNAL_TABLES.includes(name))) { _consentGranted = true; return { granted: true, asked: false }; }
+    // Un import en coulisse de GFS : GFS pose la question, l'accord n'est ni demandé ni gardé ici.
+    if (_delegations.size > 0) return { granted: true, asked: false };
     const hooks = _consentHooks;
     if (!hooks) return { granted: true, asked: false };
     if (!_consentAsking) {
       if (_declinedAtGesture !== null && hooks.gesture() === _declinedAtGesture) return { granted: false, asked: false };
       _consentAsking = askToCreateTables(hooks).finally(() => { _consentAsking = null; });
     }
-    return { granted: await _consentAsking, asked: true };
+    const verdict = await _consentAsking;
+    // Question retirée pendant l'attente : l'import en coulisse qui l'a retirée passe par GFS, dont la fenêtre décide ; le document a pu changer, comme après une réponse.
+    return { granted: verdict !== false, asked: true };
   }
   function rememberRawTable(name) {
     if (_rawTables && !_rawTables.includes(name)) _rawTables.push(name);
+  }
+  // Un import en coulisse de GFS (js/gfs-open.js, consigne 111) commence (`on` vrai) ou finit (`on` faux) : `token` le désigne (l'ouverture que GFS a envoyée). Tant qu'il y en a un, l'accord pour créer les tables est donné d'avance
+  // et l'app ne pose pas sa propre question (voir plus haut) ; celle qui était déjà ouverte est retirée, et les créations qui l'attendaient partent - GFS demande à la personne devant le premier lot qui crée une table. Appeler avec le même
+  // jeton deux fois est sans effet de plus.
+  function delegateTableConsent(token, on) {
+    if (!on) { _delegations.delete(token); return; }
+    _delegations.add(token);
+    if (_consentAsking && _consentHooks && typeof _consentHooks.withdraw === 'function') _consentHooks.withdraw();
+  }
+  // GFS a refusé le lot qui crée la table : la personne a dit non à la fenêtre qu'il lui a posée (`GFS_ANNULE`, contrats 5.4, point 1 ; le code arrive tel quel, consigne 030 de GFS). C'est le refus de créer les tables, au même titre que celui de
+  // la question de l'app (`tablesDeclinedError`) : rien de plus à dire, rien à journaliser.
+  function isHostDeclined(error) {
+    return !!error && (error.code === 'GFS_ANNULE' || /\bGFS_ANNULE\b/.test(String(error.message || '')));
   }
   // Crée la table interne `name` (colonnes `columns`) quand `tables`, la liste que l'appelant vient de lire, ne la contient pas, et que la personne y
   // consent (tableCreationConsent : lève l'erreur de refus, cf. isTablesDeclined) ; vrai si elle vient d'être créée. Grist crée une page avec la table :
@@ -166,7 +191,12 @@ const GristAPI = (function () {
     // La question a pu durer : une autre fenêtre du même document a pu créer la table entre-temps, et la créer une seconde fois la doublerait (Grist
     // nommerait la seconde « …2 »).
     if (asked && (await SchemaColumns.docApi.listTables()).includes(name)) { rememberRawTable(name); return false; }
-    await SchemaColumns.docApi.applyUserActions([['AddTable', name, columns]]);
+    try {
+      await SchemaColumns.docApi.applyUserActions([['AddTable', name, columns]]);
+    } catch (e) {
+      if (isHostDeclined(e)) throw tablesDeclinedError();
+      throw e;
+    }
     rememberRawTable(name);
     if (typeof PageTree !== 'undefined') PageTree.afterTableCreated(name);
     return true;
@@ -1632,5 +1662,5 @@ const GristAPI = (function () {
     return { tableId: _currentTableId, record: _currentRecord, mappings: _currentMappings };
   }
 
-  return { rowsOf, init, refreshSchema, refreshColumnTypes, refreshColumnMeta, withReadPass, withSharedReadPass, getTables, getColumns, getVisibleColumns, isHelperColumn, referenceOf, getColumnType, getColumnConditionalRules, getColumnChoices, getColumnLabel, isFormulaColumn, isEmptyColumn, getColumnFormatOptions, getDocumentSettings, getAllVariables, onRecord, getCurrentRecord, getCurrentTableId, getWidgetOptions, onWidgetOptionsChange, createEchoGuard, onWidgetOptionWrite, setWidgetOption, detectTableId, findReferenceColumns, fetchRowById, fetchTableRows, detectCurrentContext, getAttachmentDownloadUrl, getAttachmentInfos, getWriteAccess, getInstanceHost, getServerOrigin, lightQuery, getSqlAccess, lightRecords, prefetchAccessToken, getCurrentUserEmail, getCurrentUserName, peekCurrentUser, hydrateAttachmentImages, getLinkRule, findLinkRule, getAllLinkRules, saveLinkRule, deleteLinkRule, getDisplayColumn, getReferenceColumn, getReferenceValues, isRawRow, resolveColumnPath, tableAtEndOf, stepOf, stepAt, stepToken, getLinkState, onLinkStateChange, getAccessLevel, onAccessLevelChange, ensureTable, setTableConsent, isTablesDeclined, isAccessRefusal, noteRefusal, refusalPhrase, refusalKind, lastRefusal, isDocumentReadOnly, isReadOnlyAddress, createWriteQueue, createUserEmailCache, createMemoizedLoad };
+  return { rowsOf, init, refreshSchema, refreshColumnTypes, refreshColumnMeta, withReadPass, withSharedReadPass, getTables, getColumns, getVisibleColumns, isHelperColumn, referenceOf, getColumnType, getColumnConditionalRules, getColumnChoices, getColumnLabel, isFormulaColumn, isEmptyColumn, getColumnFormatOptions, getDocumentSettings, getAllVariables, onRecord, getCurrentRecord, getCurrentTableId, getWidgetOptions, onWidgetOptionsChange, createEchoGuard, onWidgetOptionWrite, setWidgetOption, detectTableId, findReferenceColumns, fetchRowById, fetchTableRows, detectCurrentContext, getAttachmentDownloadUrl, getAttachmentInfos, getWriteAccess, getInstanceHost, getServerOrigin, lightQuery, getSqlAccess, lightRecords, prefetchAccessToken, getCurrentUserEmail, getCurrentUserName, peekCurrentUser, hydrateAttachmentImages, getLinkRule, findLinkRule, getAllLinkRules, saveLinkRule, deleteLinkRule, getDisplayColumn, getReferenceColumn, getReferenceValues, isRawRow, resolveColumnPath, tableAtEndOf, stepOf, stepAt, stepToken, getLinkState, onLinkStateChange, getAccessLevel, onAccessLevelChange, ensureTable, setTableConsent, delegateTableConsent, isTablesDeclined, isAccessRefusal, noteRefusal, refusalPhrase, refusalKind, lastRefusal, isDocumentReadOnly, isReadOnlyAddress, createWriteQueue, createUserEmailCache, createMemoizedLoad };
 })();

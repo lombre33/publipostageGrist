@@ -358,6 +358,23 @@
     }
   }
 
+  // Le même rangement SANS RIEN DIRE (« Importer » en coulisse, js/gfs-open.js `quietFrom`, consigne GFS 111 : aucune phrase du coin d'état, même pour un refus d'écrire - l'appelant le note dans la console). L'arbre de la liste le montre ensuite.
+  async function fileInGfsFolderQuietly(id, folder) {
+    const path = TemplatePreferences.normalizeFolderPath(folder);
+    if (!path || id == null || TemplatePreferences.isSpacePath(path)) return;
+    await TemplatePreferences.setFolder(id, path);
+    TemplateTreeSelect.refresh();
+  }
+
+  // « Importer » en coulisse (js/gfs-open.js, consigne GFS 111) : le modèle est enregistré par js/main-import.js sans que l'éditeur, le titre ni le coin d'état bougent ; ici la liste des modèles, cachée derrière l'explorateur, le retrouve - c'est par elle que le clic de la personne
+  // dans l'explorateur de GFS l'ouvrira. Elle est relue comme après tout enregistrement (Templates.loadAll) et sa sélection reste celle du modèle ouvert (showTemplateList) : rien d'autre ne change. Rend l'identifiant du modèle écrit, ou null (refusé : rien n'est écrit).
+  async function importQuietlyFromGfs(kind, file, folder) {
+    const id = await importQuietly(kind, file, undefined, { folder: folder || '' });
+    if (id == null) return null;
+    try { await showTemplateList(); } catch (e) { console.warn('[main] liste des modèles non relue après un import en coulisse', e); }
+    return id;
+  }
+
   // Le journal d'ouverture (js/perf-trace.js:opened) : quel document, de quel type et de quel poids, et le temps que loadTemplateIntoEditor a tenu la page (la suite d'une présentation qui se pose par morceaux a ses propres repères).
   function traceOpened(tpl, type, startedAt) {
     PerfTrace.opened({ id: tpl ? tpl.id : null, type, Ko: Math.round(String(tpl && tpl.contenu || '').length / 1024), fonctionMs: Math.round(performance.now() - startedAt) });
@@ -934,7 +951,7 @@
     const editor = EditorCore.getEditor();
     return currentMode === 'edit' && currentTypeModele === 'document' && !isReadOnly() && !!editor && editor.state.doc.textContent.trim().length > 0;
   }
-  const { importFileFromGfs, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus });
+  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus });
 
   // Le mode que la personne a choisi en dernier (Édition ou Lecture) : une préférence de la personne (PersonStore `pp_last_mode`), relue au démarrage (startMode). Écrite par les deux boutons, jamais par
   // switchMode : la Lecture imposée (document en lecture seule, PDF à l'écran) et la Lecture épurée ne sont pas un choix, et un « Nouveau » de GFS qui s'ouvre en Édition ne l'efface pas.
@@ -1421,7 +1438,7 @@
     // « Nouveau » depuis un dossier de « Mes fichiers » de GFS : la ligne du document naît à son premier enregistrement (js/templates.js `onCreated`), sa ligne de rangement s'écrit alors, dans le dossier que GFS a donné (GfsOpen.takeFolder).
     // Un fichier importé est déjà enregistré quand GFS l'a demandé : GfsOpen le range à la fin de l'import (`file`).
     Templates.onCreated(async (newId) => { await fileInGfsFolder(newId, GfsOpen.takeFolder()); });
-    GfsOpen.init({ file: fileInGfsFolder, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
+    GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
     PdfReading.init({ leave: leaveForPdf, show: () => switchMode('read'), say: (text, isError) => setStatus(text, isError), layoutChanged: () => refreshPageFitZoom() });
     PdfReading.onChange(onPdfReadingChange);
     PdfReading.onLocksChanged(applyPdfLocks);

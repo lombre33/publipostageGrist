@@ -183,6 +183,33 @@ const Comments = (function () {
     }
   }
 
+  // Les fils d'un Word importé EN COULISSE (js/main-import.js `importQuietly`, consigne GFS 111) : ceux qui ont un identifiant et au moins un message.
+  const threadsToWrite = threads => (Array.isArray(threads) ? threads : []).filter(thread => thread && thread.id && Array.isArray(thread.messages) && thread.messages.length);
+
+  // La table des fils est là (créée au besoin) quand le Word importé en coulisse en porte : vrai (ou rien à écrire) ; faux quand la personne refuse de la créer (la fenêtre de GFS). L'import en coulisse l'appelle AVANT d'écrire la ligne du modèle
+  // (js/main-import.js `importQuietly`) : GFS demande à la personne devant le premier lot qui crée une table, et un refus qui viendrait après la ligne laisserait un modèle écrit que GFS dit « pas importé ».
+  async function prepareForNewTemplate(threads) {
+    if (!threadsToWrite(threads).length) return true;
+    return ensureTableExists();
+  }
+
+  // Les fils d'un Word importé EN COULISSE (js/main-import.js `importQuietly`, consigne GFS 111) : écrits tout de suite dans la table, au numéro du modèle neuf qui vient d'être enregistré. Contrairement à `adoptStaged`, rien n'attend ni ne change dans ce que le widget montre
+  // (le modèle des commentaires, les fils du modèle à l'écran) et rien n'est dit : en coulisse aucune fenêtre ne s'ouvre, même pour un refus. Vrai : écrits ; faux : refusés ou en échec (le modèle, lui, est enregistré, ses marques restent dans le texte) ; null : rien à écrire.
+  async function writeForNewTemplate(modeleId, threads) {
+    const list = threadsToWrite(threads);
+    if (!list.length || !modeleId) return null;
+    try {
+      if (!(await ensureTableExists())) return false;
+      const actions = [];
+      list.forEach(thread => thread.messages.forEach(m => actions.push(['AddRecord', TABLE_NAME, null, { TemplateId: modeleId, CommentId: thread.id, Author: m.auteur || '', Text: m.texte || '', CreatedAt: m.creeLe || '' }])));
+      await SchemaColumns.docApi.applyUserActions(actions);
+      return true;
+    } catch (e) {
+      console.warn('[Comments] fils du Word importé en coulisse non écrits', e);
+      return false;
+    }
+  }
+
   async function loadForTemplate(modeleId, tpl) {
     // Appelé par js/main.js à chaque changement de modèle (chargement, nouveau, suppression), sans rafraîchissement continu : un commentaire est bien
     // moins sensible à la latence que le contenu du document, pas besoin d'un deuxième polling par-dessus l'enregistrement automatique.
@@ -876,7 +903,7 @@ const Comments = (function () {
   };
 
   return {
-    setEditor, loadForTemplate, stageImported, adoptStaged, hasStaged, insertCommentAtSelection, wireClickToOpen,
+    setEditor, loadForTemplate, stageImported, adoptStaged, writeForNewTemplate, prepareForNewTemplate, hasStaged, insertCommentAtSelection, wireClickToOpen,
     setPermissions, isReaderMode, setReaderHooks, buildReaderHtml, wireReader,
     snapshot, restore, whenIdle, listThreads, revealThread, setThreadResolved, onChange,
     TABLE_NAME, TABLE_COLUMNS, PDF_COLUMNS, kit,

@@ -439,8 +439,12 @@ const TemplatePreferences = (function () {
     return Array.from(set).sort(byPath);
   }
 
+  // La table des préférences est là (créée au besoin) ; lève le refus de la créer (GristAPI.isTablesDeclined : la fenêtre de GFS pour un import en coulisse). L'import en coulisse la prépare AVANT la ligne du modèle quand GFS donne un dossier
+  // (js/main-import.js `importQuietly`) : le rangement écrit après elle ne crée alors plus rien.
+  const ensureReady = ensureTableExists;
+
   return {
-    loadForCurrentUser, refresh, getCached, setPinned, setFolder, isPinned, getFolder, listFolders, listStateFolders,
+    loadForCurrentUser, refresh, getCached, setPinned, setFolder, ensureReady, isPinned, getFolder, listFolders, listStateFolders,
     isFolderCollapsed, setFolderCollapsed, hasFolderState, createFolderState, clearFolderState, normalizeFolderPath, isSpacePath, getExportChoices, setExportChoices,
   };
 })();

@@ -10,6 +10,8 @@
 //  - après un refus : sans geste de la personne la création est refusée sans nouvelle question, après un geste la question est reposée ;
 //  - une table créée par une autre fenêtre pendant la question n'est pas créée une seconde fois ;
 //  - une question qui échoue ne crée rien ; sans question branchée (un module essayé seul), tout se crée comme avant ;
+//  - un import en coulisse de GFS (consigne 111 ; `GristAPI.delegateTableConsent`) : l'app ne pose pas SA question, GFS pose la sienne devant le premier lot qui crée une table ; son refus (`GFS_ANNULE`, code ou phrase) se lit comme celui
+//    de la personne (même erreur, rien d'écrit, aucun journal) ; rien n'est gardé de l'import (ni « oui » pour la session, ni refus) ; une question de l'app déjà ouverte est RETIRÉE, et la création qui l'attendait part ;
 //  - ce que les modules en tirent : la liste des modèles reste vide sans erreur (Templates.loadAll), les règles de liaison et l'identité ne lisent rien
 //    sans bruit (GristAPI.init, getCurrentUserEmail), les préférences de rangement et les commentaires s'arrêtent sans erreur.
 // Lancer : node dev-tests/unit-table-consent.mjs
@@ -41,6 +43,12 @@ class Doc {
   }
 
   async applyUserActions(actions) {
+    // `refuseAdd` : GFS refuse le lot qui crée une table (la personne a dit « Refuser » à sa fenêtre) : 'code' (l'erreur porte `code: GFS_ANNULE`, tel que l'app le reçoit) ou 'phrase' (le code se perd, la phrase reste).
+    if (this.refuseAdd && actions.some((a) => a[0] === 'AddTable')) {
+      const error = new Error(this.refuseAdd === 'phrase' ? 'GFS_ANNULE : la personne a refusé' : 'La personne a refusé que cette app crée ces tables.');
+      if (this.refuseAdd === 'code') error.code = 'GFS_ANNULE';
+      throw error;
+    }
     const retValues = [];
     for (const action of actions) {
       this.journal.push(action);
@@ -59,13 +67,17 @@ class Doc {
 // La question et le compteur de gestes d'un test : `answers` est la file des réponses (true / false / une erreur à lever), chaque question attend `release()`
 // quand `manual` est vrai (pour que le test agisse pendant qu'elle est ouverte).
 function makeHooks({ answers = [], manual = false } = {}) {
-  const hooks = { asked: 0, gestures: 0, release: null };
+  const hooks = { asked: 0, withdrawn: 0, gestures: 0, release: null, cancel: null };
   hooks.hooks = {
     gesture: () => hooks.gestures,
+    // La question retirée (js/table-consent.js `withdraw`) : sans réponse, `ask` rend null.
+    withdraw: () => { hooks.withdrawn++; if (hooks.cancel) hooks.cancel(); },
     ask: async () => {
       hooks.asked++;
       const answer = answers.length ? answers.shift() : true;
-      if (manual) await new Promise((resolve) => { hooks.release = resolve; });
+      let withdrawn = false;
+      if (manual) await new Promise((resolve) => { hooks.release = resolve; hooks.cancel = () => { withdrawn = true; resolve(); }; });
+      if (withdrawn) return null;
       if (answer instanceof Error) throw answer;
       return answer;
     },
@@ -212,6 +224,70 @@ async function main() {
     const q = makeHooks();
     const { run } = fresh(doc, { hooks: q });
     check('rien à créer, rien à demander', (await attempt(run, 'Publipostage_Templates')) === 'déjà là' && q.asked === 0, q.asked);
+  });
+
+  // === un import en coulisse de GFS (consigne 111) : GFS pose la question, l'app ne pose pas la sienne ===
+  await section('import en coulisse : l\'app ne pose pas sa question, rien n\'est gardé', async () => {
+    const doc = new Doc(['Missions']);
+    const q = makeHooks();
+    const { run, log } = fresh(doc, { hooks: q });
+    run("GristAPI.delegateTableConsent('import', true)");
+    check('une table se crée SANS la question de l\'app (GFS la pose devant le lot)', (await attempt(run, 'Missions2')) === 'créée' && q.asked === 0 && same(doc.added(), ['Missions2']), { asked: q.asked, added: doc.added() });
+    check('plusieurs tables à la suite : toujours aucune question de l\'app', (await attempt(run, 'Missions3')) === 'créée' && q.asked === 0, q.asked);
+    run("GristAPI.delegateTableConsent('import', false)");
+    check('l\'import fini, rien n\'est gardé (ni « oui » pour la session) : la création suivante pose la question de l\'app', (await attempt(run, 'Missions4')) === 'créée' && q.asked === 1, q.asked);
+    check('aucune erreur ni avertissement', log.errors.length === 0 && log.warnings.length === 0, { errors: log.errors, warnings: log.warnings });
+  });
+
+  await section('import en coulisse : GFS refuse (la personne dit « Refuser »)', async () => {
+    for (const how of ['code', 'phrase']) {
+      const doc = new Doc(['Missions']);
+      doc.refuseAdd = how;
+      const q = makeHooks();
+      const { run, log } = fresh(doc, { hooks: q });
+      run("GristAPI.delegateTableConsent('import', true)");
+      const result = await attempt(run, 'Publipostage_Templates');
+      check('refus de GFS (' + how + ') : l\'erreur est celle du refus de la personne, rien n\'est créé, ni page rangée', result === 'refusée' && doc.added().length === 0 && log.pages.length === 0, { result, added: doc.added() });
+      check('… sans question de l\'app, sans journal d\'erreur ni avertissement', q.asked === 0 && log.errors.length === 0 && log.warnings.length === 0, { asked: q.asked, errors: log.errors, warnings: log.warnings });
+      check('… et le refus ne survit pas à l\'import : GFS ne refuse plus (document ouvert normalement), la création pose la question de l\'app', await (async () => {
+        run("GristAPI.delegateTableConsent('import', false)");
+        doc.refuseAdd = null;
+        return (await attempt(run, 'Publipostage_Templates')) === 'créée' && q.asked === 1;
+      })(), { asked: q.asked, added: doc.added() });
+    }
+    // Un refus qui n'est pas celui de GFS reste une panne.
+    const doc = new Doc(['Missions']);
+    const { run } = fresh(doc, { hooks: makeHooks() });
+    doc.applyUserActions = async () => { throw new Error('Grist est tombé'); };
+    run("GristAPI.delegateTableConsent('import', true)");
+    check('une autre erreur (Grist en panne) n\'est PAS prise pour un refus de la personne', /^erreur : Grist est tombé/.test(await attempt(run, 'Publipostage_Templates')), '');
+  });
+
+  await section('import en coulisse : la question de l\'app déjà ouverte est retirée', async () => {
+    const doc = new Doc(['Missions']);
+    const q = makeHooks({ manual: true });
+    const { run, log } = fresh(doc, { hooks: q });
+    const pending = attempt(run, 'Missions2');
+    await sleep(5);
+    check('la question de l\'app est ouverte, rien n\'est créé', q.asked === 1 && doc.added().length === 0, { asked: q.asked, added: doc.added() });
+    run("GristAPI.delegateTableConsent('import', true)");
+    check('l\'import la retire (une fois), et la création qui l\'attendait part - GFS décide -, sans réponse de la personne', (await pending) === 'créée' && q.withdrawn === 1 && same(doc.added(), ['Missions2']), { withdrawn: q.withdrawn, added: doc.added() });
+    run("GristAPI.delegateTableConsent('import', false)");
+    check('retirée, elle n\'a rien laissé : ni accord ni refus (la création suivante la pose de nouveau)', (await (async () => { q.cancel = null; q.hooks.ask = async () => { q.asked++; return true; }; return attempt(run, 'Missions3'); })()) === 'créée' && q.asked === 2, q.asked);
+    check('aucune erreur ni avertissement', log.errors.length === 0 && log.warnings.length === 0, { errors: log.errors, warnings: log.warnings });
+  });
+
+  await section('import en coulisse : deux imports qui se chevauchent, chacun avec son jeton', async () => {
+    const doc = new Doc(['Missions']);
+    const q = makeHooks();
+    const { run } = fresh(doc, { hooks: q });
+    run("GristAPI.delegateTableConsent('a', true)");
+    run("GristAPI.delegateTableConsent('a', true)"); // le même jeton deux fois : sans effet de plus
+    run("GristAPI.delegateTableConsent('b', true)");
+    run("GristAPI.delegateTableConsent('a', false)");
+    check('tant qu\'un import dure, l\'app ne pose pas sa question', (await attempt(run, 'Missions2')) === 'créée' && q.asked === 0, q.asked);
+    run("GristAPI.delegateTableConsent('b', false)");
+    check('le dernier fini : la question de l\'app revient', (await attempt(run, 'Missions3')) === 'créée' && q.asked === 1, q.asked);
   });
 
   // === ce que les modules du widget en font ===

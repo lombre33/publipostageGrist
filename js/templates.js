@@ -1418,7 +1418,7 @@ const Templates = (function () {
     return result;
   }
 
-  async function saveRow(id, nom, contenuHtml, nomFichierPDF, headerFooterData, marginsData, typeModele = 'document', emailFields = null, suiviModifications = null, alsoWrite = null, versionOptions = null, proposals = null) {
+  async function saveRow(id, nom, contenuHtml, nomFichierPDF, headerFooterData, marginsData, typeModele = 'document', emailFields = null, suiviModifications = null, alsoWrite = null, versionOptions = null, proposals = null, background = false) {
     // `nom` : le nom que la personne a donné ici, ou null pour une ligne existante dont elle n'a pas changé le nom : la colonne Name n'est alors pas dans le lot et la ligne garde celui qu'elle porte (GFS
     // renomme un fichier en n'écrivant que cette colonne : un nom d'avant remis dans chaque lot le défaisait, consigne GFS 029). Une ligne neuve porte toujours le sien.
     // Rend { id, dateModif } (pas seulement l'id) : js/main.js (auto-save) doit connaître le ModifiedAt qu'il vient d'écrire pour le distinguer d'un
@@ -1433,6 +1433,8 @@ const Templates = (function () {
     // entre-temps refuse le lot, et rien n'est écrit). Leur ModifiedAt est noté et leur contenu mis dans le cache comme le fait saveContent.
     // `versionOptions` : { force, genre } de l'historique des versions (cf. prepareVersionCopy) ; l'état que l'enregistrement remplace s'y garde dans le même lot, quand les règles de VersionsStore le demandent.
     // `proposals` : le nombre de propositions de modification en attente que le volet « Modifications » compte, écrit dans la colonne `Proposals` avec le reste de la ligne (cf. proposalCount) ; null : celui des métadonnées du suivi.
+    // `background` : une ligne NEUVE écrite sans que rien d'autre ne bouge (« Importer » en coulisse, consigne GFS 111 : createInBackground) - le modèle neuf ne devient pas le modèle courant et la suite de la création (le dossier d'un « Nouveau » en
+    // attente, `createdHook`) ne le concerne pas : le modèle ouvert à l'écran, lui, reste tel quel.
     refuseUnwritable(id, typeModele);
     (alsoWrite || []).forEach(other => refuseUnwritable(other.id));
     if (partial) await whenComplete();
@@ -1502,7 +1504,7 @@ const Templates = (function () {
       const newId = result.retValues[0];
       // Le modèle neuf devient le modèle courant, sauf si un autre a été chargé pendant l'écriture (Grist lent : des secondes) : c'est celui-là qui
       // est à l'écran, et l'enregistrement automatique y écrirait ensuite, sous l'identifiant du modèle neuf, ce que l'écran montre.
-      if (currentIdSeq === seqAtStart) currentTemplateId = newId;
+      if (!background && currentIdSeq === seqAtStart) currentTemplateId = newId;
       settleOthersContent();
       noteWrittenText(newId, contenuHtml);
       const dates = await readBackDateModifs([newId, ...others.map(({ id: modelId }) => modelId)], now, writtenChars);
@@ -1511,7 +1513,7 @@ const Templates = (function () {
       settleOthers(dates);
       settleCreated(newId, columns, dateModif);
       if (firstOfTheDocument) pinFormatLocale();
-      if (createdHook) {
+      if (createdHook && !background) {
         try { await createdHook(newId); } catch (e) { console.warn('[Templates] suite de la création impossible', e); }
       }
       return { id: newId, dateModif };
@@ -1700,6 +1702,12 @@ const Templates = (function () {
   }
 
   function save(...args) { return writes.track(() => saveRow(...args)); }
+  // Un modèle NEUF écrit en coulisse (« Importer » en coulisse, consigne GFS 111 : js/main-import.js `importQuietly`) : la ligne que le premier « Enregistrer » aurait écrite, sans rien changer à ce que l'éditeur montre - le modèle neuf n'est pas le modèle courant
+  // (l'enregistrement automatique n'y écrira jamais ce que l'écran contient) et le dossier qu'un « Nouveau » de GFS attend pour son premier enregistrement n'est pas pris pour lui. `fields` : { nom, contenu, typeModele, margins, headerFooter, suiviModifications, proposals } ;
+  // le nom est pris tel quel (`uniqueName` est à l'appelant), le nom du fichier PDF et les champs e-mail sont vides, comme ceux d'un document que l'on vient d'importer. Rend { id, dateModif }.
+  function createInBackground(fields) {
+    return writes.track(() => saveRow(null, fields.nom, fields.contenu, '', fields.headerFooter || null, fields.margins || null, fields.typeModele || 'document', null, fields.suiviModifications || null, null, null, fields.proposals == null ? null : fields.proposals, true));
+  }
   function saveContentTracked(...args) { return writes.track(() => saveContent(...args)); }
 
   function dateModifSeconds(value) {
@@ -1795,7 +1803,7 @@ const Templates = (function () {
   }
 
   return {
-    loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
+    loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, createInBackground, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
     isOpenableType, isKnownType, declareExtensionType, unavailableOf, unavailableText,
     getWriteSeq: writes.seq, isWriting: writes.isWriting, whenIdle: writes.whenIdle, lastWritten: writes.lastWritten,
     sameDateModif, proposalCount, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,
