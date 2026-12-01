@@ -46,7 +46,7 @@ window.EditorTestSuites.undoSettings = (function () {
   const html = document.documentElement;
   const shownTheme = () => html.getAttribute('data-theme') || 'system';
   const shownBubbles = () => (html.getAttribute('data-bubble-marks') === 'marks' ? 'marks' : 'default');
-  const KEYS = { theme: 'pp_theme', bubbles: 'pp_bubble_marks', altReminder: 'pp_alt_reminder', trigger: 'pp_trigger_char', mail: 'pp_mail_client', pdfMany: 'pp_export_pdf_many', shortcuts: 'pp_shortcuts', expansion: 'pp_expansion_char' };
+  const KEYS = { theme: 'pp_theme', bubbles: 'pp_bubble_marks', altReminder: 'pp_alt_reminder', trigger: 'pp_trigger_char', mention: 'pp_mention_char', mail: 'pp_mail_client', pdfMany: 'pp_export_pdf_many', shortcuts: 'pp_shortcuts', expansion: 'pp_expansion_char' };
   const said = (label, value) => I18n.t('status.settingSet', { setting: label, value });
   const themeSaid = theme => said(I18n.t('settings.tab.theme'), I18n.t('settings.theme.' + theme));
   const bubblesSaid = value => said(I18n.t('settings.bubbleMarks.title'), I18n.t('settings.bubbleMarks.' + value));
@@ -70,6 +70,7 @@ window.EditorTestSuites.undoSettings = (function () {
     Object.keys(KEYS).forEach(name => { if (saved[name] === null) PersonStore.remove(KEYS[name]); else PersonStore.set(KEYS[name], saved[name]); });
     Shortcuts.reload();
     ShortcutsPanel.showView('keys', false);
+    Mention.applyGlyph();
   }
 
   // Clair, bulles par défaut, « # », Standard, les touches d'origine, « § » pour les abréviations : le départ de chaque cas, l'historique vide.
@@ -83,7 +84,9 @@ window.EditorTestSuites.undoSettings = (function () {
     PersonStore.remove(KEYS.altReminder);
     PersonStore.remove(KEYS.pdfMany);
     PersonStore.remove(KEYS.trigger);
+    PersonStore.remove(KEYS.mention);
     PersonStore.remove(KEYS.expansion);
+    Mention.applyGlyph();
     Shortcuts.resetAll();
     Editor.setHTML('<p>Texte</p>');
     await h.sleep(100);
@@ -653,6 +656,71 @@ window.EditorTestSuites.undoSettings = (function () {
         check(problems, 'aucune écriture : « & » reste', [TextExpansion.storedChar(), PersonStore.get(KEYS.expansion)], ['&', '&']);
         check(problems, 'le coin d\'état le dit, en erreur', [status(), statusClass()], [I18n.t('history.settingChanged'), 'error-msg']);
         return verdict(problems, { char: TextExpansion.storedChar(), status: status() });
+      } finally { await leave(h); }
+    },
+  });
+
+  // --- La touche des fiches : Réglages > Insertion > Touche des fiches (js/settings.js:wireMentionChar, js/mention.js ; consigne 112 de GFS : « & » à défaut, « @ » est réservé aux personnes) ---
+  const mentionSaid = char => said(I18n.t('settings.mention.char'), char);
+  const mentionStatus = () => { const e = byId('settings-mention-char-status'); return e.hidden ? '' : e.textContent; };
+  async function typeMentionChar(h, value, keepOpen) {
+    await openTab(h, 'triggerKey');
+    const input = byId('settings-mention-char');
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await h.sleep(60);
+    if (!keepOpen) await closeSettings(h);
+  }
+
+  cases.push({
+    id: 'undo_settings_the_mention_key_goes_back_and_forth',
+    description: 'La touche des fiches changée dans Réglages > Insertion (« & » devient « % ») : elle s\'applique à l\'instant (la liste l\'écoute, la pastille la dessine), Ctrl + Z rend « & », le coin d\'état le dit, les Réglages rouverts le montrent, Ctrl + Y rend « % »',
+    async run(h) {
+      const problems = [];
+      try {
+        await seed(h);
+        await openTab(h, 'triggerKey');
+        check(problems, 'au départ le champ montre « & » et aucune phrase de refus', [byId('settings-mention-char').value, mentionStatus()], ['&', '']);
+        await closeSettings(h);
+        await typeMentionChar(h, '%');
+        check(problems, '« % » est posé et gardé, une action en réserve', [Mention.storedChar(), PersonStore.get(KEYS.mention), Mention.triggerChar(), reserve().count()], ['%', '%', '%', 1]);
+        const chipSign = () => { const holder = document.createElement('span'); holder.className = 'mention-chip'; document.body.appendChild(holder); const sign = getComputedStyle(holder, '::before').content; holder.remove(); return sign; };
+        check(problems, 'la pastille dessine « % » à l\'instant', chipSign(), '"%"');
+        await undo(h);
+        check(problems, 'Ctrl + Z : « & » revient (touche écoutée, clé gardée, signe dessiné)', [Mention.storedChar(), Mention.triggerChar(), chipSign()], ['&', '&', '"&"']);
+        check(problems, 'Ctrl + Z : le coin d\'état dit la touche', [status(), statusClass() === 'error-msg'], [mentionSaid('&'), false]);
+        await openTab(h, 'triggerKey');
+        check(problems, 'les Réglages rouverts montrent « & »', byId('settings-mention-char').value, '&');
+        await closeSettings(h);
+        await redo(h);
+        check(problems, 'Ctrl + Y : « % » revient', [Mention.storedChar(), Mention.triggerChar(), status(), chipSign()], ['%', '%', mentionSaid('%'), '"%"']);
+        return verdict(problems, { char: Mention.storedChar(), status: status() });
+      } finally { await leave(h); }
+    },
+  });
+
+  cases.push({
+    id: 'undo_settings_a_refused_mention_key_says_why_and_leaves_no_step',
+    description: 'Un caractère que la liste des fiches refuse ne laisse aucun pas et la phrase sous le champ dit pourquoi : « @ » (réservé aux personnes), une lettre, une espace, un délimiteur, la touche des variables (« # »), celle des abréviations (« § ») ; à la sortie du champ, la touche en vigueur revient ; un champ vidé est refusé aussi ; une touche changée depuis par un autre geste n\'est pas écrasée par Ctrl + Z',
+    async run(h) {
+      const problems = [];
+      try {
+        await seed(h);
+        const expected = { '@': 'reserved', a: 'invalid', ' ': 'invalid', '.': 'invalid', '#': 'sameAsVariables', '§': 'sameAsExpansion', '': 'invalid' };
+        for (const [typed, problem] of Object.entries(expected)) {
+          await typeMentionChar(h, typed, true);
+          check(problems, 'refus de « ' + typed + ' » : la phrase du refus, rien de gardé, aucune action', [mentionStatus(), PersonStore.get(KEYS.mention), Mention.storedChar(), reserve().count()], [I18n.t('settings.mention.char.' + problem), null, '&', 0]);
+          byId('settings-mention-char').dispatchEvent(new Event('blur'));
+          await h.sleep(40);
+          check(problems, 'à la sortie du champ « & » est revenu et la phrase s\'est effacée', [byId('settings-mention-char').value, mentionStatus()], ['&', '']);
+          await closeSettings(h);
+        }
+        await typeMentionChar(h, '%');
+        Mention.setTriggerChar('$');
+        await undo(h);
+        check(problems, 'aucune écriture : « $ » reste (réglé depuis)', [Mention.storedChar(), PersonStore.get(KEYS.mention)], ['$', '$']);
+        check(problems, 'le coin d\'état le dit, en erreur', [status(), statusClass()], [I18n.t('history.settingChanged'), 'error-msg']);
+        return verdict(problems, { char: Mention.storedChar(), status: status() });
       } finally { await leave(h); }
     },
   });

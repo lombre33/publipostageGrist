@@ -418,6 +418,7 @@ if (has('README.md')) {
     pp_last_mode: ['dernier mode choisi (édition ou lecture)', 'last mode chosen (edit or read)'],
     pp_trigger_char: ['touches', 'keys'],
     pp_expansion_char: ['touches', 'keys'],
+    pp_mention_char: ['touches', 'keys'],
     pp_shortcuts: ['raccourcis', 'shortcuts'],
     pp_shortcuts_view: ['vue de leur panneau', 'view of their panel'],
     pp_mail_client: ['messagerie', 'mail program'],

@@ -1,20 +1,24 @@
-// Citer une fiche : « @ » ouvre la liste des fiches du document (une ligne de n'importe quelle table) et le choix pose une pastille qui désigne CETTE ligne -
-// sa table, son numéro de ligne et la colonne dont on lit le texte -, là où une #variable lit la ligne que la page affiche. « Rédigé par @Marie Martin » écrit
+// Citer une fiche : « & » ouvre la liste des fiches du document (une ligne de n'importe quelle table) et le choix pose une pastille qui désigne CETTE ligne -
+// sa table, son numéro de ligne et la colonne dont on lit le texte -, là où une #variable lit la ligne que la page affiche. « Rédigé par &Marie Martin » écrit
 // donc toujours Marie Martin, que la page montre une facture ou un autre dossier. Le texte se relit à chaque affichage (Lecture, PDF, Word, Excel, e-mail,
 // Markdown, js/reader-mode.js:resolveSmartChips) : renommer la personne dans Grist la renomme dans les modèles. Si sa ligne a disparu, le document écrit
 // « [Fiche introuvable] » en rouge, comme pour une #variable cassée, et la pastille de l'éditeur rougit.
+//
+// La touche est « & » (consigne 112 de GFS, choix du porteur du 01/12 : « @ » est réservé aux personnes, que GFS fait prévenir dans les commentaires). Elle se règle comme celles de « # » et
+// de « § » (Réglages > Insertion, clé `pp_mention_char`, storedChar / setTriggerChar) ; « @ » n'y est plus proposé, et une valeur gardée qui le serait (un autre navigateur, l'espace de GFS) se lit comme « & ».
+// Les modèles d'avant ne changent pas : une fiche citée est une pastille (table, ligne, colonne), jamais un « @ » écrit dans le texte.
 //
 // La liste (js/suggestion-list.js, la même que celle de « § ») cherche dans toutes les tables à la fois, comme les listes avec recherche du widget : les mots
 // tapés se retrouvent dans le nom de la fiche ou dans celui de sa table, sans compter accents ni casse (js/search-select.js). Les fiches de la table de la
 // page viennent en tête ; le nom de la table se lit à droite de chaque ligne dès que le document a plusieurs tables à fiches. Le nom d'une fiche vient de la
 // colonne que Grist montre quand une Référence désigne sa table (« Colonne à afficher »), à défaut de la première colonne de texte.
 //
-// « @ » n'ouvre la liste qu'en début de mot : une adresse e-mail tapée (marie@exemple.fr) n'ouvre rien. Il laisse la main à la touche que Réglages a donnée à
+// « & » n'ouvre la liste qu'en début de mot : « R&D », « Dupont & fils » et une adresse e-mail tapée n'ouvrent rien. Il laisse la main à la touche que Réglages a donnée à
 // « # » ou à « § » quand c'en est une.
 //
-// Les champs texte (Objet, À, Cc, Cci, nom du PDF, « Sinon afficher » des fenêtres : js/field-editor.js) ont la même pastille et le même « @ » : « Madame @Marie Martin » dans l'objet, « @Marie Martin » dans « À » puis
-// « Autres colonnes de la même fiche » (la barre de la pastille) pour lire son Email au lieu de son nom. Une adresse que l'on tape (marie@exemple.fr) n'ouvre rien - le « @ » n'ouvre la liste qu'en début de mot -,
-// et quand la liste s'ouvre sur un « @ » que l'on voulait en texte, Échap la ferme et le texte tapé reste tel quel (js/suggestion-list.js). Le champ s'enregistre alors en HTML (js/field-codec.js), la pastille écrite comme dans le corps d'un modèle.
+// Les champs texte (Objet, À, Cc, Cci, nom du PDF, « Sinon afficher » des fenêtres : js/field-editor.js) ont la même pastille et la même touche : « Madame &Marie Martin » dans l'objet, « &Marie Martin » dans « À » puis
+// « Autres colonnes de la même fiche » (la barre de la pastille) pour lire son Email au lieu de son nom. Le « & » n'ouvre la liste qu'en début de mot,
+// et quand la liste s'ouvre sur un « & » que l'on voulait en texte, Échap la ferme et le texte tapé reste tel quel (js/suggestion-list.js). Le champ s'enregistre alors en HTML (js/field-codec.js), la pastille écrite comme dans le corps d'un modèle.
 //
 // Dans une case de tableau ou une colonne de zone 2 colonnes, une pastille plus longue que sa place ne la traverse pas et ne passe pas sur plusieurs lignes : son nom est
 // coupé par « … », comme celui d'une bulle de variable, et se lit en entier au survol (chipView, css/mention.css). L'éditeur est seul à la couper : Lecture et exports écrivent
@@ -25,7 +29,7 @@
 // (« Remplacer », le nom de la pastille devient celui de la nouvelle colonne) ou en citer d'autres à la suite (« Insérer »).
 //
 // Une pastille peut citer la fiche VOISINE de la sienne dans une série (attribut `step`, le maillon « +1(Date;Cycle) » de GristAPI.stepOf, comme dans le chemin d'une variable) : « la séance
-// suivante de @Séance 3 » reste liée à la fiche choisie, mais écrit le nom de celle qui la suit quand les fiches de la table sont rangées selon la colonne d'ordre. Le signe « +1 » est
+// suivante de &Séance 3 » reste liée à la fiche choisie, mais écrit le nom de celle qui la suit quand les fiches de la table sont rangées selon la colonne d'ordre. Le signe « +1 » est
 // dessiné après le nom (css/mention.css) ; au bout de la série la pastille n'écrit rien. Posée par la fenêtre « Autres colonnes de la même fiche, ou fiche suivante ou précédente ».
 //
 // Les tables se lisent en entier (fetchTable) : une table lue il y a moins de FRESH_MS est réutilisée, pour que l'export d'un lot de lignes ne la relise pas à
@@ -33,7 +37,10 @@
 const Mention = (function () {
   const el = Dom.el;
 
-  const CHAR = '@';
+  // La touche qui ouvre la liste : « & » à défaut, jamais « @ » (réservé aux personnes, consigne 112 de GFS). Réglable (Réglages > Insertion) : la personne la garde sous `pp_mention_char`.
+  const DEFAULT_CHAR = '&';
+  const RESERVED_CHAR = '@';
+  const CHAR_STORAGE = 'pp_mention_char';
   // Les lignes montrées par la liste : au-delà, la dernière dit combien d'autres répondent encore à la saisie.
   const MAX_SUGGESTIONS = 50;
   // Âge au-delà duquel une table déjà lue est relue pour la liste et pour les exports.
@@ -41,15 +48,56 @@ const Mention = (function () {
   // Âge au-delà duquel l'éditeur relit la table d'une pastille (nom à jour, ligne disparue) : les pastilles se repeignent à chaque frappe, pas question de
   // relire la table à chaque fois.
   const EDITOR_REFRESH_MS = 120000;
-  // Début de mot, « @ » puis la saisie : des lettres, des chiffres, des espaces, « _ », « - » et l'apostrophe (« d'Artagnan »), jamais une espace juste après
-  // le « @ » (« @ » puis une espace est du texte). Toute autre ponctuation ferme la liste.
-  const TYPED = /(^|[^\p{L}\p{N}_])@(?!\s)([\p{L}\p{N}_'’\s-]{0,40})$/u;
 
-  // « @ » est aussi une des touches que Réglages propose pour le panneau des variables (onglet Déclencheur) et pour les abréviations (Raccourcis) : celle qui
-  // l'a choisie la garde, la liste des fiches s'efface, comme « § » devant « # » (js/text-expansion.js:triggerChar).
-  function triggerChar() {
-    return Variables.triggerChar() === CHAR || TextExpansion.triggerChar() === CHAR ? null : CHAR;
+  // La touche réglée : un seul caractère, « & » à défaut (rien de gardé, valeur illisible ou « @ »).
+  function storedChar() {
+    const value = typeof PersonStore !== 'undefined' ? PersonStore.get(CHAR_STORAGE) : null;
+    return value && value.length === 1 && value !== RESERVED_CHAR ? value : DEFAULT_CHAR;
   }
+
+  // Ce qui empêche `value` d'être la touche des fiches, ou '' quand elle convient : 'reserved' (« @ », réservé aux personnes), 'invalid' (pas un seul caractère, ou un caractère de la saisie - lettre, chiffre,
+  // espace, « _ », « - », apostrophe - ou un délimiteur, la même règle que la touche des abréviations), 'sameAsVariables' (celle du panneau « # »), 'sameAsExpansion' (celle des abréviations). Les clés
+  // `settings.mention.char.<problème>` le disent à la personne.
+  function charProblem(value) {
+    if (value === RESERVED_CHAR) return 'reserved';
+    if (typeof value !== 'string' || /['’]/.test(value)) return 'invalid';
+    const problem = TextExpansion.charProblem(value);
+    if (problem) return problem;
+    return value === TextExpansion.triggerChar() ? 'sameAsExpansion' : '';
+  }
+
+  // « & » en début de mot, puis la saisie : des lettres, des chiffres, des espaces, « _ », « - » et l'apostrophe (« d'Artagnan »), jamais une espace juste après
+  // la touche (la touche puis une espace est du texte : « Dupont & fils »). Toute autre ponctuation ferme la liste. Composée d'après la touche, relue à chaque frappe, gardée tant qu'elle ne change pas.
+  const escapeRegExp = text => String(text).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  let typedFor = { char: null, pattern: null };
+  function typedPattern(char) {
+    if (typedFor.char !== char) typedFor = { char, pattern: new RegExp('(^|[^\\p{L}\\p{N}_])' + escapeRegExp(char) + '(?!\\s)([\\p{L}\\p{N}_\'’\\s-]{0,40})$', 'u') };
+    return typedFor.pattern;
+  }
+
+  // La touche écoutée : null quand la personne l'a donnée au panneau des variables ou aux abréviations (la liste des fiches s'efface, comme « § » devant « # » : js/text-expansion.js:triggerChar). Réglages le dit
+  // sous le champ « Touche des fiches ».
+  function triggerChar() {
+    const char = storedChar();
+    return Variables.triggerChar() === char || TextExpansion.triggerChar() === char ? null : char;
+  }
+
+  // Pose la touche réglée ; rend le problème (cf. charProblem) ou '' quand elle est retenue.
+  function setTriggerChar(value) {
+    const problem = charProblem(value);
+    if (problem) return problem;
+    PersonStore.set(CHAR_STORAGE, value); // non retenu (stockage indisponible) : le choix ne survivra pas au rechargement
+    applyGlyph();
+    return '';
+  }
+
+  // Le signe que la pastille dessine devant le nom suit la touche (css/mention.css, `--mention-glyph`) : il n'est pas écrit dans le texte. Posé au chargement, à chaque changement de touche et quand l'espace de GFS arrive.
+  function applyGlyph() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    document.documentElement.style.setProperty('--mention-glyph', JSON.stringify(storedChar()));
+  }
+  applyGlyph();
+  if (typeof PersonStore !== 'undefined' && PersonStore.onLoaded) PersonStore.onLoaded(applyGlyph);
 
   // Les tables lues
 
@@ -232,7 +280,7 @@ const Mention = (function () {
     const node = config.$position.nodeBefore;
     const text = node && node.isText && node.text;
     if (!text) return null;
-    const match = TYPED.exec(text);
+    const match = typedPattern(char).exec(text);
     if (!match || match[1] === char) return null;
     const from = config.$position.pos - text.length + match.index + match[1].length;
     return { range: { from, to: config.$position.pos }, query: match[2], text: char + match[2] };
@@ -256,13 +304,13 @@ const Mention = (function () {
           Suggestion({
             pluginKey,
             editor: this.editor,
-            char: CHAR, // jamais lu : findSuggestion relit le caractère
+            char: DEFAULT_CHAR, // jamais lu : findSuggestion relit le caractère
             findSuggestionMatch: findSuggestion,
-            // La saisie peut compter plusieurs mots (findSuggestion les lit, espaces comprises) : avec allowSpaces, Échap ferme la liste pour CE « @ » et elle ne se
-            // rouvre pas à la prochaine espace ni à la prochaine lettre - un nouveau « @ » la rouvre.
+            // La saisie peut compter plusieurs mots (findSuggestion les lit, espaces comprises) : avec allowSpaces, Échap ferme la liste pour CETTE touche tapée et elle ne se
+            // rouvre pas à la prochaine espace ni à la prochaine lettre - une nouvelle touche tapée la rouvre.
             allowSpaces: true,
             decorationClass: 'pp-mention-suggestion',
-            // Jamais dans un bloc de code : « @ » y est un caractère comme un autre.
+            // Jamais dans un bloc de code : la touche y est un caractère comme un autre.
             allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
             items: ({ query }) => items(query),
             command: ({ editor, range, props }) => {
@@ -278,7 +326,7 @@ const Mention = (function () {
   // La pastille
 
   // Les attributs DOM d'une pastille (HTML enregistré, presse-papiers) et l'inverse : la fiche (table, numéro de ligne, colonne lue), sans son nom, qui est le
-  // texte de la pastille (régénéré à chaque rendu depuis l'attribut `label` du nœud, jamais stocké en double). Le « @ » n'est pas dans le texte : le CSS le
+  // texte de la pastille (régénéré à chaque rendu depuis l'attribut `label` du nœud, jamais stocké en double). Le signe de la touche (« & » à défaut) n'est pas dans le texte : le CSS le
   // dessine (css/mention.css), le nom reste donc seul dans le presse-papiers, les lecteurs d'écran et les enregistrements.
   // `data-cond-style` : la mise en forme selon la ligne de la page (js/conditional-style.js), écrite seulement quand elle est posée - une pastille sans réglage garde le HTML d'avant.
   // `data-mention-step` : le maillon « ligne voisine » de la pastille, écrit seulement quand il est posé ; `data-mention-sign` en est le signe lisible (« +1 », « −2 », « début », « fin »), que le CSS
@@ -493,7 +541,7 @@ const Mention = (function () {
     if (label !== null && label !== '' && chip.textContent !== label) (chip.querySelector('.mention-chip-head') || chip).textContent = label;
   }
 
-  // Signale, dans `root` (le DOM d'un éditeur), l'état de chaque pastille « @ » : rouge quand sa fiche n'existe plus, son nom à jour sinon. ProseMirror peut
+  // Signale, dans `root` (le DOM d'un éditeur), l'état de chaque pastille de fiche : rouge quand sa fiche n'existe plus, son nom à jour sinon. ProseMirror peut
   // reconstruire un <span> à tout moment : appelée à chaque mise à jour du document (js/editor.js:markBadgeValidity), elle repeint d'après ce qui est déjà lu
   // et ne relit une table qu'au plus toutes les EDITOR_REFRESH_MS (puis repeint). `options.field` : l'éditeur d'un champ texte (js/field-editor.js), où une pastille réglée s'écrit comme dans le
   // texte d'un e-mail (cellLabel).
@@ -512,8 +560,8 @@ const Mention = (function () {
 
   // La barre et la fenêtre « Autres colonnes de la même fiche » d'une pastille sélectionnée (js/floating-toolbars.js:createMentionToolbar, js/variable-linked-attrs.js)
 
-  // La pastille telle qu'on la lit dans l'éditeur, « @ » compris : ce que la fenêtre dit d'elle (sous-titre, info-bulle de « Remplacer »).
-  const chipText = attrs => CHAR + (attrs.label || '');
+  // La pastille telle qu'on la lit dans l'éditeur, signe de la touche compris : ce que la fenêtre dit d'elle (sous-titre, info-bulle de « Remplacer »).
+  const chipText = attrs => storedChar() + (attrs.label || '');
 
   // Le bouton de la barre de la pastille : actif tant que la table et la ligne de sa fiche existent - une colonne disparue est justement ce que « Remplacer » répare - ; grisé sinon,
   // avec le message que dit la pastille rouge. { enabled, title }
@@ -546,5 +594,5 @@ const Mention = (function () {
     return { labels };
   }
 
-  return { triggerChar, createNode, createExtension, items, resolve, attrsOf, refOf, fieldAttrsOf, html, markChips, labelColumnOf, reset, chipText, columnsStatus, valuesOf, refit, hideList: suggestions.hide };
+  return { triggerChar, storedChar, charProblem, setTriggerChar, applyGlyph, createNode, createExtension, items, resolve, attrsOf, refOf, fieldAttrsOf, html, markChips, labelColumnOf, reset, chipText, columnsStatus, valuesOf, refit, hideList: suggestions.hide };
 })();

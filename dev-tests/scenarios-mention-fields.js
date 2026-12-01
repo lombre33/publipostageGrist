@@ -1,9 +1,9 @@
-// Suite "mentionFields" - la pastille « @ » dans les champs texte (Objet, À, Cc, Cci, nom du PDF : js/field-editor.js ; js/mention.js, js/field-codec.js, js/reader-mode.js:fieldText,
+// Suite "mentionFields" - la pastille de fiche (« & » depuis la consigne 112 de GFS, « @ » étant réservé aux personnes) dans les champs texte (Objet, À, Cc, Cci, nom du PDF : js/field-editor.js ; js/mention.js, js/field-codec.js, js/reader-mode.js:fieldText,
 // js/floating-toolbars.js:attachMentionToolbar), suite de la demande d'Antoine du 2026-11-17 : « dans le champ "à" d'un email je n'arrive pas à saisir des genre avec "@" ? » puis, devant
 // ma question - une adresse avec « @ » se tape déjà -, « moi je parle bien du @ pour une fiche oui » et « bien s'assurer que l'on puisse échap et sortir si jamais ça ouvre si on tape un
 // email avec l'arobase avant le nom de domaine ». Trois moitiés :
 //  1) la SAISIE : « @ » en début de mot ouvre la liste des fiches dans chaque champ et le choix pose la pastille ; une adresse tapée (marie@exemple.fr) n'ouvre rien ; Échap ferme la liste en
-//     gardant le texte tapé (et elle ne se rouvre pas à la lettre suivante, un nouveau « @ » la rouvre) ; une liste sans ligne (« Aucune fiche ») ne prend ni Entrée ni Tab ; le champ des
+//     gardant le texte tapé (et elle ne se rouvre pas à la lettre suivante, une nouvelle touche tapée la rouvre) ; une liste sans ligne (« Aucune fiche ») ne prend ni Entrée ni Tab ; le champ des
 //     pièces jointes n'a pas de pastille ;
 //  2) l'ENREGISTREMENT et la LECTURE : la valeur du champ passe en HTML (la pastille écrite comme dans le corps d'un modèle) et se relit à l'identique, le texte brut d'avant ne bouge pas,
 //     l'objet, les adresses et le nom du fichier lisent le nom d'aujourd'hui de la fiche - quelle que soit la ligne de la page -, « [Fiche introuvable] » quand sa ligne n'existe plus ;
@@ -46,7 +46,7 @@
   // Le texte du champ comme le presse-papiers l'écrit : une pastille y est le nom de sa fiche (`doc.textContent` ne compte pas les atomes).
   const textOf = id => FieldCodec.serializePlain(FieldCodec.itemsOf(field(id).value));
 
-  // La liste « @ » : ses lignes (null quand elle est fermée), sa ligne d'état (« Aucune fiche »), un appui sur une ligne (mousedown, avant le blur du champ, comme la souris).
+  // La liste des fiches : ses lignes (null quand elle est fermée), sa ligne d'état (« Aucune fiche »), un appui sur une ligne (mousedown, avant le blur du champ, comme la souris).
   const boxOf = () => document.getElementById('mention-box');
   const isOpen = () => { const box = boxOf(); return !!box && box.style.display !== 'none'; };
   const rowsShown = () => (isOpen() ? Array.from(boxOf().querySelectorAll('.ex-item .mention-name')).map(e => e.textContent) : null);
@@ -121,12 +121,12 @@
   // ============================================================================================================
   scenario(
     'mentionfields_at_opens_the_list_of_fiches_in_every_field_and_the_choice_sets_a_chip',
-    'Dans chacun des cinq champs (Objet, À, Cc, Cci, nom du PDF), « Madame @Mar » ouvre la liste des fiches (Marc Armand, Marie Martin), un appui sur « Marie Martin » pose la pastille violette de CETTE ligne à la place de « @Mar », le texte « Madame » reste, et la valeur du champ s’enregistre en HTML avec la fiche (table, ligne, colonne) ; elle se relit à l’identique.',
+    'Dans chacun des cinq champs (Objet, À, Cc, Cci, nom du PDF), « Madame &Mar » ouvre la liste des fiches (Marc Armand, Marie Martin), un appui sur « Marie Martin » pose la pastille violette de CETTE ligne à la place de « &Mar », le texte « Madame » reste, et la valeur du champ s’enregistre en HTML avec la fiche (table, ligne, colonne) ; elle se relit à l’identique.',
     async (h) => {
       const seen = {};
       for (const id of ALL_FIELDS) {
         field(id).value = '';
-        await h.fieldType(id, 'Madame @Mar');
+        await h.fieldType(id, 'Madame &Mar');
         await h.sleep(250);
         const rows = rowsShown();
         const picked = pickRow('Marie Martin');
@@ -150,6 +150,43 @@
     },
   );
 
+  // Consigne 112 de GFS (01/12) : « @ » est réservé aux personnes ; la touche des fiches est « & » à défaut, réglable.
+  scenario(
+    'mentionfields_the_arobase_no_longer_opens_the_list_and_the_key_chosen_does',
+    'Dans chacun des cinq champs (Objet, À, Cc, Cci, nom du PDF), « @Mar » et « écrire à @Mar » n’ouvrent plus la liste des fiches (« @ » est réservé aux personnes) et restent du texte brut ; « R&D » et « Dupont & fils » n’en ouvrent pas non plus ; la touche choisie dans Réglages (« % ») ouvre la liste dans le champ à la frappe suivante, « & » ne l’ouvre plus',
+    async (h) => {
+      const seen = {};
+      const typedIn = async (id, typed) => {
+        field(id).value = '';
+        await h.fieldType(id, typed);
+        await h.sleep(200);
+        return { open: isOpen(), stored: field(id).value, mentions: mentionsOf(id).length };
+      };
+      try {
+        for (const id of ALL_FIELDS) {
+          seen[id] = {
+            arobase: await typedIn(id, '@Mar'),
+            arobaseAfterWord: await typedIn(id, 'écrire à @Mar'),
+            research: await typedIn(id, 'R&D'),
+            andBetween: await typedIn(id, 'Dupont & fils'),
+          };
+        }
+        Mention.setTriggerChar('%');
+        seen.percent = { opens: (await typedIn(SUBJECT, 'Madame %Mar')).open, rows: rowsShown(), ampersand: (await typedIn(SUBJECT, 'Madame &Mar')).open };
+      } finally {
+        try { localStorage.removeItem('pp_mention_char'); } catch (e) { /* stockage indisponible */ }
+        Mention.applyGlyph();
+      }
+      const ok = ALL_FIELDS.every(id => {
+        const r = seen[id];
+        return !r.arobase.open && r.arobase.stored === '@Mar' && r.arobase.mentions === 0
+          && !r.arobaseAfterWord.open && r.arobaseAfterWord.stored === 'écrire à @Mar' && r.arobaseAfterWord.mentions === 0
+          && !r.research.open && r.research.stored === 'R&D' && !r.andBetween.open && r.andBetween.stored === 'Dupont & fils';
+      }) && seen.percent.opens && same(seen.percent.rows, ['Marc Armand', 'Marie Martin']) && !seen.percent.ampersand;
+      return { pass: ok, notes: JSON.stringify(seen) };
+    },
+  );
+
   scenario(
     'mentionfields_an_address_typed_with_an_arobase_opens_nothing_and_stays_plain_text',
     'Une adresse tapée (« marie.martin@example.fr, jean.dupont@example.fr ») dans À, Cc, Cci, l’Objet ou le nom du PDF n’ouvre aucune liste - le « @ » n’en ouvre une qu’en début de mot - et reste du texte brut, sans HTML ni pastille : la valeur enregistrée est celle d’avant ce changement ; la lire donne les adresses telles qu’elles ont été tapées.',
@@ -169,12 +206,12 @@
 
   scenario(
     'mentionfields_escape_closes_the_list_and_keeps_what_was_typed',
-    'Quand la liste s’ouvre sur un « @ » que l’on voulait en texte (« écrire à @Mar »), Échap la ferme et le texte tapé reste tel quel, enregistré en texte brut ; elle ne se rouvre pas à la lettre suivante (« ie ») et un nouveau « @ » la rouvre. Dans chaque champ.',
+    'Quand la liste s’ouvre sur un « & » que l’on voulait en texte (« écrire à &Mar »), Échap la ferme et le texte tapé reste tel quel, enregistré en texte brut ; elle ne se rouvre pas à la lettre suivante (« ie ») et un nouveau « & » la rouvre. Dans chaque champ.',
     async (h) => {
       const seen = {};
       for (const id of ALL_FIELDS) {
         field(id).value = '';
-        await h.fieldType(id, 'écrire à @Mar');
+        await h.fieldType(id, 'écrire à &Mar');
         await h.sleep(250);
         const opened = isOpen() && rowsShown().length === 2;
         const taken = h.fieldKey(id, 'Escape');
@@ -184,7 +221,7 @@
         await h.fieldType(id, 'ie', true);
         await h.sleep(250);
         const stillClosed = !isOpen();
-        await h.fieldType(id, ' puis @Jea', true);
+        await h.fieldType(id, ' puis &Jea', true);
         await h.sleep(250);
         const reopened = isOpen() && same(rowsShown(), ['Jean Dupont']);
         h.fieldKey(id, 'Escape');
@@ -192,8 +229,8 @@
       }
       const ok = ALL_FIELDS.every(id => {
         const r = seen[id];
-        return r.opened && r.taken && r.closed && r.kept.text === 'écrire à @Mar' && r.kept.stored === 'écrire à @Mar' && r.kept.mentions === 0 && r.stillClosed && r.reopened
-          && r.after === 'écrire à @Marie puis @Jea';
+        return r.opened && r.taken && r.closed && r.kept.text === 'écrire à &Mar' && r.kept.stored === 'écrire à &Mar' && r.kept.mentions === 0 && r.stillClosed && r.reopened
+          && r.after === 'écrire à &Marie puis &Jea';
       });
       return { pass: ok, notes: JSON.stringify(seen) };
     },
@@ -201,7 +238,7 @@
 
   scenario(
     'mentionfields_a_list_without_a_line_takes_neither_enter_nor_tab',
-    'Un « @ » qui ne trouve aucune fiche (« envoi @zzzz ») montre « Aucune fiche » sans ligne à choisir : Entrée garde son rôle de champ (l’évènement `fieldenter`) et Tab n’est pas pris - on ne reste jamais coincé dans une liste -, et Échap ferme la ligne d’état. Avec une fiche à choisir, Entrée la pose et ne valide pas le champ.',
+    'Un « & » qui ne trouve aucune fiche (« envoi &zzzz ») montre « Aucune fiche » sans ligne à choisir : Entrée garde son rôle de champ (l’évènement `fieldenter`) et Tab n’est pas pris - on ne reste jamais coincé dans une liste -, et Échap ferme la ligne d’état. Avec une fiche à choisir, Entrée la pose et ne valide pas le champ.',
     async (h) => {
       const seen = {};
       const entered = [];
@@ -210,7 +247,7 @@
       try {
         for (const id of [TO, SUBJECT]) {
           field(id).value = '';
-          await h.fieldType(id, 'envoi @zzzz');
+          await h.fieldType(id, 'envoi &zzzz');
           await h.sleep(250);
           const status = statusShown();
           const rowsNone = !rowsShown() || rowsShown().length === 0;
@@ -223,7 +260,7 @@
           const closed = !isOpen();
           // Une fiche à choisir : Entrée la pose, le champ n'est pas validé.
           field(id).value = '';
-          await h.fieldType(id, '@Marie');
+          await h.fieldType(id, '&Marie');
           await h.sleep(250);
           entered.length = 0;
           const pick = h.fieldKey(id, 'Enter');
@@ -242,11 +279,11 @@
 
   scenario(
     'mentionfields_the_attachments_field_has_no_chip',
-    'Le champ des pièces jointes (PJ) ne cite que des colonnes Pièces jointes : « @Mar » n’y ouvre pas la liste des fiches, son éditeur n’a pas le nœud pastille, et une pastille d’une valeur enregistrée s’y lit comme le texte qu’elle est ; les cinq autres champs ont le nœud.',
+    'Le champ des pièces jointes (PJ) ne cite que des colonnes Pièces jointes : « &Mar » n’y ouvre pas la liste des fiches, son éditeur n’a pas le nœud pastille, et une pastille d’une valeur enregistrée s’y lit comme le texte qu’elle est ; les cinq autres champs ont le nœud.',
     async (h) => {
       const pj = editorOf(PJ);
       field(PJ).value = '';
-      await h.fieldType(PJ, '@Mar');
+      await h.fieldType(PJ, '&Mar');
       await h.sleep(250);
       const opened = isOpen();
       field(PJ).value = rich('a ' + chip(2, 'NomComplet', 'Marie Martin'));
@@ -332,7 +369,7 @@
 
   scenario(
     'mentionfields_the_chip_of_a_field_reads_through_the_address_checks_of_the_mail_pipeline',
-    'Les adresses d’un email dont À porte deux pastilles « @ » (colonne Email) et un texte tapé se lisent comme celles de tout champ : coupées à la virgule et au point-virgule (MailtoExport.addressesOf, ce qu’ouvrent « Créer l’email » et « Tous les emails… »), valides pour la liste des brouillons (looksLikeAddress) et pour le .eml (EmlExport.parseAddresses) ; une fiche introuvable donne une adresse à vérifier, jamais une adresse valide.',
+    'Les adresses d’un email dont À porte deux pastilles de fiche (colonne Email) et un texte tapé se lisent comme celles de tout champ : coupées à la virgule et au point-virgule (MailtoExport.addressesOf, ce qu’ouvrent « Créer l’email » et « Tous les emails… »), valides pour la liste des brouillons (looksLikeAddress) et pour le .eml (EmlExport.parseAddresses) ; une fiche introuvable donne une adresse à vérifier, jamais une adresse valide.',
     async (h) => {
       field(TO).value = rich(chip(2, 'Email', 'marie.martin@example.fr') + '; ' + chip(1, 'Email', 'jean.dupont@example.fr') + ', x@example.fr');
       const read = [];
@@ -442,7 +479,7 @@
   }
   scenario(
     'mentionfields_the_otherwise_fields_of_the_condition_window_cite_fiches_in_front_of_the_window',
-    'Le « Sinon afficher » d’une valeur (une ligne) et d’un bloc de texte (plusieurs) conditionnels, champs montés dans la fenêtre de condition, ont la pastille « @ » : la liste s’ouvre DEVANT la fenêtre (pas dessous), le choix pose la pastille, « Enregistrer » écrit le sinon en HTML avec la fiche dans `data-otherwise`, et la Lecture - la condition n’étant pas remplie - écrit le nom de la fiche à la place de la valeur et du bloc.',
+    'Le « Sinon afficher » d’une valeur (une ligne) et d’un bloc de texte (plusieurs) conditionnels, champs montés dans la fenêtre de condition, ont la pastille de fiche (« & ») : la liste s’ouvre DEVANT la fenêtre (pas dessous), le choix pose la pastille, « Enregistrer » écrit le sinon en HTML avec la fiche dans `data-otherwise`, et la Lecture - la condition n’étant pas remplie - écrit le nom de la fiche à la place de la valeur et du bloc.',
     async (h) => {
       const seen = {};
       const reading = async html => {
@@ -459,7 +496,7 @@
         await h.sleep(50);
         Editor.setHTML('<p>Avant <span class="conditional-value">Texte</span> après</p><div class="conditional-text"><p>Bloc</p></div>');
         await h.sleep(120);
-        for (const [type, id, typed] of [['conditionalValue', 'var-condition-otherwise-text', 'à voir @Mar'], ['conditionalText', 'var-condition-otherwise-area', 'bloc @Mar']]) {
+        for (const [type, id, typed] of [['conditionalValue', 'var-condition-otherwise-text', 'à voir &Mar'], ['conditionalText', 'var-condition-otherwise-area', 'bloc &Mar']]) {
           VariableCondition.openAt(docEditor(), nodeAt(type));
           await h.sleep(150);
           const modal = conditionModal();

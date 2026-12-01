@@ -53,7 +53,7 @@ const Settings = (function () {
   applyPalette(getPalette());
   PersonStore.onLoaded(() => applyPalette(getPalette()));
 
-  // Les bulles de variable, les bulles « Calcul », les puces (date, heure, email, nom, numéro de ligne) et les fiches « @ » de l'éditeur : « Par défaut » elles gardent leur aspect pâle, toujours facile à repérer ;
+  // Les bulles de variable, les bulles « Calcul », les puces (date, heure, email, nom, numéro de ligne) et les fiches « & » de l'éditeur : « Par défaut » elles gardent leur aspect pâle, toujours facile à repérer ;
   // « Mise en forme » elles montrent la couleur, le surlignage, le souligné et le barré qu'on leur a donnés (js/editor-nodes.js:showTextMarks les relève dans la vue, css/variable-actions.css les montre sous
   // l'attribut). Un seul choix pour tous, propre à la personne (demande du 22/10). Comme le thème, il s'applique à l'instant (un attribut sur <html>, rien à redessiner) et dès le chargement de ce fichier ;
   // « Par défaut » retire l'attribut. Il ne touche ni l'enregistrement, ni la Lecture, ni les exports : ils écrivent déjà la mise en forme.
@@ -121,6 +121,12 @@ const Settings = (function () {
     read: () => Variables.triggerChar(),
     write: value => PersonStore.set(TRIGGER_KEY_STORAGE, value),
     say: said('settings.triggerKey.name', value => value),
+  };
+  // La touche des fiches (js/mention.js, consigne 112 de GFS : « & » à défaut, « @ » étant réservé aux personnes) : défaite par Ctrl + Z comme celle des variables. Une touche que la liste n'accepte plus (devenue celle des variables, par exemple) n'est pas remise : c'est un réglage changé depuis.
+  const MENTION_CHAR_SETTING = {
+    read: () => Mention.storedChar(),
+    write: value => { if (Mention.setTriggerChar(value)) throw ActionHistory.conflict(I18n.t('history.settingChanged')); },
+    say: said('settings.mention.char', value => value),
   };
   const MAIL_CLIENT_SETTING = {
     read: () => MailtoExport.getMailClient(),
@@ -367,6 +373,7 @@ const Settings = (function () {
       tablePaddingRadios.forEach(r => { r.checked = (r.value === CellPadding.startLevel()); });
       if (triggerSelect) triggerSelect.value = Variables.triggerChar();
       if (reloadNotice) reloadNotice.hidden = true;
+      syncMentionChar();
       syncMarginInputs(marginInputs);
       modal.style.display = 'flex';
     });
@@ -461,6 +468,40 @@ const Settings = (function () {
   async function reloadAfterQuestion(leave) {
     if (leave && leave.hasEditsToConfirmBeforeLeaving() && !(await leave.askBeforeLeaving())) return;
     reloadKeepingTemplate();
+  }
+
+  // La touche des fiches affichée est celle en vigueur : le champ, la phrase qui cite un exemple tapé avec elle et, quand la liste des fiches est éteinte parce que la même touche ouvre déjà celle des variables ou celle des
+  // abréviations (js/mention.js:triggerChar), la phrase qui le dit.
+  function showMentionProblem(problem) {
+    const status = byId('settings-mention-char-status');
+    if (!status) return;
+    status.hidden = !problem;
+    status.textContent = problem ? I18n.t('settings.mention.char.' + problem) : '';
+  }
+
+  function syncMentionChar() {
+    const input = byId('settings-mention-char');
+    const intro = byId('settings-mention-intro');
+    if (!input || !intro) return;
+    const char = Mention.storedChar();
+    input.value = char;
+    intro.textContent = I18n.t('settings.mention.intro', { example: char + 'Marie' });
+    showMentionProblem(Variables.triggerChar() === char ? 'sameAsVariables' : (TextExpansion.triggerChar() === char ? 'sameAsExpansion' : ''));
+  }
+
+  // Un caractère tapé est posé à l'instant (la liste relit la touche à chaque frappe : aucun rechargement, contrairement à celle des variables) ; refusé, il reste affiché avec la phrase qui dit pourquoi jusqu'à la sortie du champ, qui
+  // le remplace par celui qui est réellement en vigueur.
+  function wireMentionChar() {
+    const input = byId('settings-mention-char');
+    if (!input || !byId('settings-mention-intro')) return;
+    // Le champ ne tient qu'un caractère : entré par la souris ou la tabulation, son caractère est déjà sélectionné et le suivant le remplace.
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('input', () => {
+      const problem = input.value ? SettingsHistory.track(MENTION_CHAR_SETTING, () => Mention.setTriggerChar(input.value)) : 'invalid';
+      showMentionProblem(problem);
+      if (!problem) syncMentionChar();
+    });
+    input.addEventListener('blur', () => { if (input.value !== Mention.storedChar()) syncMentionChar(); });
   }
 
   function wireTriggerChar(leave) {
@@ -559,6 +600,7 @@ const Settings = (function () {
       all('input[name="settings-pdf-many"]').forEach(r => { r.checked = (r.value === PdfDelivery.manyFiles()); });
     });
     wireTriggerChar(leave);
+    wireMentionChar();
     StateMode.mountSettings();
     // Hébergée, un changement de langue fait dans GFS est suivi ici (followGfsLanguage) ; js/main.js le rappelle une fois le modèle de départ ouvert.
     leaveHooks = leave;

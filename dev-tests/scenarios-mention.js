@@ -1,7 +1,7 @@
-// Suite "mention" - la pastille « @ » (js/mention.js, css/mention.css, js/suggestion-list.js), demande d'Antoine du 2026-10-13 : « un déclencheur de type "@" en plus de # quand
-// on veut taguer une info précise, pas une variable, par exemple faire référence à une personne ». Cinq moitiés :
+// Suite "mention" - la pastille de fiche (js/mention.js, css/mention.css, js/suggestion-list.js), demande d'Antoine du 2026-10-13 : « un déclencheur de type "@" en plus de # quand
+// on veut taguer une info précise, pas une variable, par exemple faire référence à une personne ». Le déclencheur est « & » depuis la consigne 112 de GFS (01/12 : « @ » est réservé aux personnes). Cinq moitiés :
 //  1) la LISTE : toutes les tables à la fois, la table de la page d'abord, le nom de la table cherchable et lisible, 50 lignes au plus, les lectures partagées ;
-//  2) l'ÉDITEUR : « @ » en début de mot seulement, le choix pose la pastille (table, ligne, colonne, nom), le HTML enregistré la rend à l'identique, une pastille dont la
+//  2) l'ÉDITEUR : « & » en début de mot seulement, le choix pose la pastille (table, ligne, colonne, nom), le HTML enregistré la rend à l'identique, une pastille dont la
 //     fiche a disparu rougit, son nom suit celui de Grist sans toucher au document ;
 //  3) la LECTURE et les EXPORTS : le nom d'aujourd'hui dans Grist (Lecture, aperçu des exports, PDF, Word, Markdown, e-mail), « [Fiche introuvable] » quand la ligne n'existe
 //     plus, indépendant de la ligne affichée ;
@@ -45,7 +45,8 @@
   // Un document neuf : ses trois tables, la page sur les dossiers, rien lu, les touches par défaut.
   function purge() {
     stub().state.tables.filter(t => /^Mn[A-Z]/.test(t)).forEach(t => stub().dropTable(t));
-    try { localStorage.removeItem('pp_trigger_char'); localStorage.removeItem('pp_expansion_char'); } catch (e) { /* stockage indisponible */ }
+    try { localStorage.removeItem('pp_trigger_char'); localStorage.removeItem('pp_expansion_char'); localStorage.removeItem('pp_mention_char'); } catch (e) { /* stockage indisponible */ }
+    Mention.applyGlyph();
     Mention.reset();
   }
   async function seed(options) {
@@ -224,8 +225,8 @@
   });
 
   cases.push({
-    id: 'mention_at_sign_opens_the_list_at_the_start_of_a_word_only',
-    description: '« @ » ouvre la liste au début d\'un paragraphe, après une espace, une parenthèse ou une ponctuation ; pas collé à une lettre ou un chiffre (marie@exemple.fr), pas deux fois de suite, pas dans un bloc de code, pas suivi d\'une espace',
+    id: 'mention_key_opens_the_list_at_the_start_of_a_word_only',
+    description: '« & » ouvre la liste au début d\'un paragraphe, après une espace, une parenthèse ou une ponctuation ; pas collé à une lettre ou un chiffre (R&D, AT&T, marie&exemple), pas deux fois de suite, pas dans un bloc de code, pas suivi d\'une espace (« Dupont & fils » n\'ouvre rien) ; « @ » n\'ouvre plus rien, nulle part (une adresse e-mail non plus)',
     run: async (h) => {
       await seed();
       // Le curseur à la fin du dernier bloc de code (un paragraphe de fin que l'éditeur ajoute après lui n'est pas le bloc), sinon à la fin du document.
@@ -247,24 +248,32 @@
         return isOpen();
       };
       const got = {
-        start: await attempt(['@']),
-        afterSpace: await attempt(['Bonjour ', '@']),
-        afterParenthesis: await attempt(['Voir (', '@']),
-        afterColon: await attempt(['Contact :', ' @']),
-        withQuery: await attempt(['Bonjour ', '@mar']),
-        withWords: await attempt(['Bonjour ', '@marie mar']),
-        withApostrophe: await attempt(['Bonjour ', "@d'a"]),
-        emailAddress: await attempt(['marie', '@']),
-        emailTyped: await attempt(['marie', '@', 'exemple.fr']),
-        afterDigit: await attempt(['12', '@']),
-        doubled: await attempt(['@', '@']),
-        spaceAfter: await attempt(['Bonjour ', '@', ' ']),
-        punctuationEnds: await attempt(['Bonjour ', '@mar', ',']),
-        codeBlock: await attempt(['@'], '<pre><code>x </code></pre>', true),
+        start: await attempt(['&']),
+        afterSpace: await attempt(['Bonjour ', '&']),
+        afterParenthesis: await attempt(['Voir (', '&']),
+        afterColon: await attempt(['Contact :', ' &']),
+        withQuery: await attempt(['Bonjour ', '&mar']),
+        withWords: await attempt(['Bonjour ', '&marie mar']),
+        withApostrophe: await attempt(['Bonjour ', "&d'a"]),
+        gluedToLetter: await attempt(['R', '&']),
+        research: await attempt(['R', '&', 'D']),
+        company: await attempt(['AT', '&', 'T']),
+        emailLike: await attempt(['marie', '&', 'exemple.fr']),
+        afterDigit: await attempt(['12', '&']),
+        doubled: await attempt(['&', '&']),
+        spaceAfter: await attempt(['Bonjour ', '&', ' ']),
+        andBetweenWords: await attempt(['Dupont ', '&', ' fils']),
+        punctuationEnds: await attempt(['Bonjour ', '&mar', ',']),
+        codeBlock: await attempt(['&'], '<pre><code>x </code></pre>', true),
+        // « @ » est réservé aux personnes (consigne 112) : il n'ouvre plus la liste des fiches, ni seul, ni en début de mot, ni dans une adresse.
+        atSignStart: await attempt(['@']),
+        atSignAfterSpace: await attempt(['Bonjour ', '@mar']),
+        atSignEmail: await attempt(['marie', '@', 'exemple.fr']),
       };
       const wanted = {
         start: true, afterSpace: true, afterParenthesis: true, afterColon: true, withQuery: true, withWords: true, withApostrophe: true,
-        emailAddress: false, emailTyped: false, afterDigit: false, doubled: false, spaceAfter: false, punctuationEnds: false, codeBlock: false,
+        gluedToLetter: false, research: false, company: false, emailLike: false, afterDigit: false, doubled: false, spaceAfter: false, andBetweenWords: false, punctuationEnds: false, codeBlock: false,
+        atSignStart: false, atSignAfterSpace: false, atSignEmail: false,
       };
       const bad = Object.keys(wanted).filter(key => got[key] !== wanted[key]);
       await h.resetEditor();
@@ -274,13 +283,13 @@
 
   cases.push({
     id: 'mention_list_filters_while_typing_and_says_why_when_empty',
-    description: '« @ » montre les fiches, chaque lettre resserre la liste ; sans réponse elle le dit (« Aucune fiche ne correspond. ») au lieu de se fermer, et dit aussi quand les tables sont vides, en français et en anglais',
+    description: '« & » montre les fiches, chaque lettre resserre la liste ; sans réponse elle le dit (« Aucune fiche ne correspond. ») au lieu de se fermer, et dit aussi quand les tables sont vides, en français et en anglais',
     run: async (h) => {
       await seed();
       await h.resetEditor();
       await h.focusAtEnd();
       await h.typeText('Bonjour ');
-      await h.typeText('@');
+      await h.typeText('&');
       await h.sleep(150);
       const first = { open: isOpen(), count: rowsShown().length, hint: boxOf().querySelector('.mention-table') && boxOf().querySelector('.mention-table').textContent };
       await h.typeText('mar');
@@ -298,10 +307,10 @@
       await seed({ people: [], places: [], files: [] });
       await h.resetEditor();
       await h.focusAtEnd();
-      await h.typeText('@');
+      await h.typeText('&');
       await h.sleep(150);
       const empty = (boxOf().querySelector('.ex-status') || {}).textContent;
-      const emptyEn = await inLang('en', async () => { await h.typeText(' '); await h.typeText('@'); await h.sleep(150); return (boxOf().querySelector('.ex-status') || {}).textContent; });
+      const emptyEn = await inLang('en', async () => { await h.typeText(' '); await h.typeText('&'); await h.sleep(150); return (boxOf().querySelector('.ex-status') || {}).textContent; });
       await h.resetEditor();
       return {
         pass: first.open && first.count === 9 && first.hint === FILES && JSON.stringify(narrowed) === JSON.stringify(['Marc Armand', 'Marie Martin', 'Marmande', 'Marseille'])
@@ -314,13 +323,13 @@
 
   cases.push({
     id: 'mention_picking_a_row_with_the_mouse_puts_the_chip_and_closes_the_list',
-    description: 'Un clic sur une ligne remplace « @mar… » par la pastille de CETTE fiche (table, numéro de ligne, colonne lue, nom), referme la liste et laisse le curseur après la pastille ; le HTML enregistré se relit à l\'identique',
+    description: 'Un clic sur une ligne remplace « &mar… » par la pastille de CETTE fiche (table, numéro de ligne, colonne lue, nom), referme la liste et laisse le curseur après la pastille ; le HTML enregistré se relit à l\'identique',
     run: async (h) => {
       await seed();
       await h.resetEditor();
       await h.focusAtEnd();
       await h.typeText('Rédigé par ');
-      await h.typeText('@marie');
+      await h.typeText('&marie');
       await h.sleep(150);
       const row = Array.from(boxOf().querySelectorAll('.ex-item')).find(r => r.querySelector('.mention-name').textContent === 'Marie Martin');
       if (!row) return { pass: false, notes: 'ligne introuvable : ' + rowsShown().join(',') };
@@ -569,24 +578,115 @@
 
   cases.push({
     id: 'mention_gives_way_to_the_key_chosen_for_variables_or_for_abbreviations',
-    description: 'Quand Réglages a donné « @ » au panneau des variables ou aux abréviations, la liste des fiches s\'efface (comme « § » devant « # ») ; sinon « @ » est sa touche',
+    description: 'Quand Réglages a donné « & » au panneau des variables ou aux abréviations, la liste des fiches s\'efface (comme « § » devant « # ») ; sinon « & » est sa touche',
     run: async (h) => {
       await seed();
       const free = Mention.triggerChar();
-      localStorage.setItem('pp_trigger_char', '@');
+      localStorage.setItem('pp_trigger_char', '&');
       const variables = Mention.triggerChar();
       await h.resetEditor();
       await h.focusAtEnd();
       await h.typeText('Bonjour ');
-      await h.typeText('@');
+      await h.typeText('&');
       await h.sleep(150);
       const variablesOpen = isOpen();
       localStorage.removeItem('pp_trigger_char');
-      localStorage.setItem('pp_expansion_char', '@');
+      localStorage.setItem('pp_expansion_char', '&');
       const abbreviations = Mention.triggerChar();
       localStorage.removeItem('pp_expansion_char');
       await h.resetEditor();
-      return { pass: free === '@' && variables === null && !variablesOpen && abbreviations === null, notes: JSON.stringify({ free, variables, variablesOpen, abbreviations }) };
+      return { pass: free === '&' && variables === null && !variablesOpen && abbreviations === null, notes: JSON.stringify({ free, variables, variablesOpen, abbreviations }) };
+    },
+  });
+
+  // La touche des fiches (consigne 112 de GFS, 01/12 : « @ » est réservé aux personnes) : « & » à défaut, réglable comme « # » et « § », jamais « @ ».
+  cases.push({
+    id: 'mention_key_is_ampersand_by_default_adjustable_and_never_at_sign',
+    description: 'La touche des fiches est « & » à défaut (rien n\'est gardé), « @ » est refusé (réservé aux personnes) et lu comme « & » quand un autre navigateur ou GFS l\'a gardé ; une lettre, un chiffre, une espace, une apostrophe, un délimiteur, la touche des variables et celle des abréviations sont refusés avec leur raison ; un caractère accepté est gardé (`pp_mention_char`), écouté tout de suite (« % » ouvre la liste, « & » plus) et la pastille le dessine',
+    run: async (h) => {
+      await seed();
+      const problems = [];
+      const check = (label, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(label + ' : ' + JSON.stringify(got) + ' au lieu de ' + JSON.stringify(want)); };
+      const stored = () => localStorage.getItem('pp_mention_char');
+      const opensWith = async (key) => {
+        await h.resetEditor();
+        await h.focusAtEnd();
+        await h.typeText('Bonjour ' + key);
+        await h.sleep(150);
+        return isOpen();
+      };
+      try {
+        check('au départ : « & », écoutée, rien de gardé', [Mention.storedChar(), Mention.triggerChar(), stored()], ['&', '&', null]);
+        check('« @ » est refusé : réservé aux personnes, rien de gardé', [Mention.charProblem('@'), Mention.setTriggerChar('@'), stored(), Mention.storedChar()], ['reserved', 'reserved', null, '&']);
+        localStorage.setItem('pp_mention_char', '@');
+        check('« @ » déjà gardé (autre navigateur, GFS) : lu comme « & »', [Mention.storedChar(), Mention.triggerChar()], ['&', '&']);
+        localStorage.removeItem('pp_mention_char');
+        const refused = {};
+        ['', 'a', 'Z', 'é', '7', ' ', '_', '-', '\'', '’', 'ab', '.', ',', ';', ':', '!', '?', ')', ']', '}', '»', '#', '§'].forEach(value => { refused[value] = Mention.charProblem(value); });
+        check('les caractères refusés disent pourquoi', refused, { '': 'invalid', a: 'invalid', Z: 'invalid', é: 'invalid', 7: 'invalid', ' ': 'invalid', _: 'invalid', '-': 'invalid', '\'': 'invalid', '’': 'invalid', ab: 'invalid', '.': 'invalid', ',': 'invalid', ';': 'invalid', ':': 'invalid', '!': 'invalid', '?': 'invalid', ')': 'invalid', ']': 'invalid', '}': 'invalid', '»': 'invalid', '#': 'sameAsVariables', '§': 'sameAsExpansion' });
+        check('un refus ne garde rien', [Mention.setTriggerChar('a'), Mention.setTriggerChar('#'), Mention.setTriggerChar('§'), stored()], ['invalid', 'sameAsVariables', 'sameAsExpansion', null]);
+        check('« & », « % », « $ », « ~ » conviennent', ['&', '%', '$', '~'].map(value => Mention.charProblem(value)), ['', '', '', '']);
+        check('« % » est retenu, gardé et écouté tout de suite', [Mention.setTriggerChar('%'), stored(), Mention.storedChar(), Mention.triggerChar()], ['', '%', '%', '%']);
+        check('« % » ouvre la liste, « & » et « @ » non', [await opensWith('%'), await opensWith('&'), await opensWith('@')], [true, false, false]);
+        check('la pastille (la fenêtre « Autres colonnes ») dit « % »', Mention.chipText({ label: 'Marie Martin' }), '%Marie Martin');
+        localStorage.removeItem('pp_mention_char');
+        check('rien de gardé : « & » revient, écoutée', [Mention.storedChar(), Mention.triggerChar(), await opensWith('&')], ['&', '&', true]);
+        // La touche du panneau des variables ou des abréviations n'est pas offerte aux fiches une fois choisie par là.
+        localStorage.setItem('pp_trigger_char', '%');
+        check('« % » choisi pour les variables : refusé pour les fiches', Mention.charProblem('%'), 'sameAsVariables');
+        localStorage.removeItem('pp_trigger_char');
+        localStorage.setItem('pp_expansion_char', '$');
+        check('« $ » choisi pour les abréviations : refusé pour les fiches', Mention.charProblem('$'), 'sameAsExpansion');
+        localStorage.removeItem('pp_expansion_char');
+      } finally {
+        localStorage.removeItem('pp_mention_char');
+        localStorage.removeItem('pp_trigger_char');
+        localStorage.removeItem('pp_expansion_char');
+        Mention.applyGlyph();
+        await h.resetEditor();
+      }
+      return { pass: problems.length === 0, notes: JSON.stringify(problems) };
+    },
+  });
+
+  cases.push({
+    id: 'mention_chip_sign_follows_the_key_and_a_template_saved_before_shows_the_same',
+    description: 'Le signe dessiné devant le nom d\'une fiche (la feuille de style, pas le texte) est celui de la touche : « & » à défaut, « % » quand la personne le choisit, « & » de nouveau ensuite ; un modèle enregistré avant le changement (une pastille sans aucun signe dans son HTML) se relit à l\'identique : même HTML, même nom dans l\'éditeur et dans la Lecture',
+    run: async (h) => {
+      await seed();
+      const problems = [];
+      const check = (label, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(label + ' : ' + JSON.stringify(got) + ' au lieu de ' + JSON.stringify(want)); };
+      const sign = () => { const el = document.querySelector('.tiptap .mention-chip'); return el ? getComputedStyle(el, '::before').content : null; };
+      try {
+        // Une pastille telle que l'écrivait l'éditeur avant la consigne 112 : aucun signe dans le HTML, la fiche seulement.
+        const saved = '<p>Rédigé par ' + chip(PEOPLE, 2, 'NomComplet', 'Marie Martin') + ' et ' + chip(PEOPLE, 99, 'NomComplet', 'Disparu') + '</p>';
+        await h.resetEditor();
+        Editor.setHTML(saved);
+        await h.sleep(400);
+        check('le signe de la pastille est « & »', sign(), '"&"');
+        check('le HTML se relit sans aucun signe écrit : deux pastilles, ni « & » ni « @ » dans le texte', [/&amp;|@/.test(Editor.getHTML()), dom(Editor.getHTML()).querySelectorAll('.mention-chip').length], [false, 2]);
+        const chips = Array.from(document.querySelectorAll('.tiptap .mention-chip'));
+        check('les noms de l\'éditeur sont ceux d\'avant', chips.map(el => el.textContent), ['Marie Martin', 'Disparu']);
+        check('la Lecture écrit le nom de la fiche, sans signe, et dit la fiche perdue', [(await Mention.resolve({ table: PEOPLE, row: 2, column: 'NomComplet', label: 'Marie Martin' })).text, (await Mention.resolve({ table: PEOPLE, row: 99, column: 'NomComplet', label: 'Disparu' })).isError], ['Marie Martin', true]);
+        Mention.setTriggerChar('%');
+        check('« % » choisi : la pastille dessine « % »', sign(), '"%"');
+        check('le texte et le HTML de la pastille n\'ont pas bougé', [chips.map(el => el.textContent), Editor.getHTML().indexOf('%') === -1], [['Marie Martin', 'Disparu'], true]);
+        localStorage.removeItem('pp_mention_char');
+        Mention.applyGlyph();
+        check('rien de gardé : « & » revient', sign(), '"&"');
+        // Un aperçu hors de l'éditeur (la galerie, une fenêtre) lit le même signe : la propriété est posée sur <html>.
+        const preview = document.createElement('div');
+        preview.innerHTML = chip(PEOPLE, 2, 'NomComplet', 'Marie Martin');
+        document.body.appendChild(preview);
+        const outside = getComputedStyle(preview.firstElementChild, '::before').content;
+        preview.remove();
+        check('hors de l\'éditeur la pastille dessine aussi « & »', outside, '"&"');
+      } finally {
+        localStorage.removeItem('pp_mention_char');
+        Mention.applyGlyph();
+        await h.resetEditor();
+      }
+      return { pass: problems.length === 0, notes: JSON.stringify(problems) };
     },
   });
 
@@ -630,7 +730,7 @@
       await h.sleep(400);
       await h.focusAtEnd();
       await h.typeText(' ');
-      await h.typeText('@');
+      await h.typeText('&');
       await h.sleep(200);
       const box = boxOf();
       const opened = isOpen() && box.querySelectorAll('.ex-item').length === 9;
@@ -647,7 +747,7 @@
           const plain = Array.from(box.querySelectorAll('.ex-item')).find(r => r !== selected);
           const out = {};
           out['pastille'] = textRatio(ok);
-          out['pastille : @'] = textRatio(ok, '::before');
+          out['pastille : &'] = textRatio(ok, '::before');
           ok.classList.add('ProseMirror-selectednode');
           out['pastille sélectionnée'] = textRatio(ok);
           ok.classList.remove('ProseMirror-selectednode');
@@ -820,10 +920,10 @@
         };
         const wanted = 'Email=marie.martin@example.fr ; NomComplet=Marie Martin [grisée] ; Poste=Adjointe ; Notes= [grisée] ; Photo=(pièce jointe) [grisée] ; Montant=1234.5 ; Service=Urbanisme';
         const pass = got.open && got.title === 'Autres colonnes de « ' + PEOPLE + ' »'
-          && got.subtitle === 'Même fiche que @Marie Martin : la ligne n° 2 de « ' + PEOPLE + ' », quelle que soit la ligne sélectionnée dans Grist.'
+          && got.subtitle === 'Même fiche que &Marie Martin : la ligne n° 2 de « ' + PEOPLE + ' », quelle que soit la ligne sélectionnée dans Grist.'
           && got.rows === wanted && got.current === '· cette pastille' && got.currentCol === 'NomComplet' && got.arrows === 0 && got.inheritHidden
           && got.note.indexOf('Valeurs de cette fiche.') === 0 && got.note.indexOf('« Insérer » ajoute les colonnes cochées juste après la pastille, séparées par une espace ; « Remplacer » les met à sa place.') !== -1
-          && got.replace.text === 'Remplacer' && got.replace.title === 'Remplace @Marie Martin par les colonnes cochées, au lieu de les insérer après elle.' && got.replace.off
+          && got.replace.text === 'Remplacer' && got.replace.title === 'Remplace &Marie Martin par les colonnes cochées, au lieu de les insérer après elle.' && got.replace.off
           && got.insert.text === 'Insérer' && got.insert.off
           && got.emptyTitle === 'Vide pour cette fiche : la pastille n’écrirait rien.' && got.attachmentTitle === 'Une pièce jointe ne se cite pas en texte.'
           && got.barHidden && got.pageRow === 1 && got.untouched;
@@ -1111,8 +1211,8 @@
         });
         closeWindow();
         const pass = english.bar === 'Other columns of the same record, or the next or previous record' && english.title === 'Other columns of “' + PEOPLE + '”'
-          && english.subtitle === 'Same record as @Marie Martin: row #2 of “' + PEOPLE + '”, whichever row is selected in Grist.' && english.current === '· this chip'
-          && english.replace === 'Replace' && english.replaceTitle === 'Replaces @Marie Martin with the checked columns instead of inserting them after it.'
+          && english.subtitle === 'Same record as &Marie Martin: row #2 of “' + PEOPLE + '”, whichever row is selected in Grist.' && english.current === '· this chip'
+          && english.replace === 'Replace' && english.replaceTitle === 'Replaces &Marie Martin with the checked columns instead of inserting them after it.'
           && english.note === 'Values for this record. “Insert” adds the checked columns right after the chip, separated by a space; “Replace” puts them in its place.'
           && english.empty === 'Empty for this record: the chip would write nothing.' && english.attachment === 'An attachment cannot be cited as text.' && english.attachmentValue === '(attachment)'
           && english.cancel === 'Cancel';
@@ -1122,7 +1222,7 @@
   });
 
   // === 6) Le réglage d'une pastille : date, nombre, Oui / Non ==============================================================================================
-  // Retour d'Antoine du 25/11 (« la date du jour (puce) n'a pas d'option pour sa mise en forme de date » ; « pour bien tout uniformiser ») : une pastille « @ » qui cite une date, un nombre ou un
+  // Retour d'Antoine du 25/11 (« la date du jour (puce) n'a pas d'option pour sa mise en forme de date » ; « pour bien tout uniformiser ») : une pastille de fiche qui cite une date, un nombre ou un
   // Oui / Non l'écrivait comme Grist l'affiche, sans les réglages d'une bulle sur la même colonne. Sa barre porte maintenant les mêmes sous-panneaux (js/floating-toolbars.js:createMentionToolbar),
   // le réglage est l'attribut `format` du nœud (HTML : `data-mention-format`, absent tant que rien n'est réglé), la Lecture et les exports l'écrivent (js/mention.js:cellLabel).
 

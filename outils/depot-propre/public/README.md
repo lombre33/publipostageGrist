@@ -136,7 +136,7 @@ La [note de version](PATCH_NOTES.md) en donne la liste complète, une puce par f
 ### Remplir avec les données de Grist
 
 - **Variables** `#Table.Colonne` avec autocomplétion sur toutes les tables du document ; pour une table liée, une clé de correspondance à régler une fois, qui peut passer par plusieurs références (Badge › Nom prénom › Structure).
-- **Fiches citées** : `@` ouvre la liste des lignes de toutes les tables (« Rédigé par @Marie Martin »). Le nom se relit à chaque affichage : renommer la personne dans Grist la renomme dans les modèles.
+- **Fiches citées** : `&` ouvre la liste des lignes de toutes les tables (« Rédigé par &Marie Martin »). Le nom se relit à chaque affichage : renommer la personne dans Grist la renomme dans les modèles. Le signe se change dans Réglages > Insertion (le `@` est réservé aux personnes).
 - **Mise en forme des variables** : nombres (écriture française ou américaine, décimales, devise, en toutes lettres), dates (formats prédéfinis, en toutes lettres, avec l'heure d'une colonne « Date et heure »), Oui / Non (texte ou case cochée). « Comme dans Grist » reprend le format de la colonne.
 - **Puces intelligentes** : date du jour, heure, e-mail de la personne connectée, numéro de ligne d'une boucle, smiley (au choix dans une liste, qu'un clic change). **Calculs** : SOMME, MOYENNE, MIN, MAX, NB, ARRONDI.
 - **Conditions** : « Et » / « Ou », groupes, « Sinon afficher », sur une variable, un bloc de texte, une valeur dans la phrase ou une case cochée.
@@ -480,7 +480,7 @@ The [release notes](PATCH_NOTES.md) give the complete list, one bullet per featu
 ### Filling in with Grist data
 
 - **Variables** `#Table.Column` with autocomplete across every table in the document; for a linked table, a matching key to set up once, which can go through several references (Badge › Full name › Structure).
-- **Cited records**: `@` opens the list of rows from every table ("Written by @Marie Martin"). The name is read again each time the document is shown: renaming the person in Grist renames them in templates.
+- **Cited records**: `&` opens the list of rows from every table ("Written by &Marie Martin"). The name is read again each time the document is shown: renaming the person in Grist renames them in templates. The sign can be changed in Settings > Insert (`@` is kept for people).
 - **Variable formatting**: numbers (French or US notation, decimals, currency, spelled out), dates (predefined formats, spelled out, with the time of a "Date and time" column), Yes / No (text or checked box). "Like in Grist" takes over the column's format.
 - **Smart chips**: today's date, time, the connected user's e-mail, a loop's row number, an emoji (picked from a list, which a click changes). **Calculations**: SUM, AVERAGE, MIN, MAX, COUNT, ROUND.
 - **Conditions**: "And" / "Or", groups, "Otherwise show", on a variable, a text block, a value in a sentence or a checked box.

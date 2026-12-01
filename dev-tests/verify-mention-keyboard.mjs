@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Pastille « @ » (js/mention.js, js/suggestion-list.js, css/mention.css) : le panneau de 700x400 d'Antoine, au VRAI clavier (page.keyboard : frappe, flèches, Entrée, Tab, Échap, Retour
+// Pastille « & » (js/mention.js, js/suggestion-list.js, css/mention.css) : le panneau de 700x400 d'Antoine, au VRAI clavier (page.keyboard : frappe, flèches, Entrée, Tab, Échap, Retour
 // arrière) et à la vraie souris (page.mouse), en clair, en sombre et en anglais. Ce que dev-tests/scenarios-mention.js ne peut pas voir depuis la page : une frappe réelle passe par les
 // évènements du navigateur (keydown, beforeinput) et l'ordre des plugins ProseMirror, qu'un execCommand('insertText') ne rejoue pas.
-//  - « @ » ouvre la liste de toutes les tables sous le curseur (ou au-dessus quand le bas manque), dans le panneau et au premier plan ; elle se filtre à la frappe, ne clignote pas ;
+//  - « & » ouvre la liste de toutes les tables sous le curseur (ou au-dessus quand le bas manque), dans le panneau et au premier plan ; elle se filtre à la frappe, ne clignote pas ;
 //  - flèches (la liste boucle), Entrée et Tab posent la fiche choisie, Échap referme sans rien écrire, Maj+Entrée garde son sens, un clic sur une ligne la pose ;
-//  - « @ » ne s'ouvre ni dans une adresse e-mail, ni double, ni dans un bloc de code, ni suivi d'une espace ; une liste sans réponse dit pourquoi sans voler Entrée ;
+//  - « & » ne s'ouvre ni dans une adresse e-mail, ni double, ni dans un bloc de code, ni suivi d'une espace ; une liste sans réponse dit pourquoi sans voler Entrée ;
 //  - dans une liste à puces, une case de tableau et une case de grille, ↑ ↓ Tab et Entrée appartiennent à la liste ouverte ;
 //  - la pastille : forme, sélection au clic, Retour arrière d'un seul geste, suivi des modifications, Lecture ;
 //  - la touche cédée à « # » (Réglages > Déclencheur) ; plus de 50 fiches ; un nom très long ;
@@ -117,7 +117,7 @@ page.on('dialog', async d => { nativeDialogs.push(d.type() + ' : ' + d.message()
 
 async function snap(name) { if (SHOTS) await page.screenshot({ path: join(SHOTS, name + '.png') }); }
 const html = () => page.evaluate(() => Editor.getHTML());
-// Texte brut du document (les retours à la ligne internes d'un paragraphe sont écrits « ⏎ », le « @ » d'une pastille est dessiné par la feuille de style : il n'est pas dans le texte).
+// Texte brut du document (les retours à la ligne internes d'un paragraphe sont écrits « ⏎ », le « & » d'une pastille est dessiné par la feuille de style : il n'est pas dans le texte).
 const plain = () => page.evaluate(() => {
   const clone = document.createElement('div');
   clone.innerHTML = Editor.getHTML();
@@ -258,10 +258,10 @@ async function run(T) {
   // === La liste à la frappe ====================================================================================================================================
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(200);
   let state = await boxState();
-  check(`${T} : « @ » seul ouvre la liste des fiches de toutes les tables, la table de la page d'abord`, state.open && names(state) === FICHES, state);
+  check(`${T} : « & » seul ouvre la liste des fiches de toutes les tables, la table de la page d'abord`, state.open && names(state) === FICHES, state);
   check(`${T} : chaque ligne dit sa table (le document en a trois à fiches)`, state.open && state.items.every(i => i.table !== '') && state.items[0].table === 'MnDossiers' && state.items[8].table === 'MnLieux', state);
   check(`${T} : la liste est dans le panneau de ${WIDTH}x${HEIGHT}, au premier plan, sans recouvrir la ligne du curseur ni défiler de côté`, state.open && state.inPanel && state.onTop && state.clearOfCaret && state.noSideScroll, state);
   check(`${T} : la première ligne est choisie`, state.open && state.items[0].selected && state.items.filter(i => i.selected).length === 1, state);
@@ -270,7 +270,7 @@ async function run(T) {
   await page.keyboard.type('mar');
   await page.waitForTimeout(200);
   state = await boxState();
-  check(`${T} : « @mar » ne garde que les fiches dont un mot commence par « mar », les noms qui commencent par la saisie d'abord`, state.open && names(state) === PEOPLE_NAMED, state);
+  check(`${T} : « &mar » ne garde que les fiches dont un mot commence par « mar », les noms qui commencent par la saisie d'abord`, state.open && names(state) === PEOPLE_NAMED, state);
 
   await page.keyboard.press('ArrowDown');
   state = await boxState();
@@ -282,10 +282,10 @@ async function run(T) {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   state = await boxState();
-  check(`${T} : et la flèche bas de la dernière ligne revient à la première, sans que le curseur change de ligne dans le texte`, state.open && selectedName(state) === 'Marie Martin' && (await plain()) === '@mar', { state, text: await plain() });
+  check(`${T} : et la flèche bas de la dernière ligne revient à la première, sans que le curseur change de ligne dans le texte`, state.open && selectedName(state) === 'Marie Martin' && (await plain()) === '&mar', { state, text: await plain() });
   await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
-  check(`${T} : Entrée remplace « @mar » par la pastille de la ligne choisie, sans retour à la ligne ni espace ajoutée`, (await plain()) === 'Marie Martin' && JSON.stringify(await chips()) === JSON.stringify([['MnPersonnes', '2', 'NomComplet', 'Marie Martin']]), { text: await plain(), chips: await chips() });
+  check(`${T} : Entrée remplace « &mar » par la pastille de la ligne choisie, sans retour à la ligne ni espace ajoutée`, (await plain()) === 'Marie Martin' && JSON.stringify(await chips()) === JSON.stringify([['MnPersonnes', '2', 'NomComplet', 'Marie Martin']]), { text: await plain(), chips: await chips() });
   state = await boxState();
   check(`${T} : la liste se referme après le choix`, !state.open, state);
   await page.keyboard.type(' !');
@@ -295,7 +295,7 @@ async function run(T) {
 
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Pour @marm');
+  await page.keyboard.type('Pour &marm');
   await page.waitForTimeout(200);
   await page.keyboard.press('Tab');
   await page.waitForTimeout(200);
@@ -303,33 +303,33 @@ async function run(T) {
 
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@mar');
+  await page.keyboard.type('&mar');
   await page.waitForTimeout(200);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
   state = await boxState();
-  check(`${T} : Échap referme la liste et laisse la saisie « @mar » en place`, !state.open && (await plain()) === '@mar' && (await chips()).length === 0, { state, text: await plain() });
+  check(`${T} : Échap referme la liste et laisse la saisie « &mar » en place`, !state.open && (await plain()) === '&mar' && (await chips()).length === 0, { state, text: await plain() });
   await page.keyboard.type(' bonjour');
   await page.waitForTimeout(100);
-  check(`${T} : après Échap, la frappe continue comme du texte et la liste ne se rouvre ni à l'espace ni à la lettre suivante`, (await plain()) === '@mar bonjour' && !(await boxState()).open, { text: await plain(), state: await boxState() });
-  await page.keyboard.type(' puis @marm');
+  check(`${T} : après Échap, la frappe continue comme du texte et la liste ne se rouvre ni à l'espace ni à la lettre suivante`, (await plain()) === '&mar bonjour' && !(await boxState()).open, { text: await plain(), state: await boxState() });
+  await page.keyboard.type(' puis &marm');
   await page.waitForTimeout(250);
   state = await boxState();
-  check(`${T} : un nouveau « @ » dans le même paragraphe rouvre la liste`, state.open && names(state) === 'Marmande', state);
+  check(`${T} : un nouveau « & » dans le même paragraphe rouvre la liste`, state.open && names(state) === 'Marmande', state);
   await page.keyboard.press('Escape');
 
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@mar');
+  await page.keyboard.type('&mar');
   await page.waitForTimeout(200);
   await page.keyboard.press('Shift+Enter');
   await page.waitForTimeout(150);
-  check(`${T} : Maj+Entrée garde son sens (saut de ligne), aucune fiche n'est posée`, (await plain()) === '@mar⏎' && (await chips()).length === 0 && !(await boxState()).open, { text: await plain(), chips: await chips() });
+  check(`${T} : Maj+Entrée garde son sens (saut de ligne), aucune fiche n'est posée`, (await plain()) === '&mar⏎' && (await chips()).length === 0 && !(await boxState()).open, { text: await plain(), chips: await chips() });
 
   // Une saisie qui ne correspond à rien : un message, et Entrée garde son sens.
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Voir @zzz');
+  await page.keyboard.type('Voir &zzz');
   await page.waitForTimeout(200);
   state = await boxState();
   check(`${T} : une saisie sans réponse montre « Aucune fiche ne correspond. » au lieu de se fermer`, state.open && state.items.length === 0 && state.status === 'Aucune fiche ne correspond.' && state.inPanel && state.onTop, state);
@@ -337,12 +337,12 @@ async function run(T) {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
   const split = await html();
-  check(`${T} : Entrée sur ce message coupe le paragraphe comme partout ailleurs, la liste se referme`, /<p>Voir @zzz<\/p><p><\/p>/.test(split) && !(await boxState()).open, split);
+  check(`${T} : Entrée sur ce message coupe le paragraphe comme partout ailleurs, la liste se referme`, /<p>Voir &amp;zzz<\/p><p><\/p>/.test(split) && !(await boxState()).open, split);
 
   // La souris : survol, clic.
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(200);
   const row = await page.evaluate(() => { const r = document.querySelectorAll('#mention-box .ex-item')[3].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await page.mouse.move(row.x, row.y, { steps: 3 });
@@ -353,7 +353,7 @@ async function run(T) {
   check(`${T} : un clic sur « Marc Armand » pose sa pastille`, (await plain()) === 'Marc Armand' && JSON.stringify(await chips()) === JSON.stringify([['MnPersonnes', '3', 'NomComplet', 'Marc Armand']]), { text: await plain(), chips: await chips() });
   check(`${T} : l'éditeur garde le focus après le clic`, await page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.tiptap')));
 
-  // === Là où « @ » ne doit rien faire =============================================================================================================================
+  // === Là où « & » ne doit rien faire =============================================================================================================================
   const stays = async (label, typed, prepare) => {
     await setDoc('<p></p>');
     if (prepare) await prepare(); else await focusEnd();
@@ -363,22 +363,26 @@ async function run(T) {
     check(`${T} : ${label}`, !s.open && (await chips()).length === 0, { s, text: await plain() });
   };
   await stays('dans une adresse e-mail (« marie@exemple.fr »), aucune liste ne s\'ouvre', 'marie@exemple.fr');
-  await stays('« @@ » n\'ouvre rien', '@@');
-  await stays('« @ » suivi d\'une espace ferme la liste', '@ ');
-  await stays('collé à un chiffre (« 12@ ») rien ne s\'ouvre', '12@');
+  await stays('« && » n\'ouvre rien', '&&');
+  await stays('« R&D » n\'ouvre rien (collé à une lettre)', 'R&D');
+  await stays('« Dupont & fils » n\'ouvre rien (une espace suit la touche)', 'Dupont & fils');
+  await stays('« @ » (réservé aux personnes) n\'ouvre plus la liste des fiches, seul', '@');
+  await stays('« @mar » après une espace n\'ouvre plus rien non plus', 'Bonjour @mar');
+  await stays('« & » suivi d\'une espace ferme la liste', '& ');
+  await stays('collé à un chiffre (« 12& ») rien ne s\'ouvre', '12&');
   await setDoc('<pre><code>x </code></pre>');
   const codePoint = await pointOf('x');
   await page.mouse.click(codePoint.x + 20, codePoint.y);
   await page.keyboard.press('End');
-  await page.keyboard.type('@mar');
+  await page.keyboard.type('&mar');
   await page.waitForTimeout(200);
   state = await boxState();
-  check(`${T} : dans un bloc de code, « @mar » reste du texte et aucune liste ne s'ouvre`, !state.open && (await plain()).includes('@mar'), { state, text: await plain() });
+  check(`${T} : dans un bloc de code, « &mar » reste du texte et aucune liste ne s'ouvre`, !state.open && (await plain()).includes('&mar'), { state, text: await plain() });
 
   // Un « # » plus haut dans le paragraphe ne gêne pas.
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Voir #zz puis @mar');
+  await page.keyboard.type('Voir #zz puis &mar');
   await page.waitForTimeout(250);
   state = await boxState();
   check(`${T} : un « # » tapé plus tôt dans le paragraphe n'empêche pas la liste des fiches`, state.open && names(state) === PEOPLE_NAMED, state);
@@ -389,7 +393,7 @@ async function run(T) {
   // === Les touches dans une liste à puces, un tableau et une grille ===============================================================================================
   await setDoc('<ul><li><p>un</p></li><li><p>deux</p></li></ul>');
   await focusEnd();
-  await page.keyboard.type(' @marm');
+  await page.keyboard.type(' &marm');
   await page.waitForTimeout(200);
   await page.keyboard.press('Tab');
   await page.waitForTimeout(200);
@@ -400,7 +404,7 @@ async function run(T) {
   const unPoint = await pointOf('un', 1);
   await page.mouse.click(unPoint.x, unPoint.y);
   await page.keyboard.press('End');
-  await page.keyboard.type(' @mar');
+  await page.keyboard.type(' &mar');
   await page.waitForTimeout(200);
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(80);
@@ -426,7 +430,7 @@ async function run(T) {
   await page.mouse.click(gp.x, gp.y);
   await page.waitForTimeout(120);
   await page.keyboard.press('End');
-  await page.keyboard.type(' @mar');
+  await page.keyboard.type(' &mar');
   await page.waitForTimeout(250);
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(80);
@@ -443,7 +447,7 @@ async function run(T) {
   // === Le bas de l'écran : la liste passe au-dessus ======================================================================================================================
   await setDoc(Array.from({ length: 40 }, (_, i) => `<p>Ligne ${i + 1}</p>`).join(''));
   await focusEnd();
-  await page.keyboard.type(' @');
+  await page.keyboard.type(' &');
   await page.waitForTimeout(250);
   state = await boxState();
   check(`${T} : le curseur en bas du panneau, la liste passe au-dessus de lui et reste dans le panneau, au premier plan`, state.open && state.above && state.inPanel && state.onTop && state.clearOfCaret, state);
@@ -453,7 +457,7 @@ async function run(T) {
   // === La pastille ====================================================================================================================================================
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Pour @marie');
+  await page.keyboard.type('Pour &marie');
   await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
@@ -466,7 +470,7 @@ async function run(T) {
     const p = chip.closest('p').getBoundingClientRect();
     return { text: chip.textContent, at: getComputedStyle(chip, '::before').content, display: cs.display, h: Math.round(r.height), inLine: r.top >= p.top - 1 && r.bottom <= p.bottom + 1, title: chip.title, editable: chip.getAttribute('contenteditable') };
   });
-  check(`${T} : la pastille s'écrit « @ » + le nom (le « @ » est dessiné, pas du texte), tient dans la ligne, avec la table de la fiche en info-bulle`, !!look && look.text === 'Marie Martin' && look.at === '"@"' && look.display === 'inline-block' && look.h >= 14 && look.h <= 30 && look.inLine && look.title === 'Fiche de la table « MnPersonnes »' && look.editable === 'false', look);
+  check(`${T} : la pastille s'écrit « & » + le nom (le « & » est dessiné, pas du texte), tient dans la ligne, avec la table de la fiche en info-bulle`, !!look && look.text === 'Marie Martin' && look.at === '"&"' && look.display === 'inline-block' && look.h >= 14 && look.h <= 30 && look.inLine && look.title === 'Fiche de la table « MnPersonnes »' && look.editable === 'false', look);
   await snap(`${T}-5-pastille`);
   const chipPoint = await page.evaluate(() => { const r = document.querySelector('.tiptap .mention-chip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await page.mouse.click(chipPoint.x, chipPoint.y);
@@ -478,7 +482,7 @@ async function run(T) {
   check(`${T} : Retour arrière efface la pastille d'un seul geste`, (await chips()).length === 0 && (await plain()) === 'Pour  et Jean', { text: await plain(), chips: await chips() });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Pour @marie');
+  await page.keyboard.type('Pour &marie');
   await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
@@ -491,19 +495,19 @@ async function run(T) {
   await collabClick('#v2-btn-track-changes');
   await page.waitForTimeout(250);
   await focusEnd();
-  await page.keyboard.type(' @marie');
+  await page.keyboard.type(' &marie');
   await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(250);
   const tracked = await html();
-  check(`${T} : suivi des modifications actif, la fiche posée est une seule insertion et « @marie » ne laisse rien derrière`, (await chips()).length === 1 && !/@marie|<del/.test(tracked) && (tracked.match(/<ins\b/g) || []).length >= 1 && /<ins[^>]*>[^<]*<span class="mention-chip"/.test(tracked), tracked);
+  check(`${T} : suivi des modifications actif, la fiche posée est une seule insertion et « &marie » ne laisse rien derrière`, (await chips()).length === 1 && !/&(?:amp;)?marie|<del/.test(tracked) && (tracked.match(/<ins\b/g) || []).length >= 1 && /<ins[^>]*>[^<]*<span class="mention-chip"/.test(tracked), tracked);
   await collabClick('#v2-btn-track-changes');
   await page.waitForTimeout(250);
 
   // === La Lecture ===================================================================================================================================================
   await setDoc('<p>Rédigé par</p>');
   await focusEnd();
-  await page.keyboard.type(' @marie');
+  await page.keyboard.type(' &marie');
   await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
@@ -514,7 +518,7 @@ async function run(T) {
     const box = document.getElementById('reader-container');
     return { text: box.textContent.replace(/\s+/g, ' ').trim(), chips: box.querySelectorAll('.mention-chip').length, resolved: Array.from(box.querySelectorAll('.resolved-var')).map(e => [e.textContent, e.classList.contains('error-msg')]) };
   });
-  check(`${T} : en Lecture, la pastille devient le nom de la fiche, sans « @ » ni rouge`, reader.text.includes('Rédigé par Marie Martin') && reader.chips === 0 && JSON.stringify(reader.resolved) === JSON.stringify([['Marie Martin', false]]), reader);
+  check(`${T} : en Lecture, la pastille devient le nom de la fiche, sans « & » ni rouge`, reader.text.includes('Rédigé par Marie Martin') && reader.chips === 0 && JSON.stringify(reader.resolved) === JSON.stringify([['Marie Martin', false]]), reader);
   await snap(`${T}-7-lecture`);
   await page.click('#btn-mode-edit');
   await page.waitForTimeout(500);
@@ -538,20 +542,20 @@ async function run(T) {
   await seed();
 
   // === La touche cédée à « # » =======================================================================================================================================
-  await page.evaluate(() => { localStorage.setItem('pp_trigger_char', '@'); });
+  await page.evaluate(() => { localStorage.setItem('pp_trigger_char', '&'); });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(250);
   state = await boxState();
-  check(`${T} : quand Réglages donne « @ » au panneau des variables, la liste des fiches s'efface devant lui`, !state.open && (await plain()) === '@', { state, text: await plain() });
+  check(`${T} : quand Réglages donne « & » au panneau des variables, la liste des fiches s'efface devant lui`, !state.open && (await plain()) === '&', { state, text: await plain() });
   await page.keyboard.press('Escape');
   await page.evaluate(() => { localStorage.removeItem('pp_trigger_char'); });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(250);
-  check(`${T} : le réglage rétabli, « @ » ouvre de nouveau la liste des fiches`, (await boxState()).open, await boxState());
+  check(`${T} : le réglage rétabli, « & » ouvre de nouveau la liste des fiches`, (await boxState()).open, await boxState());
   await page.keyboard.press('Escape');
 
   // === Un nom très long ====================================================================================================================================================
@@ -559,7 +563,7 @@ async function run(T) {
   await seed({ files: [{ id: 3, Titre: LONG, Responsable: 1, gristHelper_Display: 'Jean Dupont' }] });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@vraiment');
+  await page.keyboard.type('&vraiment');
   await page.waitForTimeout(250);
   const longState = await page.evaluate(() => {
     const box = document.getElementById('mention-box');
@@ -581,11 +585,11 @@ async function run(T) {
   await seed({ many: 60 });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@fiche');
+  await page.keyboard.type('&fiche');
   await page.waitForTimeout(300);
   let g = await beyondFifty();
   const more10 = 'Encore 10 résultats : précisez la recherche.';
-  check(`${T} : « @fiche » (60 fiches) montre 50 lignes et « ${more10} » au bas de la liste, dans le panneau`, g.open && g.items === 50 && g.more === more10 && g.moreVisible && g.inPanel && g.last === 'ex-more', g);
+  check(`${T} : « &fiche » (60 fiches) montre 50 lignes et « ${more10} » au bas de la liste, dans le panneau`, g.open && g.items === 50 && g.more === more10 && g.moreVisible && g.inPanel && g.last === 'ex-more', g);
   await snap(`${T}-9-plus-de-50`);
   let lost = null;
   for (let i = 1; i <= 30 && !lost; i++) {
@@ -613,7 +617,7 @@ async function noFlickerPart(T) {
   await seed();
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(300);
   await page.evaluate(() => {
     window.__mentionFrames = [];
@@ -628,7 +632,7 @@ async function noFlickerPart(T) {
   await page.keyboard.type('marie', { delay: 70 });
   await page.waitForTimeout(250);
   const frames = await page.evaluate(() => { window.__mentionSampling = false; return window.__mentionFrames; });
-  check(`${T} : en tapant « @marie », la liste reste affichée à chaque image (aucun clignotement entre deux lettres)`, frames.length > 10 && frames.every(Boolean), { frames: frames.length, hidden: frames.filter(f => !f).length });
+  check(`${T} : en tapant « &marie », la liste reste affichée à chaque image (aucun clignotement entre deux lettres)`, frames.length > 10 && frames.every(Boolean), { frames: frames.length, hidden: frames.filter(f => !f).length });
   await page.keyboard.press('Escape');
   await unseed();
 }
@@ -727,7 +731,7 @@ async function columnsPart(T) {
     win.open && win.title === 'Autres colonnes de « MnPersonnes »' && win.inPanel && win.onTop && win.buttons.length === 3 && win.buttons.every(b => b.inView) && win.filterFocused && !win.bar, win);
   check(`${T} : la fenêtre lit la ligne de la FICHE (la ligne 2), pas celle que la page affiche (la ligne 1 de la même table) : le texte de chaque colonne, celle de la pastille et les colonnes sans texte grisées`,
     win.open && win.rows === 'Email=marie.martin@example.fr ; NomComplet=Marie Martin [grisée] ; Poste=Adjointe ; Notes= [grisée] ; Photo=(pièce jointe) [grisée]'
-      && win.subtitle === 'Même fiche que @Marie Martin : la ligne n° 2 de « MnPersonnes », quelle que soit la ligne sélectionnée dans Grist.'
+      && win.subtitle === 'Même fiche que &Marie Martin : la ligne n° 2 de « MnPersonnes », quelle que soit la ligne sélectionnée dans Grist.'
       && win.buttons.map(b => b.text + (b.off ? ' (éteint)' : '')).join(' | ') === 'Annuler | Remplacer (éteint) | Insérer (éteint)', win);
   await snap(`${T}-11-fenetre-pastille`);
 
@@ -896,7 +900,7 @@ async function runEnglish() {
   await seed();
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@marm');
+  await page.keyboard.type('&marm');
   await page.waitForTimeout(250);
   let state = await boxState();
   check('anglais : la liste marche comme en français', state.open && names(state) === 'Marmande' && state.items[0].table === 'MnLieux', state);
@@ -907,7 +911,7 @@ async function runEnglish() {
   check('anglais : l\'info-bulle de la pastille est « Record from table “MnLieux” »', (await page.evaluate(() => document.querySelector('.tiptap .mention-chip').title)) === 'Record from table “MnLieux”');
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('Voir @zzz');
+  await page.keyboard.type('Voir &zzz');
   await page.waitForTimeout(250);
   state = await boxState();
   check('anglais : « No record matches. » quand rien ne répond', state.open && state.status === 'No record matches.', state);
@@ -915,15 +919,15 @@ async function runEnglish() {
   await seed({ many: 60 });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@fiche');
+  await page.keyboard.type('&fiche');
   await page.waitForTimeout(300);
   const g = await beyondFifty();
-  check('anglais : « @fiche » (60 fiches) dit « 10 more results: refine your search. » au bas de la liste', g.open && g.items === 50 && g.more === '10 more results: refine your search.' && g.moreVisible && g.inPanel, g);
+  check('anglais : « &fiche » (60 fiches) dit « 10 more results: refine your search. » au bas de la liste', g.open && g.items === 50 && g.more === '10 more results: refine your search.' && g.moreVisible && g.inPanel, g);
   await page.keyboard.press('Escape');
   await seed({ empty: true });
   await setDoc('<p></p>');
   await focusEnd();
-  await page.keyboard.type('@');
+  await page.keyboard.type('&');
   await page.waitForTimeout(250);
   state = await boxState();
   check('anglais : sans aucune fiche dans le document, la liste le dit', state.open && state.status === 'Nothing to mention: the document’s tables are empty.', state);
@@ -937,8 +941,8 @@ async function runEnglish() {
   await clickOn('.v2-mention-toolbar.visible button');
   await page.waitForTimeout(300);
   const winEn = await windowState();
-  check('anglais : la fenêtre s\'appelle « Other columns of “MnPersonnes” », dit « Same record as @Marie Martin: row #2… », et ses boutons sont « Cancel », « Replace », « Insert … »',
-    winEn.open && winEn.title === 'Other columns of “MnPersonnes”' && winEn.subtitle === 'Same record as @Marie Martin: row #2 of “MnPersonnes”, whichever row is selected in Grist.'
+  check('anglais : la fenêtre s\'appelle « Other columns of “MnPersonnes” », dit « Same record as &Marie Martin: row #2… », et ses boutons sont « Cancel », « Replace », « Insert … »',
+    winEn.open && winEn.title === 'Other columns of “MnPersonnes”' && winEn.subtitle === 'Same record as &Marie Martin: row #2 of “MnPersonnes”, whichever row is selected in Grist.'
       && winEn.buttons[0].text === 'Cancel' && winEn.buttons[1].text === 'Replace' && winEn.buttons[2].text === 'Insert' && winEn.rows.indexOf('Photo=(attachment) [grisée]') !== -1 && winEn.inPanel && winEn.onTop, winEn);
   await snap('anglais-fenetre-pastille');
   await page.keyboard.press('Escape');

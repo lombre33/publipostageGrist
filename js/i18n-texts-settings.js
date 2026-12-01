@@ -1,4 +1,4 @@
-// Textes de l'interface, français et anglais côte à côte : les réglages : le panneau Réglages, les nouveautés de la version, les raccourcis, la pastille « @ » et le mode Lecture.
+// Textes de l'interface, français et anglais côte à côte : les réglages : le panneau Réglages, les nouveautés de la version, les raccourcis, la pastille de fiche « & » et le mode Lecture.
 // Chargé AVANT js/i18n.js, qui assemble tous les js/i18n-texts-*.js. Un texte neuf va dans le fichier de son domaine, en français et en anglais dans le même lot, et le `?v=` de ce fichier monte dans index.html ;
 // une clé n'existe que dans un seul fichier (l'essai « aucune clé déclarée deux fois » lit les fichiers ensemble).
 const I18nTextsSettings = {
@@ -30,8 +30,8 @@ const I18nTextsSettings = {
   },
   'settings.bubbleMarks.title': { fr: 'Bulles et puces dans l’éditeur', en: 'Bubbles and chips in the editor' },
   'settings.bubbleMarks.intro': {
-    fr: 'Les bulles de variable, les bulles de calcul, les puces (date, heure, email, nom, n° de ligne, n° de page, note de bas de page, case conditionnelle) et les fiches « @ » peuvent montrer dans l’éditeur la mise en forme qu’on leur donne : couleur, surlignage, souligné, barré.',
-    en: 'Variable bubbles, calculation bubbles, chips (date, time, email, name, row number, page number, footnote, conditional checkbox) and “@” records can show in the editor the formatting given to them: color, highlight, underline, strikethrough.',
+    fr: 'Les bulles de variable, les bulles de calcul, les puces (date, heure, email, nom, n° de ligne, n° de page, note de bas de page, case conditionnelle) et les fiches « & » peuvent montrer dans l’éditeur la mise en forme qu’on leur donne : couleur, surlignage, souligné, barré.',
+    en: 'Variable bubbles, calculation bubbles, chips (date, time, email, name, row number, page number, footnote, conditional checkbox) and “&” records can show in the editor the formatting given to them: color, highlight, underline, strikethrough.',
   },
   'settings.bubbleMarks.default': { fr: 'Par défaut', en: 'Default' },
   'settings.bubbleMarks.marks': { fr: 'Mise en forme', en: 'Formatting' },
@@ -526,6 +526,17 @@ const I18nTextsSettings = {
   'settings.pageMargins.linkTip': { fr: 'Lier les quatre marges : en changer une change les trois autres', en: 'Link all four margins: changing one changes the other three' },
   'settings.triggerKey.reloadNotice': { fr: 'Rechargez la page pour appliquer ce changement.', en: 'Reload the page to apply this change.' },
   'settings.triggerKey.reloadButton': { fr: 'Recharger maintenant', en: 'Reload now' },
+  // La touche des fiches (js/settings.js:wireMentionChar, js/mention.js) : « & » à défaut ; « @ » est réservé aux personnes (consigne 112 de GFS).
+  'settings.mention.title': { fr: 'Fiches', en: 'Records' },
+  'settings.mention.char': { fr: 'Touche des fiches', en: 'Records key' },
+  'settings.mention.intro': {
+    fr: 'Caractère à taper en début de mot pour citer une fiche d’une table du document, par exemple « {example} ». « @ » est réservé aux personnes. Le changement s’applique tout de suite.',
+    en: 'Character to type at the start of a word to cite a record from a table of the document, for example “{example}”. “@” is reserved for people. The change applies right away.',
+  },
+  'settings.mention.char.reserved': { fr: '« @ » est réservé aux personnes : choisissez-en un autre.', en: '“@” is reserved for people: pick another one.' },
+  'settings.mention.char.invalid': { fr: 'Un seul caractère, qui ne soit ni une lettre, ni un chiffre, ni une espace, ni une apostrophe, ni . , ; : ! ? ) ] } » - _', en: 'One character only, not a letter, a digit, a space, an apostrophe, nor . , ; : ! ? ) ] } » - _' },
+  'settings.mention.char.sameAsVariables': { fr: 'Ce caractère ouvre déjà la liste des variables (plus haut) : choisissez-en un autre.', en: 'This character already opens the variables list (above): pick another one.' },
+  'settings.mention.char.sameAsExpansion': { fr: 'Ce caractère ouvre déjà les abréviations (onglet Raccourcis) : choisissez-en un autre.', en: 'This character already opens the abbreviations (Shortcuts tab): pick another one.' },
   'settings.credits.version': { fr: 'Version', en: 'Version' },
   'settings.credits.news': { fr: 'Nouveautés', en: 'What’s new' },
   'settings.credits.author': { fr: 'Auteur', en: 'Author' },
@@ -689,8 +700,8 @@ const I18nTextsSettings = {
   'settings.expansion.error.saveFailed': { fr: 'L’enregistrement dans le document a échoué.', en: 'Saving to the document failed.' },
   'expansion.panel.label': { fr: 'Abréviations', en: 'Abbreviations' },
 
-  // --- Pastille « @ » : la fiche d'une ligne précise d'une table (js/mention.js) ---
-  // Le nom accessible de la liste qui s'ouvre sous « @ », et ce qu'elle dit quand elle n'a aucune ligne à montrer.
+  // --- Pastille « & » : la fiche d'une ligne précise d'une table (js/mention.js) ---
+  // Le nom accessible de la liste qui s'ouvre sous « & », et ce qu'elle dit quand elle n'a aucune ligne à montrer.
   'mention.panel.label': { fr: 'Fiches à citer', en: 'Records to mention' },
   'mention.loading': { fr: 'Recherche des fiches…', en: 'Looking for records…' },
   'mention.none': { fr: 'Aucune fiche ne correspond.', en: 'No record matches.' },
@@ -886,7 +897,7 @@ const I18nTextsSettings = {
   'reader.emailUnavailable': { fr: '[Email indisponible]', en: '[Email unavailable]' },
   // Pareil pour le chip « Nom de l'utilisateur » : nom illisible, ou que Grist ne donne pas à cette personne.
   'reader.nameUnavailable': { fr: '[Nom indisponible]', en: '[Name unavailable]' },
-  // Pour une pastille « @ » dont la ligne ou la colonne n'existe plus (js/mention.js:resolve) : en Lecture et dans les exports.
+  // Pour une pastille de fiche dont la ligne ou la colonne n'existe plus (js/mention.js:resolve) : en Lecture et dans les exports.
   'reader.mentionMissing': { fr: '[Fiche introuvable]', en: '[Record not found]' },
 
   'settings.mailClient.zimbraWeb': { fr: 'Webmail Zimbra', en: 'Zimbra webmail' },

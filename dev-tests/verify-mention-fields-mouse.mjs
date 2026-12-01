@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// La pastille « @ » dans les champs texte du mode Email (Objet, À, Cc, Cci : js/field-editor.js, js/mention.js, js/floating-toolbars.js:attachMentionToolbar), demande d'Antoine du 17/11
-// (« dans le champ "à" d'un email je n'arrive pas à saisir des genre avec "@" » puis « moi je parle bien du @ pour une fiche » et « bien s'assurer que l'on puisse échap et sortir si jamais ça ouvre
+// La pastille « & » dans les champs texte du mode Email (Objet, À, Cc, Cci : js/field-editor.js, js/mention.js, js/floating-toolbars.js:attachMentionToolbar), demande d'Antoine du 17/11
+// (« dans le champ "à" d'un email je n'arrive pas à saisir des genre avec "&" » puis « moi je parle bien du & pour une fiche » et « bien s'assurer que l'on puisse échap et sortir si jamais ça ouvre
 // si on tape un email avec l'arobase avant le nom de domaine ») à 700x400 (le panneau d'Antoine), à la VRAIE souris (page.mouse) et au vrai clavier (page.keyboard). Un nouvel email créé par le menu « + » ;
 // une adresse tapée caractère par caractère dans À et dans Cc (« contact@exemple.fr », « a@x.fr; b@y.fr ») n'ouvre JAMAIS la liste des fiches (la boîte n'existe même pas) et reste du texte brut ;
-// puis « , @Mar » dans À ouvre la liste (dans le panneau, devant tout), Échap la ferme et le texte tapé reste tel quel, la lettre suivante ne la rouvre pas, Tab fait sortir du champ ; « @Mar »,
+// puis « , &Mar » dans À ouvre la liste (dans le panneau, devant tout), Échap la ferme et le texte tapé reste tel quel, la lettre suivante ne la rouvre pas, Tab fait sortir du champ ; « &Mar »,
 // Flèche bas et Entrée posent la pastille « Marie Martin » ; un clic dessus ouvre sa barre (dans le panneau, « Mise en forme conditionnelle » grisée), « Autres colonnes de la même fiche » (la
-// fenêtre tient dans le panneau) puis « Remplacer » par Courriel font lire l'adresse de la personne ; dans l'Objet « Bonjour @Jea » et un clic sur la ligne « Jean Dupont » de la liste posent la pastille ;
-// une liste sans fiche (« @zzz ») le dit et Échap la ferme. Puis le résultat : « Créer l'email » ouvre le lien mailto: capté avec l'adresse de la fiche et l'objet résolu, la Lecture écrit les mêmes valeurs
+// fenêtre tient dans le panneau) puis « Remplacer » par Courriel font lire l'adresse de la personne ; dans l'Objet « Bonjour &Jea » et un clic sur la ligne « Jean Dupont » de la liste posent la pastille ;
+// une liste sans fiche (« &zzz ») le dit et Échap la ferme. Puis le résultat : « Créer l'email » ouvre le lien mailto: capté avec l'adresse de la fiche et l'objet résolu, la Lecture écrit les mêmes valeurs
 // sans pastille ni barre et rend les pastilles au retour, la pastille se lit en clair comme en sombre (4,5:1) et la page ne défile jamais de côté. En français clair puis en anglais sombre.
 // Lancé par run-headless.mjs (groupe Node "mentionFieldsMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-mention-fields-mouse.mjs
 // MENTION_FIELDS_SHOTS=<dossier> : enregistre aussi des captures (à relire à l'œil) ; sans elle, rien n'est écrit.
@@ -251,41 +251,41 @@ async function run(theme, lang) {
     const cc = await fieldState('v2-email-cc');
     const afterAddresses = await boxState();
     check(`${T}, deux adresses tapées dans Cc (« a@x.fr; b.c@y.fr ») : aucune liste, texte brut tel quel`, !afterAddresses.exists && cc.chips.length === 0 && cc.value === 'a@x.fr; b.c@y.fr', { afterAddresses, cc });
-    await typeSlow(', @');
+    await typeSlow(', &');
     const lone = await boxState();
-    check(`${T}, un « @ » en début de mot (après « , ») est le déclencheur : la liste propose toutes les fiches ; Échap la ferme et le « @ » reste du texte`, lone.shown && lone.rows.length === 5 && lone.inViewport, lone);
+    check(`${T}, un « & » en début de mot (après « , ») est le déclencheur : la liste propose toutes les fiches ; Échap la ferme et le « & » reste du texte`, lone.shown && lone.rows.length === 5 && lone.inViewport, lone);
     await pressKey('Escape', 250);
     const loneClosed = await fieldState('v2-email-cc');
-    check(`${T}, après Échap, « a@x.fr; b.c@y.fr, @ » est intact, sans pastille, liste fermée, focus gardé`, !(await boxState()).shown && loneClosed.value === 'a@x.fr; b.c@y.fr, @' && loneClosed.chips.length === 0 && loneClosed.focused, loneClosed);
+    check(`${T}, après Échap, « a@x.fr; b.c@y.fr, & » est intact, sans pastille, liste fermée, focus gardé`, !(await boxState()).shown && loneClosed.value === 'a@x.fr; b.c@y.fr, &' && loneClosed.chips.length === 0 && loneClosed.focused, loneClosed);
     await clearField('v2-email-cc');
   }
 
-  // 3) Un « @ » en début de mot : la liste, dans le panneau, devant tout ; Échap la ferme, le texte reste.
+  // 3) Un « & » en début de mot : la liste, dans le panneau, devant tout ; Échap la ferme, le texte reste.
   await realClick('#v2-email-to', 150);
   await pressKey('End', 80);
-  await typeSlow(T === 'light/fr' ? ', @Mar' : 'contact@exemple.fr, @Mar');
+  await typeSlow(T === 'light/fr' ? ', &Mar' : 'contact@exemple.fr, &Mar');
   const opened = await boxState();
-  check(`${T}, « , @Mar » dans À ouvre la liste des fiches (Marc Armand, Marie Martin), toute dans le panneau et devant le reste`, opened.shown && opened.rows.join() === 'Marc Armand,Marie Martin' && opened.inViewport && opened.onTop, opened);
+  check(`${T}, « , &Mar » dans À ouvre la liste des fiches (Marc Armand, Marie Martin), toute dans le panneau et devant le reste`, opened.shown && opened.rows.join() === 'Marc Armand,Marie Martin' && opened.inViewport && opened.onTop, opened);
   await SHOT(`${theme}-${lang}-1-liste`);
   await pressKey('Escape', 250);
   const closed = await boxState();
   const kept = await fieldState('v2-email-to');
-  check(`${T}, Échap ferme la liste : le texte tapé reste « contact@exemple.fr, @Mar », en texte brut, sans pastille, et le focus reste dans le champ`,
-    !closed.shown && kept.value === 'contact@exemple.fr, @Mar' && kept.chips.length === 0 && kept.focused, { closed, kept });
+  check(`${T}, Échap ferme la liste : le texte tapé reste « contact@exemple.fr, &Mar », en texte brut, sans pastille, et le focus reste dans le champ`,
+    !closed.shown && kept.value === 'contact@exemple.fr, &Mar' && kept.chips.length === 0 && kept.focused, { closed, kept });
   await typeSlow('ie');
   const still = await boxState();
-  check(`${T}, la lettre suivante ne rouvre pas la liste (le texte devient « @Marie »)`, !still.shown && (await fieldState('v2-email-to')).value === 'contact@exemple.fr, @Marie', still);
+  check(`${T}, la lettre suivante ne rouvre pas la liste (le texte devient « &Marie »)`, !still.shown && (await fieldState('v2-email-to')).value === 'contact@exemple.fr, &Marie', still);
   await pressKey('Tab', 250);
   const left = await fieldState('v2-email-to');
-  check(`${T}, Tab fait sortir du champ (rien n’est resté pris par une liste fermée)`, !left.focused && left.value === 'contact@exemple.fr, @Marie', left);
+  check(`${T}, Tab fait sortir du champ (rien n’est resté pris par une liste fermée)`, !left.focused && left.value === 'contact@exemple.fr, &Marie', left);
 
-  // 4) @Mar, flèche bas, Entrée : la pastille de Marie Martin.
+  // 4) &Mar, flèche bas, Entrée : la pastille de Marie Martin.
   await clearField('v2-email-to');
-  await typeSlow('@Mar');
+  await typeSlow('&Mar');
   await pressKey('ArrowDown', 120);
   await pressKey('Enter', 300);
   const chipField = await fieldState('v2-email-to');
-  check(`${T}, « @Mar », flèche bas et Entrée posent la pastille « Marie Martin » (entière dans le champ), la liste se ferme et Entrée n’a pas validé le champ`,
+  check(`${T}, « &Mar », flèche bas et Entrée posent la pastille « Marie Martin » (entière dans le champ), la liste se ferme et Entrée n’a pas validé le champ`,
     chipField.chips.join() === 'Marie Martin' && chipField.chipsInField && !(await boxState()).shown && chipField.focused && !chipField.sideScroll, chipField);
   const look = await page.evaluate(() => {
     const chip = document.querySelector('#v2-email-to .mention-chip');
@@ -293,7 +293,7 @@ async function run(theme, lang) {
     const host = document.getElementById('v2-email-to');
     return { color: cs.color, bg: cs.backgroundColor, bgHost: getComputedStyle(host).backgroundColor, before: getComputedStyle(chip, '::before').content };
   });
-  check(`${T}, la pastille est violette, précédée de « @ » (dessiné par le CSS), lisible : contraste ${contrastOf(look.color, look.bg).toFixed(2)}`, look.before === '"@"' && contrastOf(look.color, look.bg) >= 4.5, look);
+  check(`${T}, la pastille est violette, précédée de « & » (dessiné par le CSS), lisible : contraste ${contrastOf(look.color, look.bg).toFixed(2)}`, look.before === '"&"' && contrastOf(look.color, look.bg) >= 4.5, look);
   await SHOT(`${theme}-${lang}-2-pastille`);
 
   // 5) Un clic sur la pastille : sa barre ; « Autres colonnes de la même fiche » ; « Remplacer » par Courriel.
@@ -319,11 +319,11 @@ async function run(theme, lang) {
   check(`${T}, « Remplacer » par Courriel : la pastille lit « marie.martin@exemple.fr » et le champ s’enregistre avec la colonne Courriel`,
     replaced.chips.join() === 'marie.martin@exemple.fr' && /data-mention-column="Courriel"/.test(replaced.value) && replaced.chipsStartInField && !replaced.sideScroll, replaced);
 
-  // 6) L'objet : « Bonjour @Jea » et un clic de souris sur la ligne de la liste.
+  // 6) L'objet : « Bonjour &Jea » et un clic de souris sur la ligne de la liste.
   await realClick('#v2-email-subject', 150);
-  await typeSlow('Bonjour @Jea');
+  await typeSlow('Bonjour &Jea');
   const subjectList = await boxState();
-  check(`${T}, « Bonjour @Jea » dans l’Objet : la liste propose Jean Dupont (avec la table à droite), dans le panneau`, subjectList.shown && subjectList.rows.join() === 'Jean Dupont' && subjectList.inViewport && subjectList.onTop, subjectList);
+  check(`${T}, « Bonjour &Jea » dans l’Objet : la liste propose Jean Dupont (avec la table à droite), dans le panneau`, subjectList.shown && subjectList.rows.join() === 'Jean Dupont' && subjectList.inViewport && subjectList.onTop, subjectList);
   await realClick('#mention-box .ex-item', 350);
   await typeSlow(' !');
   const subject = await fieldState('v2-email-subject');
@@ -332,11 +332,11 @@ async function run(theme, lang) {
   // 7) Une liste sans fiche le dit, Échap la ferme.
   await realClick('#v2-email-cci', 150).catch(() => {});
   await realClick('#v2-email-cc', 150);
-  await typeSlow('@zzz');
+  await typeSlow('&zzz');
   const none = await boxState();
-  check(`${T}, « @zzz » : la liste dit « ${none.status} » sans ligne, dans le panneau`, none.shown && none.rows.length === 0 && none.status === await tr('mention.none') && none.inViewport, none);
+  check(`${T}, « &zzz » : la liste dit « ${none.status} » sans ligne, dans le panneau`, none.shown && none.rows.length === 0 && none.status === await tr('mention.none') && none.inViewport, none);
   await pressKey('Escape', 250);
-  check(`${T}, Échap ferme cette liste sans ligne, le texte « @zzz » reste`, !(await boxState()).shown && (await fieldState('v2-email-cc')).value === '@zzz');
+  check(`${T}, Échap ferme cette liste sans ligne, le texte « &zzz » reste`, !(await boxState()).shown && (await fieldState('v2-email-cc')).value === '&zzz');
   await clearField('v2-email-cc');
 
   // 8) Le résultat : « Créer l'email », puis la Lecture.
