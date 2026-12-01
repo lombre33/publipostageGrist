@@ -348,6 +348,16 @@ await selectBadge(page, 'Nom', 1);
 await kit.click(page, '.v2-varfmt-toolbar.visible button[data-action="var-fill"]', 500);
 const windowOpen = await page.evaluate(() => { const m = document.getElementById('fill-window-modal'); return !!m && getComputedStyle(m).display !== 'none'; });
 check('le bouton ouvre la fenêtre « Champ à remplir »', windowOpen);
+const buttonLook = await page.evaluate(() => {
+  const ok = document.querySelector('#fill-window-modal .var-modal-primary');
+  const probe = document.createElement('div');
+  probe.style.background = 'var(--accent-solid)';
+  document.body.appendChild(probe);
+  const expected = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return { actual: getComputedStyle(ok).backgroundColor, expected, styledRow: !!ok.closest('.var-modal-actions') };
+});
+check('la fenêtre a les boutons des autres fenêtres : « Enregistrer » plein, à la couleur des boutons pleins', buttonLook.styledRow && buttonLook.actual === buttonLook.expected, JSON.stringify(buttonLook));
 if (SHOTS) await page.screenshot({ path: SHOTS + '/03-fenetre.png' });
 await page.evaluate(() => { document.querySelector('#fill-window-modal input[type="checkbox"]').click(); });
 await page.fill('#fill-window-hint', 'ex. Dupont');

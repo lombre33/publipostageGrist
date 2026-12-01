@@ -15,7 +15,7 @@ const FillWindow = (function () {
 
   function ensureWindow() {
     if (win) return;
-    win = ModalBase.create({ id: 'fill-window-modal', titleId: 'fill-window-title', boxClass: 'pp-fill-window', size: 'sm', onEscape: close, restoreFocus: false });
+    win = ModalBase.create({ id: 'fill-window-modal', titleId: 'fill-window-title', boxClass: 'pp-fill-window', size: 'sm', actionsClass: 'var-modal-actions', onEscape: close, restoreFocus: false });
     const intro = el('p', 'pp-fill-intro');
     const checkRow = el('label', 'pp-fill-check');
     const check = el('input');
