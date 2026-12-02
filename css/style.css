@@ -202,8 +202,9 @@
    Un jeton ne prend de Grist que ce qui garde 4,5:1 avec tout ce qu'on pose dessus (dev-tests/verify-grist-theme.mjs le mesure dans les trois thèmes de Grist : GristLight, GristDark, HighContrastLight) :
    - le texte discret n'est JAMAIS le `secondary` de Grist (3,09:1 sur son blanc) : 75 % du texte de Grist fondu dans le fond de la surface (4,94:1 au pire) ;
    - le fond creusé n'est qu'à 40 % du survol de Grist (`control-secondary-hover-bg`), fondu dans sa surface : à 100 % le rouge et le texte d'accent y tombent à 3,98 - 4,46:1 ;
-   - l'accent n'est PAS le vert `primary` de Grist (2,71:1 sous du texte blanc) mais son `primary-dim` (5,77:1 en clair, 5,32:1 en sombre : le fond des boutons pleins à texte blanc), et en sombre `primary-emphasis`
-     (6,69:1 sur son fond) pour le texte et les icônes d'accent ;
+   - l'accent n'est PAS le vert `primary` de Grist (2,71:1 sous du texte blanc) mais la couleur du bouton principal de l'instance (`control-primary-bg`) ramenée à 5,25:1 sous du blanc SI ELLE Y TENAIT MOINS (le bloc
+     `@supports` plus bas : un bleu d'instance qui tient déjà n'est pas touché ; sans `color(from ...)`, son `primary-dim` : 5,77:1 en clair, 5,32:1 en sombre), et en sombre `primary-emphasis` (6,69:1 sur son fond)
+     pour le texte et les icônes d'accent ;
    - le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app (le rouge sombre de Grist ne tient que 2,23:1 sur son fond ; le vert ne dit jamais un état).
    Ces jetons ne s'appliquent que lorsque le mode affiché est celui de Grist, sinon (choix explicite de l'autre thème dans Réglages) l'app prend les valeurs de Grist relevées dans ce mode : le vert ci-dessous est
    posé en dur pour chaque mode, puis lu chez Grist quand Grist a dit le même mode. L'ambiance de GFS, posée en ligne sur <html>, passe devant (et Grist n'est pas lu quand l'app est hébergée par GFS :
@@ -293,6 +294,29 @@
   --accent-ink: var(--grist-theme-primary-emphasis, #13d78d);
   --accent-soft: var(--grist-theme-token-selection-opaque, #2f4748);
   --accent-soft-border: var(--pp-grist-accent-border, #276656);
+}
+/* « Grist » : la couleur du bouton plein de l'instance, assombrie SEULEMENT si elle ne tient pas 4,5:1 sous du texte blanc (02/12 : sur une instance au thème bleu, « Ajouter » de Grist est #3e5de7 - 5,35:1, assez - et
+   l'app prenait le `primary-dim` #223e9e, un bleu marine qui n'avait rien à voir). La référence est `control-primary-bg`, la couleur que Grist peint à son propre bouton principal (le vert `primary` en clair, `primary-dim`
+   en sombre). Son éclat (la luminance relative, `y` en XYZ) est plafonné à 0,15, soit 5,25:1 sous du blanc, avec la même teinte : une couleur déjà plus sombre ne bouge pas (exactement la même), le vert clair de Grist
+   (2,71:1) est ramené à ≈ #0b7b52 ; 0,15 laisse aussi 4,5:1 à l'encre de l'accent sur le fond teinté (`--accent-soft`) et le fond creusé, ce que mesure dev-tests/verify-grist-theme.mjs. Le survol est cette couleur à 80 %
+   de noir. L'encre et l'icône d'accent en clair prennent la même couleur ; en sombre elles restent `primary-emphasis` (la couleur claire que Grist donne au texte d'accent). Un navigateur qui ne lit pas `color(from ...)`
+   (Firefox avant 128) garde les blocs ci-dessus (`primary-dim`) ; une variable qui manque aussi (le premier `var()` invalide laisse le repli). */
+@supports (color: color(from red xyz-d65 x y z)) {
+  :root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+    --pp-grist-fill: color(from color(from var(--grist-theme-control-primary-bg) xyz-d65 calc(x * min(1, 0.15 / y)) calc(y * min(1, 0.15 / y)) calc(z * min(1, 0.15 / y))) srgb r g b);
+    --pp-grist-fill-hover: color-mix(in srgb, var(--pp-grist-fill) 80%, #000);
+    --accent: var(--pp-grist-fill, var(--grist-theme-primary-dim, #007548));
+    --accent-hover: var(--pp-grist-fill-hover, var(--pp-grist-accent-hover, #005c39));
+    --accent-solid: var(--pp-grist-fill, var(--grist-theme-primary-dim, #007548));
+    --accent-solid-hover: var(--pp-grist-fill-hover, var(--pp-grist-accent-hover, #005c39));
+    --accent-ink: var(--pp-grist-fill, var(--grist-theme-primary-dim, #007548));
+  }
+  :root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+    --pp-grist-fill: color(from color(from var(--grist-theme-control-primary-bg) xyz-d65 calc(x * min(1, 0.15 / y)) calc(y * min(1, 0.15 / y)) calc(z * min(1, 0.15 / y))) srgb r g b);
+    --pp-grist-fill-hover: color-mix(in srgb, var(--pp-grist-fill) 80%, #000);
+    --accent-solid: var(--pp-grist-fill, var(--grist-theme-primary-dim, #157a54));
+    --accent-solid-hover: var(--pp-grist-fill-hover, var(--pp-grist-solid-hover, #106243));
+  }
 }
 /* « Grist » : l'angle des boutons et des champs (`control-border-radius`, 4 px) et la police de l'interface (`font-family`) sont ceux de Grist, nos valeurs en repli ; hébergée par GFS, ou sans Grist, rien ne change. */
 :root[data-palette="grist"][data-grist-appearance]:not([data-gfs-hosted]) {
