@@ -79,20 +79,22 @@ const GREEN = {
   dark: ['#13d78d', '#5ee6b0', '#157a54', '#106243', '#13d78d', '#2f4748', '#276656'],
 };
 const accentOf = (list) => Object.fromEntries(ACCENT.map((k, i) => [k, hex(list[i])]));
-// Le bouton plein de l'instance (`control-primary-bg`, ce que Grist peint à son propre bouton principal) dont la luminance relative est plafonnée à 0,15 (5,25:1 sous du blanc), la teinte gardée : une couleur déjà plus
-// sombre ne bouge pas (css/style.css, bloc `@supports`). Mise à l'échelle de la lumière linéaire, comme le fait `color(from ... xyz-d65 ...)`.
-const FILL_CAP = 0.15;
+// Le bouton principal de l'instance (`control-primary-bg`, ce que Grist peint à son propre « Ajouter ») dont la luminance relative est plafonnée, la teinte gardée : une couleur déjà plus sombre ne bouge pas (css/style.css, bloc
+// `@supports`). 0,18 pour le bouton plein (4,56:1 sous du blanc : le plus clair que permette 4,5:1, le seul écart au natif est le contraste), 0,15 pour l'encre et l'icône d'accent (5,25:1 : elle tient aussi 4,5:1 sur le fond
+// teinté et le fond creusé). Mise à l'échelle de la lumière linéaire, comme le fait `color(from ... xyz-d65 ...)`.
+const FILL_CAP = 0.18, INK_CAP = 0.15;
 const toLinear = v => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
 const toSrgb = l => 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
-const fillOf = (rgb) => { const lin = rgb.map(toLinear); const y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]; const k = Math.min(1, FILL_CAP / y); return lin.map(l => toSrgb(l * k)); };
+const capped = (rgb, cap) => { const lin = rgb.map(toLinear); const y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]; const k = Math.min(1, cap / y); return lin.map(l => toSrgb(l * k)); };
+const fillOf = rgb => capped(rgb, FILL_CAP), inkOf = rgb => capped(rgb, INK_CAP);
 const accentFromGrist = (name) => {
   const dark = GRIST[name].appearance === 'dark';
   const white = [255, 255, 255], black = [0, 0, 0];
-  const fill = fillOf(hex(grist(name, 'control-primary-bg'))), emphasis = hex(grist(name, 'primary-emphasis')), primary = hex(grist(name, 'primary')), surface = hex(grist(name, 'bg-default'));
+  const native = hex(grist(name, 'control-primary-bg')), fill = fillOf(native), ink = inkOf(native), emphasis = hex(grist(name, 'primary-emphasis')), primary = hex(grist(name, 'primary')), surface = hex(grist(name, 'bg-default'));
   const soft = hex(grist(name, 'token-selection-opaque'));
   return dark
     ? { '--accent': emphasis, '--accent-hover': mix(emphasis, white, 85), '--accent-solid': fill, '--accent-solid-hover': mix(fill, black, 80), '--accent-ink': emphasis, '--accent-soft': soft, '--accent-soft-border': mix(primary, surface, 40) }
-    : { '--accent': fill, '--accent-hover': mix(fill, black, 80), '--accent-solid': fill, '--accent-solid-hover': mix(fill, black, 80), '--accent-ink': fill, '--accent-soft': soft, '--accent-soft-border': mix(primary, surface, 35) };
+    : { '--accent': ink, '--accent-hover': mix(ink, black, 80), '--accent-solid': fill, '--accent-solid-hover': mix(fill, black, 80), '--accent-ink': ink, '--accent-soft': soft, '--accent-soft-border': mix(primary, surface, 35) };
 };
 const KEPT = ['--danger-ink', '--warn-ink', '--good', '--t-doc', '--t-grid', '--t-slides', '--t-email', '--on-accent'];
 
@@ -191,20 +193,31 @@ check('un changement de thème dans Grist repeint l\'app sans la recharger (« G
   && close(live1['--accent-solid'], fillOf(hex(grist('GristLight', 'control-primary-bg')))) && close(live2['--accent-solid'], fillOf(hex(grist('GristDark', 'control-primary-bg')))), { live1: show(live1), live2: show(live2) });
 
 // L'écart du 02/12 : sur une instance au thème bleu (capture d'Antoine), « Ajouter » de Grist est #3e5de7 (5,35:1 sous du blanc) et les boutons pleins de l'app étaient #223e9e, le `primary-dim` pris par précaution pour le vert.
-// La couleur du bouton principal de l'instance, SEULEMENT assombrie si elle ne tient pas 4,5:1 : exactement la sienne quand elle tient (InstanceBleue), le vert clair de Grist (2,71:1) ramené juste assez (5,25:1), de la même teinte.
+// La variable native `--grist-theme-control-primary-bg` (celle de « Ajouter » dans le code de Grist), lue telle quelle quand elle tient le contraste : exactement la sienne (InstanceBleue ; un bleu à 4,81:1, que le plafond de
+// l'encre assombrit mais pas celui du bouton), le vert clair de Grist (2,71:1) ramené juste assez, de la même teinte.
 const WHITE = [255, 255, 255];
 await setGrist(sa, { name: 'InstanceBleue', appearance: 'light', vars: GRIST.InstanceBleue.vars });
 const inst = toRgb(await read(sa, ['--accent', '--accent-ink', '--accent-solid', '--accent-solid-hover']));
-check('instance au bouton principal bleu qui tient déjà 4,5:1 (#3e5de7, 5,35:1) : le bouton plein, l\'accent et l\'encre sont EXACTEMENT sa couleur (plus son primary-dim #223e9e)',
+check('instance au bouton principal bleu qui tient déjà le contraste (#3e5de7, 5,35:1) : le bouton plein, l\'accent et l\'encre sont EXACTEMENT la valeur native de `control-primary-bg` (plus son primary-dim #223e9e)',
   ['--accent', '--accent-ink', '--accent-solid'].every(k => close(inst[k], hex('#3e5de7'), 1)) && !close(inst['--accent-solid'], hex('#223e9e'), 12) && contrast(WHITE, hex('#3e5de7')) >= 4.5, show(inst));
 check('et son survol est plus foncé que le bouton, le blanc y tient 4,5:1', luminance(inst['--accent-solid-hover']) < luminance(inst['--accent-solid']) && contrast(WHITE, inst['--accent-solid-hover']) >= 4.5, show(inst));
+// Un bleu à 4,81:1 sous du blanc (#4a65ec) : le bouton plein reste EXACTEMENT sa valeur native (le blanc y tient 4,5:1) ; seule l'encre d'accent, qui doit aussi tenir sur le fond teinté, est assombrie.
+await setGrist(sa, { name: 'InstanceBleue', appearance: 'light', vars: { ...GRIST.InstanceBleue.vars, primary: '#4a65ec' } });
+const mid = toRgb(await read(sa, ['--accent-ink', '--accent-solid', '--accent-soft']));
+check('un bleu natif à 4,81:1 (#4a65ec) : le bouton plein reste EXACTEMENT #4a65ec (aucun assombrissement tant que le blanc y tient 4,5:1), l\'encre d\'accent est plus foncée et tient 4,5:1 sur le fond teinté',
+  close(mid['--accent-solid'], hex('#4a65ec'), 1) && contrast(WHITE, mid['--accent-solid']) >= 4.5 && luminance(mid['--accent-ink']) < luminance(hex('#4a65ec')) && contrast(mid['--accent-ink'], mid['--accent-soft']) >= 4.5, show(mid));
+// Une variable native qui manque : le repli en dur (le `primary-dim` de GristLight), pas une couleur inventée.
+const { 'control-primary-bg': droppedNative, ...withoutNative } = GRIST.GristLight.vars;
+await setGrist(sa, { name: 'GristLight', appearance: 'light', vars: withoutNative });
+const noNative = toRgb(await read(sa, ['--accent-solid']))['--accent-solid'];
+check('sans `control-primary-bg` (Grist qui ne la donne pas), le bouton plein retombe sur le `primary-dim` de Grist', close(noNative, hex(grist('GristLight', 'primary-dim')), 1), show({ noNative }));
 await setGrist(sa, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
 const lightGreen = toRgb(await read(sa, ['--accent-solid']))['--accent-solid'];
 const greenRatio = contrast(WHITE, lightGreen);
 const linearOf = rgb => rgb.map(toLinear);
 const grayed = linearOf(lightGreen), original = linearOf(hex(grist('GristLight', 'primary')));
 const sameHue = grayed.every((v, i) => Math.abs(v / grayed[1] - original[i] / original[1]) < 0.03);
-check('le vert clair de Grist (2,71:1 sous du blanc) est ramené juste assez : 5,2 à 5,3:1, de la même teinte (et plus le primary-dim)', greenRatio >= 5.2 && greenRatio <= 5.3 && sameHue && !close(lightGreen, hex(grist('GristLight', 'primary-dim')), 4), { lightGreen: show({ lightGreen }).lightGreen, greenRatio: +greenRatio.toFixed(2) });
+check('le vert clair de Grist (2,71:1 sous du blanc) est ramené juste assez pour le bouton : 4,5 à 4,65:1, de la même teinte (et plus le primary-dim)', greenRatio >= 4.5 && greenRatio <= 4.65 && sameHue && !close(lightGreen, hex(grist('GristLight', 'primary-dim')), 4), { lightGreen: show({ lightGreen }).lightGreen, greenRatio: +greenRatio.toFixed(2) });
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
 const darkFill = toRgb(await read(sa, ['--accent-solid']))['--accent-solid'];
 check('en sombre, le bouton principal de Grist (#157a54, 5,32:1) tient déjà : il n\'est pas touché', close(darkFill, hex(grist('GristDark', 'control-primary-bg')), 1), show({ darkFill }));
