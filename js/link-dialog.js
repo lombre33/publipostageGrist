@@ -493,13 +493,46 @@ const LinkDialog = (function () {
     closeWindow();
   }
 
-  // Raccourci, ouverture au Ctrl/⌘+clic, info-bulle
-  function createExtension(Extension) {
+  // Sortir du lien après un collage (« je colle un lien, je tape une espace, et l'espace reste dans le lien »). La marque `link` de TipTap est « inclusive » (la frappe au bout d'un
+  // lien l'allonge : de quoi corriger une adresse tapée), et la règle de collage de TipTap ne lui retire la marque en attente que si le texte collé ne finit pas sur le lien ; une
+  // adresse collée seule, ou un lien copié d'une page web, laissait donc le curseur « dans » le lien. Comme dans Word et Docs, ce qui se tape juste après un collage qui finit sur un
+  // lien n'en fait plus partie : le plugin retire la marque aux marques en attente du curseur, dans la transaction du collage (un seul Annuler), et seulement quand le lien s'arrête
+  // là (un collage au milieu d'un lien, ou devant une suite du même lien, reste dans le lien). Les autres marques (gras, couleur…) suivent comme avant.
+  function exitLinkAfterPaste({ Plugin, PluginKey }) {
+    const key = new PluginKey('linkExitAfterPaste');
+    return new Plugin({
+      key,
+      // Vrai pour toute la série de transactions d'un collage (la règle de collage de TipTap pose le lien dans une transaction ajoutée après la sienne) ; la frappe suivante le remet à faux.
+      state: {
+        init: () => false,
+        apply: (tr, pasted) => (tr.getMeta('uiEvent') === 'paste' ? true : (tr.getMeta('appendedTransaction') ? pasted : false)),
+      },
+      appendTransaction(transactions, oldState, newState) {
+        if (!key.getState(newState) || !newState.selection.empty) return null;
+        const type = newState.schema.marks.link;
+        if (!type) return null;
+        const { $from } = newState.selection;
+        const marks = newState.storedMarks || $from.marks();
+        const link = type.isInSet(marks);
+        if (!link) return null;
+        // Le même lien continue après le curseur : le collage est dans le lien, la frappe y reste.
+        const after = $from.nodeAfter;
+        if (after && link.isInSet(after.marks)) return null;
+        return newState.tr.setStoredMarks(type.removeFromSet(marks)).setMeta('addToHistory', false);
+      },
+    });
+  }
+
+  // Raccourci, ouverture au Ctrl/⌘+clic, info-bulle ; la sortie du lien après un collage.
+  function createExtension(Extension, { Plugin, PluginKey }) {
     return Extension.create({
       name: 'linkShortcut',
       addKeyboardShortcuts() {
         // Toujours consommé quand l'éditeur a le focus : même là où un lien n'a pas de sens (bloc de code), Ctrl+K ne doit pas aller au navigateur.
         return { 'Mod-k': () => { open(); return true; } };
+      },
+      addProseMirrorPlugins() {
+        return [exitLinkAfterPaste({ Plugin, PluginKey })];
       },
     });
   }

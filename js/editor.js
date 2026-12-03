@@ -574,7 +574,7 @@ const Editor = (function () {
       FrenchTypography.createExtension(Extension, InputRule),
       // La liste « @ » (js/mention.js), rangée après celle de « § » : elle voit les touches avant celle de « # » et de « § » quand elle est ouverte.
       Mention.createExtension(Extension, Suggestion, PluginKey),
-      LinkDialog.createExtension(Extension),
+      LinkDialog.createExtension(Extension, { Plugin, PluginKey }),
       // Rechercher / Remplacer (js/find-replace.js) : surlignage des résultats par décorations (Ctrl+F et Ctrl+H sont écoutés sur le document, cf.
       // wireEditor).
       FindReplace.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet, PMDOMParser }),
