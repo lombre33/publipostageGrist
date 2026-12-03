@@ -59,7 +59,7 @@
 "EmailDrafts":"open:f prepare:f",
 "EmailPlainText":"cleanSlice:f createExtension:f isActive:f setActive:f",
 "EmlExport":"addressHeader:f attachmentIdsOf:f attachmentNamesOf:f build:f emailHtml:f encodedWords:f exportCurrentRecord:f getEmlBlobForRecord:f inlineStyles:f parseAddresses:f quotedPrintable:f readAttachments:f rulesOf:f safeFileName:f specificityOf:f subjectHeader:f",
-"EmojiChip":"DEFAULT:d GROUPS:d KIND:d all:f cellAfterKey:f createKeysExtension:f emojiOfAction:f focusPicker:f insertFromPanel:f normalize:f pickerHtml:f",
+"EmojiChip":"DEFAULT:d GROUPS:d KIND:d SEARCH_ROLE:d SINCE:d all:f cellAfterKey:f createKeysExtension:f emojiOfAction:f fillPicker:f filterPicker:f focusPicker:f insertFromPanel:f labelCells:f loadNames:f markCurrentTheme:f nameOf:f namesReady:f normalize:f pickerHtml:f pickerShellHtml:f resetPicker:f scrollToTheme:f search:f themeOfAction:f undrawnEmojis:f visibleCells:f",
 "EmojiPaste":"isEmojiOnly:f textFromImages:f textOfImage:f",
 "ExpansionHistory":"add:f remove:f update:f",
 "ExportChoices":"adopt:f detach:f refresh:f remember:f reset:f restore:f snapshot:f useTemplate:f wire:f",
@@ -223,7 +223,7 @@
 "SchemaColumns":"TABLES:d actualTable:f docApi:d lastMigration:f onMigrated:f planRenames:f reset:f setEnglishOnDisk:f setRenameDocuments:f whereIs:f",
 "SchemaRenames":"checkAfterOpen:f createMapper:f diff:f reset:f rewriteCondition:f rewriteFormula:f rewriteHeaderFooter:f rewriteHtml:f rewriteLoop:f rewriteMacro:f rewriteText:f",
 "ScriptMarks":"PLAIN_TEXT_SCRIPTS:d SIZE_RATIO:d SUBSCRIPT:d SUPERSCRIPT:d cleanPastedHtml:f createMarks:f kindOf:f toUnicode:f",
-"SearchSelect":"addDynamicOption:f attach:f attachCharts:f attachColumns:f attachSheets:f attachTables:f attachTargets:f attachTemplates:f attachValues:f filterItems:f foundIn:f nameMatcher:f normalize:f readItems:f searchKey:f searchWords:f sync:f",
+"SearchSelect":"addDynamicOption:f attach:f attachCharts:f attachColumns:f attachSheets:f attachTables:f attachTargets:f attachTemplates:f attachValues:f filterItems:f foundIn:f nameMatcher:f normalize:f readItems:f searchKey:f searchKeyOnce:f searchWords:f sync:f",
 "Settings":"followGfsLanguage:f getBubbleMarks:f setBubbleMarks:f setMacroMode:f setTheme:f takeReopenId:f wireSettingsModal:f",
 "SettingsColumns":"checkAfterOpen:f message:f problems:f tableGone:f",
 "SettingsHistory":"record:f track:f",
@@ -327,4 +327,4 @@
 "XlsxNumberFormat":"format:f isDateFormat:f",
 "XlsxPivot":"columnLetters:f plan:f tidy:f xml:f",
 "ZonePageCut":"EPSILON_PX:d blocksOf:f columnsOf:f isBlankParagraph:f measure:f place:f plan:f"},
-"connus":["DOMSerializer","Decoration","DecorationSet","EMAIL_FIELDS","ExcelJS","JSZip","MARK_NAMES","NS","PDFDocument","PDFName","PMFragment","SHAPE_LOOK","Step","StepMap","Y"]}
+"connus":["DOMSerializer","Decoration","DecorationSet","EMAIL_FIELDS","EmojiNames","ExcelJS","JSZip","MARK_NAMES","NS","PDFDocument","PDFName","PMFragment","SHAPE_LOOK","Step","StepMap","Y"]}

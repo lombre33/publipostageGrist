@@ -11,8 +11,8 @@ const PdfExport = (function () {
     // Les deux polices de cases à cocher des variables Oui / Non (dev-tests/build-pdf-boxes-font.py) : ~3 Ko, lues par inlineRuns.
     { src: 'js/pdf-fonts-boxes.js?v=0.1' },
     // PPSymbols (dev-tests/build-pdf-fonts-fallback.py) : ✓ → ★ ① ₿ ✅... que ni Roboto ni les cinq autres familles n'ont ; js/pdf-glyph-fallback.js
-    // (chargé avec la page) y renvoie ces caractères. ~380 Ko.
-    { src: 'js/pdf-fonts-symbols.js?v=0.2' },
+    // (chargé avec la page) y renvoie ces caractères. ~1,2 Mo (les ~1 400 smileys de la puce « Smiley » y sont dessinés en noir et blanc : js/emoji-chip.js).
+    { src: 'js/pdf-fonts-symbols.js?v=0.3' },
   ];
   let pdfLibsPromise = null;
   // Séquentiel (pas Promise.all) : pdf-fonts*.js lisent window.pdfMake.vfs à l'exécution, donc s'exécutent après pdfmake.min.js et vfs_fonts.min.js (NativeLibs.load les pose dans l'ordre).

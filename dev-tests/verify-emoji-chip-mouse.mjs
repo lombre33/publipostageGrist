@@ -10,7 +10,9 @@
 //  - le clavier : Entrée sur la puce sélectionnée met le focus dans la grille sans couper le paragraphe, les flèches déplacent le focus, Entrée choisit, Échap referme sans rien changer ;
 //  - la grille d'une puce posée près du bas du panneau reste entière dans le panneau ;
 //  - Ctrl + C puis Ctrl + V : la puce se recopie ; le texte copié est le smiley ; un emoji collé de Teams (une image) arrive en texte, jamais en puce ;
-//  - la Lecture écrit le smiley comme du texte (aucune puce, aucun débordement) et le retour à l'édition le retrouve.
+//  - la Lecture écrit le smiley comme du texte (aucune puce, aucun débordement) et le retour à l'édition le retrouve ;
+//  - la RECHERCHE par nom (3/12) : le champ en haut de la grille reste en haut quand la grille défile, un clic le met au focus, la frappe filtre (« coeur », « heart »), un clic sur un résultat
+//    choisit, Flèche bas / Flèche haut / Entrée / Échap au clavier, les raccourcis de thème à la souris, un texte sans rapport dit « Aucun smiley », tout reste dans le panneau de 700x400.
 // Lancé par run-headless.mjs (groupe Node "emojiChipMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-emoji-chip-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -161,12 +163,13 @@ const park = (page, y) => page.mouse.move(WIDTH - 4, y);
 
 
 const ROWS = {
-  fr: { insert: 'Smiley', rowNumber: 'N° de ligne', tab: 'Puces', pickLabel: 'Choisir un smiley', group: 'Visages' },
-  en: { insert: 'Emoji', rowNumber: 'Row number', tab: 'Chips', pickLabel: 'Choose an emoji', group: 'Faces' },
+  fr: { insert: 'Smiley', rowNumber: 'N° de ligne', tab: 'Puces', pickLabel: 'Choisir un smiley', group: 'Visages et émotions', placeholder: 'Rechercher un smiley…', none: 'Aucun smiley pour « zzzzqq »', foodTheme: 'Nourriture et boissons' },
+  en: { insert: 'Emoji', rowNumber: 'Row number', tab: 'Chips', pickLabel: 'Choose an emoji', group: 'Faces and emotions', placeholder: 'Search for an emoji…', none: 'No emoji for “zzzzqq”', foodTheme: 'Food and drink' },
 };
 const DEFAULT = '\u{1F642}';
 const FIRST_PICK = '\u{1F60D}';
-const LAST_PICK = '\u{1F4AD}';
+// Le dernier smiley de la grille (thème « Symboles et drapeaux », au bout de ~170 rangées).
+const LAST_PICK = '\u{1F3F3}\uFE0F';
 const TEAMS_EMOJI = '\u{1F389}';
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 
@@ -217,15 +220,36 @@ const cellBox = (page, emoji) => page.evaluate(emoji => {
 // La molette sur la grille jusqu'à ce que le smiley soit visible (la grille défile : max 240 px de haut).
 async function wheelTo(page, emoji) {
   let box = await cellBox(page, emoji);
-  for (let i = 0; i < 20 && box.found && !box.visible; i++) {
+  for (let i = 0; i < 90 && box.found && !box.visible; i++) {
     await page.mouse.move(box.panelX, box.panelY);
-    await page.mouse.wheel(0, 90);
+    await page.mouse.wheel(0, 400);
     await page.waitForTimeout(60);
     box = await cellBox(page, emoji);
   }
   return box;
 }
 const focusedCell = page => page.evaluate(() => { const a = document.activeElement; return a && a.classList && a.classList.contains('emoji-cell') ? { emoji: a.getAttribute('aria-label'), top: Math.round(a.getBoundingClientRect().top) } : null; });
+// Le haut fixe de la grille (champ de recherche, raccourcis de thème) et ce que la recherche montre : un état lu d'un coup.
+const searchState = page => page.evaluate(() => {
+  const el = document.querySelector('.v2-emoji-toolbar');
+  if (!el || !el.classList.contains('visible')) return { open: false };
+  const top = el.querySelector('.emoji-top');
+  const input = el.querySelector('.emoji-search-input');
+  const shown = EmojiChip.visibleCells(el).map(c => c.getAttribute('aria-label'));  // dans l'ordre où on les voit
+  const r = el.getBoundingClientRect(), t = top.getBoundingClientRect(), empty = el.querySelector('.emoji-empty');
+  return {
+    open: true, placeholder: input.placeholder, value: input.value, focused: document.activeElement === input, shortcuts: el.querySelectorAll('.emoji-theme').length, shown,
+    emptyText: empty.hidden ? '' : empty.textContent, topInside: Math.abs(t.top - (r.top + 1)) <= 8, topWidth: Math.round(t.width), searching: el.classList.contains('is-searching'),
+    themesShown: el.querySelector('.emoji-themes').offsetParent !== null, scrollTop: Math.round(el.scrollTop), current: (el.querySelector('.emoji-theme[aria-current="true"]') || { dataset: {} }).dataset.theme || '',
+    inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, panelH: Math.round(r.height),
+  };
+});
+// Le titre d'un thème : à quelle distance sous le haut fixe de la grille ?
+const themeGap = (page, key) => page.evaluate(k => {
+  const el = document.querySelector('.v2-emoji-toolbar');
+  const group = el.querySelector('.emoji-group[data-theme="' + k + '"]');
+  return Math.round(group.getBoundingClientRect().top - el.querySelector('.emoji-top').getBoundingClientRect().bottom);
+}, key);
 const editorHasFocus = page => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.tiptap'));
 const paragraphText = page => page.evaluate(() => Array.from(document.querySelectorAll('.tiptap > p')).map(p => p.textContent));
 
@@ -296,9 +320,9 @@ async function runCase({ lang, colorScheme, title }) {
   check(`${label} - un clic sur la ligne : une seule puce au smiley d'origine remplace « # », sélectionnée, sur une ligne, dans le panneau, et la liste se ferme`,
     chips.length === 1 && chips[0].label === DEFAULT && chips[0].attr === DEFAULT && chips[0].lines === 1 && chips[0].inViewport && chips[0].selected && listClosed, { chips, listClosed });
   check(`${label} - sa grille de choix est ouverte (elle ne s'est pas refermée avec la liste), entière dans le panneau, le smiley en cours marqué`,
-    grid.open && grid.inViewport && grid.marked.length === 1 && grid.marked[0] === DEFAULT && grid.cells >= 160 && grid.cells <= 190, grid);
-  check(`${label} - la grille : ses cinq thèmes se lisent dans la langue de l'interface (« ${R.group} » en premier), son nom accessible est « ${R.pickLabel} », le texte des titres a un contraste de 4,5:1 au moins, chaque bouton a de quoi se viser (≥ 26 px de haut)`,
-    grid.open && grid.groups.length === 5 && grid.groups[0] === R.group && grid.label === R.pickLabel && grid.contrast >= 4.5 && grid.cellH >= 26 && grid.firstCellOnTop, grid);
+    grid.open && grid.inViewport && grid.marked.length === 1 && grid.marked[0] === DEFAULT && grid.cells >= 1300 && grid.cells <= 1500, grid);
+  check(`${label} - la grille : ses huit thèmes se lisent dans la langue de l'interface (« ${R.group} » en premier), son nom accessible est « ${R.pickLabel} », le texte des titres a un contraste de 4,5:1 au moins, chaque bouton a de quoi se viser (≥ 26 px de haut)`,
+    grid.open && grid.groups.length === 8 && grid.groups[0] === R.group && grid.label === R.pickLabel && grid.contrast >= 4.5 && grid.cellH >= 26 && grid.firstCellOnTop, grid);
   await shot(page, `${tag}-2-grille`);
 
   // 2) Choisir un smiley visible : la puce change, la grille se ferme, le curseur est derrière la puce.
@@ -433,6 +457,101 @@ async function runCase({ lang, colorScheme, title }) {
   await page.waitForTimeout(500);
   chips = await chipsInEditor(page);
   check(`${label} - retour à l'édition : la puce est toujours dans le modèle avec son smiley`, chips.length === 1 && chips[0].label === FIRST_PICK && chips[0].attr === FIRST_PICK, chips);
+
+  // 9) La recherche par nom : à la vraie souris et au vrai clavier.
+  const HEART_RED = '❤️';
+  const SEARCH_ANIMAL = lang === 'en' ? 'cat' : 'chat';
+  chips = await chipsInEditor(page);
+  await park(page, chips[0].y);
+  await realClick(page, chips[0]);
+  await page.waitForTimeout(350);
+  let st = await searchState(page);
+  const field = await hitTest(page, '.v2-emoji-toolbar .emoji-search-input');
+  check(`${label} - la grille a son champ de recherche (« ${R.placeholder} ») et huit raccourcis de thème en haut, entiers dans le panneau et au premier plan`, st.open && st.placeholder === R.placeholder && st.shortcuts === 8 && st.themesShown && st.inViewport && field.found && field.inViewport && field.onTop, { st, field });
+  await shot(page, `${tag}-7-recherche-ouverte`);
+  const grabbed = await hitTest(page, '.v2-emoji-toolbar');
+  await page.mouse.move(grabbed.x, grabbed.y + 40);
+  await page.mouse.wheel(0, 700);
+  await page.waitForTimeout(150);
+  st = await searchState(page);
+  const fieldAfterWheel = await hitTest(page, '.v2-emoji-toolbar .emoji-search-input');
+  check(`${label} - la grille défile mais le champ de recherche et les raccourcis restent en haut, visibles et au premier plan`, st.scrollTop > 300 && st.topInside && fieldAfterWheel.onTop && fieldAfterWheel.inViewport, { st, fieldAfterWheel });
+  await shot(page, `${tag}-8-recherche-grille-defilee`);
+  await realClick(page, fieldAfterWheel);
+  await page.waitForTimeout(120);
+  st = await searchState(page);
+  check(`${label} - un clic dans le champ y met le focus sans refermer la grille`, st.open && st.focused, st);
+  await page.keyboard.type(lang === 'en' ? 'heart' : 'coeur', { delay: 40 });
+  await page.waitForTimeout(350);
+  st = await searchState(page);
+  check(`${label} - « ${lang === 'en' ? 'heart' : 'coeur'} » tapé au clavier : la grille ne montre que les smileys trouvés (dont ${HEART_RED}), sur une seule grille, sans raccourcis, remontée en haut, tout dans le panneau`,
+    st.open && st.shown.includes(HEART_RED) && st.shown.length > 5 && st.shown.length < 150 && st.searching && !st.themesShown && st.scrollTop === 0 && st.inViewport && st.focused, { shown: st.shown.length, st });
+  await shot(page, `${tag}-9-recherche-resultats`);
+  box = await cellBox(page, HEART_RED);
+  check(`${label} - ${HEART_RED} est dans ce qu'on voit, au premier plan`, box.found && box.visible && box.onTop, box);
+  await realClick(page, box);
+  await page.waitForTimeout(280);
+  chips = await chipsInEditor(page);
+  await page.keyboard.type('?');
+  paragraphs = await paragraphText(page);
+  check(`${label} - un clic sur le résultat ${HEART_RED} remplace le smiley de la puce, referme la grille et rend le curseur derrière la puce`, chips.length === 1 && chips[0].label === HEART_RED && !(await gridState(page)).open && paragraphs[0].includes(HEART_RED + '?') && await editorHasFocus(page), { chips, paragraphs });
+  // La grille rouverte est entière : la recherche d'avant est partie.
+  chips = await chipsInEditor(page);
+  await park(page, chips[0].y);
+  await realClick(page, chips[0]);
+  await page.waitForTimeout(300);
+  st = await searchState(page);
+  check(`${label} - la grille rouverte est entière : champ vide, tous les thèmes, plus de recherche`, st.open && st.value === '' && st.shown.length > 1200 && !st.searching && st.themesShown, { value: st.value, shown: st.shown.length });
+  // Un texte sans rapport : le message, aucun smiley ; Entrée ne fait rien ; Échap referme sans rien changer.
+  await realClick(page, await hitTest(page, '.v2-emoji-toolbar .emoji-search-input'));
+  await page.keyboard.type('zzzzqq', { delay: 30 });
+  await page.waitForTimeout(300);
+  st = await searchState(page);
+  check(`${label} - un texte sans rapport : « ${R.none} », aucun smiley montré, le message lisible dans le panneau`, st.shown.length === 0 && st.emptyText === R.none && st.inViewport, st);
+  await shot(page, `${tag}-10-recherche-aucun`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  chips = await chipsInEditor(page);
+  check(`${label} - Entrée sans résultat ne change rien : la grille reste ouverte, le smiley aussi`, (await searchState(page)).open && chips[0].label === HEART_RED, chips);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  chips = await chipsInEditor(page);
+  check(`${label} - Échap dans le champ referme la grille sans rien changer et rend le focus à l'éditeur`, !(await gridState(page)).open && chips[0].label === HEART_RED && await editorHasFocus(page), chips);
+  // Le clavier : Flèche bas entre dans les résultats, Flèche haut revient au champ, Entrée y choisit le premier trouvé.
+  await park(page, chips[0].y);
+  await realClick(page, chips[0]);
+  await page.waitForTimeout(300);
+  await realClick(page, await hitTest(page, '.v2-emoji-toolbar .emoji-search-input'));
+  await page.keyboard.type(SEARCH_ANIMAL, { delay: 40 });
+  await page.waitForTimeout(300);
+  const results = (await searchState(page)).shown;
+  await page.keyboard.press('ArrowDown');
+  const firstResult = await focusedCell(page);
+  await page.keyboard.press('ArrowRight');
+  const secondResult = await focusedCell(page);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
+  st = await searchState(page);
+  check(`${label} - « ${SEARCH_ANIMAL} » : Flèche bas va au premier résultat (${results[0]}), les flèches se suivent dans les résultats, Flèche haut revient au champ de recherche`, !!firstResult && firstResult.emoji === results[0] && !!secondResult && secondResult.emoji === results[1] && st.focused, { results: results.slice(0, 3), firstResult, secondResult, focused: st.focused });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(280);
+  chips = await chipsInEditor(page);
+  check(`${label} - Entrée dans le champ choisit le premier résultat (${results[0]}) : la puce le prend, la grille se ferme`, chips.length === 1 && chips[0].label === results[0] && !(await gridState(page)).open, { chips, first: results[0] });
+  // Les raccourcis de thème, à la souris.
+  await park(page, chips[0].y);
+  await realClick(page, (await chipsInEditor(page))[0]);
+  await page.waitForTimeout(300);
+  await realClick(page, await hitTest(page, '.v2-emoji-toolbar .emoji-theme[data-theme="food"]'));
+  await page.waitForTimeout(250);
+  st = await searchState(page);
+  const foodGap = await themeGap(page, 'food');
+  check(`${label} - un clic sur le raccourci « ${R.foodTheme} » : la grille reste ouverte et défile jusqu'à ce thème, juste sous le haut fixe, le raccourci souligné`, st.open && Math.abs(foodGap) <= 6 && st.current === 'food' && st.topInside && st.inViewport, { foodGap, st });
+  await shot(page, `${tag}-11-raccourci-theme`);
+  await realClick(page, await hitTest(page, '.v2-emoji-toolbar .emoji-theme[data-theme="faces"]'));
+  await page.waitForTimeout(250);
+  st = await searchState(page);
+  check(`${label} - le premier raccourci remonte au début de la grille`, st.open && st.scrollTop <= 3 && st.current === 'faces', st);
+  await page.keyboard.press('Escape');
 
   await context.close();
 }

@@ -1942,10 +1942,13 @@ const FloatingToolbars = (function () {
   }
 
   // La barre flottante d'un smiley (la puce « Smiley », js/emoji-chip.js) sélectionné - par un clic sur lui, ou à son insertion par le menu « # » : la grille des smileys offerts, le sien marqué
-  // (`aria-pressed`). Choisir un autre smiley remplace celui-ci d'un seul geste d'Annuler et remet le curseur derrière lui : la barre se referme. Au clavier, Entrée sur le smiley sélectionné
-  // met le focus dans la grille (EmojiChip.createKeysExtension), les flèches y vont d'un smiley à l'autre, Entrée ou Espace choisit, Échap referme sans rien changer.
+  // (`aria-pressed`). En haut, fixes : un champ de recherche par nom (français et anglais, js/emoji-names.js) et la rangée des thèmes. Choisir un autre smiley remplace celui-ci d'un seul geste
+  // d'Annuler et remet le curseur derrière lui : la barre se referme. Au clavier, Entrée sur le smiley sélectionné met le focus dans la grille (EmojiChip.createKeysExtension), les flèches y vont
+  // d'un smiley à l'autre (Flèche haut depuis la première rangée : le champ de recherche ; Flèche bas depuis le champ : le premier smiley ; Entrée dans le champ : le premier trouvé), Entrée ou
+  // Espace choisit, Échap referme sans rien changer. Les ~1 400 boutons ne se construisent qu'à la première ouverture, pas au démarrage de la page.
   // Pour le document seulement : un champ texte (Objet, À, Cc...) n'a pas de smiley à changer, un emoji s'y tape ou s'y colle déjà (un smiley collé y devient du texte, js/field-editor.js).
   function createEmojiChipToolbar(editor) {
+    let pickerEl = null;
     function selectedChip() {
       const node = editor.state.selection.node;
       return node && node.type.name === 'smartChip' && node.attrs.kind === EmojiChip.KIND && editor.isEditable ? { node, pos: editor.state.selection.from } : null;
@@ -1953,24 +1956,47 @@ const FloatingToolbars = (function () {
     // Remet le curseur derrière le smiley et rend le focus à l'éditeur : la barre, qui ne se montre que sur un smiley sélectionné, se referme.
     function leave(chip) { editor.chain().focus().setTextSelection(chip.pos + chip.node.nodeSize).run(); }
     function onAction(action) {
+      const theme = EmojiChip.themeOfAction(action);
+      if (theme) {
+        if (pickerEl) EmojiChip.scrollToTheme(pickerEl, theme);
+        return;
+      }
       const chip = selectedChip();
       const emoji = EmojiChip.emojiOfAction(action);
       if (!chip || !emoji) return;
       if (emoji !== chip.node.attrs.emoji) EditorCore.patchNodeAndReselect(editor, chip.pos, Object.assign({}, chip.node.attrs, { emoji }));
       leave(chip);
     }
-    // Rend visible le smiley en cours dans la grille, qui défile : par les rectangles, jamais `scrollIntoView` (il ferait défiler la page entière).
+    // Rend visible le smiley en cours dans la grille, qui défile : par les rectangles, jamais `scrollIntoView` (il ferait défiler la page entière). Le haut fixe (recherche et thèmes) en recouvre le début.
     function keepCurrentVisible(panelEl, cell) {
       const view = panelEl.getBoundingClientRect();
+      const top = panelEl.querySelector('.emoji-top');
+      const covered = top ? top.getBoundingClientRect().height : 0;
       const box = cell.getBoundingClientRect();
-      if (box.top < view.top) panelEl.scrollTop -= view.top - box.top + 4;
+      if (box.top < view.top + covered) panelEl.scrollTop -= view.top + covered - box.top + 4;
       else if (box.bottom > view.bottom) panelEl.scrollTop += box.bottom - view.bottom + 4;
     }
     function wire() {
-      const panel = EditorCore.createFloatingPanel('v2-floating-toolbar v2-emoji-toolbar', EmojiChip.pickerHtml(), onAction);
+      let query = '';
+      // La saisie du champ de recherche (`data-role="emoji-search"`) : la grille se filtre dès que les noms sont là (chargés à la première ouverture ; une frappe plus rapide attend leur arrivée).
+      function onInput(role, value) {
+        if (role !== EmojiChip.SEARCH_ROLE || !pickerEl) return;
+        query = value;
+        const run = () => {
+          if (query !== value) return;
+          EmojiChip.filterPicker(pickerEl, value);
+          pickerEl.scrollTop = 0;
+          EmojiChip.markCurrentTheme(pickerEl);
+        };
+        if (EmojiChip.namesReady() || !value.trim()) run(); else EmojiChip.loadNames().then(run, run);
+      }
+      const panel = EditorCore.createFloatingPanel('v2-floating-toolbar v2-emoji-toolbar', EmojiChip.pickerShellHtml(), onAction, onInput);
+      pickerEl = panel.el;
       EditorCore.registerFloatingPanel(panel);
-      const cells = Array.from(panel.el.querySelectorAll('.emoji-cell'));
+      const input = panel.el.querySelector('.emoji-search-input');
+      let built = false;
       let marked = null;
+      panel.el.addEventListener('scroll', () => EmojiChip.markCurrentTheme(panel.el), { passive: true });
       // Le clavier dans la grille : flèches, Début et Fin déplacent le focus ; Échap referme (le focus revient à l'éditeur). Entrée et Espace sont ceux du bouton lui-même.
       panel.el.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
@@ -1980,8 +2006,31 @@ const FloatingToolbars = (function () {
           leave(chip);
           return;
         }
-        const target = EmojiChip.cellAfterKey(cells, event.target.closest('.emoji-cell'), event.key);
-        if (!target) return;
+        // Dans le champ de recherche, les touches écrivent (flèches gauche et droite, Début, Fin) ; seuls Flèche bas et Entrée y vont à la grille.
+        if (event.target === input) {
+          const first = EmojiChip.visibleCells(panel.el)[0];
+          if (!first) return;
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            first.focus();
+            keepCurrentVisible(panel.el, first);
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            onAction('emoji:' + first.getAttribute('aria-label'));
+          }
+          return;
+        }
+        const current = event.target.closest('.emoji-cell');
+        const target = EmojiChip.cellAfterKey(EmojiChip.visibleCells(panel.el), current, event.key);
+        if (!target) {
+          // Depuis la première rangée, Flèche haut remonte au champ de recherche.
+          if (current && event.key === 'ArrowUp' && input) {
+            event.preventDefault();
+            panel.el.scrollTop = 0;
+            input.focus();
+          }
+          return;
+        }
         event.preventDefault();
         target.focus();
         keepCurrentVisible(panel.el, target);
@@ -1995,21 +2044,39 @@ const FloatingToolbars = (function () {
         // Éditeur masqué (Lecture, résumé d'un macro-modèle) : cf. createVariableToolbar.
         if (!dom || !dom.getClientRects().length) { panel.hide(); marked = null; return; }
         const opening = !panel.el.classList.contains('visible');
+        // Les boutons ne se construisent qu'à la première ouverture.
+        if (!built) {
+          EmojiChip.fillPicker(panel.el);
+          built = true;
+        }
         // Le plafond de hauteur : la grille se place du côté de la puce où il y a le plus de place (au-dessus par défaut, dessous sinon) et défile ; dans un panneau de Grist bas (400 px)
         // la puce peut avoir moins de 240 px des deux côtés, et sa grille sortirait alors de la fenêtre, ses premières lignes inatteignables. Son écart à l'ancre (8 px) et sa marge au bord (8 px) en sont retirés.
+        // Sous 170 px le haut fixe garde le seul champ de recherche (sans la rangée des thèmes) : il laisse plus de place aux smileys.
         const anchor = dom.getBoundingClientRect();
         const room = Math.max(anchor.top, document.documentElement.clientHeight - anchor.bottom) - 8 - 8 - 2;
-        panel.el.style.maxHeight = Math.max(112, Math.min(240, Math.floor(room))) + 'px';
+        const height = Math.max(112, Math.min(240, Math.floor(room)));
+        // Hauteur fixe : une recherche qui trouve peu de smileys ne raccourcit pas la grille (elle passerait de dessous la puce à dessus, la grille sauterait pendant la frappe).
+        panel.el.style.maxHeight = height + 'px';
+        panel.el.style.height = height + 'px';
+        panel.el.classList.toggle('is-compact', height < 170);
         const current = chip.node.attrs.emoji;
-        if (current !== marked) {
-          cells.forEach(cell => cell.setAttribute('aria-pressed', cell.getAttribute('aria-label') === current ? 'true' : 'false'));
+        if (opening) EmojiChip.resetPicker(panel.el);
+        if (current !== marked || opening) {
+          panel.el.querySelectorAll('.emoji-cell').forEach(cell => cell.setAttribute('aria-pressed', cell.getAttribute('aria-label') === current ? 'true' : 'false'));
           marked = current;
         }
         panel.show(dom, anchoredBarOptions);
         if (opening) {
           const cell = panel.el.querySelector('.emoji-cell[aria-pressed="true"]');
           panel.el.scrollTop = 0;
-          if (cell) keepCurrentVisible(panel.el, cell);
+          // À l'ouverture le smiley en cours se place en haut de la grille (une rangée de contexte au-dessus) : sur ~170 rangées, le laisser au bord du bas ne montrerait pas son thème.
+          if (cell && !cell.hidden) {
+            const covered = panel.el.querySelector('.emoji-top').getBoundingClientRect().height;
+            panel.el.scrollTop += cell.getBoundingClientRect().top - (panel.el.getBoundingClientRect().top + covered) - 30;
+          }
+          EmojiChip.markCurrentTheme(panel.el);
+          // Les noms (info-bulles et recherche) : chargés maintenant, prêts avant la première frappe.
+          EmojiChip.loadNames().then(() => EmojiChip.labelCells(panel.el), () => {});
         }
       };
       editor.on('selectionUpdate', check);

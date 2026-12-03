@@ -1,4 +1,4 @@
-// Suite "emojiChip" - la puce intelligente « Smiley » (js/emoji-chip.js) : un smiley choisi dans une liste d'environ 170, posé par le menu « # » (onglet Puces), qu'un clic rouvre sur sa
+// Suite "emojiChip" - la puce intelligente « Smiley » (js/emoji-chip.js) : un smiley choisi dans une liste d'environ 1 400 (huit thèmes, un champ de recherche par nom français et anglais en haut de la grille), posé par le menu « # » (onglet Puces), qu'un clic rouvre sur sa
 // grille de choix pour le changer. Ces cas suivent le smiley de bout en bout : la liste (sans doublon, un emoji chacune, des noms de thème dans les deux langues), le HTML du modèle (relu tel
 // quel, un smiley absent ou abîmé donne le smiley d'origine), la pose par le menu « # » (une seule puce à la place de « #requête », sélectionnée, grille ouverte, un seul Annuler), le
 // changement au clic (un geste d'Annuler, curseur derrière la puce, grille refermée), le clavier (Entrée, flèches, Échap), ce qui ne l'ouvre pas (un emoji tapé ou collé dans le texte reste du
@@ -12,6 +12,8 @@
   const HEART = '❤️';
   const THUMB = '\u{1F44D}';
 
+  // Les smileys offerts avant la recherche par nom (3/12) : aucun ne disparaît de la grille.
+  const LEGACY = '⏰ ☀️ ☂️ ☎️ ☕ ☝️ ☹️ ⚠️ ⚡ ✅ ✈️ ✉️ ✋ ✌️ ✔️ ✨ ❄️ ❌ ❓ ❗ ❣️ ❤️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ ⭐ 🆕 🆗 🌈 🌍 🌙 🌞 🌟 🎁 🎂 🎈 🎉 🎊 🎯 🎵 🎶 🏆 🏠 🏢 👆 👇 👈 👉 👋 👌 👍 👎 👏 💔 💕 💖 💗 💙 💚 💛 💜 💡 💥 💪 💬 💭 💯 💰 💳 💶 💻 💼 📁 📄 📅 📈 📊 📋 📌 📍 📎 📝 📞 📢 📦 📧 📱 📷 📸 🔍 🔑 🔒 🔓 🔔 🔗 🔥 🔨 🔴 🕒 🖐️ 🖤 🖥️ 🖨️ 😀 😁 😂 😃 😄 😅 😆 😇 😉 😊 😋 😍 😎 😏 😐 😑 😒 😔 😕 😘 😛 😜 😞 😟 😠 😡 😢 😤 😥 😨 😩 😫 😬 😭 😮 😱 😳 😴 😷 🙁 🙂 🙃 🙄 🙌 🙏 🚀 🚗 🚚 🟢 🤍 🤓 🤔 🤗 🤙 🤚 🤝 🤞 🤣 🤩 🤪 🤫 🤭 🤯 🥂 🥰 🥳 🥺 🧡 🧾'.split(' ');
   const ed = () => EditorCore.getEditor();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const failedOf = checks => Object.keys(checks).filter(key => !checks[key]);
@@ -114,33 +116,45 @@
   // --- La liste -------------------------------------------------------------------------------------------------------------------------------------------
 
   cases.push({
-    id: 'emojichip_list_is_about_170_distinct_single_emojis_grouped_by_theme_in_both_languages',
-    description: 'La liste offerte compte environ 170 smileys (de 160 à 190), chacun un seul emoji (EmojiPaste.isEmojiOnly), sans doublon, chaque thème a un nom dans les deux langues, la grille a un bouton par smiley, et le smiley d\'origine est dans la liste',
+    id: 'emojichip_list_is_about_1400_distinct_single_emojis_grouped_in_eight_themes_in_both_languages',
+    description: 'La liste offerte compte environ 1 400 smileys (de 1 300 à 1 500), chacun un seul caractère Unicode (EmojiPaste.isEmojiOnly), sans doublon, rangés en huit thèmes nommés dans les deux langues ; les ~170 d\'avant y sont tous ; chaque smiley d\'Emoji 13 et suivants (SINCE) est dans la liste ; la grille a un bouton par smiley, un raccourci par thème et un champ de recherche ; le smiley d\'origine est dans la liste',
     run: async () => {
       const all = EmojiChip.all();
       const unique = new Set(all);
       const notEmoji = all.filter(emoji => !EmojiPaste.isEmojiOnly(emoji) || EmojiChip.normalize(emoji) !== emoji);
-      const tooLong = all.filter(emoji => emoji.length > 8);
+      const tooLong = all.filter(emoji => [...emoji.replace(/️/g, '')].length !== 1);
       const names = lang => inLang(lang, () => EmojiChip.GROUPS.map(group => I18n.t(group.i18nKey)));
       const fr = await names('fr');
       const en = await names('en');
       const keys = EmojiChip.GROUPS.map(group => group.i18nKey);
       const unnamed = keys.filter((key, i) => fr[i] === key || en[i] === key || !fr[i] || !en[i]);
+      const lost = LEGACY.filter(emoji => !unique.has(emoji));
+      const recent = Object.keys(EmojiChip.SINCE).flatMap(version => EmojiChip.SINCE[version]);
       const html = EmojiChip.pickerHtml();
       const box = document.createElement('div');
       box.innerHTML = html;
       const buttons = Array.from(box.querySelectorAll('button.emoji-cell'));
+      const hiddenByUndrawn = buttons.filter(button => button.hidden);
+      const shell = document.createElement('div');
+      shell.innerHTML = EmojiChip.pickerShellHtml();
       const checks = {
-        about170: all.length >= 160 && all.length <= 190,
+        about1400: all.length >= 1300 && all.length <= 1500,
         distinct: unique.size === all.length,
         allSingleEmojis: notEmoji.length === 0 && tooLong.length === 0,
-        themes: EmojiChip.GROUPS.length === 5 && EmojiChip.GROUPS.every(group => group.emojis.length >= 15),
+        eightThemes: EmojiChip.GROUPS.length === 8 && EmojiChip.GROUPS.every(group => group.emojis.length >= 80 && group.icon && unique.has(group.icon)),
         themeNames: unnamed.length === 0 && new Set(fr).size === fr.length && new Set(en).size === en.length,
+        nothingLost: lost.length === 0 && LEGACY.length >= 170,
+        recentAreOffered: recent.length > 80 && recent.every(emoji => unique.has(emoji)),
         oneButtonEach: buttons.length === all.length && buttons.every((button, i) => button.dataset.action === 'emoji:' + all[i] && button.getAttribute('aria-label') === all[i] && button.textContent === all[i]),
+        hiddenOnlyWhenUndrawn: hiddenByUndrawn.every(button => button.hasAttribute('data-undrawn') && recent.includes(button.getAttribute('aria-label'))),
+        oneShortcutPerTheme: box.querySelectorAll('.emoji-theme').length === 8 && EmojiChip.GROUPS.every(group => box.querySelector('.emoji-theme[data-action="emoji-theme:' + group.key + '"]')),
+        searchField: !!box.querySelector('input[type="search"][data-role="' + EmojiChip.SEARCH_ROLE + '"]') && !!box.querySelector('.emoji-top input'),
+        shellHasNoButton: shell.querySelectorAll('.emoji-cell').length === 0 && !!shell.querySelector('.emoji-search-input') && shell.querySelectorAll('.emoji-theme').length === 8,
         defaultIsOffered: unique.has(EmojiChip.DEFAULT),
         actionRoundTrip: all.every(emoji => EmojiChip.emojiOfAction('emoji:' + emoji) === emoji) && EmojiChip.emojiOfAction('chip-style') === '' && EmojiChip.emojiOfAction(null) === '',
+        themeAction: EmojiChip.themeOfAction('emoji-theme:food') === 'food' && EmojiChip.themeOfAction('emoji-theme:nope') === '' && EmojiChip.themeOfAction('emoji:' + SMILE) === '' && EmojiChip.themeOfAction(null) === '',
       };
-      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), count: all.length, notEmoji, tooLong, fr, en, unnamed }) };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), count: all.length, notEmoji, tooLong, fr, en, unnamed, lost, recent: recent.length }) };
     },
   });
 
@@ -340,7 +354,7 @@
       const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true });
       ed().view.dom.dispatchEvent(enter);
       await h.sleep(60);
-      const all = cells();
+      const all = cells().filter(cell => !cell.hidden);
       const focused = () => document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('emoji-cell') ? document.activeElement.getAttribute('aria-label') : null;
       const entered = { focus: focused(), paragraphs: ed().state.doc.childCount, defaultPrevented: enter.defaultPrevented };
       const key = async (name, element) => {
@@ -386,6 +400,306 @@
         escapeKeepsAndCloses: afterEscape.smiley === chosenEmoji && afterEscape.barClosed && afterEscape.inEditor,
       };
       return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), entered, atHome, right, left, atEnd, down, downFromFirst, upAgain, afterChoice, afterEscape }) };
+    },
+  });
+
+  // --- La recherche par nom ---------------------------------------------------------------------------------------------------------------------------------
+
+  const barInput = () => emojiBar() && emojiBar().querySelector('.emoji-search-input');
+  const shownCells = () => cells().filter(cell => !cell.hidden);
+  const typeInSearch = async (h, value) => {
+    const input = barInput();
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await h.sleep(160);
+  };
+  const keydownOn = (element, key) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event;
+  };
+
+  cases.push({
+    id: 'emojichip_names_file_has_a_french_and_an_english_name_and_keywords_for_every_offered_smiley',
+    description: 'js/emoji-names.js (chargé au premier besoin par la balise inerte d\'index.html) a une ligne par smiley offert, ni plus ni moins, avec un nom français, un nom anglais et des mots-clés ; ❤️ s\'appelle « cœur rouge » et « red heart »',
+    run: async () => {
+      const tag = document.querySelector('script[type="text/x-lazy-module"][data-module="emoji-names"]');
+      await EmojiChip.loadNames();
+      const all = EmojiChip.all();
+      const keys = Object.keys(EmojiNames.byEmoji);
+      const rows = keys.map(key => EmojiNames.byEmoji[key].split('|'));
+      const missing = all.filter(emoji => !EmojiNames.byEmoji[emoji]);
+      const extra = keys.filter(key => !all.includes(key));
+      const checks = {
+        lazyTag: !!tag && /^js\/emoji-names\.js\?v=\d/.test(tag.getAttribute('src')),
+        sameSet: missing.length === 0 && extra.length === 0 && keys.length === all.length,
+        fourFields: rows.every(row => row.length === 4),
+        frenchAndEnglishNames: rows.every(row => row[0].length > 0 && row[2].length > 0),
+        keywords: rows.filter(row => row[1] && row[3]).length > all.length * 0.9,
+        heart: EmojiNames.byEmoji['❤️'] && EmojiNames.byEmoji['❤️'].startsWith('cœur rouge|') && EmojiNames.byEmoji['❤️'].includes('|red heart|'),
+        nameOfFollowsLanguage: (await inLang('fr', async () => EmojiChip.nameOf('❤️'))) === 'cœur rouge' && (await inLang('en', async () => EmojiChip.nameOf('❤️'))) === 'red heart',
+        loadIsIdempotent: (await EmojiChip.loadNames()) === undefined && EmojiChip.namesReady(),
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), count: keys.length, missing: missing.slice(0, 5), extra: extra.slice(0, 5), tag: tag && tag.getAttribute('src') }) };
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_search_finds_by_french_and_english_names_and_keywords_ignoring_accents_case_order_and_the_ligature_oe',
+    description: 'EmojiChip.search : « coeur », « cœur », « COEUR » et « heart » trouvent ❤️ ; « rouge coeur » et « red heart » aussi (mots dans n\'importe quel ordre) ; « chat » et « cat » trouvent 🐱 ; « amour » (un mot-clé) trouve ❤️ après les smileys dont le NOM le contient ; une saisie sans lettre ni chiffre ne filtre pas (null) ; un texte sans rapport ne trouve rien ; un smiley que le système ne dessine pas reste caché, recherche vide ou non',
+    run: async () => {
+      await EmojiChip.loadNames();
+      const has = (query, emoji) => { const found = EmojiChip.search(query); return !!found && found.has(emoji); };
+      const same = (a, b) => { const x = EmojiChip.search(a); const y = EmojiChip.search(b); return !!x && !!y && x.size === y.size && [...x.keys()].every(key => y.has(key)); };
+      const rankOf = (query, emoji) => { const found = EmojiChip.search(query); return found && found.has(emoji) ? found.get(emoji) : -1; };
+      const coeur = EmojiChip.search('coeur');
+      const names = coeur ? [...coeur.keys()].filter(emoji => coeur.get(emoji) === 0) : [];
+      const keywordsOnly = coeur ? [...coeur.keys()].filter(emoji => coeur.get(emoji) === 2) : [];
+      // Un smiley caché par le système (data-undrawn) le reste, filtré ou non.
+      const box = document.createElement('div');
+      box.innerHTML = EmojiChip.pickerHtml();
+      const heart = Array.from(box.querySelectorAll('.emoji-cell')).find(cell => cell.getAttribute('aria-label') === HEART);
+      heart.setAttribute('data-undrawn', 'true');
+      heart.hidden = true;
+      const shownWhileSearching = EmojiChip.filterPicker(box, 'coeur');
+      const heartStaysHiddenSearching = heart.hidden;
+      EmojiChip.filterPicker(box, '');
+      const heartStaysHiddenAfter = heart.hidden;
+      const checks = {
+        coeur: has('coeur', HEART) && has('cœur', HEART) && has('COEUR', HEART) && has('  coeur  ', HEART),
+        ligatureBothWays: same('coeur', 'cœur') && same('COEUR', 'Cœur'),
+        english: has('heart', HEART) && has('red heart', HEART) && has('heart red', HEART),
+        anyOrder: has('rouge coeur', HEART) && has('coeur rouge', HEART),
+        cats: has('chat', '🐱') && has('cat', '🐱'),
+        accentsIgnored: has('visage souriant', SMILE) && has('Visage Sourïant', SMILE),
+        keyword: has('amour', HEART) && rankOf('amour', HEART) === 2,
+        nameFirst: rankOf('coeur', HEART) === 0 && keywordsOnly.length > 0 && names.length > 0 && names.length < coeur.size,
+        noFilterWithoutLetters: EmojiChip.search('') === null && EmojiChip.search('   ') === null && EmojiChip.search('___') === null && EmojiChip.search('-.') === null,
+        nothing: EmojiChip.search('zzzzqq') instanceof Map && EmojiChip.search('zzzzqq').size === 0,
+        digits: has('100', '💯'),
+        undrawnStaysHidden: shownWhileSearching > 5 && heartStaysHiddenSearching && heartStaysHiddenAfter,
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), coeurCount: coeur && coeur.size, names: names.length, keywordsOnly: keywordsOnly.length }) };
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_recent_emojis_are_hidden_only_when_the_system_cannot_draw_them',
+    description: 'EmojiChip.undrawnEmojis : ensemble vide quand la police du système dessine les smileys de test d\'Emoji 13, 14 et 15 ; seulement ceux de la version dont le smiley de test n\'est pas dessiné ; ensemble vide quand le système n\'a pas de police d\'emojis en couleur (un 🙂 qui n\'est pas en couleur : on ne peut rien conclure) ou que le test échoue',
+    run: async () => {
+      const T13 = '\u{1F972}';
+      const T14 = '\u{1FAE0}';
+      const T15 = '\u{1FAE8}';
+      const since = version => EmojiChip.SINCE[version];
+      const union = (...lists) => new Set(lists.flat());
+      const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+      const live = EmojiChip.undrawnEmojis();
+      const recent = new Set(Object.keys(EmojiChip.SINCE).flatMap(version => EmojiChip.SINCE[version]));
+      const checks = {
+        allDrawn: EmojiChip.undrawnEmojis(() => true).size === 0,
+        from14: sameSet(EmojiChip.undrawnEmojis(emoji => emoji !== T14 && emoji !== T15), union(since(14), since(15))),
+        from15: sameSet(EmojiChip.undrawnEmojis(emoji => emoji !== T15), new Set(since(15))),
+        only13: sameSet(EmojiChip.undrawnEmojis(emoji => emoji !== T13), new Set(since(13))),
+        noColorFont: EmojiChip.undrawnEmojis(() => false).size === 0,
+        cannotTell: EmojiChip.undrawnEmojis(() => null).size === 0,
+        failingTest: EmojiChip.undrawnEmojis(emoji => (emoji === T14 ? null : emoji !== T15)).size === since(15).length,
+        liveIsOnlyRecent: [...live].every(emoji => recent.has(emoji)),
+        liveIsCached: EmojiChip.undrawnEmojis() === live,
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), liveHidden: live.size, recent: recent.size }) };
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_building_the_grid_and_searching_stay_fast_with_1400_buttons',
+    description: 'La grille se construit à la première ouverture seulement (la barre du démarrage n\'a aucun bouton) et reste rapide avec ~1 400 boutons : la pose des boutons, la mise en page et une recherche tiennent chacune dans des bornes larges (les durées mesurées sont dans les notes) ; la barre posée par la page, ouverte une fois, a tous ses boutons',
+    run: async (h) => {
+      await EmojiChip.loadNames();
+      const box = document.createElement('div');
+      box.className = 'v2-floating-toolbar v2-emoji-toolbar visible';
+      box.style.cssText = 'position:fixed;left:8px;top:8px;';
+      box.innerHTML = EmojiChip.pickerShellHtml();
+      document.body.appendChild(box);
+      try {
+        const emptyAtStart = box.querySelectorAll('.emoji-cell').length === 0;
+        const t0 = performance.now();
+        EmojiChip.fillPicker(box);
+        const t1 = performance.now();
+        box.getBoundingClientRect();
+        const t2 = performance.now();
+        EmojiChip.filterPicker(box, 'coeur');
+        box.getBoundingClientRect();
+        const t3 = performance.now();
+        EmojiChip.filterPicker(box, 'a');
+        box.getBoundingClientRect();
+        const t4 = performance.now();
+        EmojiChip.filterPicker(box, '');
+        box.getBoundingClientRect();
+        const t5 = performance.now();
+        const again = EmojiChip.fillPicker(box).length;
+        const ms = { fill: Math.round(t1 - t0), layout: Math.round(t2 - t1), searchCoeur: Math.round(t3 - t2), searchA: Math.round(t4 - t3), clear: Math.round(t5 - t4) };
+        const checks = {
+          emptyAtStart,
+          builtOnce: again === EmojiChip.all().length && box.querySelectorAll('.emoji-cell').length === EmojiChip.all().length,
+          fillIsFast: ms.fill + ms.layout < 1500,
+          searchIsFast: ms.searchCoeur < 500 && ms.searchA < 500 && ms.clear < 500,
+        };
+        return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), ms, cells: again }) };
+      } finally {
+        box.remove();
+      }
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_search_field_filters_the_open_grid_in_both_languages_and_everything_is_back_on_reopen',
+    description: 'La grille ouverte : un champ de recherche et huit raccourcis de thème fixes en haut ; taper « coeur » ne laisse que les smileys trouvés (le nom d\'abord), sur une seule grille sans titres ni raccourcis, remontée en haut ; un texte sans rapport montre « Aucun smiley pour « … » » (« No emoji for “…” » en anglais) ; vider le champ rend la grille entière ; refermer puis rouvrir la grille la rend entière aussi',
+    run: async (h) => {
+      await h.resetEditor();
+      ed().commands.setContent('<p>Fin ' + chipHtml(SMILE) + ' !</p>');
+      await h.sleep(60);
+      await selectChip(h);
+      const bar = emojiBar();
+      const full = shownCells().length;
+      const top = bar.querySelector('.emoji-top');
+      const themes = () => bar.querySelector('.emoji-themes');
+      const titlesShown = () => Array.from(bar.querySelectorAll('.emoji-group-title')).filter(title => title.offsetParent !== null).length;
+      const initial = { open: barOpen(), cells: cells().length, full, shortcuts: bar.querySelectorAll('.emoji-theme').length, themesShown: themes().offsetParent !== null, titles: titlesShown(), topShown: top.offsetParent !== null };
+      bar.scrollTop = 400;
+      await typeInSearch(h, 'coeur');
+      const found = shownCells();
+      const foundEmojis = found.map(cell => cell.getAttribute('aria-label'));
+      const afterSearch = { open: barOpen(), count: found.length, hasHeart: foundEmojis.includes(HEART), searching: bar.classList.contains('is-searching'), themesShown: themes().offsetParent !== null, titles: titlesShown(), scrollTop: bar.scrollTop, empty: bar.querySelector('.emoji-empty').hidden };
+      const orderRanks = found.map(cell => Number(cell.style.order));
+      const sortedRanks = [...orderRanks].sort((a, b) => a - b);
+      const visibleOrder = EmojiChip.visibleCells(bar).map(cell => Number(cell.style.order));
+      await typeInSearch(h, 'zzzzqq');
+      const none = { count: shownCells().length, message: bar.querySelector('.emoji-empty').textContent, shown: bar.querySelector('.emoji-empty').offsetParent !== null };
+      const noneEn = await inLang('en', async () => { await typeInSearch(h, 'zzzzqq '); return bar.querySelector('.emoji-empty').textContent; });
+      await typeInSearch(h, '');
+      const cleared = { count: shownCells().length, searching: bar.classList.contains('is-searching'), themesShown: themes().offsetParent !== null, titles: titlesShown(), emptyHidden: bar.querySelector('.emoji-empty').hidden };
+      // Une recherche, la grille refermée (le curseur derrière la puce) puis rouverte : tout est revenu.
+      await typeInSearch(h, 'coeur');
+      const narrowed = shownCells().length;
+      ed().chain().focus().setTextSelection(chipNodes()[0].pos + 1).run();
+      await h.sleep(90);
+      const closed = !barOpen();
+      await selectChip(h);
+      const reopened = { open: barOpen(), value: barInput().value, count: shownCells().length, searching: bar.classList.contains('is-searching') };
+      const checks = {
+        built: initial.open && initial.cells === EmojiChip.all().length && initial.full > 1200,
+        fixedTop: initial.shortcuts === 8 && initial.themesShown && initial.topShown && initial.titles === 8,
+        oneRowOfThemes: bar.querySelectorAll('.emoji-theme[aria-label]').length === 8 && Array.from(bar.querySelectorAll('.emoji-theme')).every(button => button.title),
+        searchNarrows: afterSearch.count > 5 && afterSearch.count < 150 && afterSearch.hasHeart && afterSearch.searching && afterSearch.empty,
+        resultsAreFlat: !afterSearch.themesShown && afterSearch.titles === 0,
+        backToTop: afterSearch.scrollTop === 0,
+        namesFirst: same(visibleOrder, [...visibleOrder].sort((a, b) => a - b)) && sortedRanks[0] === 0 && sortedRanks[sortedRanks.length - 1] >= 1,
+        noneFound: none.count === 0 && none.shown && none.message === 'Aucun smiley pour « zzzzqq »',
+        noneEnglish: noneEn === 'No emoji for “zzzzqq”',
+        clearedIsFull: cleared.count === full && !cleared.searching && cleared.themesShown && cleared.titles === 8 && cleared.emptyHidden,
+        reopenedIsFull: narrowed < full && closed && reopened.open && reopened.value === '' && reopened.count === full && !reopened.searching,
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), initial, afterSearch, none, noneEn, cleared, narrowed, closed, reopened }) };
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_search_keyboard_arrow_down_enters_results_arrow_up_returns_enter_picks_first_and_escape_leaves',
+    description: 'Au clavier dans le champ de recherche : les flèches gauche et droite, Début et Fin écrivent (jamais détournées) ; Flèche bas va au premier smiley trouvé, Flèche haut depuis la première rangée revient au champ ; Entrée dans le champ choisit le premier trouvé (un seul Annuler, grille refermée) ; Échap referme sans rien changer',
+    run: async (h) => {
+      await h.resetEditor();
+      ed().commands.setContent('<p>Fin ' + chipHtml(SMILE) + ' !</p>');
+      await h.sleep(60);
+      await selectChip(h);
+      const input = barInput();
+      input.focus();
+      await typeInSearch(h, 'coeur');
+      const first = EmojiChip.visibleCells(emojiBar())[0];
+      const firstEmoji = first.getAttribute('aria-label');
+      const textKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'].map(key => keydownOn(input, key).defaultPrevented);
+      const focusedCell = () => (document.activeElement && document.activeElement.classList.contains('emoji-cell') ? document.activeElement.getAttribute('aria-label') : null);
+      const down = keydownOn(input, 'ArrowDown');
+      await h.sleep(30);
+      const toFirst = { focus: focusedCell(), prevented: down.defaultPrevented };
+      keydownOn(document.activeElement, 'ArrowUp');
+      await h.sleep(30);
+      const backToInput = document.activeElement === input;
+      const upFromRow = keydownOn(document.activeElement, 'ArrowDown');
+      await h.sleep(20);
+      keydownOn(document.activeElement, 'ArrowRight');
+      await h.sleep(20);
+      const secondFocus = focusedCell();
+      // Entrée dans le champ : le premier trouvé.
+      input.focus();
+      const enter = keydownOn(input, 'Enter');
+      await h.sleep(110);
+      const picked = { smiley: chipNodes().length === 1 ? chipNodes()[0].node.attrs.emoji : null, barClosed: !barOpen(), prevented: enter.defaultPrevented };
+      // Échap dans le champ : referme, le smiley reste.
+      await selectChip(h);
+      barInput().focus();
+      await typeInSearch(h, 'chat');
+      keydownOn(barInput(), 'Escape');
+      await h.sleep(110);
+      const escaped = { smiley: chipNodes()[0].node.attrs.emoji, barClosed: !barOpen() };
+      // Entrée dans le champ sans résultat : rien ne change, la grille reste ouverte.
+      await selectChip(h);
+      barInput().focus();
+      await typeInSearch(h, 'zzzzqq');
+      keydownOn(barInput(), 'Enter');
+      await h.sleep(90);
+      const noResult = { smiley: chipNodes()[0].node.attrs.emoji, barOpen: barOpen() };
+      const checks = {
+        textKeysAreLeftAlone: textKeys.every(prevented => prevented === false),
+        arrowDownGoesToFirstResult: toFirst.focus === firstEmoji && toFirst.prevented,
+        arrowUpReturnsToField: backToInput,
+        arrowsMoveInResults: !!secondFocus && secondFocus !== firstEmoji && upFromRow.defaultPrevented,
+        enterPicksFirstResult: picked.smiley === firstEmoji && picked.barClosed && picked.prevented,
+        escapeKeepsAndCloses: escaped.smiley === firstEmoji && escaped.barClosed,
+        enterWithoutResultDoesNothing: noResult.smiley === firstEmoji && noResult.barOpen,
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), firstEmoji, textKeys, toFirst, backToInput, secondFocus, picked, escaped, noResult }) };
+    },
+  });
+
+  cases.push({
+    id: 'emojichip_theme_shortcuts_scroll_to_their_theme_under_the_fixed_top_and_follow_the_scroll',
+    description: 'Un clic sur le raccourci d\'un thème fait défiler la grille jusqu\'au titre de ce thème, juste sous le haut fixe (recherche et raccourcis restent visibles) ; le raccourci du thème qu\'on voit est souligné (aria-current) et suit le défilement ; le smiley en cours reste visible à l\'ouverture sans passer sous le haut fixe ; dans un panneau bas (sous 170 px) les raccourcis laissent la place aux smileys',
+    run: async (h) => {
+      await h.resetEditor();
+      ed().commands.setContent('<p>Fin ' + chipHtml('🍎') + ' !</p>');
+      await h.sleep(60);
+      await selectChip(h);
+      const bar = emojiBar();
+      const top = bar.querySelector('.emoji-top');
+      const group = key => bar.querySelector('.emoji-group[data-theme="' + key + '"]');
+      const currentTheme = () => { const current = bar.querySelector('.emoji-theme[aria-current="true"]'); return current ? current.dataset.theme : null; };
+      // À l'ouverture, 🍎 (thème « food ») est visible et marqué, sous le haut fixe.
+      const apple = cellOf('🍎');
+      const barBox = bar.getBoundingClientRect();
+      const appleBox = apple.getBoundingClientRect();
+      const topBox = top.getBoundingClientRect();
+      const atOpen = { scrollTop: bar.scrollTop, appleUnderTop: appleBox.top >= topBox.bottom - 1, appleInside: appleBox.bottom <= barBox.bottom + 1, theme: currentTheme() };
+      await press(h, bar.querySelector('.emoji-theme[data-theme="travel"]'));
+      await h.sleep(120);
+      const travel = { gap: Math.round(group('travel').getBoundingClientRect().top - top.getBoundingClientRect().bottom), theme: currentTheme(), topStillShown: top.getBoundingClientRect().top >= bar.getBoundingClientRect().top - 1 };
+      await press(h, bar.querySelector('.emoji-theme[data-theme="faces"]'));
+      await h.sleep(120);
+      const faces = { scrollTop: bar.scrollTop, theme: currentTheme() };
+      bar.scrollTop = group('symbols').offsetTop;
+      await h.sleep(120);
+      const scrolled = currentTheme();
+      // Un panneau bas : la grille ne dépasse pas ce que la fenêtre laisse, les raccourcis se retirent.
+      bar.classList.add('is-compact');
+      const compactThemes = getComputedStyle(bar.querySelector('.emoji-themes')).display;
+      bar.classList.remove('is-compact');
+      const checks = {
+        opensOnCurrent: atOpen.appleUnderTop && atOpen.appleInside && atOpen.theme === 'food',
+        shortcutScrolls: Math.abs(travel.gap) <= 6 && travel.theme === 'travel' && travel.topStillShown,
+        firstShortcutGoesUp: faces.scrollTop <= 2 && faces.theme === 'faces',
+        followsScroll: scrolled === 'symbols',
+        compactHidesShortcuts: compactThemes === 'none',
+      };
+      return { pass: failedOf(checks).length === 0, notes: JSON.stringify({ failed: failedOf(checks), atOpen, travel, faces, scrolled, compactThemes }) };
     },
   });
 

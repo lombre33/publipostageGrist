@@ -52,9 +52,10 @@ const SearchSelect = (function () {
   let _uid = 0;
   const _controllers = new WeakMap();
 
-  // Sans accents ni casse : « tel » retrouve « Téléphone », « reference » retrouve « Référence ».
+  // Sans accents ni casse : « tel » retrouve « Téléphone », « reference » retrouve « Référence ». Les ligatures « œ » et « æ » n'ont pas de forme décomposée : lues « oe » et « ae »
+  // (« coeur » retrouve « cœur », « Cœur » aussi), des deux côtés de la comparaison.
   function normalize(text) {
-    return String(text == null ? '' : text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return String(text == null ? '' : text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u00e6/g, 'ae');
   }
 
   // === Recherche par nom ===
@@ -83,6 +84,10 @@ const SearchSelect = (function () {
   // passe pas de l'un à l'autre.
   function searchKey(...names) {
     return names.map(prepareName).join(' ');
+  }
+  // Comme searchKey, sans garder les noms préparés : pour un grand fichier de noms qu'on prépare une fois (js/emoji-chip.js : 1 400 smileys et leurs mots-clés rempliraient le cache ci-dessus).
+  function searchKeyOnce(...names) {
+    return names.map(name => normalize(name).replace(SEPARATORS, '')).join(' ');
   }
   // Vrai quand chaque mot de `words` (searchWords) se trouve dans `key` (searchKey) ; toujours vrai sans mot.
   function foundIn(words, key) {
@@ -748,5 +753,5 @@ const SearchSelect = (function () {
     if (controller) controller.sync();
   }
 
-  return { attach, attachColumns, attachTables, attachTemplates, attachValues, attachSheets, attachCharts, attachTargets, sync, filterItems, readItems, addDynamicOption, normalize, searchWords, searchKey, foundIn, nameMatcher };
+  return { attach, attachColumns, attachTables, attachTemplates, attachValues, attachSheets, attachCharts, attachTargets, sync, filterItems, readItems, addDynamicOption, normalize, searchWords, searchKey, searchKeyOnce, foundIn, nameMatcher };
 })();

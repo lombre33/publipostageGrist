@@ -328,11 +328,20 @@ const I18nTextsStatus = {
   'chips.emoji': { fr: 'Smiley', en: 'Emoji' },
   // --- La grille de choix d'un smiley (js/emoji-chip.js, js/floating-toolbars.js:createEmojiChipToolbar) ---
   'emoji.picker.label': { fr: 'Choisir un smiley', en: 'Choose an emoji' },
-  'emoji.group.faces': { fr: 'Visages', en: 'Faces' },
-  'emoji.group.hands': { fr: 'Mains et gestes', en: 'Hands and gestures' },
-  'emoji.group.symbols': { fr: 'Cœurs et symboles', en: 'Hearts and symbols' },
-  'emoji.group.office': { fr: 'Bureau', en: 'Office' },
-  'emoji.group.fun': { fr: 'Fête et voyage', en: 'Party and travel' },
+  'emoji.group.faces': { fr: 'Visages et émotions', en: 'Faces and emotions' },
+  'emoji.group.people': { fr: 'Personnes et gestes', en: 'People and gestures' },
+  'emoji.group.animals': { fr: 'Animaux et nature', en: 'Animals and nature' },
+  'emoji.group.food': { fr: 'Nourriture et boissons', en: 'Food and drink' },
+  'emoji.group.travel': { fr: 'Voyages et lieux', en: 'Travel and places' },
+  'emoji.group.activities': { fr: 'Activités et fêtes', en: 'Activities and celebrations' },
+  'emoji.group.objects': { fr: 'Objets', en: 'Objects' },
+  'emoji.group.symbols': { fr: 'Symboles et drapeaux', en: 'Symbols and flags' },
+  // Le champ de recherche en haut de la grille (3/12) : il cherche dans le nom français ET le nom anglais de chaque smiley.
+  'emoji.search.label': { fr: 'Rechercher un smiley par son nom', en: 'Search for an emoji by name' },
+  'emoji.search.placeholder': { fr: 'Rechercher un smiley…', en: 'Search for an emoji…' },
+  'emoji.search.none': { fr: 'Aucun smiley pour « {query} »', en: 'No emoji for “{query}”' },
+  'emoji.search.unavailable': { fr: 'La recherche par nom n’est pas disponible pour le moment : tous les smileys sont affichés.', en: 'Search by name is not available right now: all emoji are shown.' },
+  'emoji.themes.label': { fr: 'Aller à un thème', en: 'Jump to a theme' },
 
   // --- Premier contact : le widget ouvert hors de Grist, un réseau qui bloque une adresse, un démarrage interrompu (js/first-contact.js) ---
   'firstContact.reload': { fr: 'Recharger la page', en: 'Reload the page' },

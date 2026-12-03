@@ -146,10 +146,10 @@ EMOJIS = (
 
 
 def smileys():
-    """Les smileys offerts par la puce « Smiley » (js/emoji-chip.js : une ligne `emojis: '…'` par thème) : le PDF les dessine tous, aucun ne sort en case vide. Sans sélecteur de variante ni joint : ils ne se dessinent pas."""
+    """Les smileys offerts par la puce « Smiley » (js/emoji-chip.js : une ligne `emojis: '…'` par thème, écrites par dev-tests/build-emoji-names.py) : le PDF les dessine tous, aucun ne sort en case vide. Sans sélecteur de variante ni joint : ils ne se dessinent pas."""
     with open(os.path.join(JS, 'emoji-chip.js'), encoding='utf-8') as f:
         text = f.read()
-    groups = re.findall(r"i18nKey: '[^']*', emojis: '([^']*)'", text)
+    groups = re.findall(r"i18nKey: '[^']*', icon: '[^']*', emojis: '([^']*)'", text)
     if not groups:
         sys.exit('js/emoji-chip.js : aucune ligne `emojis: \'…\'` trouvée (la liste des smileys a changé de forme ?)')
     return ''.join(c for c in ''.join(groups) if c not in ' \ufe0f\u200d')
@@ -246,4 +246,5 @@ def main():
     print('écrit', out, len(data), 'octets,', count, 'caractères')
 
 
-main()
+if __name__ == '__main__':
+    main()
