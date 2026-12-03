@@ -815,6 +815,9 @@
     // (autosaveEpoch) du refus. L'enregistrement automatique n'écrit plus pour ce modèle, il redemanderait la même écriture toutes les 2,5 s, et ne relit la table qu'au rythme du repos ; un Enregistrer à la main
     // redemande, et un Enregistrer réussi ou un autre modèle chargé lève l'arrêt.
     autosaveRefusedEpoch: -1,
+    // La personne a refusé de créer les tables du widget au premier enregistrement du document neuf de l'écran (le numéro de modèle, autosaveEpoch, du refus) : l'enregistrement automatique ne redemande pas à chaque frappe (js/main-save.js),
+    // un Enregistrer à la main redemande.
+    creationDeclinedEpoch: -1,
     // Un passage de l'auto-save est en cours (autosaveTick) : celui de l'intervalle suivant ne s'empile pas derrière - sauf s'il dure depuis plus d'une
     // minute (un appel à Grist qui ne revient jamais ne doit pas arrêter l'enregistrement automatique pour de bon).
     autosaveTickPending: false,
@@ -919,11 +922,11 @@
     markTextDirty, noteKnownState, noteSaved, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner, startAutosaveLoop,
     syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
   } = MainAutosave.create({
-    adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
+    adoptTableName, conflictBanner, conflictReloadBtn, saveNewDocumentQuietly: (...args) => saveNewDocumentQuietly(...args), followLinkedModels, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
     getPdfFilenameTemplate, getTitleNameBase: () => titleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, persist, refreshTemplateList, setStatus,
     setTitleNameBase: value => { titleNameBase = value; }, statusMsg, templateNameInput,
   });
-  const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, whenSaveFinished, wireSaveMenu } = MainSave.create({
+  const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, saveNewDocumentQuietly, whenSaveFinished, wireSaveMenu } = MainSave.create({
     AUTOSAVE_ENABLED_STORAGE, followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
     hideConflictBanner, isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, onMacroSaved,
     persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument,
@@ -931,13 +934,13 @@
   });
   const { askBeforeLeaving, hasEditsToConfirmBeforeLeaving, leaveForGfs, saveBeforeGfsLeaves } = MainLeave.create({
     AUTOSAVE_TICK_WATCHDOG_MS, getCurrentTypeModele: () => currentTypeModele, isAutosaveEnabled, isReadOnly, onSave, persist, refocusEditorIfLost,
-    saveIsRunning, templateNameInput, whenAutosaveTickDone, whenSaveFinished,
+    saveIsRunning, saveNewDocumentQuietly, templateNameInput, whenAutosaveTickDone, whenSaveFinished,
   });
 
   // L'écriture en direct et le suivi des modifications (js/main-live.js), les diapositives (js/main-slides.js) : créés après l'autosave, l'enregistrement et la sortie d'un modèle, dont ils prennent des noms.
   const { wireEditTracking, wireLiveEditing } = MainLive.create({
     eachEmailInput, emailCciInput, emailCciToggle, emailPjInput, emailPjToggle, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, hideConflictBanner,
-    isAccessGuideShown, isExportRunning, isReadOnly, markAutosaveDirty, markTextDirty, onPageLayoutChanged, onWatermarkChanged, pdfFilenameInput, persist,
+    isAccessGuideShown, isAutosaveEnabled, isExportRunning, isReadOnly, markAutosaveDirty, markTextDirty, onPageLayoutChanged, onWatermarkChanged, pdfFilenameInput, persist,
     scheduleEmailLengthGauge, templateNameInput, updateSaveStatus, wireCciToggle,
   });
   const { keepSlide, slideToKeep, wireSlides } = MainSlides.create({

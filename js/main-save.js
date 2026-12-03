@@ -55,6 +55,16 @@ const MainSave = (function () {
       if (text) return { name: cut(text), key: 'prompt.firstSaveFromText' };
       return null;
     }
+    // Le nom d'un document neuf que la personne n'a pas nommé et que l'enregistrement automatique crée dès son premier changement : « Document sans titre » (un email, une grille, une présentation : le leur). Un nom déjà pris
+    // devient « … (2) » comme à tout enregistrement (settleTemplateName) ; la personne le change au crayon du titre.
+    function untitledName() {
+      switch (getCurrentTypeModele()) {
+        case 'email': return I18n.t('template.untitled.email');
+        case 'grille': return I18n.t('template.untitled.grid');
+        case 'presentation': return I18n.t('template.untitled.presentation');
+        default: return I18n.t('template.untitled.document');
+      }
+    }
     // Rend le nom que la personne a validé (vide si elle a validé un champ vide), ou null si elle a annulé.
     async function askFirstName() {
       const suggestion = suggestedName();
@@ -69,28 +79,43 @@ const MainSave = (function () {
 
     // Un macro-modèle s'édite uniquement dans sa fenêtre (MacroEditor) : Editor.getHTML() est toujours vide pour ce type et, par le chemin normal,
     // écraserait sa composition par un contenu vide. « Enregistrer » rouvre donc la fenêtre au lieu d'enregistrer.
-    async function runSave() {
+    // `quiet` : le premier enregistrement d'un document neuf que fait l'enregistrement automatique (saveNewDocumentQuietly), sans fenêtre : le nom du titre, à défaut « Document sans titre ».
+    async function runSave(quiet = false) {
       if (isReadOnly()) return; // Ctrl+S compris (wireSaveShortcut) : le bouton, lui, est déjà grisé
+      const startEpoch = persist.autosaveEpoch;
       // Le nom pris et le ★ se lisent dans la liste entière : un document ouvert avant elle (js/early-open.js) l'attend avant d'écrire.
       if (!Templates.isComplete()) await Templates.whenComplete();
       // Un gros modèle qui se remplit par morceaux (js/main.js:fillOpenedPresentation) n'a pas encore tout son texte : l'écrire maintenant remplacerait le modèle par son début. L'enregistrement attend la fin.
       if (ImportPlacing.isFilling()) await ImportPlacing.whenFilled();
+      // Ces attentes ont pu laisser choisir un autre modèle, ou la personne enregistrer à la main : le passage automatique n'a plus rien à créer (le suivant écrira ce qui reste).
+      if (quiet && (startEpoch !== persist.autosaveEpoch || Templates.getCurrentId() != null || !persist.autosaveDirty)) return;
       if (getCurrentTypeModele() === 'macro') {
+        if (quiet) return;
         MacroEditor.openModal(Templates.byId(Templates.getCurrentId()));
         return;
       }
+      // Pendant l'édition de l'en-tête ou du pied, getHTML() rendrait ce fragment, et en sortir en pleine frappe serait pire que d'attendre le passage suivant (cf. js/main-autosave.js:runAutosaveTick).
+      if (quiet && Editor.isEditingHeaderFooter()) return;
       Editor.exitHeaderFooterModeIfActive();
       const id = Templates.getCurrentId();
       let typedName = templateNameInput ? templateNameInput.value.trim() : '';
       let nom = settleTemplateName(); // nom déjà pris : « nom (2) »... (la saisie du crayon, une copie, un modèle de la galerie passent tous par ici)
       // Un modèle neuf sans nom : la fenêtre du nom, avec le premier titre du document déjà écrit (Entrée suffit). Annuler laisse tout comme c'était, sans phrase rouge : la personne a répondu elle-même.
+      // Pas pour l'enregistrement automatique : personne ne l'attend, il prend « Document sans titre » (le nom se change ensuite au crayon).
       if (!nom && id == null) {
-        const asked = await askFirstName();
-        if (asked === null) return;
-        persist.saveStartedAt = Date.now(); // la fenêtre a pu rester ouverte longtemps : le garde-fou de 60 s compte depuis la réponse
-        typedName = asked.trim();
-        if (templateNameInput) templateNameInput.value = typedName;
-        nom = settleTemplateName();
+        if (quiet) {
+          typedName = untitledName();
+          if (templateNameInput) templateNameInput.value = typedName;
+          nom = settleTemplateName();
+          typedName = nom; // « (2) » n'est pas un nom que la personne a tapé : le coin d'état n'a rien à dire du nom pris
+        } else {
+          const asked = await askFirstName();
+          if (asked === null) return;
+          persist.saveStartedAt = Date.now(); // la fenêtre a pu rester ouverte longtemps : le garde-fou de 60 s compte depuis la réponse
+          typedName = asked.trim();
+          if (templateNameInput) templateNameInput.value = typedName;
+          nom = settleTemplateName();
+        }
       }
       if (!nom) { setStatus(I18n.t('status.templateNameRequired'), true); return; }
       let savedId, dateModif, send = null, synced = null;
@@ -131,7 +156,8 @@ const MainSave = (function () {
       } catch (e) {
         // La personne a refusé de créer les tables du widget : rien n'est enregistré, et le coin d'état le dit (ni échec ni journal d'erreur : elle a
         // répondu elle-même, et Enregistrer lui reposera la question).
-        if (GristAPI.isTablesDeclined(e)) { setStatus(I18n.t('status.saveDeclined'), true); return; }
+        // L'enregistrement automatique n'y revient pas (persist.creationDeclinedEpoch) : chaque frappe est un « geste » qui reposerait la question de la création des tables ; seul un Enregistrer à la main la redemande.
+        if (GristAPI.isTablesDeclined(e)) { if (epoch === persist.autosaveEpoch) persist.creationDeclinedEpoch = epoch; setStatus(I18n.t('status.saveDeclined'), true); return; }
         // Grist refuse d'écrire dans ce modèle (règle d'accès, par exemple un fichier que GFS partage en lecture, consigne 060) : le coin le dit, et l'enregistrement automatique n'essaie plus pour ce modèle (autosaveRefusedEpoch).
         if (GristAPI.isAccessRefusal(e)) {
           console.warn('[main] enregistrement manuel : Grist refuse l’écriture (règle d’accès)', e);
@@ -171,6 +197,21 @@ const MainSave = (function () {
       if (sameTemplate) LinkedTable.tell(synced, send);
       // à la place de « Enregistré à… » : le nom a changé, c'est ce qu'il faut lire
       if (sameTemplate && nom !== typedName) setStatus(I18n.t('status.nameExists', { name: nom }));
+    }
+
+    // Le premier enregistrement d'un document neuf (aucune ligne dans Grist), fait par l'enregistrement automatique dès que la personne y a changé quelque chose : sans fenêtre, sous le nom du titre ou « Document sans titre »,
+    // par le même chemin que le bouton Enregistrer (mêmes tables, mêmes refus, mêmes phrases d'échec dans le coin d'état). Un enregistrement déjà en route fait seul : celui-ci ne s'empile pas derrière, le passage suivant
+    // reviendra s'il reste quelque chose. Rien non plus quand la personne ne peut pas écrire, quand Grist a refusé (autosaveRefusedEpoch) ou que la personne a refusé de créer les tables (creationDeclinedEpoch) : redemander à chaque
+    // frappe ne ferait que la déranger.
+    function saveNewDocumentQuietly() {
+      if (isReadOnly() || !persist.autosaveDirty || Templates.getCurrentId() != null || getCurrentTypeModele() === 'macro') return Promise.resolve();
+      if (persist.autosaveRefusedEpoch === persist.autosaveEpoch || persist.creationDeclinedEpoch === persist.autosaveEpoch) return Promise.resolve();
+      if (saveIsRunning() || persist.saveWaiting) return Promise.resolve();
+      // La question de la création des tables a déjà reçu « Ne pas créer » (au démarrage d'un document sans table, ou à un Enregistrer d'avant) : la frappe qui vient d'arriver ne la repose pas, le coin d'état dit que rien n'est enregistré.
+      if (GristAPI.hasDeclinedTableCreation()) { persist.creationDeclinedEpoch = persist.autosaveEpoch; updateSaveStatus(); return Promise.resolve(); }
+      persist.saveStartedAt = Date.now();
+      const run = persist.saveRunning = runSave(true).finally(() => { if (persist.saveRunning === run) persist.saveRunning = null; });
+      return run;
     }
 
     // La copie est proposée sous le premier nom libre (« Contrat (2) » pour « Contrat ») : Entrée suffit, la saisie est sélectionnée pour la remplacer
@@ -513,7 +554,7 @@ const MainSave = (function () {
       });
     }
 
-    return { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, whenSaveFinished, wireSaveMenu };
+    return { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, saveNewDocumentQuietly, whenSaveFinished, wireSaveMenu };
   }
 
   return { create };

@@ -421,19 +421,24 @@
       await h.clickButton('v2-btn-new-document');
       await h.sleep(80);
       const invite = I18n.t('template.newOption');
+      const rowsBefore = names().length;
       await openRename(h);
       await typeName(h, 'Devis jeté');
       pressKey(nameInput(), 'Escape');
       await h.sleep(80);
       const neverNamed = { field: nameInput().value, label: triggerLabel(), closed: nameInput().hidden, id: Templates.getCurrentId() };
+      await h.sleep(3200);                                   // un passage de l'enregistrement automatique : un nom tapé puis abandonné ne fait pas créer un document vide
+      const abandoned = { id: Templates.getCurrentId(), rows: names().length - rowsBefore };
       await openRename(h);
       await typeName(h, 'Devis neuf');
       await validateRename(h);
+      await h.sleep(900);                                    // un nom validé est un changement : le document neuf s'enregistre sous ce nom (js/main-autosave.js, premier enregistrement), sans attendre le passage suivant
       await openRename(h);
       await typeName(h, 'Devis changé d\'avis');
       pressKey(nameInput(), 'Escape');
       await h.sleep(80);
       const named = { field: nameInput().value, label: triggerLabel(), closed: nameInput().hidden, id: Templates.getCurrentId() };
+      const namedStored = named.id == null ? null : nameOfId(named.id);
       const pass = untouched.field === 'Échap - modèle' && untouched.label === 'Échap - modèle' && untouched.closed && untouched.taken
         && writtenMidway === 'Brouillon de nom'
         && whileComposing.open && whileComposing.field === 'Brouillon de nom' && whileComposing.kept
@@ -441,9 +446,9 @@
         && justAfter === 'Brouillon de nom'
         && writtenBack.stored === 'Échap - modèle' && writtenBack.count === 0
         && renamed.field === 'Échap - modèle, renommé' && renamed.label === 'Échap - modèle, renommé' && renamed.closed && renamedStored === 'Échap - modèle, renommé'
-        && neverNamed.field === '' && neverNamed.label === invite && neverNamed.closed && neverNamed.id == null
-        && named.field === 'Devis neuf' && named.label === 'Devis neuf' && named.closed && named.id == null;
-      return { pass, notes: JSON.stringify({ untouched, writtenMidway, whileComposing, cancelled, justAfter, writtenBack, renamed, renamedStored, neverNamed, named, all: names() }) };
+        && neverNamed.field === '' && neverNamed.label === invite && neverNamed.closed && neverNamed.id == null && abandoned.id == null && abandoned.rows === 0
+        && named.field === 'Devis neuf' && named.label === 'Devis neuf' && named.closed && named.id != null && namedStored === 'Devis neuf' && count('Devis changé d\'avis') === 0;
+      return { pass, notes: JSON.stringify({ untouched, writtenMidway, whileComposing, cancelled, justAfter, writtenBack, renamed, renamedStored, neverNamed, abandoned, named, namedStored, all: names() }) };
     },
   });
 

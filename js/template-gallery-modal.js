@@ -395,7 +395,7 @@ const TemplateGalleryModal = (function () {
   // ---- « Nouveau > Depuis un modèle » de GFS (consigne GFS 075) ----
 
   // Le modèle du catalogue que GFS désigne par son identifiant s'ouvre à l'écran, NON ENREGISTRÉ, comme un « Nouveau » vierge qui aurait déjà son texte : le texte du modèle, son type, sa page, son en-tête et son pied, le nom de la
-  // galerie déjà dans le champ du nom, et rien d'écrit dans la table des modèles avant le premier « Enregistrer » (l'enregistrement automatique ne crée jamais de modèle). Un modèle à pack (js/template-pack.js) vient avec ses tables :
+  // galerie déjà dans le champ du nom, et rien d'écrit dans la table des modèles avant le premier changement (l'enregistrement automatique le crée alors sous ce nom, js/main-autosave.js) ou le premier « Enregistrer ». Un modèle à pack (js/template-pack.js) vient avec ses tables :
   // la demande d'accord habituelle de « Créer avec ses tables » les liste d'abord, et rien n'est créé sans elle. Tout se contrôle AVANT le premier effet - l'identifiant, le type, la lecture du modèle et de son pack, l'extension qu'il
   // exige (une présentation demande « diapositives », un graphique « graphique » : sans elle, la fenêtre d'explication s'ouvre comme au clic de la galerie), la question « Enregistrer / Abandonner / Annuler » quand des modifications
   // attendent, les conflits de tables, l'accord - et rend faux, sans rien avoir changé, au premier refus : jamais un modèle vierge à la place. true : le modèle est à l'écran (ses tables créées avec l'accord, ou celles du document

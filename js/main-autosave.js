@@ -5,7 +5,7 @@
 const MainAutosave = (function () {
   function create(api) {
     const {
-      adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentTypeModele, getEmailFieldsFromInputs, getPdfFilenameTemplate,
+      adoptTableName, conflictBanner, conflictReloadBtn, saveNewDocumentQuietly, followLinkedModels, getCurrentTypeModele, getEmailFieldsFromInputs, getPdfFilenameTemplate,
       getTitleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, persist, refreshTemplateList, setStatus, setTitleNameBase, statusMsg,
       templateNameInput,
     } = api;
@@ -54,9 +54,9 @@ const MainAutosave = (function () {
 
     // Enregistrement automatique
     // Enregistre le modèle en cours toutes les AUTOSAVE_INTERVAL_MS, mais seulement s'il y a eu une modification depuis le dernier enregistrement
-    // (autosaveDirty) et qu'un modèle existant est chargé : jamais de création automatique, un modèle tout neuf passe d'abord par un Enregistrer manuel
-    // (cf. onSave). Il réduit la fenêtre de perte en cas de fermeture inattendue, sans remplacer Enregistrer, et la fenêtre de collision si quelqu'un
-    // modifie le même modèle en même temps.
+    // (autosaveDirty). Un document tout neuf, jamais enregistré, est CRÉÉ dès son premier changement (createUnsavedDocument, 03/12 : « dès le premier
+    // caractère tapé »), sans fenêtre ni Enregistrer : le premier passage n'attend pas les 2,5 s (saveNewDocumentSoon). Il réduit la fenêtre de perte
+    // en cas de fermeture inattendue, sans remplacer Enregistrer, et la fenêtre de collision si quelqu'un modifie le même modèle en même temps.
     // Détection de conflit : à chaque vérification, le DateModif présent dans Grist est comparé à celui que ce widget a écrit en dernier
     // (autosaveLastKnownDateModif). Un écart révèle qu'une autre personne (ou un autre onglet) a enregistré ce modèle entre-temps : l'enregistrement
     // automatique se gèle (il n'écrase plus rien) et un bandeau propose de recharger. Un Enregistrer manuel reste possible pendant ce temps et tranche
@@ -142,6 +142,8 @@ const MainAutosave = (function () {
     const AUTOSAVE_ENABLED_STORAGE = 'pp_autosave_enabled';
 
     const autosaveRefused = () => persist.autosaveRefusedEpoch === persist.autosaveEpoch;
+    // La personne a refusé de créer les tables du widget au premier enregistrement de ce document neuf : l'enregistrement automatique n'y revient pas (js/main-save.js), seul un Enregistrer à la main le redemande.
+    const creationDeclined = () => persist.creationDeclinedEpoch === persist.autosaveEpoch;
     const AUTOSAVE_TICK_WATCHDOG_MS = 60000;
 
     // Le réglage est gardé par js/person-store.js (le navigateur, ou GFS quand elle héberge le widget).
@@ -165,9 +167,20 @@ const MainAutosave = (function () {
       if (saveBtn) saveBtn.classList.toggle('is-autosave-off', off);
     }
 
-    function markAutosaveDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; persist.autosaveSettingsDirty = true; updateSaveStatus(); }
+    function markAutosaveDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; persist.autosaveSettingsDirty = true; updateSaveStatus(); saveNewDocumentSoon(); }
     // Du texte tapé ici, ou reçu d'une autre personne de l'écriture en direct : à enregistrer, sans que ce soit un réglage de cette personne.
-    function markTextDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; updateSaveStatus(); }
+    function markTextDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; updateSaveStatus(); saveNewDocumentSoon(); }
+    // Un document neuf (aucune ligne dans Grist) dont quelque chose vient de changer : le passage qui le crée part dans un instant, sans attendre le rythme de 2,5 s. Le court délai laisse finir le geste qui l'a changé (un
+    // import qui enregistre lui-même sous le nom du fichier, une frappe qui en appelle d'autres) ; un seul minuteur à la fois, le passage décide de tout (autosaveTick : un seul à la fois, et rien pour un document déjà enregistré).
+    const FIRST_SAVE_DELAY_MS = 250;
+    let firstSaveTimer = null;
+    function saveNewDocumentSoon() {
+      if (firstSaveTimer !== null || Templates.getCurrentId()) return;
+      firstSaveTimer = setTimeout(() => {
+        firstSaveTimer = null;
+        autosaveTick().catch(e => console.error('[main] auto-save : premier enregistrement impossible', e));
+      }, FIRST_SAVE_DELAY_MS);
+    }
     // Une écriture vient de partir avec l'état de l'éditeur tel qu'il était à la version `editVersion` : ce qui a été tapé depuis reste « à
     // enregistrer » pour le passage suivant.
     function noteSaved(editVersion) { if (editVersion === persist.autosaveEditVersion) { persist.autosaveDirty = false; persist.autosaveSettingsDirty = false; } }
@@ -195,10 +208,17 @@ const MainAutosave = (function () {
       // Lecture seule (js/access-rights.js) : rien ne s'enregistre pour cette personne, « Enregistré à… » ou « modèle non enregistré » n'auraient pas
       // de sens.
       if (isReadOnly()) { setStatus(I18n.t('status.readOnly')); return; }
-      // Aucun modèle enregistré (pas encore de ligne Grist) : autosaveTick ne peut rien faire tant que ça dure (il ne crée jamais de modèle, cf. son
-      // « if (!id) return »). Un statut vide laisserait croire que tout est protégé. Même alerte que templateNameRequired (onSave) : même cause, pas
-      // encore de nom ni de ligne.
-      if (!Templates.getCurrentId()) { setStatus(I18n.t('status.unsavedTemplateWarning'), true); return; }
+      // Aucun modèle enregistré (pas encore de ligne Grist) : avec l'enregistrement automatique allumé, le document neuf est créé à son premier changement
+      // (createUnsavedDocument) : le coin le dit tant que rien n'a changé, et se vide ensuite comme pour tout document à enregistrer. Sans lui (coupé par la personne),
+      // rien ne peut le créer : un statut vide laisserait croire que tout est protégé, l'alerte rouge reste (même cause que templateNameRequired, onSave :
+      // pas encore de ligne). Un refus de Grist ou des tables refusées arrêtent aussi la création : le coin le redit tant que ce qui est tapé n'est écrit nulle part.
+      if (!Templates.getCurrentId()) {
+        if (!isAutosaveEnabled() || getCurrentTypeModele() === 'macro') { setStatus(I18n.t('status.unsavedTemplateWarning'), true); return; } // un macro-modèle neuf s'enregistre par sa fenêtre, jamais par ce passage
+        if (persist.autosaveDirty && autosaveRefused()) { setStatus(I18n.t('status.saveRefused'), true); return; }
+        if (persist.autosaveDirty && creationDeclined()) { setStatus(I18n.t('status.saveDeclined'), true); return; }
+        setStatus(persist.autosaveDirty ? '' : I18n.t('status.newDocumentAutosaves'));
+        return;
+      }
       // Grist a refusé d'écrire dans ce modèle (autosaveRefusedEpoch) : le coin le redit tant que ce qui est tapé n'est pas enregistré, au lieu de se vider comme avant une écriture qui va partir (rien ne repart tout seul).
       if (persist.autosaveDirty && autosaveRefused()) { setStatus(I18n.t('status.saveRefused'), true); return; }
       // Enregistrement automatique coupé (son réglage ne se voit plus que dans le menu d'Enregistrer) : rien ne partira tout seul, ce qui vient d'être
@@ -371,7 +391,7 @@ const MainAutosave = (function () {
     async function runAutosaveTick() {
       if (autosaveTickBlocked()) return;
       const id = Templates.getCurrentId();
-      if (!id) return; // aucune ligne à mettre à jour - jamais de création automatique
+      if (!id) { await createUnsavedDocument(); return; } // aucune ligne à mettre à jour : un document neuf à créer, s'il a changé
       // Au repos, une lecture toutes les autosaveIdleIntervalMs(), à une demi-période près (un passage un peu en avance lit déjà, au lieu de
       // repousser la lecture d'une période de plus).
       const checkStartedAt = performance.now();
@@ -413,6 +433,13 @@ const MainAutosave = (function () {
       const editVersion = persist.autosaveEditVersion; // Avant de lire quoi que ce soit : ce qui est modifié après reste « à enregistrer » (cf. noteSaved)
       const target = autosaveWriteTarget(remoteTpl);
       if (target) await writeAutosave(id, target, remoteTpl, epoch, editVersion, synced);
+    }
+
+    // Un document neuf, jamais enregistré, que la personne vient de changer : sa ligne est créée tout de suite (js/main-save.js:saveNewDocumentQuietly), sous le nom de son titre ou « Document sans titre ». Pas pendant
+    // que le crayon du nom est ouvert : le nom qu'elle y tape n'est pas encore le sien (il se valide à Entrée ou au clic ailleurs, et le passage suivant crée alors le document sous ce nom).
+    async function createUnsavedDocument() {
+      if (!persist.autosaveDirty || isReadOnly() || (templateNameInput && !templateNameInput.hidden)) return;
+      await saveNewDocumentQuietly();
     }
 
     function startAutosaveLoop() {

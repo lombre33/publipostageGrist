@@ -134,10 +134,13 @@ const I18nTextsStatus = {
   // bande où il partage la première ligne avec les boutons (environ 850 à 880 px) - son texte entier s'affiche alors au survol
   // (js/viewport-fit.js).
   'status.unsavedChanges': { fr: 'Modifications non enregistrées.', en: 'Unsaved changes.' },
-  // Cas « brouillon jamais enregistré » de updateSaveStatus() (Templates.getCurrentId() encore null) : sans ce message, le coin « info » resterait
-  // vide et rien n'expliquerait pourquoi l'auto-save (qui ne crée jamais de modèle, cf. main.js:autosaveTick « if (!id) return ») ne fait rien
-  // pendant la frappe. Même style d'alerte que templateNameRequired ci-dessus (même cause : pas encore de nom ni de ligne Grist).
-  'status.unsavedTemplateWarning': { fr: 'Document non enregistré : donnez-lui un nom puis cliquez sur Enregistrer pour activer l’enregistrement automatique.', en: 'Document not saved: name it and click Save to enable auto-save.' },
+  // Cas « brouillon jamais enregistré » de updateSaveStatus() (Templates.getCurrentId() encore null) avec l'enregistrement automatique COUPÉ par la personne : rien ne peut créer le document, et sans ce message le coin « info » resterait
+  // vide, laissant croire que tout est protégé. Même style d'alerte que templateNameRequired ci-dessus (même cause : pas encore de ligne Grist). Allumé, l'enregistrement automatique crée le document à son premier changement
+  // (status.newDocumentAutosaves).
+  'status.unsavedTemplateWarning': { fr: 'Document non enregistré : cliquez sur Enregistrer pour le garder.', en: 'Document not saved: click Save to keep it.' },
+  // Un document neuf, rien n'y a encore changé, enregistrement automatique allumé : il sera créé dans Grist dès son premier changement, sans geste de la personne (js/main-autosave.js:createUnsavedDocument). Elle commence par « Prêt » /
+  // « Ready » : les essais (et GFS) lisent ce mot pour savoir que le widget est démarré, comme avec « Widget prêt. » ou l'ancienne alerte « Document non enregistré ».
+  'status.newDocumentAutosaves': { fr: 'Prêt : le document s’enregistre dès le premier caractère.', en: 'Ready: the document saves as soon as you type.' },
   'status.autosaveConflictReloaded': { fr: 'Dernière version rechargée.', en: 'Latest version reloaded.' },
   'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé.', en: 'Auto-save turned off.' },
   'status.autosaveEnabled': { fr: 'Enregistrement automatique réactivé.', en: 'Auto-save turned back on.' },

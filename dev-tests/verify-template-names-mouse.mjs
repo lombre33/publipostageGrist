@@ -357,28 +357,36 @@ check('un nom vide puis Entrée : le message « Le macro-modèle doit avoir un n
 await page.keyboard.press('Escape'); await page.waitForTimeout(400);
 await away(page);
 
-// Un modèle neuf : le crayon valide un nom, le titre le montre.
+// Un modèle neuf : le crayon valide un nom, le titre le montre - et le document naît sous ce nom (demande du 03/12 : enregistré dès le premier changement), mais pas pendant la frappe.
 await newMenuRow('#v2-btn-new-document');
 let title = await titleInfo();
 const barBefore = (await statusInfo(page)).barH;
 check('« Nouveau document » : le titre dit « — Nouveau document — », aucun modèle courant', title.label === '— Nouveau document —' && title.id == null && !title.fieldOpen, title);
 await realClick(page, '#btn-rename-template', 250);
-await page.keyboard.type('Facture en cours');
+await page.keyboard.type('Brouillon validé');
+await page.waitForTimeout(900);
 title = await titleInfo();
-check('... pendant la frappe, le champ est ouvert et le titre ne bouge pas', title.fieldOpen && title.field === 'Facture en cours', title);
-await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+check('... pendant la frappe, le champ est ouvert, le titre ne bouge pas et rien n’est créé (un nom pas encore validé n’est pas un changement)', title.fieldOpen && title.field === 'Brouillon validé' && title.id == null && !(await names(page)).includes('Brouillon validé'), title);
+await page.keyboard.press('Enter'); await page.waitForTimeout(1000);
 title = await titleInfo();
 st = await statusInfo(page);
-check('Entrée : le champ se ferme et le titre montre « Facture en cours » (plus « — Nouveau document — »), dans le panneau, sans changer la hauteur de la barre ; le modèle n’est pas encore enregistré',
-  !title.fieldOpen && title.label === 'Facture en cours' && title.field === 'Facture en cours' && title.id == null && title.triggerShown && st.barH === barBefore && !(await names(page)).includes('Facture en cours'), { title, st, barBefore });
+check('Entrée : le champ se ferme et le titre montre « Brouillon validé » (plus « — Nouveau document — »), dans le panneau, sans changer la hauteur de la barre ; le document est créé sous ce nom, sans « Enregistrer »',
+  !title.fieldOpen && title.label === 'Brouillon validé' && title.field === 'Brouillon validé' && title.id != null && title.triggerShown && st.barH === barBefore && (await names(page)).filter(x => x === 'Brouillon validé').length === 1 && /^Enregistré à /.test(st.text), { title, st, barBefore });
 await page.screenshot({ path: SHOTS + '/4-modele-neuf-nom-valide.png', clip: { x: 0, y: 0, width: 700, height: 150 } });
 await away(page);
 
-// Le modèle suivant : le nom du précédent (abandonné) ne s'y affiche pas.
+// Le modèle suivant : rien n'attend (le précédent est enregistré), le nom du précédent ne s'y affiche pas.
 await newMenuRow('#v2-btn-new-document', 600);
-await clickQuestion('Ne pas enregistrer');
 title = await titleInfo();
-check('« Ne pas enregistrer » puis un modèle vierge : le titre repart de « — Nouveau document — », le champ est vide', title.label === '— Nouveau document —' && title.field === '' && title.id == null, title);
+check('un modèle vierge ensuite, sans la moindre question : le titre repart de « — Nouveau document — », le champ est vide', title.label === '— Nouveau document —' && title.field === '' && title.id == null, title);
+
+// Un nom tapé puis abandonné par Échap ne crée rien (un document vide n'a pas à naître).
+const rowsBeforeEscape = (await names(page)).length;
+await realClick(page, '#btn-rename-template', 250);
+await page.keyboard.type('Nom abandonné');
+await page.keyboard.press('Escape'); await page.waitForTimeout(3200);
+title = await titleInfo();
+check('Échap sur un nom tapé : le champ se referme, le titre reste « — Nouveau document — », et trois secondes plus tard aucun document n’est créé', !title.fieldOpen && title.label === '— Nouveau document —' && title.id == null && (await names(page)).length === rowsBeforeEscape, { title, n: await names(page) });
 
 // Entrée, puis Enregistrer : le modèle existe sous ce nom, le titre ne bouge pas.
 await realClick(page, '#btn-rename-template', 250);
@@ -479,8 +487,19 @@ async function newDocumentWithHeading(heading, discard = 'Ne pas enregistrer') {
   await page.waitForTimeout(150);
 }
 let firstSave;
-await newDocumentWithHeading('Bail de location');
+// Enregistrement automatique ALLUMÉ : un modèle neuf est créé sous « Document sans titre » dès son premier caractère (demande du 03/12) ; Ctrl+S l'enregistre directement, sans la fenêtre du nom.
+await newDocumentWithHeading('Contrat allumé');
+await page.waitForTimeout(700);
 let before = (await names(page)).length;
+n = await names(page);
+title = await titleInfo();
+await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
+check('enregistrement automatique allumé : le modèle neuf est créé sous « Document sans titre » dès la frappe, et Ctrl+S ne pose aucune fenêtre', n.some(x => /^Document sans titre/.test(x)) && /^Document sans titre/.test(title.label) && title.id != null && !(await dialogInfo(page)).shown && (await names(page)).length === before, { n, title, dlg: await dialogInfo(page) });
+await away(page);
+// Le premier Ctrl+S d'un modèle sans nom ne demande son nom que l'enregistrement automatique COUPÉ : rien ne peut créer le document, la fenêtre propose le premier titre (comme par le menu des réglages).
+await page.evaluate(() => PersonStore.set('pp_autosave_enabled', 'false'));
+await newDocumentWithHeading('Bail de location');
+before = (await names(page)).length;
 await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
 dlg = await dialogInfo(page);
 firstSave = await dialogText(page);
@@ -518,6 +537,7 @@ await away(page);
 // Un modèle qui a déjà un nom n'ouvre jamais la fenêtre.
 await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
 check('Ctrl+S sur un modèle nommé : aucune fenêtre (il s’enregistre directement)', !(await dialogInfo(page)).shown, await dialogInfo(page));
+await page.evaluate(() => PersonStore.set('pp_autosave_enabled', 'true'));
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 // 6) Anglais
@@ -537,6 +557,7 @@ await realClick(page, '#btn-rename-template', 250);
 await page.keyboard.press('Backspace'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
 st = await statusInfo(page);
 check('anglais : le nom effacé revient et le coin d’état dit « Document name required: “Quittance (3)” is kept. »', st.seen.includes('Document name required: “Quittance (3)” is kept.') && (await label(page)) === 'Quittance (3)', { st, label: await label(page) });
+await page.evaluate(() => PersonStore.set('pp_autosave_enabled', 'false'));
 await newDocumentWithHeading('Lease', 'Don’t save');
 await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
 dlg = await dialogInfo(page);

@@ -130,12 +130,15 @@
     },
   });
 
+  // Avant le 03/12, l'enregistrement automatique ne créait JAMAIS de modèle (« sinon chaque brouillon jetable polluerait la table ») : un document neuf attendait un Enregistrer et un nom, et tout ce qui était
+  // tapé avant se perdait avec un onglet fermé. Demande d'Antoine du 03/12 (« dès le premier caractère tapé dans un document, tu l'as sauvé ») : il est créé à son premier changement, UNE fois, sous le nom que
+  // la personne lui a donné ; les cas « premier caractère » plus bas couvrent le nom par défaut, le nom pris, l'email, l'enregistrement automatique coupé et les tables refusées.
   cases.push({
-    id: 'autosave_never_creates_template',
-    description: "Un modèle jamais enregistré manuellement n'est JAMAIS créé par l'auto-save (sinon chaque brouillon jetable polluerait la table)",
+    id: 'autosave_creates_a_never_saved_draft_exactly_once_under_the_name_of_the_title',
+    description: "Un brouillon jamais enregistré dont le titre porte un nom est créé par l'enregistrement automatique à sa première frappe, UNE seule fois (une ligne AddRecord, jamais deux, malgré les passages qui suivent) ; la suite de la frappe met à jour cette ligne",
     run: async (h) => {
       await clearConflictIfAny(h);
-      await saveTemplate(h, 'AutoSave garde-fou création', '<p>Peu importe</p>');
+      await saveTemplate(h, 'AutoSave création du brouillon', '<p>Peu importe</p>');
       await newTemplate(h);
       const nameInput = document.getElementById('template-name');
       nameInput.value = 'Brouillon jamais enregistré';
@@ -144,7 +147,14 @@
       await h.typeText('Du texte dans un brouillon');
       await waitTicks(h, 2);
       const created = stub().countActions('AddRecord', TABLE);
-      return { pass: created === 0, notes: 'AddRecord sur ' + TABLE + ' pendant 2 ticks sur un brouillon = ' + created };
+      const id = Templates.getCurrentId();
+      const row = id ? stub().getRow(TABLE, id) : null;
+      await h.typeText(' puis la suite');
+      await waitTicks(h, 1);
+      const updated = String(stub().getRow(TABLE, id).Contenu);
+      const createdAfter = stub().countActions('AddRecord', TABLE);
+      return { pass: created === 1 && createdAfter === 1 && !!row && row.Nom === 'Brouillon jamais enregistré' && /Du texte dans un brouillon/.test(String(row.Contenu)) && /puis la suite/.test(updated),
+        notes: JSON.stringify({ created, createdAfter, name: row && row.Nom, updated }) };
     },
   });
 
@@ -779,6 +789,158 @@
         noMotion.remove();
         await ensureAutosave(h, true);
       }
+    },
+  });
+
+  // Un document NEUF, jamais enregistré, s'enregistre dès son premier changement (demande d'Antoine du 03/12 : « dès le premier caractère tapé dans un document, tu l'as sauvé ») : sans fenêtre du nom,
+  // sans Enregistrer, sans attendre le rythme de 2,5 s (js/main-autosave.js:createUnsavedDocument, js/main-save.js:saveNewDocumentQuietly). Avant, rien ne partait tant que la personne n'avait pas
+  // cliqué Enregistrer et donné un nom : un onglet fermé, un plantage ou un « Nouveau » de trop perdait tout. Ces cas rendent la VRAIE chaîne (la frappe du harnais, le minuteur du widget) et
+  // comptent les lignes réellement écrites dans le faux Grist.
+  const UNTITLED_RE = /^(Document sans titre|Untitled document)( \(\d+\))?$/;
+  const rowsCount = () => stub().state.rows[TABLE].id.length;
+  const HINT_RE = /^(Prêt : le document s’enregistre dès le premier caractère\.|Ready: the document saves as soon as you type\.)$/;
+  const WARNING_RE = /^(Document non enregistré|Document not saved)/;
+  // Revient sur un document neuf propre, sans rien laisser derrière (le harnais répond « Abandonner » à la question de départ).
+  async function backToBlank(h) {
+    await newTemplate(h);
+    await h.sleep(100);
+  }
+
+  cases.push({
+    id: 'autosave_creates_a_never_saved_document_at_its_first_typed_character_then_keeps_writing_the_same_row',
+    description: "Un document neuf (« Nouveau »), enregistrement automatique allumé : avant toute frappe le coin d'état le dit (« Prêt : le document s'enregistre dès le premier caractère »), AVANT le premier passage de 2,5 s la ligne existe dans Grist sous « Document sans titre » avec le premier caractère, le titre et le coin d'état (« Enregistré à… ») le montrent ; la suite de la frappe va dans la MÊME ligne (aucune seconde ligne) ; quitter ensuite ne pose aucune question",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      await ensureAutosave(h, true);
+      await backToBlank(h);
+      const before = rowsCount();
+      const hint = statusNow();
+      const blank = { current: Templates.getCurrentId(), dirty: false };
+      await h.focusAtEnd();
+      await h.typeText('A');
+      await h.sleep(1300); // moins que l'intervalle de 2,5 s : seul le passage du premier changement a pu écrire
+      const id = Templates.getCurrentId();
+      const row = id ? stub().getRow(TABLE, id) : null;
+      const first = { id, rows: rowsCount() - before, name: row && row.Nom, content: row && String(row.Contenu), title: document.getElementById('template-name').value, status: statusNow(), list: selectEl().value };
+      await h.typeText('BC');
+      await waitTicks(h, 1);
+      const later = { sameId: String(Templates.getCurrentId()) === String(id), rows: rowsCount() - before, content: String(stub().getRow(TABLE, id).Contenu), status: statusNow() };
+      const promptsBefore = h.choosePrompts.length;
+      await h.clickButton('btn-new');
+      await h.sleep(300);
+      const left = { asked: h.choosePrompts.length - promptsBefore, current: Templates.getCurrentId() };
+      const pass = HINT_RE.test(hint.text) && !hint.error && blank.current == null
+        && !!id && first.rows === 1 && UNTITLED_RE.test(first.name || '') && /A/.test(first.content) && first.title === first.name && first.list === String(id) && SAVED_RE.test(first.status.text) && !first.status.error
+        && later.sameId && later.rows === 1 && /ABC/.test(later.content.replace(/<[^>]+>/g, '')) && SAVED_RE.test(later.status.text)
+        && left.asked === 0 && left.current == null;
+      return { pass, notes: JSON.stringify({ hint, blank, first, later, left }) };
+    },
+  });
+
+  cases.push({
+    id: 'autosave_new_document_takes_the_name_of_the_title_and_numbers_the_untitled_name_already_taken',
+    description: "Le premier enregistrement d'un document neuf prend le nom du titre quand la personne l'a validé au crayon (créé dès la validation, sans frappe de plus, jamais pendant que le champ est ouvert) ; sans nom il prend « Document sans titre », « (2) » quand ce nom est pris ; un nouvel email prend « Email sans titre »",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      await ensureAutosave(h, true);
+      // Un document porte déjà « Document sans titre » : le suivant est « (2) » (ou le premier libre).
+      if (!Templates.uniqueName('Document sans titre').endsWith(')')) await saveTemplate(h, 'Document sans titre', '<p>déjà là</p>');
+      await backToBlank(h);
+      const expectedUntitled = Templates.uniqueName('Document sans titre');
+      await h.focusAtEnd();
+      await h.typeText('x');
+      await h.sleep(1300);
+      const untitled = { expected: expectedUntitled, name: (stub().getRow(TABLE, Templates.getCurrentId()) || {}).Nom };
+      // Le nom tapé au crayon : le champ ouvert ne fait rien créer, la validation crée le document sous ce nom.
+      await backToBlank(h);
+      const before = rowsCount();
+      await h.clickButton('btn-rename-template');
+      const input = document.getElementById('template-name');
+      input.value = 'Contrat de prêt';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await h.sleep(900);
+      const whileOpen = { rows: rowsCount() - before, current: Templates.getCurrentId(), hidden: input.hidden };
+      input.blur();
+      await h.sleep(1300);
+      const renamedId = Templates.getCurrentId();
+      const renamed = { rows: rowsCount() - before, name: renamedId ? stub().getRow(TABLE, renamedId).Nom : null };
+      // Un nouvel email : « Email sans titre », créé par ce qu'on tape dans l'Objet.
+      await backToBlank(h);
+      document.getElementById('v2-btn-new-email').click();
+      await h.sleep(400);
+      await h.fieldType('v2-email-subject', 'Bonjour');
+      await h.sleep(1300);
+      const emailId = Templates.getCurrentId();
+      const emailRow = emailId ? stub().getRow(TABLE, emailId) : null;
+      const email = { name: emailRow && emailRow.Nom, type: emailRow && emailRow.TypeModele, subject: emailRow && emailRow.Objet };
+      await backToBlank(h);
+      const pass = untitled.name === untitled.expected && /\(\d+\)$/.test(untitled.name)
+        && whileOpen.rows === 0 && whileOpen.current == null && whileOpen.hidden === false
+        && renamed.rows === 1 && renamed.name === 'Contrat de prêt'
+        && /^(Email sans titre|Untitled email)( \(\d+\))?$/.test(email.name || '') && email.type === 'email' && email.subject === 'Bonjour';
+      return { pass, notes: JSON.stringify({ untitled, whileOpen, renamed, email }) };
+    },
+  });
+
+  cases.push({
+    id: 'autosave_off_creates_no_document_and_keeps_the_red_warning_with_a_first_save_that_still_asks_for_a_name',
+    description: "Enregistrement automatique COUPÉ par la personne : rien ne crée le document neuf (aucune ligne écrite pendant deux passages), l'alerte rouge « Document non enregistré : cliquez sur Enregistrer pour le garder. » reste dans le coin d'état, et le premier Enregistrer ouvre toujours la fenêtre du nom",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      await ensureAutosave(h, false);
+      try {
+        await backToBlank(h);
+        const before = rowsCount();
+        const pristine = statusNow();
+        await h.focusAtEnd();
+        await h.typeText('brouillon');
+        await waitTicks(h, 2);
+        const typed = statusNow();
+        const result = { rows: rowsCount() - before, current: Templates.getCurrentId() };
+        const prompts = [];
+        const stubbed = h.stubDialogs({ prompt: (opts) => { prompts.push(opts); return null; } });
+        try { await h.clickButton('btn-save'); await h.sleep(300); } finally { stubbed.restore(); }
+        const pass = WARNING_RE.test(pristine.text) && pristine.error && WARNING_RE.test(typed.text) && typed.error
+          && result.rows === 0 && result.current == null && prompts.length === 1;
+        return { pass, notes: JSON.stringify({ pristine, typed, result, prompts: prompts.length }) };
+      } finally {
+        await backToBlank(h);
+        await ensureAutosave(h, true);
+      }
+    },
+  });
+
+  cases.push({
+    id: 'autosave_new_document_stops_after_a_refusal_to_create_the_tables_and_a_manual_save_asks_again',
+    description: "La personne a refusé de créer les tables du widget : la frappe du document neuf ne repose pas la question (UN seul essai d'écriture malgré trois frappes et deux passages), le coin d'état dit en rouge que rien n'est enregistré, et un Enregistrer à la main retente (la ligne est écrite, le nom que la personne a tapé)",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      await ensureAutosave(h, true);
+      await backToBlank(h);
+      const originalSave = Templates.save;
+      let attempts = 0;
+      Templates.save = async () => { attempts++; const refusal = new Error('Création des tables du widget refusée par la personne.'); refusal.tablesDeclined = true; throw refusal; };
+      let afterTyping, afterMore, manual;
+      try {
+        await h.focusAtEnd();
+        await h.typeText('a');
+        await h.sleep(1300);
+        afterTyping = { attempts, status: statusNow(), current: Templates.getCurrentId() };
+        await h.typeText('b');
+        await h.sleep(200);
+        await h.typeText('c');
+        await waitTicks(h, 2);
+        afterMore = { attempts, status: statusNow() };
+      } finally { Templates.save = originalSave; }
+      const before = rowsCount();
+      document.getElementById('template-name').value = 'Après le refus';
+      await h.clickButton('btn-save');
+      await h.sleep(600);
+      manual = { rows: rowsCount() - before, name: Templates.getCurrentId() ? stub().getRow(TABLE, Templates.getCurrentId()).Nom : null, status: statusNow() };
+      const pass = afterTyping.attempts === 1 && afterTyping.current == null && afterTyping.status.error && /tables|widget/.test(afterTyping.status.text)
+        && afterMore.attempts === 1 && afterMore.status.error
+        && manual.rows === 1 && manual.name === 'Après le refus' && SAVED_RE.test(manual.status.text);
+      return { pass, notes: JSON.stringify({ afterTyping, afterMore, manual }) };
     },
   });
 

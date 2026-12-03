@@ -4,8 +4,8 @@
 const MainLeave = (function () {
   function create(api) {
     const {
-      AUTOSAVE_TICK_WATCHDOG_MS, getCurrentTypeModele, isAutosaveEnabled, isReadOnly, onSave, persist, refocusEditorIfLost, saveIsRunning, templateNameInput,
-      whenAutosaveTickDone, whenSaveFinished,
+      AUTOSAVE_TICK_WATCHDOG_MS, getCurrentTypeModele, isAutosaveEnabled, isReadOnly, onSave, persist, refocusEditorIfLost, saveIsRunning, saveNewDocumentQuietly,
+      templateNameInput, whenAutosaveTickDone, whenSaveFinished,
     } = api;
 
     // Quitter le modèle courant avec des modifications en attente
@@ -55,7 +55,7 @@ const MainLeave = (function () {
 
     // GFS laisse la place à une autre app ou au fichier d'une autre app (appel `fermer { raison }`, consigne GFS 047), ou donne à l'app un autre de ses fichiers (appel `ouvrir`) : ce qui attend d'être enregistré l'est AVANT de partir,
     // sans question quand l'enregistrement automatique est allumé - la personne a dit, en l'allumant, qu'elle veut que l'app enregistre (« j'enregistre et je pars »). La question « Enregistrer / Abandonner / Annuler »
-    // (askBeforeLeaving) ne reste que pour ce que l'app ne peut pas décider seule : l'enregistrement automatique coupé, un modèle sans nom (il ne peut pas être enregistré), un modèle changé ailleurs (l'enregistrer serait
+    // (askBeforeLeaving) ne reste que pour ce que l'app ne peut pas décider seule : l'enregistrement automatique coupé, un modèle sans nom quand l'enregistrement automatique ne peut pas le créer (refus de Grist ou des tables), un modèle changé ailleurs (l'enregistrer serait
     // trancher à la place de la personne : seul son « Enregistrer » le fait) et une écriture qui échoue. Les sorties de l'app elle-même (changer de modèle dans la liste, « Nouveau »...) gardent leur question, enregistrement
     // automatique allumé ou non : ce choix est le leur. Rien n'est dit « fini » pendant qu'une écriture court : le passage de l'enregistrement automatique en route, un enregistrement fait à la main et une restauration de version
     // finissent d'abord, et aucun nouveau passage ne part pendant ce temps (leavePromptOpen, comme pendant la question).
@@ -71,7 +71,11 @@ const MainLeave = (function () {
         while (saveIsRunning() || persist.saveWaiting) await (persist.saveWaiting || whenSaveFinished());
         if (!hasEditsToConfirmBeforeLeaving()) return;
         const named = !!(templateNameInput && templateNameInput.value.trim());
-        if (isAutosaveEnabled() && named && !persist.autosaveConflictActive && !persist.restoringVersion) await onSave();
+        // Un document neuf sans nom que l'enregistrement automatique n'a pas encore créé (GFS arrive dans les 250 ms qui suivent son premier changement) l'est ici, sous « Document sans titre » : plus de fenêtre qui n'offre que d'abandonner.
+        if (isAutosaveEnabled() && !persist.autosaveConflictActive && !persist.restoringVersion) {
+          if (named) await onSave();
+          else await saveNewDocumentQuietly();
+        }
       } finally { if (--persist.leavePromptCount === 0) persist.leavePromptOpen = false; }
     }
 

@@ -5,6 +5,11 @@ const I18nTextsTemplates = {
   // --- Bandeau du haut : cluster modèle / actions ---
   'template.select': { fr: 'Document', en: 'Document' },
   'template.newOption': { fr: '— Nouveau document —', en: '— New document —' },
+  // Le nom que prend un document neuf que la personne n'a pas nommé quand l'enregistrement automatique le crée, dès son premier changement (js/main-save.js:untitledName) ; le crayon du titre le change.
+  'template.untitled.document': { fr: 'Document sans titre', en: 'Untitled document' },
+  'template.untitled.email': { fr: 'Email sans titre', en: 'Untitled email' },
+  'template.untitled.grid': { fr: 'Grille sans titre', en: 'Untitled grid' },
+  'template.untitled.presentation': { fr: 'Présentation sans titre', en: 'Untitled presentation' },
   'template.namePlaceholder': { fr: 'Nom du document', en: 'Document name' },
   'template.rename.tip': { fr: 'Renommer', en: 'Rename' },
   'template.rename.aria': { fr: 'Renommer le document', en: 'Rename document' },

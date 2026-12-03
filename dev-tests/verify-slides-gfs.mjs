@@ -25,7 +25,7 @@ const TEXTS = {
   fr: {
     row: 'Nouvelle présentation',
     reason: 'Demande l’extension Diapositives (Grist Factory Suite)',
-    unsaved: 'Document non enregistré : donnez-lui un nom puis cliquez sur Enregistrer pour activer l’enregistrement automatique.',
+    unsaved: 'Prêt : le document s’enregistre dès le premier caractère.',
     pageButton: 'Diapositive 16:9 en paysage (passer en portrait)',
     preview: 'Aperçu 16:9',
     starTip: 'Un email, un macro-modèle ou une présentation ne peut pas être le document par défaut (pour une vue : Réglages > Vue)',
@@ -37,7 +37,7 @@ const TEXTS = {
   en: {
     row: 'New presentation',
     reason: 'Needs the Slides extension (Grist Factory Suite)',
-    unsaved: 'Document not saved: name it and click Save to enable auto-save.',
+    unsaved: 'Ready: the document saves as soon as you type.',
     pageButton: '16:9 slide in landscape (switch to portrait)',
     preview: '16:9 preview',
     starTip: 'An email, a macro-template or a presentation cannot be the default document (for one view: Settings > View)',
@@ -185,7 +185,7 @@ async function runHosted(lang, colorScheme) {
   await leave();
   let now = await shown(page);
   let p = await pageState(page);
-  check(tag + 'le clic ouvre un modèle vierge, pas encore enregistré, que le coin d’état dit à nommer', now.current == null && now.text === '' && now.status === T.unsaved, now);
+  check(tag + 'le clic ouvre un modèle vierge, pas encore enregistré, que le coin d’état dit s’enregistrer dès le premier caractère', now.current == null && now.text === '' && now.status === T.unsaved, now);
   check(tag + 'sa page est la diapositive 16:9 en paysage (33,87 x 19,05 cm), nommée « 16:9 » par le bouton de la page et la case d’aperçu',
     p.format === '190.5x338.7' && p.orientation === 'landscape' && p.label === '16:9' && Math.abs(p.ratio - 16 / 9) < 0.005 && p.button === T.pageButton && p.buttonEnabled && p.preview === T.preview, p);
   check(tag + 'la feuille de la diapositive tient dans le panneau', p.sheetWidth > 300 && p.sheetInPanel, p);
