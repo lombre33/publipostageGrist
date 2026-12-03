@@ -131,20 +131,32 @@
   });
 
   cases.push({
-    id: 'autosave_never_creates_template',
-    description: "Un modèle jamais enregistré manuellement n'est JAMAIS créé par l'auto-save (sinon chaque brouillon jetable polluerait la table)",
+    id: 'autosave_new_document_is_born_at_the_first_gesture_once_and_an_untouched_one_leaves_nothing',
+    description: "Un document neuf que personne n'a touché ne laisse aucune ligne dans la table (aucune écriture en deux passages de 2,5 s) ; dès le premier caractère tapé, sans attendre un passage, la ligne naît - une seule - sous le nom du champ, avec ce caractère ; les passages suivants la mettent à jour sans en créer d'autre (consigne 120 de GFS, points a, b et d : « un fichier neuf existe dès le premier geste »).",
     run: async (h) => {
       await clearConflictIfAny(h);
       await saveTemplate(h, 'AutoSave garde-fou création', '<p>Peu importe</p>');
       await newTemplate(h);
-      const nameInput = document.getElementById('template-name');
-      nameInput.value = 'Brouillon jamais enregistré';
       stub().clearActionLog();
-      await h.focusAtEnd();
-      await h.typeText('Du texte dans un brouillon');
+      // Rien n'est touché : aucune ligne, ni au bout de deux passages.
       await waitTicks(h, 2);
-      const created = stub().countActions('AddRecord', TABLE);
-      return { pass: created === 0, notes: 'AddRecord sur ' + TABLE + ' pendant 2 ticks sur un brouillon = ' + created };
+      const untouched = { adds: stub().countActions('AddRecord', TABLE), id: Templates.getCurrentId() };
+      const nameInput = document.getElementById('template-name');
+      nameInput.value = 'Brouillon né au premier caractère';
+      await h.focusAtEnd();
+      await h.typeText('D'); // UN caractère
+      await h.sleep(900); // bien moins que les 2,5 s d'un passage
+      const born = { adds: stub().countActions('AddRecord', TABLE), id: Templates.getCurrentId() };
+      const row = born.id == null ? null : stub().getRow(TABLE, born.id);
+      const bornRow = { nom: row ? row.Nom : null, text: row ? String(row.Contenu) : '' };
+      await h.typeText('u texte dans un brouillon');
+      await waitTicks(h, 2);
+      const finalRow = born.id == null ? null : stub().getRow(TABLE, Templates.getCurrentId());
+      const later = { adds: stub().countActions('AddRecord', TABLE), updates: stub().countActions('UpdateRecord', TABLE), same: String(Templates.getCurrentId()) === String(born.id), stored: finalRow ? String(finalRow.Contenu) : '' };
+      const pass = untouched.adds === 0 && untouched.id == null
+        && born.adds === 1 && born.id != null && bornRow.nom === 'Brouillon né au premier caractère' && bornRow.text.includes('D')
+        && later.adds === 1 && later.same && later.updates >= 1 && later.stored.includes('Du texte dans un brouillon');
+      return { pass, notes: JSON.stringify({ untouched, born, bornRow, later }) };
     },
   });
 
@@ -480,8 +492,8 @@
   });
 
   cases.push({
-    id: 'autosave_status_unsaved_changes_wins_when_switched_off_with_a_pending_edit_and_yields_to_the_never_saved_warning',
-    description: "Coupé avec une modification déjà en attente, l'indicateur passe tout de suite devant « Enregistrement automatique désactivé. » ; rallumé, la modification part et il s'efface ; un brouillon jamais enregistré garde son avertissement rouge",
+    id: 'autosave_status_unsaved_changes_wins_when_switched_off_with_a_pending_edit_and_a_new_document_is_born_even_when_it_is_off',
+    description: "Coupé avec une modification déjà en attente, l'indicateur passe tout de suite devant « Enregistrement automatique désactivé. » ; rallumé, la modification part et il s'efface ; un document neuf tapé enregistrement automatique COUPÉ naît quand même à son premier geste (« Enregistré à… »), puis une frappe de plus dit « Modifications non enregistrées. » et rien ne part tout seul (consigne 120 de GFS : le réglage ne coupe jamais la création du fichier neuf)",
     run: async (h) => {
       await clearConflictIfAny(h);
       const id = await saveTemplate(h, 'AutoSave indicateur 2', '<p>Départ</p>');
@@ -496,17 +508,26 @@
         await waitTicks(h, 2);
         const afterOn = statusNow();
         const stored = String(stub().getRow(TABLE, id).Contenu).includes('en attente');
-        // Brouillon jamais enregistré, enregistrement automatique coupé et frappe : l'avertissement du brouillon passe avant l'indicateur.
+        // Document neuf, enregistrement automatique coupé : le premier geste fait naître la ligne (« Sans titre »), le réglage n'y change rien.
         await newTemplate(h);
         await h.clickButton('v2-btn-autosave');
         await h.focusAtEnd();
         await h.typeText('brouillon');
+        await h.sleep(900);
+        const bornId = Templates.getCurrentId();
+        const bornRow = bornId == null ? null : stub().getRow(TABLE, bornId);
+        const born = statusNow();
+        // Puis, le réglage restant coupé, une frappe de plus attend le prochain Enregistrer : le coin d'état le dit, rien ne part.
+        await h.typeText(' suite');
         await h.sleep(60);
-        const draft = statusNow();
+        const more = statusNow();
+        await waitTicks(h, 1);
+        const stillOff = { status: statusNow(), stored: bornId == null ? '' : String(stub().getRow(TABLE, bornId).Contenu) };
         const pass = UNSAVED_RE.test(offPending.text) && offPending.unsaved && offPending.text === 'Modifications non enregistrées.'
           && SAVED_RE.test(afterOn.text) && !afterOn.unsaved && stored
-          && /^(Document non enregistré|Document not saved)/.test(draft.text) && draft.error && !draft.unsaved;
-        return { pass, notes: JSON.stringify({ offPending, afterOn, stored, draft }) };
+          && bornId != null && !!bornRow && /brouillon/.test(String(bornRow.Contenu)) && /^(Sans titre|Untitled)/.test(String(bornRow.Nom)) && SAVED_RE.test(born.text) && !born.unsaved
+          && UNSAVED_RE.test(more.text) && more.unsaved && UNSAVED_RE.test(stillOff.status.text) && !stillOff.stored.includes('suite');
+        return { pass, notes: JSON.stringify({ offPending, afterOn, stored, bornId, bornName: bornRow && bornRow.Nom, born, more, stillOff }) };
       } finally {
         I18n.setLang('fr');
         await ensureAutosave(h, true);
@@ -514,9 +535,11 @@
     },
   });
 
-  // Quitter un modèle dont des modifications attendent (choix d'Antoine du 01/10, « Toujours demander » : une fenêtre Enregistrer / Abandonner / Annuler, que l'enregistrement
-  // automatique soit allumé ou non ; js/main.js:askBeforeLeaving). Ces cas rendent la VRAIE fenêtre (h.withRealChoose : le harnais répond « Abandonner » aux autres scénarios,
-  // dont resetEditor laisse un état « modifié ») et cliquent ses boutons ; le survol réel de la liste, le focus rendu et la mise en page à 700x400 sont dans leaveUnsavedMouse.
+  // Quitter un document dont des modifications attendent (choix d'Antoine du 01/10, « Toujours demander », puis consigne 120 de GFS du 03/12 : « quitter écrit d'abord ») : ce qui attend est ÉCRIT avant
+  // de répondre, sans question, quand l'application peut l'écrire seule - enregistrement automatique allumé, ou document neuf (sa naissance n'attend jamais le réglage). La fenêtre Enregistrer / Ne pas
+  // enregistrer / Annuler ne reste que pour ce que l'application ne décide pas seule (enregistrement automatique COUPÉ sur un document déjà enregistré, document changé ailleurs) et, avec « Réessayer »,
+  // pour une écriture que Grist n'a pas faite (dev-tests/scenarios-first-gesture.js). Ces cas rendent la VRAIE fenêtre (h.withRealChoose : le harnais répond « Abandonner » aux autres scénarios) et
+  // cliquent ses boutons ; le survol réel de la liste, le focus rendu et la mise en page à 700x400 sont dans leaveUnsavedMouse.
   const selectEl = () => document.getElementById('template-select');
   // Même geste que la liste (js/template-tree-select.js:selectValue) : l'option choisie, puis l'évènement 'change'.
   function chooseTemplate(id) {
@@ -596,8 +619,8 @@
     }),
   });
 
-  // Une frappe, puis tout de suite un autre modèle. Enregistrement automatique allumé, le passage suivant (toutes les 2,5 s) peut tomber entre les deux : la frappe est alors déjà en base
-  // et rien n'attend plus, la question n'a plus lieu d'être. Le scénario recommence (quatre essais au plus, un texte différent à chaque fois) au lieu de dépendre du hasard.
+  // Une frappe, puis tout de suite un autre modèle. Enregistrement automatique allumé, le passage suivant (toutes les 2,5 s) peut tomber entre les deux : la frappe est alors déjà en base et il n'y a rien
+  // à écrire en partant. Le scénario recommence (quatre essais au plus, un texte différent à chaque fois) jusqu'à voir le départ écrire lui-même, au lieu de dépendre du hasard.
   async function typeThenLeave(h, from, to, token) {
     for (let attempt = 1; attempt <= 4; attempt++) {
       chooseTemplate(from);
@@ -606,15 +629,16 @@
       await h.typeText(' ' + token + attempt);
       stub().clearActionLog();
       chooseTemplate(to);
-      await h.sleep(250);
-      if (dialogOpen()) return { attempt, token: token + attempt };
+      await h.sleep(900);
+      const writes = writesNow();
+      if (writes > 0) return { attempt, token: token + attempt, writes };
     }
-    return { attempt: 0, token: null };
+    return { attempt: 0, token: null, writes: 0 };
   }
 
   cases.push({
-    id: 'leave_template_save_writes_the_pending_edit_first_and_the_autosave_tick_waits_for_the_answer',
-    description: "Enregistrement automatique allumé, une modification encore dans les 2,5 s d'avant le passage suivant pose la même question ; pendant qu'elle est ouverte l'enregistrement automatique n'écrit rien (« Ne pas enregistrer » laisse vraiment quelque chose à abandonner) ; Enregistrer écrit la modification une seule fois puis charge le modèle choisi, la liste le montre",
+    id: 'leave_template_writes_the_pending_edit_before_leaving_and_asks_nothing_when_autosave_is_on',
+    description: "Enregistrement automatique allumé, une modification encore dans les 2,5 s d'avant le passage suivant est ÉCRITE avant de quitter, sans fenêtre : le document choisi s'ouvre aussitôt, la liste le montre, la frappe est en base une seule fois et le document quitté la garde quand on y revient (consigne 120 de GFS, point e : « quitter écrit d'abord »)",
     run: async (h) => h.withRealChoose(async () => {
       await clearConflictIfAny(h);
       const idA = await saveTemplate(h, 'Quitter C', '<p>Contenu C</p>');
@@ -624,25 +648,16 @@
       try {
         await ensureAutosave(h, true);
         const first = await typeThenLeave(h, idA, idB, 'enroute');
-        if (!first.token) return { pass: false, notes: 'la question ne s’est jamais ouverte en quatre essais' };
-        const asked = dialogInfo();
-        await waitTicks(h, 1); // un passage de l'enregistrement automatique pendant que la question attend
-        const duringQuestion = { open: dialogOpen(), writes: writesNow(), stored: String(stub().getRow(TABLE, idA).Contenu).includes(first.token), current: Templates.getCurrentId() };
-        await answerDialog(h, 'Enregistrer');
-        const afterSave = { open: dialogOpen(), current: Templates.getCurrentId(), list: selectEl().value, text: editorText(), writes: writesNow(), stored: String(stub().getRow(TABLE, idA).Contenu).includes(first.token), status: statusNow() };
-        // Question « Abandonner » avec l'enregistrement automatique allumé : rien n'est écrit, ni avant ni après.
-        const second = await typeThenLeave(h, idB, idA, 'perdu');
-        if (!second.token) return { pass: false, notes: 'la seconde question ne s’est jamais ouverte en quatre essais : ' + JSON.stringify({ first, afterSave }) };
-        await waitTicks(h, 1);
-        const stillOpen = dialogOpen();
-        await answerDialog(h, 'Ne pas enregistrer');
-        await waitTicks(h, 1);
-        const afterDiscard = { current: Templates.getCurrentId(), text: editorText(), writes: writesNow(), storedD: String(stub().getRow(TABLE, idB).Contenu).includes(second.token) };
-        const pass = asked.open && asked.labels.length === 3
-          && duringQuestion.open && duringQuestion.writes === 0 && !duringQuestion.stored && String(duringQuestion.current) === String(idA)
-          && !afterSave.open && String(afterSave.current) === String(idB) && String(afterSave.list) === String(idB) && afterSave.text.startsWith('Contenu D') && afterSave.stored && afterSave.writes === 1
-          && stillOpen && String(afterDiscard.current) === String(idA) && afterDiscard.text.includes(first.token) && afterDiscard.writes === 0 && !afterDiscard.storedD;
-        return { pass, notes: JSON.stringify({ first, asked, duringQuestion, afterSave, second, stillOpen, afterDiscard }) };
+        if (!first.token) return { pass: false, notes: 'le départ n’a jamais écrit lui-même en quatre essais (un passage de l’enregistrement automatique passait chaque fois entre la frappe et le départ)' };
+        const afterLeave = { open: dialogOpen(), current: Templates.getCurrentId(), list: selectEl().value, text: editorText(), writes: first.writes, stored: String(stub().getRow(TABLE, idA).Contenu).includes(first.token) };
+        // Le document quitté garde la frappe : on y revient.
+        chooseTemplate(idA);
+        await h.sleep(500);
+        const back = { open: dialogOpen(), current: Templates.getCurrentId(), text: editorText() };
+        const pass = !afterLeave.open && String(afterLeave.current) === String(idB) && String(afterLeave.list) === String(idB) && afterLeave.text.startsWith('Contenu D')
+          && afterLeave.writes === 1 && afterLeave.stored
+          && !back.open && String(back.current) === String(idA) && back.text.includes(first.token);
+        return { pass, notes: JSON.stringify({ first, afterLeave, back }) };
       } finally {
         await closeDialogIfOpen(h);
         await ensureAutosave(h, true);
@@ -651,8 +666,8 @@
   });
 
   cases.push({
-    id: 'leave_template_asks_before_new_document_and_new_email_not_after_a_delete_and_a_nameless_draft_has_no_save_button',
-    description: "« + » (nouveau document) et « Nouvel email » posent la même question quand une modification attend et n'ouvrent rien d'autre quand elle n'attend pas ; supprimer le modèle courant ne la pose pas (le modèle n'existe plus) ; un nouveau modèle sans nom n'a pas d'Enregistrer (Annuler / Ne pas enregistrer), son message le dit, Annuler garde le brouillon",
+    id: 'leave_template_asks_before_new_document_and_new_email_only_when_autosave_is_off_and_a_typed_draft_is_born_instead_of_asking',
+    description: "« + » (nouveau document) et « Nouvel email » posent la question quand une modification attend sur un document enregistré dont l'enregistrement automatique est coupé, et n'ouvrent rien d'autre quand rien n'attend ; un brouillon tapé NAÎT à son premier geste (« Sans titre », réglage coupé ou non) : il n'attend plus rien, on le quitte sans question, et la liste le garde ; supprimer le document courant ne pose pas la question (consigne 120 de GFS)",
     run: async (h) => h.withRealChoose(async () => {
       await clearConflictIfAny(h);
       const idA = await saveTemplate(h, 'Quitter E', '<p>Contenu E</p>');
@@ -677,18 +692,18 @@
         const askedEmail = dialogOpen();
         await answerDialog(h, 'Ne pas enregistrer');
         const email = { open: dialogOpen(), current: Templates.getCurrentId(), text: editorText(), name: document.getElementById('template-name').value, emailRow: !document.getElementById('v2-email-fields-row').hidden };
-        // Brouillon sans nom, avec du texte : pas d'Enregistrer.
+        // Brouillon tapé : sa ligne naît au premier geste, sous « Sans titre », même enregistrement automatique coupé ; rien n'attend plus, on le quitte sans fenêtre.
         await h.focusAtEnd();
         await h.typeText('brouillon sans nom');
+        await h.sleep(900);
+        const draftId = Templates.getCurrentId();
+        const draftRow = draftId == null ? null : stub().getRow(TABLE, draftId);
+        const draftName = document.getElementById('template-name').value;
         chooseTemplate(idA);
-        await h.sleep(300);
-        const draft = dialogInfo();
-        await answerDialog(h, 'Annuler');
-        const draftKept = { current: Templates.getCurrentId(), list: selectEl().value, text: editorText() };
+        await h.sleep(500);
+        const draftLeft = { open: dialogOpen(), current: Templates.getCurrentId(), list: selectEl().value, text: editorText() };
+        const draftKept = draftRow ? stub().getRow(TABLE, draftId) : null;
         // Supprimer le modèle courant avec une modification en attente : aucune question.
-        chooseTemplate(idA);
-        await h.sleep(300);
-        await answerDialog(h, 'Ne pas enregistrer');
         await h.focusAtEnd();
         await h.typeText(' puis supprimé');
         const stubbed = h.stubDialogs({ confirm: true });
@@ -702,10 +717,11 @@
           && askedNew.open && JSON.stringify(askedNew.labels) === JSON.stringify(['Annuler', 'Ne pas enregistrer', 'Enregistrer'])
           && String(keptNew.current) === String(idA) && keptNew.text === 'Contenu E vers un nouveau'
           && askedEmail && !email.open && email.current == null && email.text === '' && email.name === '' && email.emailRow
-          && draft.open && JSON.stringify(draft.labels) === JSON.stringify(['Annuler', 'Ne pas enregistrer']) && /pas de nom|has no name/.test(draft.message) && draft.focused === 'Annuler'
-          && draftKept.current == null && draftKept.list === '' && draftKept.text === 'brouillon sans nom'
+          && draftId != null && !!draftRow && /^(Sans titre|Untitled)/.test(String(draftRow.Nom)) && String(draftRow.Contenu).includes('brouillon sans nom') && /^(Sans titre|Untitled)/.test(draftName)
+          && !draftLeft.open && String(draftLeft.current) === String(idA) && String(draftLeft.list) === String(idA) && draftLeft.text.startsWith('Contenu E')
+          && !!draftKept && String(draftKept.Contenu).includes('brouillon sans nom')
           && !afterDelete.open && afterDelete.current == null && afterDelete.text === '';
-        return { pass, notes: JSON.stringify({ blank, askedNew, keptNew, askedEmail, email, draft, draftKept, afterDelete }) };
+        return { pass, notes: JSON.stringify({ blank, askedNew, keptNew, askedEmail, email, draftId, draftName, draftLeft, draftKept: !!draftKept, afterDelete }) };
       } finally {
         await closeDialogIfOpen(h);
         await ensureAutosave(h, true);

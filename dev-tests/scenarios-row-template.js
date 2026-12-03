@@ -30,6 +30,8 @@
     button.click();
     await sleep(500);
   }
+  // Depuis la consigne 120 un texte modifié s'écrit tout de suite (l'enregistrement automatique l'écrit avant d'ouvrir l'autre ligne) : une « modification en attente » n'existe plus que si la personne a coupé l'enregistrement automatique d'un document déjà écrit.
+  const autosaveSwitch = (on) => { try { if (on) localStorage.removeItem('pp_autosave_enabled'); else localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* stockage fermé : l'essai le dira */ } };
   async function closeDialogIfOpen() {
     if (!dialogOpen()) return;
     const cancel = dialogButtons().find(b => b.textContent === 'Annuler');
@@ -262,7 +264,7 @@
 
   cases.push({
     id: 'row_template_asks_before_leaving_unsaved_edits_and_cancel_is_not_asked_again_for_the_same_row',
-    description: "Des modifications en attente : changer de ligne pose la question « Enregistrer / Ne pas enregistrer / Annuler » avant d'ouvrir l'autre modèle ; Annuler garde le modèle et le texte, sans reposer la question pour la même ligne ; Ne pas enregistrer ouvre le modèle de la ligne",
+    description: "Des modifications en attente (l'enregistrement automatique est coupé sur ce document déjà écrit : avec lui, elles s'écrivent d'abord et rien n'est demandé, consigne 120) : changer de ligne pose la question « Enregistrer / Ne pas enregistrer / Annuler » avant d'ouvrir l'autre modèle ; Annuler garde le modèle et le texte, sans reposer la question pour la même ligne ; Ne pas enregistrer ouvre le modèle de la ligne",
     run: async (h) => h.withRealChoose(async () => {
       const f = await ensureFixture(h);
       try {
@@ -270,6 +272,7 @@
         await setMode('edit');
         await setOption(config(f));
         await fireRow(1, 'Autre', null);
+        autosaveSwitch(false);
         await h.focusAtEnd();
         await h.typeText(' modifié');
         stub().clearActionLog();
@@ -291,7 +294,30 @@
           && !notAgain.open && same(notAgain.current, f.A)
           && askedAgain && !afterDiscard.open && same(afterDiscard.current, f.C) && afterDiscard.text === 'Contenu C archive';
         return { pass, notes: JSON.stringify({ asked, heldBack, afterCancel, notAgain, askedAgain, afterDiscard }) };
-      } finally { await closeDialogIfOpen(); await cleanup(h); }
+      } finally { autosaveSwitch(true); await closeDialogIfOpen(); await cleanup(h); }
+    }),
+  });
+
+  cases.push({
+    id: 'row_template_with_autosave_on_the_pending_edit_is_written_first_and_the_row_change_asks_nothing',
+    description: "Consigne 120 de GFS : avec l'enregistrement automatique allumé (le réglage de départ), la modification qui attend est ÉCRITE avant d'ouvrir le modèle de l'autre ligne - aucune question -, et le modèle de la ligne s'ouvre",
+    run: async (h) => h.withRealChoose(async () => {
+      const f = await ensureFixture(h);
+      try {
+        autosaveSwitch(true);
+        await openByHand(f.A);
+        await setMode('edit');
+        await setOption(config(f));
+        await fireRow(1, 'Autre', null);
+        await h.focusAtEnd();
+        await h.typeText(' modifié');
+        stub().fireRecord({ id: 2, Nom: 'Ligne 2', Statut: 'Urgent' }, TABLE);
+        const opened = await waitFor(() => same(Templates.getCurrentId(), f.B), 4000);
+        const asked = dialogOpen();
+        const written = Templates.getCached().find(t => same(t.id, f.A));
+        const pass = opened && !asked && !!written && /Contenu A défaut modifié/.test(written.contenu || '') && editorText() === 'Contenu B urgent';
+        return { pass, notes: JSON.stringify({ opened, asked, written: written && String(written.contenu).slice(0, 60), text: editorText() }) };
+      } finally { autosaveSwitch(true); await closeDialogIfOpen(); await cleanup(h); }
     }),
   });
 
@@ -305,6 +331,7 @@
         await setMode('edit');
         await setOption(config(f));
         await fireRow(1, 'Autre', null);
+        autosaveSwitch(false);
         await h.focusAtEnd();
         await h.typeText(' modifié');
         stub().fireRecord({ id: 2, Nom: 'Ligne 2', Statut: 'Urgent' }, TABLE);
@@ -317,7 +344,7 @@
         const end = { current: Templates.getCurrentId(), text: editorText(), open: dialogOpen() };
         const pass = same(end.current, f.C) && end.text === 'Contenu C archive' && !end.open;
         return { pass, notes: JSON.stringify(end) };
-      } finally { await closeDialogIfOpen(); await cleanup(h); }
+      } finally { autosaveSwitch(true); await closeDialogIfOpen(); await cleanup(h); }
     }),
   });
 

@@ -518,7 +518,14 @@
     };
     try { return await fn(); } finally { window.Date = RealDate; }
   }
-  const inLang = async (lang, fn) => { const before = I18n.getLang(); I18n.setLang(lang); try { return await fn(); } finally { I18n.setLang(before); } };
+  // « Automatique » : le format régional suit la langue de l'interface. Un document touché naît dès son premier geste (consigne 120) et son tout premier modèle fixe le format régional du document à la langue
+  // du moment (js/templates.js:pinFormatLocale) : ces cas lisent la langue de l'interface, pas ce réglage, qu'ils mettent de côté le temps de leur lecture (la source du format est remise ensuite).
+  const inLang = async (lang, fn) => {
+    const before = I18n.getLang();
+    I18n.setLang(lang);
+    VariableFormat.setFormatLocaleSource(() => null);
+    try { return await fn(); } finally { VariableFormat.setFormatLocaleSource(FormatLocale.effective); I18n.setLang(before); }
+  };
   const chipHtml = (kind, time) => '<span class="smart-chip" contenteditable="false" data-chip-kind="' + kind + '"' + (time === undefined ? '' : ' data-chip-time="' + time + '"') + '>' + kind + '</span>';
   const previewText = async html => { const box = document.createElement('div'); box.innerHTML = await ReaderMode.preview(html, 'FakeTable', {}); return box.textContent.trim(); };
   const wrongRows = rows => rows.filter(([, got, expected]) => got !== expected).map(([cas, got, expected]) => ({ cas, got, expected }));

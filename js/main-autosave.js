@@ -6,8 +6,8 @@ const MainAutosave = (function () {
   function create(api) {
     const {
       adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentTypeModele, getEmailFieldsFromInputs, getPdfFilenameTemplate,
-      getTitleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, persist, refreshTemplateList, setStatus, setTitleNameBase, statusMsg,
-      templateNameInput,
+      getTitleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, onSave, persist, refreshTemplateList, saveIsRunning, setStatus, setTitleNameBase,
+      statusMsg, templateNameInput,
     } = api;
 
     // Écrit dans Grist le modèle tel que l'écran le montre : `html` (celui de l'éditeur par défaut), ses en-têtes, sa page, son type et ses champs
@@ -54,9 +54,9 @@ const MainAutosave = (function () {
 
     // Enregistrement automatique
     // Enregistre le modèle en cours toutes les AUTOSAVE_INTERVAL_MS, mais seulement s'il y a eu une modification depuis le dernier enregistrement
-    // (autosaveDirty) et qu'un modèle existant est chargé : jamais de création automatique, un modèle tout neuf passe d'abord par un Enregistrer manuel
-    // (cf. onSave). Il réduit la fenêtre de perte en cas de fermeture inattendue, sans remplacer Enregistrer, et la fenêtre de collision si quelqu'un
-    // modifie le même modèle en même temps.
+    // (autosaveDirty). Un document qui n'est pas encore une ligne de la table (« Nouveau » de chaque type) n'attend pas ce passage ni un Enregistrer :
+    // sa ligne naît à son premier geste (voir plus bas, « Un document neuf existe dès son premier geste »). Il réduit la fenêtre de perte en cas de
+    // fermeture inattendue, sans remplacer Enregistrer, et la fenêtre de collision si quelqu'un modifie le même modèle en même temps.
     // Détection de conflit : à chaque vérification, le DateModif présent dans Grist est comparé à celui que ce widget a écrit en dernier
     // (autosaveLastKnownDateModif). Un écart révèle qu'une autre personne (ou un autre onglet) a enregistré ce modèle entre-temps : l'enregistrement
     // automatique se gèle (il n'écrase plus rien) et un bandeau propose de recharger. Un Enregistrer manuel reste possible pendant ce temps et tranche
@@ -165,17 +165,126 @@ const MainAutosave = (function () {
       if (saveBtn) saveBtn.classList.toggle('is-autosave-off', off);
     }
 
-    function markAutosaveDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; persist.autosaveSettingsDirty = true; updateSaveStatus(); }
+    function markAutosaveDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; persist.autosaveSettingsDirty = true; updateSaveStatus(); noteEdit(); }
     // Du texte tapé ici, ou reçu d'une autre personne de l'écriture en direct : à enregistrer, sans que ce soit un réglage de cette personne.
-    function markTextDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; updateSaveStatus(); }
+    function markTextDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; updateSaveStatus(); noteEdit(); }
     // Une écriture vient de partir avec l'état de l'éditeur tel qu'il était à la version `editVersion` : ce qui a été tapé depuis reste « à
     // enregistrer » pour le passage suivant.
     function noteSaved(editVersion) { if (editVersion === persist.autosaveEditVersion) { persist.autosaveDirty = false; persist.autosaveSettingsDirty = false; } }
+
+    // ---- Un document neuf existe dès son premier geste (consigne 120 de GFS ; guide des apps, règle 16 « Toujours enregistré »)
+    // Un document qui n'est pas encore une ligne de la table (« Nouveau » de chaque type) ne reste jamais dans la seule mémoire de la page : Grist recharge la page quand il veut, et le texte tapé disparaissait avec elle
+    // (le porteur en a perdu un, le 03/12). Sa ligne naît donc au PREMIER geste de la personne - un seul caractère tapé suffit, sans attendre le passage de 2,5 s -, sous un nom provisoire (js/main-save.js `provisionalName`),
+    // et l'enregistrement automatique ci-dessous prend le relais. Le réglage « Enregistrement automatique » ne coupe jamais cette naissance : sans ligne il n'y a rien à protéger ni à rouvrir. Un document que personne
+    // n'a touché ne laisse rien. « Importer » et « Depuis un modèle » arrivent avec leur contenu : leur ligne s'écrit à l'ouverture (js/main-import.js, js/template-gallery-modal.js) ; ce qui suit les réessaie si Grist la refuse.
+    // Un GESTE est un évènement de la main de la personne dans cette page (clavier, saisie, collage, dépôt, souris), jamais un évènement fabriqué par un script : un document qui se charge, ou un script qui remplace le texte,
+    // change l'éditeur sans que la personne ait rien écrit - cela ne fait pas naître de ligne. Compté depuis l'ouverture du document (persist.documentOpenedAt) : le clic qui l'a ouvert n'en est pas un.
+    const GESTURE_EVENTS = ['keydown', 'beforeinput', 'input', 'paste', 'cut', 'drop', 'pointerdown', 'click', 'change'];
+    let lastGestureAt = -Infinity;
+    const noteGesture = (event) => { if (event.isTrusted) lastGestureAt = performance.now(); };
+    GESTURE_EVENTS.forEach((type) => { window.addEventListener(type, noteGesture, { capture: true, passive: true }); });
+
+    // Ce qui suit toute modification du document : un geste sur un document sans ligne en fait naître une ; une écriture qui a échoué se réessaie quand la personne continue.
+    function noteEdit() {
+      if (Templates.getCurrentId() == null) {
+        const declined = persist.writeFailure && persist.writeFailure.kind === 'declined'; // la personne a refusé les tables : pas de question à chaque frappe
+        if (!declined && lastGestureAt > persist.documentOpenedAt) persist.birthWanted = true;
+        // Une écriture qui vient d'échouer ne repart pas à chaque frappe : ses réessais sont ceux d'`armWriteRetry` (1 s, 3 s, 8 s), la frappe ne fait que les relancer quand ils sont épuisés.
+        if (persist.birthWanted && !declined && !persist.writeFailure) queueBirth();
+      }
+      if (persist.writeFailure) armWriteRetry(true);
+    }
+
+    // La naissance part APRÈS le gestionnaire du geste (le texte tapé est dans l'éditeur, le coin d'état dit déjà ce qu'il faut) ; une modification qui vient avec le chargement d'un autre document (sa remise à zéro,
+    // resetAutosaveState, change `autosaveEpoch`) ne la déclenche pas.
+    let birthQueued = false;
+    function queueBirth() {
+      if (birthQueued) return;
+      birthQueued = true;
+      const epoch = persist.autosaveEpoch;
+      setTimeout(() => {
+        birthQueued = false;
+        if (epoch === persist.autosaveEpoch) birthIfNeeded();
+      }, 0);
+    }
+    // Un document sans ligne que la personne a touché (ou dont l'écriture a échoué : elle se réessaie) et que rien n'empêche d'écrire.
+    function needsBirth() {
+      const declined = persist.writeFailure && persist.writeFailure.kind === 'declined';
+      return (persist.birthWanted || !!persist.writeFailure) && !declined && persist.autosaveDirty && Templates.getCurrentId() == null && !isReadOnly()
+        && getCurrentTypeModele() !== 'macro' && !PdfReading.isActive() && !ImportPlacing.isFilling() && !persist.restoringVersion;
+    }
+    // Pas pendant : la question de départ (elle écrit elle-même), un export, une écriture déjà en route (elle s'en charge), l'édition de l'en-tête ou du pied (écrire en sortirait la personne), le nom que la personne tape dans
+    // le crayon (validé, il part avec la ligne : écrire à chaque lettre renommerait le champ sous ses doigts).
+    function birthMayStart() {
+      return needsBirth() && !persist.leavePromptOpen && !isExportRunning() && !saveIsRunning() && !persist.saveWaiting && !Editor.isEditingHeaderFooter()
+        && !(templateNameInput && document.activeElement === templateNameInput);
+    }
+    async function birthIfNeeded() {
+      if (!birthMayStart()) return;
+      const epoch = persist.autosaveEpoch;
+      try { await onSave(); }
+      catch (e) {
+        console.error('[main] la ligne du document neuf n’a pas pu être écrite', e);
+        if (epoch === persist.autosaveEpoch) { setStatus(I18n.t('status.saveError'), true); noteWriteFailed('error', 'status.saveError'); }
+      }
+    }
+
+    // Une écriture que Grist n'a pas faite (refusée, en panne, tables refusées) : le coin d'état dit « non enregistré » tant que ce qui est tapé n'est écrit nulle part, jamais en silence, et l'écriture se réessaie 1 s, 3 s, puis
+    // 8 s après. Passé le troisième essai l'app n'insiste plus d'elle-même (un refus de Grist ne se lève pas en le redemandant toutes les 2,5 s) : la frappe suivante, « Réessayer » à la sortie ou un Enregistrer à la main
+    // recommencent. Les tables refusées (`declined`) ne se réessaient pas toutes seules : la personne a dit non, et la question « Créer les tables » ne revient qu'à son prochain geste d'enregistrer.
+    const WRITE_RETRY_DELAYS_MS = [1000, 3000, 8000];
+    let writeRetryTimer = null;
+    let writeRetryStep = 0;
+    let writeRetryRunning = false;
+    function noteWriteFailed(kind, key) {
+      persist.writeFailure = { kind, key };
+      // Un document sans ligne dont l'écriture a échoué reste « à enregistrer » même si rien n'a été tapé depuis (un fichier importé, un modèle de la galerie arrivent avec leur texte) : sans cela ni les essais ni
+      // la question de départ ne sauraient qu'il n'est écrit nulle part.
+      if (Templates.getCurrentId() == null) persist.autosaveDirty = true;
+      if (kind !== 'declined') armWriteRetry(false);
+    }
+    function noteWritten() {
+      persist.writeFailure = null;
+      persist.birthWanted = false;
+      stopWriteRetries();
+    }
+    function stopWriteRetries() {
+      if (writeRetryTimer !== null) clearTimeout(writeRetryTimer);
+      writeRetryTimer = null;
+      writeRetryStep = 0;
+    }
+    // `again` : la personne vient de modifier le document alors que les essais étaient épuisés - ils recommencent.
+    function armWriteRetry(again) {
+      if (writeRetryTimer !== null || writeRetryRunning || !persist.writeFailure || persist.writeFailure.kind === 'declined') return;
+      if (writeRetryStep >= WRITE_RETRY_DELAYS_MS.length) {
+        if (!again) return;
+        writeRetryStep = 0;
+      }
+      const epoch = persist.autosaveEpoch;
+      writeRetryTimer = setTimeout(() => { writeRetryTimer = null; retryWrite(epoch); }, WRITE_RETRY_DELAYS_MS[writeRetryStep++]);
+    }
+    async function retryWrite(epoch) {
+      if (epoch !== persist.autosaveEpoch || !persist.writeFailure || persist.writeFailure.kind === 'declined' || !persist.autosaveDirty) return;
+      writeRetryRunning = true;
+      try {
+        persist.autosaveRefusedEpoch = -1; // le nouvel essai ne se laisse pas arrêter par le refus d'avant
+        if (Templates.getCurrentId() == null) await birthIfNeeded();
+        else if (isAutosaveEnabled()) await autosaveTick();
+        else if (!saveIsRunning() && !persist.saveWaiting) await onSave(); // un Enregistrer à la main qui a échoué, l'enregistrement automatique étant coupé
+      } catch (e) { console.error('[main] nouvel essai d’écriture : échec', e); }
+      finally { writeRetryRunning = false; }
+      // Un essai qui échoue de nouveau arme le suivant ; un essai qui n'a pas pu partir (un passage déjà en cours, un export) laisse les essais restants.
+      if (persist.writeFailure && epoch === persist.autosaveEpoch) armWriteRetry(false);
+    }
 
     function resetAutosaveState(tpl) {
       persist.autosaveEpoch++;
       persist.autosaveDirty = false;
       persist.autosaveSettingsDirty = false;
+      persist.documentOpenedAt = performance.now();
+      persist.birthWanted = false;
+      persist.writeFailure = null;
+      stopWriteRetries();
       persist.conflictDeferredFor = null;
       persist.autosaveLastKnownDateModif = tpl ? tpl.dateModif : null;
       SlideLinks.noteKnown(tpl);
@@ -195,12 +304,11 @@ const MainAutosave = (function () {
       // Lecture seule (js/access-rights.js) : rien ne s'enregistre pour cette personne, « Enregistré à… » ou « modèle non enregistré » n'auraient pas
       // de sens.
       if (isReadOnly()) { setStatus(I18n.t('status.readOnly')); return; }
-      // Aucun modèle enregistré (pas encore de ligne Grist) : autosaveTick ne peut rien faire tant que ça dure (il ne crée jamais de modèle, cf. son
-      // « if (!id) return »). Un statut vide laisserait croire que tout est protégé. Même alerte que templateNameRequired (onSave) : même cause, pas
-      // encore de nom ni de ligne.
-      if (!Templates.getCurrentId()) { setStatus(I18n.t('status.unsavedTemplateWarning'), true); return; }
-      // Grist a refusé d'écrire dans ce modèle (autosaveRefusedEpoch) : le coin le redit tant que ce qui est tapé n'est pas enregistré, au lieu de se vider comme avant une écriture qui va partir (rien ne repart tout seul).
-      if (persist.autosaveDirty && autosaveRefused()) { setStatus(I18n.t('status.saveRefused'), true); return; }
+      // Une écriture que Grist n'a pas faite (refusée, en panne, tables refusées) : « non enregistré » tant que ce qui est tapé n'est écrit nulle part (consigne 120 de GFS), au lieu de se vider comme avant une écriture
+      // qui va partir. Elle se réessaie (noteWriteFailed) ; le refus d'une règle d'accès s'y lit aussi, avec sa phrase.
+      if (persist.autosaveDirty && persist.writeFailure) { setStatus(I18n.t(persist.writeFailure.key), true); return; }
+      // Aucune ligne encore : un document neuf que personne n'a touché n'a rien à protéger (sa ligne naît à son premier geste, voir plus haut) : le coin reste vide.
+      if (!Templates.getCurrentId()) { setStatus(''); return; }
       // Enregistrement automatique coupé (son réglage ne se voit plus que dans le menu d'Enregistrer) : rien ne partira tout seul, ce qui vient d'être
       // tapé n'est que dans l'éditeur, et le coin d'état le dit jusqu'au prochain Enregistrer. Seulement dans ce cas : avec l'enregistrement
       // automatique actif, le délai avant le passage suivant ne dure que 2,5 s et le coin reste vide. Avant le test de DateModif : un modèle sans date
@@ -314,7 +422,8 @@ const MainAutosave = (function () {
 
     // Ce qu'un passage écrit, une fois sûr qu'il y a quelque chose à écrire : le nom saisi et le genre du modèle. null : rien à écrire.
     function autosaveWriteTarget(remoteTpl) {
-      const nom = templateNameInput ? templateNameInput.value.trim() : '';
+      // Un nom vidé dans le champ du crayon (pas encore validé) n'arrête pas l'écriture : le texte tapé ne reste pas dans la seule page ; le document garde le nom que son titre tient de la table (rien n'est renommé).
+      const nom = (templateNameInput ? templateNameInput.value.trim() : '') || getTitleNameBase() || '';
       if (!nom) return null; // même garde que le bouton Enregistrer manuel
       // Un macro-modèle n'a rien dans l'éditeur (Editor.getHTML() est toujours vide, cf. loadMacroIntoEditor) : son Contenu est sa composition,
       // réécrite telle que Grist vient de la rendre (remoteTpl, relu plus haut). Sans cela, renommer le macro-modèle ou changer son nom de PDF ou ses
@@ -348,30 +457,41 @@ const MainAutosave = (function () {
         if (epoch === persist.autosaveEpoch) {
           persist.autosaveLastKnownDateModif = dateModif;
           noteSaved(editVersion);
+          noteWritten();
           if (send) send.commit();
           noteKnownState(id);
           updateSaveStatus();
           LinkedTable.tell(synced, send); // « Enregistré à… » ne doit pas effacer ce que la synchro et l'envoi viennent de dire
         }
       } catch (e) {
-        // Un refus de Grist (règle d'accès) n'est pas une panne : redemander la même écriture n'y change rien. Le passage s'arrête pour ce modèle (autosaveRefusedEpoch), le coin d'état le dit, et un Enregistrer à la main
-        // redemande. Un modèle chargé pendant l'écriture (autosaveEpoch) n'est pas celui qui a été refusé : ni arrêt ni message pour lui.
+        // Un refus de Grist (règle d'accès) n'est pas une panne : redemander la même écriture ne passe pas tout de suite, mais Grist peut changer d'avis (les droits de la personne, un document rouvert) : le passage de 2,5 s s'arrête
+        // pour ce modèle (autosaveRefusedEpoch : il ne relirait la table que pour se faire refuser de nouveau), l'écriture se réessaie 1 s, 3 s puis 8 s après (noteWriteFailed), et le coin d'état dit « non enregistré » jusque-là.
+        // Un modèle chargé pendant l'écriture (autosaveEpoch) n'est pas celui qui a été refusé : ni arrêt ni message pour lui.
         if (GristAPI.isAccessRefusal(e)) {
           console.warn('[main] auto-save : Grist refuse l’écriture (règle d’accès)', e);
-          if (epoch === persist.autosaveEpoch) { persist.autosaveRefusedEpoch = epoch; setStatus(I18n.t(GristAPI.refusalKind(e) === 'structure' ? 'status.saveRefusedStructure' : 'status.saveRefused'), true); }
+          if (epoch === persist.autosaveEpoch) {
+            persist.autosaveRefusedEpoch = epoch;
+            const structure = GristAPI.refusalKind(e) === 'structure';
+            const key = structure ? 'status.saveRefusedStructure' : 'status.saveRefused';
+            setStatus(I18n.t(key), true);
+            noteWriteFailed(structure ? 'structure' : 'refused', key);
+          }
           return;
         }
         console.error('[main] auto-save : échec d’enregistrement', e);
-        // autosaveDirty reste vrai : retenté au passage suivant. Affiché, pas seulement journalisé : un échec répété doit se voir dans le coin d'état
+        // autosaveDirty reste vrai : retenté au passage suivant (et aux essais à 1 s, 3 s, 8 s). Affiché, pas seulement journalisé : un échec répété doit se voir dans le coin d'état
         // plutôt que de laisser croire que tout est enregistré.
         setStatus(I18n.t('status.autosaveError'), true);
+        if (epoch === persist.autosaveEpoch) noteWriteFailed('error', 'status.autosaveError');
       }
     }
 
     async function runAutosaveTick() {
+      // Un document neuf que la personne a touché : sa ligne naît, réglage « Enregistrement automatique » coupé ou non (voir « Un document neuf existe dès son premier geste ») ; jamais touché : rien. Une naissance qui a
+      // échoué n'est PAS redemandée par le passage (toutes les 2,5 s) : ses réessais sont ceux de `armWriteRetry` (1 s, 3 s, 8 s, puis la frappe suivante), comme pour un document qui a déjà sa ligne (autosaveRefused).
+      if (Templates.getCurrentId() == null) { if (!persist.writeFailure) await birthIfNeeded(); return; }
       if (autosaveTickBlocked()) return;
       const id = Templates.getCurrentId();
-      if (!id) return; // aucune ligne à mettre à jour - jamais de création automatique
       // Au repos, une lecture toutes les autosaveIdleIntervalMs(), à une demi-période près (un passage un peu en avance lit déjà, au lieu de
       // repousser la lecture d'une période de plus).
       const checkStartedAt = performance.now();
@@ -433,8 +553,8 @@ const MainAutosave = (function () {
 
     return {
       AUTOSAVE_ENABLED_STORAGE, AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
-      markTextDirty, noteKnownState, noteSaved, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner, startAutosaveLoop,
-      syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
+      markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
+      startAutosaveLoop, syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
     };
   }
 

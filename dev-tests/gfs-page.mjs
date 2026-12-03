@@ -192,7 +192,14 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
     }
     if (ready) {
       await app.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
-      await app.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready|ouvert|opened|non enregistré|not saved/i.test(el.textContent || ''); }, null, { timeout: 90000 });
+      // Un document neuf que personne n'a touché ne dit rien dans le coin d'état (consigne GFS 120 : plus de phrase « non enregistré », sa ligne naît au premier geste) : le démarrage est alors fini quand l'écran d'attente s'en va
+      // (`FirstContact.ready` le retire et « Widget prêt. » se pose dans la même tâche, un appel de GFS qui ouvre un document vierge la vide ensuite).
+      await app.waitForFunction(() => {
+        const el = document.getElementById('status-msg');
+        if (!el) return false;
+        if (/prêt|ready|ouvert|opened|non enregistré|not saved/i.test(el.textContent || '')) return true;
+        return !document.documentElement.classList.contains('pp-opening') && typeof Templates !== 'undefined' && Templates.getCurrentId() == null && !(el.textContent || '').trim();
+      }, null, { timeout: 90000 });
     }
     return { page, app, requests, natives, context };
   }

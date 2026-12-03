@@ -5,8 +5,8 @@ const MainSave = (function () {
   function create(api) {
     const {
       AUTOSAVE_ENABLED_STORAGE, followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele, hideConflictBanner,
-      isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, onMacroSaved, persist,
-      refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument, syncDefaultTemplateButton,
+      isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, noteWriteFailed, noteWritten, onMacroSaved,
+      persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument, syncDefaultTemplateButton,
       syncSaveButtonLook, templateNameInput, templateSelect, updateSaveStatus, whenAutosaveTickDone,
     } = api;
 
@@ -35,37 +35,9 @@ const MainSave = (function () {
       return persist.saveWaiting;
     }
 
-    // Le premier titre du document (à défaut, son premier texte) : ce que la fenêtre du premier « Enregistrer » propose comme nom. Cherché dans le document de l'éditeur sans le sérialiser (un gros modèle ne
-    // coûte rien : la recherche s'arrête au premier titre), les pastilles de variables ne comptent pas comme du texte.
-    const SUGGESTED_NAME_MAX = 80;
-    function suggestedName() {
-      const editor = EditorCore.getEditor();
-      if (!editor) return null;
-      let title = '';
-      let text = '';
-      editor.state.doc.descendants(node => {
-        if (title) return false;
-        if (!node.isTextblock) return true;
-        const line = node.textBetween(0, node.content.size, ' ').replace(/\s+/g, ' ').trim();
-        if (line) { if (node.type.name === 'heading') title = line; else if (!text) text = line; }
-        return false;
-      });
-      const cut = line => line.slice(0, SUGGESTED_NAME_MAX).trim();
-      if (title) return { name: cut(title), key: 'prompt.firstSaveFromTitle' };
-      if (text) return { name: cut(text), key: 'prompt.firstSaveFromText' };
-      return null;
-    }
-    // Rend le nom que la personne a validé (vide si elle a validé un champ vide), ou null si elle a annulé.
-    async function askFirstName() {
-      const suggestion = suggestedName();
-      return Dialogs.prompt({
-        title: I18n.t('common.save'),
-        label: I18n.t('prompt.newTemplateName'),
-        message: I18n.t(suggestion ? suggestion.key : 'prompt.firstSaveNoSuggestion'),
-        value: suggestion ? suggestion.name : '',
-        confirmLabel: I18n.t('common.save'),
-      });
-    }
+    // Le nom d'un document neuf que la personne n'a pas nommé (consigne 120 de GFS : plus de question du nom au premier « Enregistrer », la ligne naît à son premier geste, js/main-autosave.js) : « Sans titre », numéroté quand
+    // il est pris (« Sans titre (2) »). Le nom du fichier importé ou du document de départ d'une copie est déjà dans le champ du nom : il n'arrive jamais ici. La personne le change quand elle veut (crayon, « Enregistrer sous… »).
+    function provisionalName() { return Templates.uniqueName(I18n.t('template.untitled')); }
 
     // Un macro-modèle s'édite uniquement dans sa fenêtre (MacroEditor) : Editor.getHTML() est toujours vide pour ce type et, par le chemin normal,
     // écraserait sa composition par un contenu vide. « Enregistrer » rouvre donc la fenêtre au lieu d'enregistrer.
@@ -82,16 +54,11 @@ const MainSave = (function () {
       Editor.exitHeaderFooterModeIfActive();
       const id = Templates.getCurrentId();
       let typedName = templateNameInput ? templateNameInput.value.trim() : '';
+      // Un document neuf sans nom prend « Sans titre » (numéroté s'il est pris) : plus de fenêtre du nom au premier Enregistrer, et rien ne se perd si Grist ne répond pas ce jour-là (consigne 120 de GFS).
+      const provisional = !typedName && id == null;
+      if (provisional && templateNameInput) templateNameInput.value = provisionalName();
       let nom = settleTemplateName(); // nom déjà pris : « nom (2) »... (la saisie du crayon, une copie, un modèle de la galerie passent tous par ici)
-      // Un modèle neuf sans nom : la fenêtre du nom, avec le premier titre du document déjà écrit (Entrée suffit). Annuler laisse tout comme c'était, sans phrase rouge : la personne a répondu elle-même.
-      if (!nom && id == null) {
-        const asked = await askFirstName();
-        if (asked === null) return;
-        persist.saveStartedAt = Date.now(); // la fenêtre a pu rester ouverte longtemps : le garde-fou de 60 s compte depuis la réponse
-        typedName = asked.trim();
-        if (templateNameInput) templateNameInput.value = typedName;
-        nom = settleTemplateName();
-      }
+      if (provisional) typedName = nom; // un nom provisoire n'a pas à dire « ce nom existe déjà »
       if (!nom) { setStatus(I18n.t('status.templateNameRequired'), true); return; }
       let savedId, dateModif, send = null, synced = null;
       const epoch = persist.autosaveEpoch;
@@ -124,24 +91,37 @@ const MainSave = (function () {
           persist.autosaveLastKnownDateModif = dateModif;
           persist.autosaveRefusedEpoch = -1; // Grist vient d'écrire : l'arrêt de l'enregistrement automatique après un refus est levé
           noteSaved(editVersion);
+          noteWritten(); // et la phrase « non enregistré » avec les essais qui la suivaient
           hideConflictBanner();
           if (send) send.commit(); // Grist a écrit le document et les modèles ensemble : les tableaux partis prennent leur base
           noteKnownState(savedId);
         }
       } catch (e) {
         // La personne a refusé de créer les tables du widget : rien n'est enregistré, et le coin d'état le dit (ni échec ni journal d'erreur : elle a
-        // répondu elle-même, et Enregistrer lui reposera la question).
-        if (GristAPI.isTablesDeclined(e)) { setStatus(I18n.t('status.saveDeclined'), true); return; }
-        // Grist refuse d'écrire dans ce modèle (règle d'accès, par exemple un fichier que GFS partage en lecture, consigne 060) : le coin le dit, et l'enregistrement automatique n'essaie plus pour ce modèle (autosaveRefusedEpoch).
+        // répondu elle-même, et Enregistrer lui reposera la question). Rien ne repart tout seul : la question ne revient qu'à son prochain Enregistrer.
+        if (GristAPI.isTablesDeclined(e)) {
+          setStatus(I18n.t('status.saveDeclined'), true);
+          if (epoch === persist.autosaveEpoch) noteWriteFailed('declined', 'status.saveDeclined');
+          return;
+        }
+        // Grist refuse d'écrire dans ce modèle (règle d'accès, par exemple un fichier que GFS partage en lecture, consigne 060) : le coin le dit, le passage de l'enregistrement automatique s'arrête pour ce modèle
+        // (autosaveRefusedEpoch), et l'écriture se réessaie 1 s, 3 s puis 8 s après (consigne 120 de GFS).
         if (GristAPI.isAccessRefusal(e)) {
           console.warn('[main] enregistrement manuel : Grist refuse l’écriture (règle d’accès)', e);
-          if (epoch === persist.autosaveEpoch) { persist.autosaveRefusedEpoch = epoch; setStatus(I18n.t(GristAPI.refusalKind(e) === 'structure' ? 'status.saveRefusedStructure' : 'status.saveRefused'), true); }
+          if (epoch === persist.autosaveEpoch) {
+            persist.autosaveRefusedEpoch = epoch;
+            const structure = GristAPI.refusalKind(e) === 'structure';
+            const key = structure ? 'status.saveRefusedStructure' : 'status.saveRefused';
+            setStatus(I18n.t(key), true);
+            noteWriteFailed(structure ? 'structure' : 'refused', key);
+          }
           return;
         }
         // Un échec ici (par exemple une colonne Grist manquante) doit se voir : sans ce traitement, la fonction s'interromprait sans message, la liste
         // et le coin d'état ne seraient pas mis à jour, et rien ne dirait que « Enregistrer » n'a rien enregistré.
         console.error('[main] échec de l’enregistrement manuel', e);
         setStatus(I18n.t('status.saveError'), true);
+        if (epoch === persist.autosaveEpoch) noteWriteFailed('error', 'status.saveError');
         return;
       }
       if (epoch === persist.autosaveEpoch) { Templates.setCurrentId(savedId); ExportChoices.adopt(savedId); LiveEntry.changed(); TemplateNotice.sync(); } // un modèle neuf enregistré peut s'écrire en direct

@@ -698,8 +698,8 @@
       const save = press('Ctrl+s', document.body);
       out.saveFreedStopped = save.defaultPrevented;
       Shortcuts.resetKey('save');
-      // Ctrl+S, rendue à js/main.js, enregistre pour de bon : sur un document sans nom, le premier « Enregistrer » demande le nom (js/main-save.js:askFirstName). La question n'est pas ce qu'on
-      // mesure ici : une réponse toute faite (annulée), sinon la fenêtre reste ouverte et fausse les cas d'après.
+      // Ctrl+S, rendue à js/main.js, enregistre pour de bon : sur un document sans nom, le premier « Enregistrer » l'écrit sous le nom provisoire « Sans titre » (js/main-save.js:provisionalName, consigne 120 de GFS : plus
+      // aucune question de nom). Ce n'est pas ce qu'on mesure ici : les réponses toutes faites ne servent que de filet, si une fenêtre s'ouvrait elle fausserait les cas d'après.
       const stub = h.stubDialogs();
       let saveBack;
       try {
@@ -1342,8 +1342,8 @@
       input.remove();
       out.freedEditor = decision(keyDecision('Ctrl+b', 'bold', { target: inEditor() }));
       document.body.appendChild(modal);
-      // Sous la fausse fenêtre, Ctrl+S reste à js/main.js, qui enregistre pour de bon : le premier « Enregistrer » d'un document sans nom demande le nom (js/main-save.js:askFirstName), question à laquelle
-      // une réponse toute faite (annulée) évite de laisser une fenêtre ouverte derrière le cas.
+      // Sous la fausse fenêtre, Ctrl+S reste à js/main.js, qui enregistre pour de bon : le premier « Enregistrer » d'un document sans nom l'écrit sous « Sans titre » (js/main-save.js:provisionalName), sans question ;
+      // les réponses toutes faites ne servent que de filet, pour ne pas laisser une fenêtre ouverte derrière le cas.
       const stub = h.stubDialogs();
       try {
         out.freedUnderModal = decision(keyDecision('Ctrl+s', 'save'));

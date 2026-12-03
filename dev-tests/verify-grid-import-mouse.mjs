@@ -9,8 +9,9 @@
 //     sous le focus ; « det » ne garde que « Détails » ; Échap, ou un clic dans le texte, la referme sans rien importer (le focus revient dans le texte) ; un vrai clic sur une ligne
 //     (ou Entrée) en fait la grille ;
 //   - la feuille choisie devient une grille visible : bandeaux atteignables, fond du titre, largeurs en pixels d'Excel, et le message de fin tient dans le coin d'état ;
-//   - un document modifié et pas enregistré : « Modifications non enregistrées » vient APRÈS le choix du fichier ET de la feuille (un fichier illisible ne demande rien) ; « Annuler »
-//     garde le document, « Abandonner » importe ;
+//   - un document modifié et pas enregistré (consigne 120 de GFS : la ligne naît au premier caractère, et ce qui est tapé ensuite s'écrit avant de quitter ; il ne reste « à enregistrer » que ce que la personne
+//     tape quand elle a COUPÉ l'enregistrement automatique) : « Modifications non enregistrées » vient APRÈS le choix du fichier ET de la feuille (un fichier illisible ne demande rien) ; « Annuler »
+//     garde le document, « Abandonner » importe (le brouillon reste une ligne « Sans titre » : il a été touché) ;
 //   - un fichier qui n'est pas un classeur : un message clair, rien ne change.
 // Lancé par run-headless.mjs (groupe Node « gridImportMouse », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-grid-import-mouse.mjs
 // GRID_IMPORT_SHOTS=<dossier> : enregistre aussi des captures (à relire à l'œil) ; sans elle, rien n'est écrit.
@@ -313,13 +314,14 @@ const statusOf = async page => {
   return { ...s, whole: !s.clipped || s.tooltip === s.text };
 };
 // Les lignes de la table des documents dans Grist (le faux Grist du test) : ce que l'import y a écrit, relu.
-const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length })); });
+// Sans la ligne réservée aux réglages du document (type « reglages », créée avec le tout premier document d'un fichier vide : js/templates.js `pinFormatLocale`), qui n'est le texte de personne.
+const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length, type: t.TypeModele ? t.TypeModele[i] : '' })).filter(row => row.type !== 'reglages').map(({ id, name, length }) => ({ id, name, length })); });
 
 const TEXTS = {
-  fr: { row: 'Importer un Excel…', allSheets: 'Toutes les feuilles (onglets)', placeholder: 'Rechercher une feuille…', noMatch: 'Aucune feuille ne correspond.', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+  fr: { untitled: 'Sans titre', row: 'Importer un Excel…', allSheets: 'Toutes les feuilles (onglets)', placeholder: 'Rechercher une feuille…', noMatch: 'Aucune feuille ne correspond.', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     reportTitle: 'Ce que l’import n’a pas repris tel quel', reportMessage: 'Le classeur est importé. Il avait ceci, que la grille n’a pas pu reprendre tel quel :\n• 1 formule remplacée par son résultat',
     imported: /^Enregistré dans Grist sous « facture »\. Feuille « Facture » \(1 sur 2\) importée : 5 lignes, 5 colonnes\./, importedAgain: /^Enregistré dans Grist sous « facture \(2\) » \(le nom existait déjà\)\. Feuille « Facture » \(1 sur 2\)/, unreadable: 'Ce fichier n’est pas un classeur Excel (.xlsx) lisible.', euro: /^12,50\s€$/, total: /^20,50\s€$/ },
-  en: { row: 'Import from Excel…', allSheets: 'All sheets (tabs)', placeholder: 'Search for a sheet…', noMatch: 'No sheet matches.', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+  en: { untitled: 'Untitled', row: 'Import from Excel…', allSheets: 'All sheets (tabs)', placeholder: 'Search for a sheet…', noMatch: 'No sheet matches.', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     reportTitle: 'What the import did not carry over as is', reportMessage: 'The workbook is imported. It had the following, which the grid could not carry over as is:\n• 1 formula replaced by its result',
     imported: /^Saved to Grist as “facture”\. Sheet “Facture” \(1 of 2\) imported: 5 rows, 5 columns\./, importedAgain: /^Saved to Grist as “facture \(2\)” \(the name was already taken\)\. Sheet “Facture” \(1 of 2\)/, unreadable: 'This file is not a readable Excel (.xlsx) workbook.', euro: /^12\.50\s€$/, total: /^20\.50\s€$/ },
 };
@@ -469,6 +471,9 @@ async function run(theme, lang) {
   const editorBox = await boxOf(page, '.tiptap p');
   await page.mouse.move(editorBox.x, editorBox.y, { steps: 3 });
   await page.mouse.click(editorBox.x, editorBox.y);
+  // La ligne du brouillon naît au premier caractère (consigne 120) ; l'enregistrement automatique est coupé pour que le reste du texte reste « à enregistrer » : sinon il s'écrit avant de quitter et
+  // rien n'est demandé (c'est le cas voulu, joué par le groupe gridImport).
+  await page.evaluate(() => { localStorage.setItem('pp_autosave_enabled', 'false'); });
   await page.keyboard.type('Brouillon');
   await page.waitForTimeout(700);
   check(`${label} - « Nouveau document » : on est revenu dans un document ordinaire où la frappe passe`, !(await gridActive(page)) && (await docText(page)) === 'Brouillon', { grid: await gridActive(page), text: await docText(page) });
@@ -525,7 +530,7 @@ async function run(theme, lang) {
     const again = await statusOf(page);
     const rows2 = await stored(page);
     check(`${label} - le même fichier importé de nouveau : le nom « facture » est pris, la grille s'enregistre sous « facture (2) » (jamais par-dessus la première), et le coin d'état le dit`,
-      T.importedAgain.test(again.text) && again.whole && rows2.map(r => r.name).join('|') === 'facture|facture (2)' && rows2[0].length === rows1[0].length, { again, rows2 });
+      T.importedAgain.test(again.text) && again.whole && rows2.map(r => r.name).join('|') === `facture|${T.untitled}|facture (2)` && rows2[0].length === rows1[0].length, { again, rows2 });
   }
 
   await context.close();

@@ -287,14 +287,15 @@
   }
 
   cases.push({
-    id: 'race_switching_template_while_a_manual_save_is_writing_keeps_the_screen_and_the_current_template',
-    description: "Un autre modèle choisi pendant qu'un Enregistrer lent écrit : à son retour l'enregistrement ne remet pas l'ancien modèle comme modèle courant ni dans la liste, l'écran garde le modèle choisi, et ce qui est tapé ensuite va dans sa ligne - jamais dans celle de l'ancien",
+    id: 'race_switching_template_while_a_manual_save_is_writing_waits_for_it_then_shows_the_chosen_template',
+    description: "Un autre modèle choisi pendant qu'un Enregistrer lent écrit (consigne 120 de GFS : quitter écrit d'abord) : le changement attend la fin de l'écriture sans poser de question, puis l'écran montre le modèle choisi ; l'ancien est enregistré avec sa modification, ne redevient ni le modèle courant ni celui de la liste, et ce qui est tapé ensuite va dans la ligne du nouveau - jamais dans celle de l'ancien",
     run: async (h) => {
       await clearConflictIfAny(h);
       const { idA, idB, nameA, nameB } = await twoTemplates(h, 'écriture');
       if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
       autosaveSwitch(false);
       const watch = watchBanner();
+      const asked = h.choosePrompts.length;
       try {
         chooseTemplate(idA);
         await h.sleep(700);
@@ -304,10 +305,11 @@
         await h.clickButton('btn-save');
         const writing = await waitUntil(h, () => stub().state.inFlight.applyUserActions > 0, 4000, 20);
         if (!writing) return { pass: false, notes: "aucune écriture en vol à temps, rien à vérifier" };
-        chooseTemplate(idB); // la question avant de quitter A, « Ne pas enregistrer » : B se charge pendant que l'écriture de A dure encore
+        chooseTemplate(idB); // B est demandé pendant que l'écriture de A dure encore : le changement attend qu'elle finisse
         await h.sleep(500);
         const during = screenNow();
         await waitUntil(h, () => inFlightNow() === 0, 8000, 40);
+        await waitUntil(h, () => Templates.getCurrentId() === idB, 4000, 40); // B se charge dès que l'écriture de A est finie
         await h.sleep(900); // la fin de l'enregistrement : la liste relue
         setLatency(0);
         const after = screenNow();
@@ -315,12 +317,58 @@
         const rowsAfterSave = { a: contentOf(idA), b: contentOf(idB), nameA: nameOf(idA), nameB: nameOf(idB) };
         const written = await typeThenWatchRows(h, ' TAPÉ', idB);
         const rows = { a: contentOf(idA), b: contentOf(idB), nameA: nameOf(idA), nameB: nameOf(idB) };
-        const pass = during.current === idB && during.html.indexOf('Contenu B') !== -1
+        const questions = h.choosePrompts.length - asked;
+        const pass = during.current === idA && during.html.indexOf('modifié') !== -1 && questions === 0
           && after.current === idB && after.select === String(idB) && after.name === nameB && after.html.indexOf('Contenu B') !== -1 && listHasBoth
           && rowsAfterSave.a.indexOf('modifié') !== -1 && rowsAfterSave.b === '<p>Contenu B</p>'
           && written && rows.b.indexOf('TAPÉ') !== -1 && rows.nameB === nameB
           && rows.a === rowsAfterSave.a && rows.nameA === nameA && !watch.seen();
-        return { pass, notes: 'pendant l\'écriture=' + JSON.stringify(during) + ', après=' + JSON.stringify(after) + ', liste des deux=' + listHasBoth + ', lignes après l\'écriture=' + JSON.stringify(rowsAfterSave) + ', frappe enregistrée dans B=' + written + ', lignes à la fin=' + JSON.stringify(rows) + ', bandeau vu=' + watch.seen() };
+        return { pass, notes: 'pendant l\'écriture=' + JSON.stringify(during) + ', après=' + JSON.stringify(after) + ', questions posées=' + questions + ', liste des deux=' + listHasBoth + ', lignes après l\'écriture=' + JSON.stringify(rowsAfterSave) + ', frappe enregistrée dans B=' + written + ', lignes à la fin=' + JSON.stringify(rows) + ', bandeau vu=' + watch.seen() };
+      } finally { autosaveSwitch(true); await leaveClean(h, watch); }
+    },
+  });
+
+  // Une écriture qui dure plus longtemps que ce que le changement de modèle attend (LEAVE_PROMPT_TICK_WAIT_MS de js/main-leave.js : 8 s) : la question « Enregistrer / Ne pas enregistrer / Annuler » se pose alors, la réponse
+  // toute faite du harnais est « Ne pas enregistrer », B se charge pendant que l'écriture de A court encore - c'est ce que le code d'avant faisait à chaque fois, et ce que les gardes de l'enregistrement (js/main-save.js :
+  // le modèle de l'écran n'est plus celui de l'écriture) protègent toujours.
+  cases.push({
+    id: 'race_switching_template_while_a_manual_save_writes_longer_than_the_change_waits_keeps_the_screen_and_the_current_template',
+    description: "Un autre modèle choisi pendant qu'un Enregistrer écrit encore au bout de 8 s (Grist très lent) : la question se pose, la réponse « Ne pas enregistrer » laisse B se charger, et à son retour l'enregistrement ne remet pas A comme modèle courant ni dans la liste, l'écran garde B, et ce qui est tapé ensuite va dans la ligne de B - jamais dans celle de A",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      const { idA, idB, nameA, nameB } = await twoTemplates(h, 'écriture longue');
+      if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
+      autosaveSwitch(false);
+      const watch = watchBanner();
+      const asked = h.choosePrompts.length;
+      try {
+        chooseTemplate(idA);
+        await h.sleep(700);
+        await h.focusAtEnd();
+        await h.typeText(' modifié');
+        setLatency({ fetchTable: 0, applyUserActions: 10000 });
+        await h.clickButton('btn-save');
+        const writing = await waitUntil(h, () => stub().state.inFlight.applyUserActions > 0, 4000, 20);
+        if (!writing) return { pass: false, notes: "aucune écriture en vol à temps, rien à vérifier" };
+        chooseTemplate(idB); // la question avant de quitter A, « Ne pas enregistrer » : B se charge pendant que l'écriture de A dure encore
+        const switched = await waitUntil(h, () => Templates.getCurrentId() === idB, 9500, 100);
+        const during = screenNow();
+        const stillWriting = stub().state.inFlight.applyUserActions > 0;
+        await waitUntil(h, () => inFlightNow() === 0, 12000, 40);
+        await h.sleep(900); // la fin de l'enregistrement : la liste relue
+        setLatency(0);
+        const after = screenNow();
+        const listHasBoth = Array.from(selectEl().options).filter(o => o.value === String(idA) || o.value === String(idB)).length === 2;
+        const rowsAfterSave = { a: contentOf(idA), b: contentOf(idB), nameA: nameOf(idA), nameB: nameOf(idB) };
+        const written = await typeThenWatchRows(h, ' TAPÉ', idB);
+        const rows = { a: contentOf(idA), b: contentOf(idB), nameA: nameOf(idA), nameB: nameOf(idB) };
+        const questions = h.choosePrompts.length - asked;
+        const pass = switched && stillWriting && questions === 1 && during.current === idB && during.html.indexOf('Contenu B') !== -1
+          && after.current === idB && after.select === String(idB) && after.name === nameB && after.html.indexOf('Contenu B') !== -1 && listHasBoth
+          && rowsAfterSave.a.indexOf('modifié') !== -1 && rowsAfterSave.b === '<p>Contenu B</p>'
+          && written && rows.b.indexOf('TAPÉ') !== -1 && rows.nameB === nameB
+          && rows.a === rowsAfterSave.a && rows.nameA === nameA && !watch.seen();
+        return { pass, notes: 'B à l\'écran=' + switched + ', écriture encore en vol=' + stillWriting + ', questions posées=' + questions + ', pendant l\'écriture=' + JSON.stringify(during) + ', après=' + JSON.stringify(after) + ', liste des deux=' + listHasBoth + ', lignes après l\'écriture=' + JSON.stringify(rowsAfterSave) + ', frappe enregistrée dans B=' + written + ', lignes à la fin=' + JSON.stringify(rows) + ', bandeau vu=' + watch.seen() };
       } finally { autosaveSwitch(true); await leaveClean(h, watch); }
     },
   });
@@ -339,8 +387,8 @@
       try {
         await newTemplate(h); // « + » : un modèle tout neuf, sans identifiant
         document.getElementById('template-name').value = nameC;
+        Editor.setHTML('<p>Contenu C</p>'); // le texte vient sans geste (un document qui se charge) : sa ligne ne naît pas seule, c'est l'Enregistrer qui la crée - et rien n'attend d'être enregistré, le changement ne s'arrête pas
         await h.focusAtEnd();
-        await h.typeText('Contenu C');
         setLatency({ fetchTable: 0, applyUserActions: 2500 });
         await h.clickButton('btn-save');
         const writing = await waitUntil(h, () => stub().state.inFlight.applyUserActions > 0, 4000, 20);
@@ -371,12 +419,15 @@
 
   // Une attente AVANT l'écriture (l'identification de la personne : une écriture et une lecture de Grist quand elle n'est pas encore connue) laisse le temps de choisir un autre modèle : l'éditeur
   // montre alors celui-là et le geste, qui garde l'identifiant de l'ancien, y écrirait ce que l'écran montre. Ici cette attente est simulée par un Editor.getSuiviModificationsForSave qui dure.
-  async function slowIdentification(h, run) {
+  // `onlyFirst` : seule la première attente est lente (une identification qui réussit ne se refait pas : les suivantes répondent tout de suite).
+  async function slowIdentification(h, run, waitMs = 1500, onlyFirst = false) {
     const original = Editor.getSuiviModificationsForSave;
-    const state = { waiting: false };
+    const state = { waiting: false, calls: 0 };
     Editor.getSuiviModificationsForSave = async function () {
+      if (onlyFirst && state.calls++ > 0) return original.apply(this, arguments);
+      state.calls++;
       state.waiting = true;
-      await h.sleep(1500);
+      await h.sleep(waitMs);
       state.waiting = false;
       return original.apply(this, arguments);
     };
@@ -384,14 +435,15 @@
   }
 
   cases.push({
-    id: 'race_switching_template_while_a_manual_save_waits_for_the_identification_never_writes_the_screen_into_the_wrong_row',
-    description: "Un autre modèle choisi pendant l'attente d'un Enregistrer (avant que rien ne parte vers Grist) : l'enregistrement renonce, il n'écrit pas ce que l'écran montre sous l'identifiant de l'ancien modèle",
+    id: 'race_switching_template_while_a_manual_save_waits_for_the_identification_writes_its_own_row_first_then_shows_the_chosen_template',
+    description: "Un autre modèle choisi pendant l'attente d'un Enregistrer (avant que rien ne parte vers Grist) : le changement attend la fin de l'enregistrement, qui écrit la modification de l'ancien modèle dans SA ligne, puis l'écran montre le modèle choisi - sans question, rien n'est perdu, et la ligne du nouveau reste intacte",
     run: async (h) => {
       await clearConflictIfAny(h);
       const { idA, idB, nameA } = await twoTemplates(h, 'attente manuelle');
       if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
       autosaveSwitch(false);
       const watch = watchBanner();
+      const asked = h.choosePrompts.length;
       try {
         return await slowIdentification(h, async (state) => {
           chooseTemplate(idA);
@@ -400,6 +452,43 @@
           await h.typeText(' modifié');
           const writesBefore = stub().countActions('UpdateRecord', TABLE);
           await h.clickButton('btn-save');
+          const waiting = await waitUntil(h, () => state.waiting, 3000, 20);
+          if (!waiting) return { pass: false, notes: "l'enregistrement n'attend pas l'identification, rien à vérifier" };
+          chooseTemplate(idB);
+          await h.sleep(500);
+          const during = screenNow();
+          await waitUntil(h, () => !state.waiting, 4000, 40);
+          await waitUntil(h, () => Templates.getCurrentId() === idB, 5000, 40);
+          await h.sleep(900);
+          const after = screenNow();
+          const writes = stub().countActions('UpdateRecord', TABLE) - writesBefore;
+          const questions = h.choosePrompts.length - asked;
+          const pass = during.current === idA && questions === 0
+            && after.current === idB && after.html.indexOf('Contenu B') !== -1
+            && contentOf(idA).indexOf('modifié') !== -1 && nameOf(idA) === nameA && contentOf(idB) === '<p>Contenu B</p>' && writes >= 1;
+          return { pass, notes: 'pendant l\'attente=' + JSON.stringify(during) + ', écran=' + JSON.stringify(after) + ', questions posées=' + questions + ', écritures=' + writes + ', ligne A=' + contentOf(idA) + ' / ' + nameOf(idA) + ', ligne B=' + contentOf(idB) };
+        });
+      } finally { autosaveSwitch(true); await leaveClean(h, watch); }
+    },
+  });
+
+  // Rien n'attend d'être enregistré : le changement de modèle ne s'arrête pas (il n'y a rien à écrire d'abord), B se charge pendant l'attente de l'Enregistrer d'A, qui renonce à son retour : il n'écrit pas ce que
+  // l'écran montre alors sous l'identifiant de l'ancien modèle.
+  cases.push({
+    id: 'race_switching_template_while_a_manual_save_of_an_unchanged_document_waits_for_the_identification_never_writes_the_screen_into_the_wrong_row',
+    description: "Un autre modèle choisi pendant l'attente d'un Enregistrer d'un modèle sans modification : B se charge aussitôt, l'enregistrement renonce à son retour - il n'écrit pas ce que l'écran montre sous l'identifiant de l'ancien modèle",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      const { idA, idB, nameA } = await twoTemplates(h, 'attente sans modification');
+      if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
+      autosaveSwitch(false);
+      const watch = watchBanner();
+      try {
+        return await slowIdentification(h, async (state) => {
+          chooseTemplate(idA);
+          await h.sleep(700);
+          const writesBefore = stub().countActions('UpdateRecord', TABLE);
+          await h.clickButton('btn-save'); // rien n'a été modifié : le clic écrit quand même, et attend l'identification
           const waiting = await waitUntil(h, () => state.waiting, 3000, 20);
           if (!waiting) return { pass: false, notes: "l'enregistrement n'attend pas l'identification, rien à vérifier" };
           chooseTemplate(idB);
@@ -416,14 +505,15 @@
   });
 
   cases.push({
-    id: 'race_switching_template_while_a_pass_waits_for_the_identification_never_writes_the_screen_into_the_wrong_row',
-    description: "Même attente dans un passage de l'enregistrement automatique : un autre modèle choisi pendant qu'il attend, il ne part pas écrire ce que l'écran montre sous l'identifiant de l'ancien modèle",
+    id: 'race_switching_template_while_a_pass_waits_for_the_identification_writes_its_own_row_first_then_shows_the_chosen_template',
+    description: "Même attente dans un passage de l'enregistrement automatique : un autre modèle choisi pendant qu'il attend, le changement attend la fin du passage, qui écrit la modification de l'ancien modèle dans SA ligne, puis l'écran montre le modèle choisi - sans question, et la ligne du nouveau reste intacte",
     run: async (h) => {
       await clearConflictIfAny(h);
       const { idA, idB, nameA } = await twoTemplates(h, 'attente passage');
       if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
       autosaveSwitch(true);
       const watch = watchBanner();
+      const asked = h.choosePrompts.length;
       try {
         return await slowIdentification(h, async (state) => {
           chooseTemplate(idA);
@@ -435,13 +525,55 @@
           const writesBefore = stub().countActions('UpdateRecord', TABLE);
           chooseTemplate(idB);
           await h.sleep(500);
+          const during = screenNow();
           await waitUntil(h, () => !state.waiting, 4000, 40);
+          await waitUntil(h, () => Templates.getCurrentId() === idB, 5000, 40);
+          await h.sleep(TICK_MS + 900); // le passage rend la main, un autre suit : rien d'autre ne s'écrit
+          const after = screenNow();
+          const writes = stub().countActions('UpdateRecord', TABLE) - writesBefore;
+          const questions = h.choosePrompts.length - asked;
+          const pass = during.current === idA && questions === 0
+            && after.current === idB && after.html.indexOf('Contenu B') !== -1
+            && contentOf(idA).indexOf('modifié') !== -1 && nameOf(idA) === nameA && contentOf(idB) === '<p>Contenu B</p>' && writes >= 1;
+          return { pass, notes: 'pendant l\'attente=' + JSON.stringify(during) + ', écran=' + JSON.stringify(after) + ', questions posées=' + questions + ', écritures=' + writes + ', ligne A=' + contentOf(idA) + ' / ' + nameOf(idA) + ', ligne B=' + contentOf(idB) };
+        });
+      } finally { await leaveClean(h, watch); }
+    },
+  });
+
+  // Une attente plus longue que ce que le changement de modèle attend (8 s) : la question se pose, « Ne pas enregistrer » laisse B se charger pendant que le passage attend encore, et le passage - qui n'écrit ni ne
+  // renomme rien pour A à son retour - ne met pas ce que l'écran montre alors sous l'identifiant de l'ancien modèle (le code d'avant le faisait à chaque changement).
+  cases.push({
+    id: 'race_switching_template_while_a_pass_waits_longer_than_the_change_waits_never_writes_the_screen_into_the_wrong_row',
+    description: "Un autre modèle choisi pendant qu'un passage attend l'identification plus de 8 s : la question se pose, « Ne pas enregistrer » laisse B se charger, et le passage ne part pas écrire ce que l'écran montre sous l'identifiant de l'ancien modèle",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      const { idA, idB, nameA } = await twoTemplates(h, 'attente passage longue');
+      if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : A=' + idA + ' B=' + idB };
+      autosaveSwitch(true);
+      const watch = watchBanner();
+      const asked = h.choosePrompts.length;
+      try {
+        return await slowIdentification(h, async (state) => {
+          chooseTemplate(idA);
+          await h.sleep(700);
+          await h.focusAtEnd();
+          await h.typeText(' modifié');
+          const waiting = await waitUntil(h, () => state.waiting, TICK_MS * 2 + 500, 20);
+          if (!waiting) return { pass: false, notes: "aucun passage n'attend l'identification, rien à vérifier" };
+          const writesBefore = stub().countActions('UpdateRecord', TABLE);
+          chooseTemplate(idB);
+          const switched = await waitUntil(h, () => Templates.getCurrentId() === idB, 9500, 100);
+          const stillWaiting = state.waiting;
+          await waitUntil(h, () => !state.waiting, 8000, 40);
           await h.sleep(TICK_MS + 900); // le passage rend la main, un autre suit : rien ne doit être écrit pour A
           const after = screenNow();
           const writes = stub().countActions('UpdateRecord', TABLE) - writesBefore;
-          const pass = after.current === idB && after.html.indexOf('Contenu B') !== -1 && contentOf(idA) === '<p>Contenu A</p>' && nameOf(idA) === nameA && contentOf(idB) === '<p>Contenu B</p>' && writes === 0;
-          return { pass, notes: 'écran=' + JSON.stringify(after) + ', écritures=' + writes + ', ligne A=' + contentOf(idA) + ' / ' + nameOf(idA) + ', ligne B=' + contentOf(idB) };
-        });
+          const questions = h.choosePrompts.length - asked;
+          const pass = switched && stillWaiting && questions === 1 && after.current === idB && after.html.indexOf('Contenu B') !== -1
+            && contentOf(idA) === '<p>Contenu A</p>' && nameOf(idA) === nameA && contentOf(idB) === '<p>Contenu B</p>' && writes === 0;
+          return { pass, notes: 'B à l\'écran=' + switched + ', passage encore en attente=' + stillWaiting + ', questions posées=' + questions + ', écran=' + JSON.stringify(after) + ', écritures=' + writes + ', ligne A=' + contentOf(idA) + ' / ' + nameOf(idA) + ', ligne B=' + contentOf(idB) };
+        }, 10000, true);
       } finally { await leaveClean(h, watch); }
     },
   });
@@ -458,12 +590,14 @@
   async function baseTemplate(h, tag) {
     return saveTemplate(h, 'Double clic base ' + tag, '<p>Base</p>');
   }
-  // Un modèle tout neuf (« + »), nommé et rempli, prêt à être enregistré ; les compteurs du faux Grist repartent de zéro.
+  // Un modèle tout neuf (« + »), nommé et rempli SANS geste de la personne (Editor.setHTML pose le texte comme un document qui se charge : rien n'est tapé), prêt à être enregistré à la main ; les compteurs du faux
+  // Grist repartent de zéro. Sa ligne n'existe pas encore et ne naît pas toute seule : la naissance au premier geste (consigne 120 de GFS) a ses propres cas plus bas. Ce que les cas tapent ensuite, pendant que la
+  // première écriture dure, est de vrais gestes : ils ne font pas naître une deuxième ligne.
   async function readyNewTemplate(h, nom, text) {
     await newTemplate(h);
     document.getElementById('template-name').value = nom;
+    Editor.setHTML('<p>' + text + '</p>');
     await h.focusAtEnd();
-    await h.typeText(text);
     stub().clearActionLog();
     stub().resetInFlightStats();
   }
@@ -574,6 +708,76 @@
           return { pass, notes: 'lignes de ce nom=' + JSON.stringify(ids) + ', créations=' + counts.adds + ', mises à jour=' + counts.updates + ', écritures simultanées au plus=' + counts.maxWrites };
         });
       } finally { autosaveSwitch(true); await leaveClean(h, watch); }
+    },
+  });
+
+  // --- Naissance au premier geste sous un Grist lent (consigne 120 de GFS) ----------------------------------------------------------------------------------------------------------
+  // Le premier caractère tapé dans un document neuf en fait naître la ligne (js/main-autosave.js:noteEdit), sans attendre le passage de 2,5 s et que l'enregistrement automatique soit allumé ou non. Grist lent : l'écriture
+  // dure 2,5 s et l'identifiant de la ligne n'arrive qu'à la fin. La suite de la frappe, un Enregistrer ou un Ctrl+S pendant ce temps ne créent pas une deuxième ligne : ils attendent, puis écrivent ce qui a été tapé dans la
+  // MÊME ligne - jamais deux écritures en même temps.
+  async function typeFirstText(h, nom, text) {
+    await newTemplate(h);
+    document.getElementById('template-name').value = nom;
+    await h.focusAtEnd();
+    stub().clearActionLog();
+    stub().resetInFlightStats();
+    setLatency(SLOW_WRITE);
+    await h.typeText(text); // le premier geste : la ligne naît, son écriture dure 2,5 s
+    return waitUntil(h, () => stub().state.inFlight.applyUserActions > 0, 4000, 20);
+  }
+
+  cases.push({
+    id: 'race_first_typed_text_under_slow_grist_births_one_row_and_a_save_click_follows_up_in_the_same_row',
+    description: "Le premier texte tapé dans un document neuf pendant que Grist écrit lentement (2,5 s, enregistrement automatique coupé : il ne coupe pas la naissance) : une seule ligne naît, sous le nom du champ (jamais « (2) »), un Enregistrer pendant l'écriture attend la fin puis écrit le texte tapé entre-temps dans la MÊME ligne, jamais deux écritures en même temps",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      const nom = 'Naissance lente et clic';
+      if (!await baseTemplate(h, 'naissance et clic')) return { pass: false, notes: 'aucun modèle de départ créé' };
+      autosaveSwitch(false);
+      const watch = watchBanner();
+      try {
+        const writing = await typeFirstText(h, nom, 'Premier texte');
+        if (!writing) return { pass: false, notes: "aucune écriture en vol à temps : la ligne n'a pas commencé de naître au premier geste" };
+        await h.sleep(600);
+        await h.typeText(' DEUXIÈME'); // tapé pendant que l'écriture de la ligne dure encore
+        await h.clickButton('btn-save');
+        await settleWrites(h, nom, 'DEUXIÈME', { adds: 1, updates: 1 });
+        const ids = rowIdsNamed(nom);
+        const id = ids[0];
+        const counts = countsNow();
+        const content = id != null ? contentOf(id) : '';
+        const pass = ids.length === 1 && rowIdsNamed(nom + ' (2)').length === 0 && counts.adds === 1 && counts.updates === 1 && counts.maxWrites <= 1
+          && content.indexOf('Premier texte') !== -1 && content.indexOf('DEUXIÈME') !== -1
+          && Templates.getCurrentId() === id && selectEl().value === String(id) && document.getElementById('template-name').value === nom && !watch.seen();
+        return { pass, notes: 'lignes de ce nom=' + JSON.stringify(ids) + ', « (2) »=' + rowIdsNamed(nom + ' (2)').length + ', créations=' + counts.adds + ', mises à jour=' + counts.updates + ', écritures simultanées au plus=' + counts.maxWrites + ', contenu=' + content + ', modèle courant=' + Templates.getCurrentId() + ', bandeau vu=' + watch.seen() };
+      } finally { autosaveSwitch(true); await leaveClean(h, watch); }
+    },
+  });
+
+  cases.push({
+    id: 'race_first_typed_text_under_slow_grist_is_followed_by_the_next_pass_in_the_same_row',
+    description: "Le premier texte tapé dans un document neuf pendant que Grist écrit lentement (2,5 s), enregistrement automatique allumé : la ligne naît au premier geste, ce qui est tapé pendant son écriture est écrit par le passage suivant dans la MÊME ligne - une seule création, jamais deux écritures en même temps, pas de faux conflit",
+    run: async (h) => {
+      await clearConflictIfAny(h);
+      const nom = 'Naissance lente et passage';
+      if (!await baseTemplate(h, 'naissance et passage')) return { pass: false, notes: 'aucun modèle de départ créé' };
+      autosaveSwitch(true);
+      const watch = watchBanner();
+      try {
+        const writing = await typeFirstText(h, nom, 'Premier texte');
+        if (!writing) return { pass: false, notes: "aucune écriture en vol à temps : la ligne n'a pas commencé de naître au premier geste" };
+        await h.sleep(600);
+        await h.typeText(' SUITE'); // tapé pendant que l'écriture de la ligne dure encore : le passage suivant l'écrit
+        await settleWrites(h, nom, 'SUITE', { adds: 1, updates: 1 });
+        const ids = rowIdsNamed(nom);
+        const id = ids[0];
+        const counts = countsNow();
+        const content = id != null ? contentOf(id) : '';
+        const pass = ids.length === 1 && rowIdsNamed(nom + ' (2)').length === 0 && counts.adds === 1 && counts.updates >= 1 && counts.maxWrites <= 1
+          && content.indexOf('Premier texte') !== -1 && content.indexOf('SUITE') !== -1
+          && Templates.getCurrentId() === id && !watch.seen();
+        return { pass, notes: 'lignes de ce nom=' + JSON.stringify(ids) + ', « (2) »=' + rowIdsNamed(nom + ' (2)').length + ', créations=' + counts.adds + ', mises à jour=' + counts.updates + ', écritures simultanées au plus=' + counts.maxWrites + ', contenu=' + content + ', modèle courant=' + Templates.getCurrentId() + ', bandeau vu=' + watch.seen() };
+      } finally { await leaveClean(h, watch); }
     },
   });
 

@@ -134,15 +134,12 @@ const I18nTextsStatus = {
   // bande où il partage la première ligne avec les boutons (environ 850 à 880 px) - son texte entier s'affiche alors au survol
   // (js/viewport-fit.js).
   'status.unsavedChanges': { fr: 'Modifications non enregistrées.', en: 'Unsaved changes.' },
-  // Cas « brouillon jamais enregistré » de updateSaveStatus() (Templates.getCurrentId() encore null) : sans ce message, le coin « info » resterait
-  // vide et rien n'expliquerait pourquoi l'auto-save (qui ne crée jamais de modèle, cf. main.js:autosaveTick « if (!id) return ») ne fait rien
-  // pendant la frappe. Même style d'alerte que templateNameRequired ci-dessus (même cause : pas encore de nom ni de ligne Grist).
-  'status.unsavedTemplateWarning': { fr: 'Document non enregistré : donnez-lui un nom puis cliquez sur Enregistrer pour activer l’enregistrement automatique.', en: 'Document not saved: name it and click Save to enable auto-save.' },
   'status.autosaveConflictReloaded': { fr: 'Dernière version rechargée.', en: 'Latest version reloaded.' },
   'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé.', en: 'Auto-save turned off.' },
   'status.autosaveEnabled': { fr: 'Enregistrement automatique réactivé.', en: 'Auto-save turned back on.' },
-  'status.autosaveError': { fr: 'Échec de l’enregistrement automatique.', en: 'Auto-save failed.' },
-  'status.saveError': { fr: 'Échec de l’enregistrement.', en: 'Save failed.' },
+  // Une écriture que Grist n'a pas faite (réseau coupé, Grist qui ne répond pas) : le coin d'état le dit tant que ce qui est tapé n'est écrit nulle part, jamais en silence (consigne 120 de GFS, guide des apps, règle 16).
+  'status.autosaveError': { fr: 'Non enregistré : l’enregistrement automatique a échoué.', en: 'Not saved: auto-save failed.' },
+  'status.saveError': { fr: 'Non enregistré : l’enregistrement a échoué.', en: 'Not saved: saving failed.' },
   // Les tables du widget n'ont pas été créées (réponse de la personne à la fenêtre « tableConsent ») : Enregistrer ne peut rien écrire, et le dit.
   'status.saveDeclined': { fr: 'Non enregistré : les tables du widget n’ont pas été créées dans ce document Grist.', en: 'Not saved: the widget’s tables were not created in this Grist document.' },
   // Grist refuse d'écrire ou de supprimer (« Blocked by row update access rules » : un fichier que la personne lit sans pouvoir le modifier, par exemple partagé en lecture par GFS, consigne 060) : le début du texte tient dans le coin, la suite se lit au survol.
@@ -229,13 +226,18 @@ const I18nTextsStatus = {
   'dialog.pasteTooBig.title': { fr: 'Tableau collé sans mise en forme', en: 'Table pasted without formatting' },
   'dialog.pasteTooBig.rows': { fr: 'Le tableau collé compte {count} lignes : au-delà de {max}, il est collé tel quel, sans la mise en forme du tableur (fusions, fonds, largeurs de colonnes).', en: 'The pasted table has {count} rows: beyond {max}, it is pasted as is, without the spreadsheet formatting (merged cells, fills, column widths).' },
   'dialog.pasteTooBig.cols': { fr: 'Le tableau collé compte {count} colonnes : au-delà de {max}, il est collé tel quel, sans la mise en forme du tableur (fusions, fonds, largeurs de colonnes).', en: 'The pasted table has {count} columns: beyond {max}, it is pasted as is, without the spreadsheet formatting (merged cells, fills, column widths).' },
-  // Quitter un modèle dont des modifications ne sont pas enregistrées (autre modèle, « + », nouvel email, nouvelle grille, galerie) : « Toujours
-  // demander ». Sans nom (nouveau modèle jamais enregistré) il n'y a pas d'« Enregistrer » : le nom manque, la fenêtre propose d'abandonner ou
-  // d'annuler pour lui en donner un.
+  // Quitter un document dont des modifications ne sont pas enregistrées (autre document, « + », nouvel email, nouvelle grille, galerie, appel `fermer` de GFS) : ce qui attend est écrit AVANT de répondre
+  // (consigne 120 de GFS). La question « Enregistrer / Ne pas enregistrer / Annuler » ne reste que pour ce que l'app ne décide pas seule (enregistrement automatique coupé, document changé ailleurs) ;
+  // quand Grist n'a pas écrit (refus, panne, tables refusées), elle dit que le texte n'est pas écrit et propose « Réessayer » : jamais « quitter » sans que la personne le sache.
   'dialog.unsaved.title': { fr: 'Modifications non enregistrées', en: 'Unsaved changes' },
   'dialog.unsaved.message': { fr: '« {name} » a des modifications non enregistrées. Les enregistrer avant de continuer ?', en: '“{name}” has unsaved changes. Save them before continuing?' },
-  'dialog.unsaved.messageNoName': { fr: 'Ce nouveau document n’a pas de nom et n’est pas enregistré. Annulez pour lui en donner un, ou fermez-le sans l’enregistrer.', en: 'This new document has no name and is not saved. Cancel to give it a name, or close it without saving.' },
   'dialog.unsaved.discard': { fr: 'Ne pas enregistrer', en: 'Don’t save' },
+  'dialog.unsaved.retry': { fr: 'Réessayer', en: 'Try again' },
+  'dialog.unsaved.leave': { fr: 'Quitter sans enregistrer', en: 'Leave without saving' },
+  'dialog.unsaved.failed.refused': { fr: '« {name} » n’est pas enregistré : l’écriture est refusée dans ce document Grist (règle d’accès, lecture seule pour vous). Réessayez, ou quittez sans enregistrer : ce que vous avez écrit sera perdu.', en: '“{name}” is not saved: writing is refused in this Grist document (access rule, read-only for you). Try again, or leave without saving: what you wrote will be lost.' },
+  'dialog.unsaved.failed.structure': { fr: '« {name} » n’est pas enregistré : Grist refuse de modifier la structure de ce document Grist (les règles d’accès ne l’autorisent pas pour votre compte). Réessayez, ou quittez sans enregistrer : ce que vous avez écrit sera perdu.', en: '“{name}” is not saved: Grist refuses to change the structure of this Grist document (the access rules do not allow it for your account). Try again, or leave without saving: what you wrote will be lost.' },
+  'dialog.unsaved.failed.error': { fr: '« {name} » n’est pas enregistré : l’écriture dans Grist a échoué. Réessayez, ou quittez sans enregistrer : ce que vous avez écrit sera perdu.', en: '“{name}” is not saved: writing to Grist failed. Try again, or leave without saving: what you wrote will be lost.' },
+  'dialog.unsaved.failed.declined': { fr: '« {name} » n’est pas enregistré : les tables du widget n’ont pas été créées dans ce document Grist. Réessayez (la question reviendra), ou quittez sans enregistrer : ce que vous avez écrit sera perdu.', en: '“{name}” is not saved: the widget’s tables were not created in this Grist document. Try again (the question will come back), or leave without saving: what you wrote will be lost.' },
   'alert.noRecordForExport': { fr: 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en PDF.', en: 'No row is selected. Click a row in Grist, then export to PDF.' },
   'alert.noRecordForExportDocx': { fr: 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en Word.', en: 'No row is selected. Click a row in Grist, then export to Word.' },
   'alert.noRecordForExportPptx': { fr: 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en PowerPoint.', en: 'No row is selected. Click a row in Grist, then export to PowerPoint.' },
@@ -309,10 +311,6 @@ const I18nTextsStatus = {
   'attach.gfs.failed': { fr: 'PDF non joint à la ligne : Grist Factory Suite n’a pas pu le faire{detail}.', en: 'PDF not attached to the row: Grist Factory Suite could not do it{detail}.' },
   'attach.reason.row': { fr: 'la ligne n’existe plus', en: 'the row no longer exists' },
   'prompt.newTemplateName': { fr: 'Nom du nouveau document', en: 'Name of the new document' },
-  // Le premier « Enregistrer » d'un modèle sans nom (Ctrl+S compris) : la fenêtre propose le premier titre du document (à défaut, son début) ; sans rien à proposer, elle dit pourquoi elle s'ouvre.
-  'prompt.firstSaveFromTitle': { fr: 'Proposé : le premier titre du document.', en: 'Suggested: the first heading of the document.' },
-  'prompt.firstSaveFromText': { fr: 'Proposé : le début du document.', en: 'Suggested: the start of the document.' },
-  'prompt.firstSaveNoSuggestion': { fr: 'Ce document n’a pas encore de nom.', en: 'This document has no name yet.' },
   'prompt.newTableName': { fr: 'Nom de la nouvelle table Grist', en: 'Name of the new Grist table' },
 
   // --- Panneau `#` : onglets ---

@@ -5,7 +5,8 @@
 // (saveImportedDocument) ; l'import dans le document ouvert (« Remplacer », « Ajouter après », « Insérer ici ») n'a rien à enregistrer de plus : le document garde son nom.
 const MainImport = (function () {
   function create(api) {
-    const { askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus } = api;
+    // `documentShown` : GFS attend la réponse à `ouvrir` avant de voir écrire le fichier neuf (js/gfs-open.js) ; rend la main une fois la réponse partie, tout de suite quand aucun appel n'attend.
+    const { askBeforeLeaving, canMergeDocument, documentShown, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus } = api;
 
     // « Nouveau > Importer » demandé par GFS (js/gfs-open.js, consigne GFS 035) : GFS a ouvert le sélecteur de fichier lui-même (le cadre isolé de l'app n'a pas le geste de la personne) et donne le fichier choisi, que
     // `valeur` nomme : `excel` (une grille), `markdown` (un document), `html` (un document), `powerpoint` (une présentation, l'extension « diapositives » étant active), `word` (un document), `opendocument` (un document texte .odt, une grille pour un tableur .ods, une présentation pour un .odp, l'extension « diapositives » étant active). Il est lu par le chemin de la ligne du même nom du menu « + » - mêmes
@@ -99,6 +100,8 @@ const MainImport = (function () {
     // `described` : ce que le coin d'état disait de l'import (« Word importé. ») ; il le garde, derrière l'enregistrement. true : la ligne est dans Grist.
     async function saveImportedDocument(name, described) {
       if (!name) { setStatus(described + ' ' + I18n.t('status.importNameIt')); return false; }
+      // Dans l'app déjà ouverte, le document importé est à l'écran : GFS reçoit d'abord la réponse à son appel `ouvrir` (il ne retient comme « le fichier ouvert » que la première ligne écrite après elle), puis la ligne s'écrit.
+      await documentShown();
       markAutosaveDirty();
       setStatus(I18n.t('importPlacing.saving'));
       await onSave();   // dit lui-même son échec dans le coin d'état (tables refusées, Grist qui refuse, erreur) : le document reste alors « à enregistrer »

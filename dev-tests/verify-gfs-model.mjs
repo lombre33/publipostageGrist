@@ -4,15 +4,15 @@
 // `{ fichier: null, type, dossier, raison: 'modele', modele: { id } }` ou envoie l'appel `ouvrir` à l'app déjà ouverte ; ce script lit ce que la personne voit (le champ du nom, le texte, le coin d'état, la fenêtre
 // d'accord) et ce que le faux Grist a reçu (les tables créées, les écritures dans la table des modèles).
 //  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « Widget prêt. » se dit, puis la demande d'accord de la galerie (« Créer les tables du modèle ? ») se pose, dans le panneau, avec chaque table du modèle ; RIEN n'est
-//   créé ni écrit tant que la personne n'a pas répondu ; « Créer » : le modèle est à l'écran NON ENREGISTRÉ (pas d'identifiant, la liste sur « Nouveau modèle », le nom de la galerie déjà dans le champ du nom, le
-//   texte du modèle, le coin d'état « Modèle non enregistré »), ses tables sont créées, et rien n'est écrit dans la table des modèles - même quand la personne tape ensuite : l'enregistrement automatique ne crée
-//   jamais de modèle ; « Annuler » : le modèle habituel reste, aucune table. En anglais et en thème sombre de même. Un `modele` illisible (un `id` qui n'est pas un texte, absent), un `id` inconnu, un type que la garde « type
-//   inconnu » refuse, un document en lecture seule : l'ordre habituel reste, JAMAIS un modèle vierge à la place.
-//  APPEL `ouvrir` : `{ ouvert: true }` avec le modèle à l'écran, non enregistré ; `{ ouvert: false }` pour un refus à la demande d'accord, un `id` inconnu (le coin d'état le dit), un `id` illisible, un type refusé, une
-//   présentation sans l'extension « diapositives » (GFS reçoit la demande d'installation, rien n'est créé), un document en lecture seule ; avec des modifications que l'app ne peut pas enregistrer seule la question
-//   « Enregistrer / Ne pas enregistrer / Annuler » se pose AVANT la demande d'accord (« Annuler » : rien n'est créé) ; avec l'enregistrement automatique allumé le modèle quitté est enregistré sans question ; des tables
-//   déjà là et qui conviennent : pas de demande d'accord ; des tables qui ne conviennent pas : la fenêtre des conflits, `{ ouvert: false }`, rien n'est créé ; le premier « Enregistrer » crée le modèle (et un nom pris devient
-//   « nom (2) »).
+//   créé ni écrit tant que la personne n'a pas répondu ; « Créer » : le modèle est à l'écran ET ÉCRIT dès l'ouverture (consigne GFS 120 : « Depuis un modèle » est une ligne tout de suite, aucun texte n'existe seulement dans
+//   la page) - son identifiant, la liste sur lui, le nom de la galerie (numéroté quand il est pris), le texte du modèle, un coin d'état sans phrase rouge -, ses tables sont créées, UNE ligne de plus dans la table des
+//   modèles ; taper ensuite écrit dans cette ligne, jamais dans une seconde ; « Annuler » : le modèle habituel reste, aucune table, aucune ligne. En anglais et en thème sombre de même. Un `modele` illisible (un `id` qui n'est
+//   pas un texte, absent), un `id` inconnu, un type que la garde « type inconnu » refuse, un document en lecture seule : l'ordre habituel reste, JAMAIS un modèle vierge à la place.
+//  APPEL `ouvrir` : `{ ouvert: true }` avec le modèle à l'écran, DÉJÀ ÉCRIT quand la réponse arrive (même enregistrement automatique coupé : un document neuf naît toujours) ; `{ ouvert: false }` pour un refus à la demande
+//   d'accord, un `id` inconnu (le coin d'état le dit), un `id` illisible, un type refusé, une présentation sans l'extension « diapositives » (GFS reçoit la demande d'installation, rien n'est créé), un document en lecture
+//   seule ; avec des modifications que l'app ne peut pas enregistrer seule la question « Enregistrer / Ne pas enregistrer / Annuler » se pose AVANT la demande d'accord (« Annuler » : rien n'est créé) ; avec
+//   l'enregistrement automatique allumé le modèle quitté est enregistré sans question ; des tables déjà là et qui conviennent : pas de demande d'accord ; des tables qui ne conviennent pas : la fenêtre des conflits,
+//   `{ ouvert: false }`, rien n'est créé ; un nom déjà pris est numéroté dès l'ouverture (« nom (2) »), jamais deux documents du même nom.
 //  LE CATALOGUE : chacun des 22 modèles de `modeles/modeles.json` s'ouvre par son `id` (le bon nom dans les deux langues, le bon type : bandeau d'email, mode grille), et chaque vignette est, pixel pour pixel, le
 //   `thumb.png` de la galerie.
 // Lancé par run-headless.mjs (groupe Node "gfsModel", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-model.mjs
@@ -42,7 +42,8 @@ const NEW = type => ({ fichier: null, type, dossier: '', raison: 'nouveau' });
 const FILE = id => ({ fichier: { id: String(id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' });
 
 const READY = { fr: 'Widget prêt.', en: 'Widget ready.' };
-const WARNING = { fr: /^Document non enregistré/, en: /^Document not saved/ };
+// L'ancienne phrase rouge d'un modèle jamais enregistré (retirée par la consigne GFS 120) : un document neuf, écrit dès son ouverture, ne la dit plus.
+const WARNING = { fr: /non enregistré|pas enregistré/i, en: /not saved|unsaved/i };
 const UNKNOWN = {
   fr: 'Ce modèle n’existe pas dans cette version de Publipostage+ : rien n’a été ouvert.',
   en: 'This template does not exist in this version of Publipostage+: nothing was opened.',
@@ -79,6 +80,8 @@ const received = page => page.evaluate(() => ({
   tables: window.__gristStub.getActionLog().filter(a => a[0] === 'AddTable' && !/^Publipostage_/.test(a[1])).map(a => a[1]).sort(),
   models: window.__gristStub.countActions('UpdateRecord', 'Publipostage_Modeles') + window.__gristStub.countActions('AddRecord', 'Publipostage_Modeles'),
   names: window.__gristStub.state.rows.Publipostage_Modeles.Nom.slice(),
+  contents: window.__gristStub.state.rows.Publipostage_Modeles.Contenu.slice(),
+  ids: window.__gristStub.state.rows.Publipostage_Modeles.id.slice(),
 }));
 const opened = page => page.evaluate(() => window.__opened.slice());
 // L'appel de GFS et sa réponse ; `sans-reponse` si l'app n'a rien répondu dans le délai.
@@ -106,38 +109,48 @@ const pressDialog = async (page, label) => {
   return true;
 };
 const noDialog = async page => !(await dialogOf(page)).open;
-const waitModel = (page, name) => page.waitForFunction(n => Templates.getCurrentId() == null && document.getElementById('template-name').value === n, name, { timeout: 40000 }).then(() => true, () => false);
+// Le modèle d'un départ de la galerie est écrit à son ouverture (consigne GFS 120) : il a un identifiant et son nom dans le champ.
+const waitModel = (page, name) => page.waitForFunction(n => Templates.getCurrentId() != null && document.getElementById('template-name').value === n, name, { timeout: 40000 }).then(() => true, () => false);
 const clickOn = async (page, selector) => {
   const box = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, selector);
   await page.mouse.move(box.x - 8, box.y, { steps: 2 });
   await page.mouse.click(box.x, box.y);
 };
-// Tape à la fin du texte, à la vraie frappe, et rend vrai quand l'app a vu la modification (le coin d'état passe en « modifications non enregistrées », ou garde l'avertissement d'un modèle non enregistré) : une
-// frappe tombée pendant que le modèle d'ouverture finit de se poser serait perdue, on la refait.
-const typeInEditor = async (page, text) => {
+// Tape à la fin du texte, à la vraie frappe, et rend vrai quand l'app a vu la modification : avec l'enregistrement automatique coupé, le coin d'état passe en « modifications non enregistrées » (`unsavedClass`) ; sinon le
+// texte tapé est dans l'éditeur. Une frappe tombée pendant que le modèle d'ouverture finit de se poser serait perdue, on la refait.
+const typeInEditor = async (page, text, { unsavedClass = true } = {}) => {
   for (let attempt = 0; attempt < 4; attempt++) {
     await page.evaluate(() => EditorCore.getEditor().commands.focus('end'));
     await page.keyboard.type(text);
-    const seen = await page.waitForFunction(() => { const c = document.getElementById('status-msg').classList; return c.contains('is-unsaved') || c.contains('error-msg'); }, null, { timeout: 2500 }).then(() => true, () => false);
+    const seen = unsavedClass
+      ? await page.waitForFunction(() => document.getElementById('status-msg').classList.contains('is-unsaved'), null, { timeout: 2500 }).then(() => true, () => false)
+      : true;
     await sleep(300);
     if (seen && (await page.evaluate(() => document.querySelector('.ProseMirror').textContent)).includes(text.trim())) return true;
   }
   return false;
 };
+// Le contenu que le faux Grist garde pour la ligne `id` (ce que le modèle écrit y a mis).
+const contentOf = (page, id) => page.evaluate(i => { const rows = window.__gristStub.state.rows.Publipostage_Modeles; const at = rows.id.indexOf(i); return at < 0 ? null : rows.Contenu[at]; }, id);
+// Attend que la ligne `id` porte `text` (un passage de l'enregistrement automatique : 2,5 s au plus).
+const waitContent = (page, id, text, ms = 9000) => page.waitForFunction(({ i, t }) => { const rows = window.__gristStub.state.rows.Publipostage_Modeles; const at = rows.id.indexOf(i); return at >= 0 && String(rows.Contenu[at]).includes(t); }, { i: id, t: text }, { timeout: ms }).then(() => true, () => false);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// Un modèle de la galerie vient d'être ouvert non enregistré : tout ce qu'on lit à l'écran. Rend vrai quand tout y est.
-async function expectOnScreen(page, id, lang, label, { tablesNow } = {}) {
+// Un modèle de la galerie vient d'être ouvert ET écrit (consigne GFS 120) : tout ce qu'on lit à l'écran et dans la table. `name` : le nom attendu quand le nom de la galerie est déjà pris (« nom (2) »). Rend l'identifiant de sa ligne.
+async function expectOnScreen(page, id, lang, label, { tablesNow, name = entryOf(id).nom[lang] } = {}) {
   const entry = entryOf(id);
   const got = await shown(page);
-  const name = entry.nom[lang];
-  check(`${label} : le nom de la galerie est déjà dans le champ du nom (« ${name} »), sans modèle courant et la liste sur « Nouveau modèle »`, got.current == null && got.list === '' && got.name === name, got);
-  check(`${label} : le texte du modèle est à l’écran (« ${phraseOf(id)} »)`, got.text.includes(phraseOf(id)), got.text.slice(0, 120));
-  check(`${label} : le coin d’état garde l’avertissement « modèle non enregistré », en erreur`, WARNING[lang].test(got.status) && got.statusClass === 'error-msg', got);
+  const row = await received(page);
+  const at = row.names.lastIndexOf(name);
+  check(`${label} : le modèle a une ligne (un identifiant), la liste est sur lui et le nom de la galerie est dans le champ du nom (« ${name} »)`, got.current != null && String(got.list) === String(got.current) && got.name === name, got);
+  check(`${label} : la ligne est écrite dans la table des modèles, sous ce nom, avec le texte du modèle (« ${phraseOf(id)} »)`, at !== -1 && row.ids[at] === got.current && String(row.contents[at]).includes(phraseOf(id)), { name, names: row.names, ids: row.ids, current: got.current });
+  check(`${label} : le texte du modèle est à l’écran`, got.text.includes(phraseOf(id)), got.text.slice(0, 120));
+  check(`${label} : le coin d’état ne dit plus « non enregistré » et n’est pas en erreur (la ligne est écrite dès l’ouverture)`, !WARNING[lang].test(got.status) && got.statusClass !== 'error-msg', got);
   const seen = await surfaces(page);
   const type = entry.type;
   check(`${label} : la forme du type « ${type} » (email : son bandeau ; grille : le mode grille et son tableau ; sinon un document)`, type === 'email' ? seen.emailBanner : type === 'grille' ? seen.grid && seen.table : !seen.emailBanner && !seen.grid, seen);
-  if (tablesNow) check(`${label} : ses tables sont créées (${tablesNow.join(', ')}), et rien d’autre`, same((await received(page)).tables, tablesNow), (await received(page)).tables);
+  if (tablesNow) check(`${label} : ses tables sont créées (${tablesNow.join(', ')}), et rien d’autre`, same(row.tables, tablesNow), row.tables);
+  return got.current;
 }
 
 console.log('\n== Au démarrage : GFS désigne « Facture, devis ou avoir » ==');
@@ -158,27 +171,28 @@ console.log('\n== Au démarrage : GFS désigne « Facture, devis ou avoir » =='
 
   await pressDialog(page, 'Créer');
   check('« Créer » : le modèle s’ouvre', await waitModel(page, entryOf('facture').nom.fr));
-  await expectOnScreen(page, 'facture', 'fr', '« Créer »', { tablesNow: tablesOf('facture') });
+  const bornId = await expectOnScreen(page, 'facture', 'fr', '« Créer »', { tablesNow: tablesOf('facture') });
   got = await received(page);
-  check('rien n’est écrit dans la table des modèles : le modèle ne naît qu’au premier « Enregistrer »', got.models === 0 && got.names.length === 6, got);
-  check('l’app est passée par le ★ puis par un modèle sans identifiant, rien d’autre (jamais un autre modèle entre les deux)', same(await opened(page), ['1', 'null']), await opened(page));
+  check('une seule ligne de plus dans la table des modèles, écrite dès l’ouverture (consigne GFS 120 : plus aucun texte qui n’existe que dans la page)', got.models >= 1 && got.names.length === 7 && got.names[6] === 'Facture, devis ou avoir', got);
+  check('l’app est passée par le ★, par le document neuf sans identifiant (le temps de l’écrire), puis par sa ligne, rien d’autre (jamais un autre modèle entre les deux)', same(await opened(page), ['1', 'null', String(bornId)]), await opened(page));
   // L'appel `securite` (le `relais` du kit, consigne 084) n'est pas une demande à GFS : il n'entre pas dans ce compte ; dev-tests/verify-gfs-violations.mjs le juge.
   check('GFS a reçu l’appel `contexte` et rien d’autre au démarrage', same(await page.evaluate(() => window.__gfsStub.calls.map(c => c.nom).filter(nom => nom !== 'securite')), ['contexte']), await page.evaluate(() => window.__gfsStub.calls.map(c => c.nom)));
   check('aucune boîte native (confirm / alert / prompt) n’a été posée', o.natives.length === 0, o.natives);
 
-  // Tapé : le modèle n'existe toujours pas - l'enregistrement automatique ne crée jamais de modèle (deux passages de 2,5 s).
-  await typeInEditor(page, ' Nouvelle ligne');
-  await sleep(6500);
+  // Tapé : la même ligne reçoit le texte (le passage de l'enregistrement automatique, 2,5 s), jamais une seconde ligne.
+  await typeInEditor(page, ' Nouvelle ligne', { unsavedClass: false });
+  check('la frappe est écrite dans la ligne née du modèle (un passage de l’enregistrement automatique)', await waitContent(page, bornId, 'Nouvelle ligne'));
+  await sleep(3000);
   got = await received(page);
   seen = await shown(page);
-  check('après la frappe et deux passages de l’enregistrement automatique : toujours aucune ligne dans la table des modèles', got.models === 0 && got.names.length === 6 && seen.current == null, { got, seen });
+  check('après la frappe et deux passages de l’enregistrement automatique : toujours UNE seule ligne pour ce modèle, qui reste le modèle courant', got.names.length === 7 && seen.current === bornId, { got, seen });
 
-  // Le premier « Enregistrer » le crée, sous le nom de la galerie.
+  // « Enregistrer » n'a plus rien à créer : la ligne existe, il n'en naît pas une seconde.
   await clickOn(page, '#btn-save');
-  await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 20000 }).catch(() => {});
+  await sleep(900);
   got = await received(page);
   seen = await shown(page);
-  check('« Enregistrer » : le modèle naît (une ligne de plus) sous le nom de la galerie, et devient le modèle courant', got.names.length === 7 && got.names[6] === 'Facture, devis ou avoir' && seen.current != null && seen.name === 'Facture, devis ou avoir', { got, seen });
+  check('« Enregistrer » : pas de ligne de plus, le modèle courant reste celui qui est né à l’ouverture', got.names.length === 7 && got.names[6] === 'Facture, devis ou avoir' && seen.current === bornId && seen.name === 'Facture, devis ou avoir', { got, seen });
   await o.context.close();
 }
 
@@ -209,17 +223,7 @@ console.log('\n== Au démarrage : en anglais, thème sombre ==');
   await pressDialog(page, 'Create');
   check('« Create » : le modèle s’ouvre', await waitModel(page, entryOf('reappro-email').nom.en));
   await expectOnScreen(page, 'reappro-email', 'en', 'en anglais', { tablesNow: tablesOf('reappro-email') });
-  check('le coin d’état est rouge sur le fond sombre, lisible (contraste d’au moins 4,5 : 1)', (await page.evaluate(() => {
-    const el = document.getElementById('status-msg');
-    const parse = c => { const m = c.match(/rgba?\(([^)]+)\)/); const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
-    const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
-    let bg = null;
-    for (let n = el; n && !bg; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c.a >= 1) bg = c; }
-    bg = bg || { r: 0, g: 0, b: 0 };
-    const fg = parse(getComputedStyle(el).color);
-    const a = lum(fg), b = lum(bg);
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  })) >= 4.5);
+  check('le coin d’état n’a plus de phrase rouge sur le fond sombre : vide, ni « Document not saved » ni erreur', await page.evaluate(() => { const el = document.getElementById('status-msg'); return !/not saved|unsaved/i.test(el.textContent) && !el.classList.contains('error-msg'); }));
   await o.context.close();
 }
 
@@ -304,38 +308,37 @@ console.log('\n== L’appel `ouvrir` : l’app est déjà ouverte ==');
   check('le pack du modèle ne vient pas : `{ ouvert: false }`, le coin d’état dit « Impossible de lire ce modèle et ses tables. », ni fenêtre ni table', reply.data && reply.data.ouvert === false && seen.status === 'Impossible de lire ce modèle et ses tables.' && seen.statusClass === 'error-msg' && (await noDialog(page)) && got.tables.length === 0, { reply, seen, got });
   await page.unroute('**/templates-gallery/facture/pack.json*');
 
-  // « Créer » : le modèle s'ouvre.
+  // « Créer » : le modèle s'ouvre, et sa ligne s'écrit dans la foulée de la réponse à GFS (consigne 120 : « Depuis un modèle » est une ligne dès l'ouverture ; GFS veut la réponse AVANT de voir écrire, ordre vérifié par
+  // verify-gfs-answer-first.mjs), même quand l'enregistrement automatique est coupé.
   pending = ask(page, MODEL('facture'));
   await waitDialog(page);
   await pressDialog(page, 'Créer');
   reply = await pending;
   check('« Créer » : `{ ouvert: true }` avec l’`id` de l’appel', reply.type === 'reponse' && reply.data && reply.data.ouvert === true, reply);
-  await expectOnScreen(page, 'facture', 'fr', 'l’appel `ouvrir`', { tablesNow: tablesOf('facture') });
+  await page.waitForFunction(() => window.__gristStub.state.rows.Publipostage_Modeles.Nom.length >= 7, null, { timeout: 8000 }).catch(() => {});
   got = await received(page);
-  check('rien n’est écrit dans la table des modèles', got.models === 0, got);
+  check('la ligne s’écrit dans la foulée de la réponse (l’enregistrement automatique est coupé : un modèle de départ naît quand même)', got.names.length === 7 && got.names[6] === 'Facture, devis ou avoir', got.names);
+  const firstId = await expectOnScreen(page, 'facture', 'fr', 'l’appel `ouvrir`', { tablesNow: tablesOf('facture') });
 
-  // Les tables sont là : la même demande, de nouveau, n'en demande plus l'accord (rien à créer), et le nom pris devient « nom (2) » au premier « Enregistrer ».
+  // Les tables sont là : la même demande, de nouveau, n'en demande plus l'accord (rien à créer) ; le nom est pris, la nouvelle ligne le numérote tout de suite (« nom (2) »), jamais deux documents du même nom.
   reply = await ask(page, MODEL('facture'));
   seen = await shown(page);
   got = await received(page);
-  check('les mêmes tables sont déjà dans le document et conviennent : `{ ouvert: true }` sans demande d’accord, aucune table de plus', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir' && seen.current == null && same(got.tables, tablesOf('facture')), { reply, seen, got });
+  check('les mêmes tables sont déjà dans le document et conviennent : `{ ouvert: true }` sans demande d’accord, aucune table de plus', reply.data && reply.data.ouvert === true && same(got.tables, tablesOf('facture')), { reply, got });
+  check('le nom pris est numéroté dès l’ouverture : « Facture, devis ou avoir (2) », une autre ligne que la première', seen.name === 'Facture, devis ou avoir (2)' && seen.current != null && seen.current !== firstId && got.names.length === 8 && got.names[7] === 'Facture, devis ou avoir (2)' && got.names.filter(name => name === 'Facture, devis ou avoir').length === 1, { seen, names: got.names });
   await clickOn(page, '#btn-save');
-  await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 20000 }).catch(() => {});
+  await sleep(900);
   got = await received(page);
-  seen = await shown(page);
-  check('« Enregistrer » : le modèle naît sous le nom de la galerie', got.names[got.names.length - 1] === 'Facture, devis ou avoir' && seen.current != null, { got, seen });
+  check('« Enregistrer » n’ajoute rien : la ligne existe déjà', got.names.length === 8, got.names);
   reply = await ask(page, MODEL('facture'));
   seen = await shown(page);
-  check('rouvert une seconde fois : le nom pris est déjà dans le champ tel quel, sans modèle courant (non enregistré)', reply.data && reply.data.ouvert === true && seen.current == null && seen.name === 'Facture, devis ou avoir', { reply, seen });
-  await clickOn(page, '#btn-save');
-  await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 20000 }).catch(() => {});
   got = await received(page);
-  check('au « Enregistrer » le nom pris devient « Facture, devis ou avoir (2) » : jamais deux modèles du même nom', got.names[got.names.length - 1] === 'Facture, devis ou avoir (2)' && got.names.filter(name => name === 'Facture, devis ou avoir').length === 1, got.names);
+  check('rouvert une troisième fois : « Facture, devis ou avoir (3) », jamais deux documents du même nom', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir (3)' && got.names.length === 9 && new Set(got.names).size === got.names.length, { reply, seen, names: got.names });
 
   // Le `id` s'écrit avec des blancs autour : il est rogné.
   reply = await ask(page, MODEL('  facture  '));
   seen = await shown(page);
-  check('un `id` entouré de blancs est rogné : le modèle s’ouvre', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir' && seen.current == null, { reply, seen });
+  check('un `id` entouré de blancs est rogné : le modèle s’ouvre (« Facture, devis ou avoir (4) »)', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir (4)' && seen.current != null, { reply, seen });
 
   // Les refus : `{ ouvert: false }`, rien ne change que le coin d'état d'un `id` inconnu.
   for (const [label, args, status, error] of [
@@ -410,7 +413,8 @@ console.log('\n== L’appel `ouvrir` : des modifications attendent (l’enregist
   check('« Ne pas enregistrer » puis « Créer » : `{ ouvert: true }`, le modèle de départ remplace ce qui avait été tapé', reply.data && reply.data.ouvert === true && !(await shown(page)).text.includes('TAPÉ'), reply);
   await expectOnScreen(page, 'facture', 'fr', 'après « Ne pas enregistrer »', { tablesNow: tablesOf('facture') });
   got = await received(page);
-  check('rien n’a été enregistré de tout cela', got.models === 0, got);
+  const starAfter = await contentOf(page, 1);
+  check('seul le modèle de départ est écrit (une ligne de plus) : ce qui avait été tapé dans le ★ n’a pas été enregistré', got.names.length === 7 && !String(starAfter).includes('TAPÉ'), { names: got.names, starAfter });
   await o.context.close();
 }
 
@@ -432,7 +436,7 @@ console.log('\n== L’appel `ouvrir` : l’enregistrement automatique est allum�
   const reply = await pending;
   const seen = await shown(page);
   const got = await received(page);
-  check('`{ ouvert: true }`, le modèle de départ est à l’écran non enregistré, et la table des modèles n’a pas de ligne de plus', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir' && seen.current == null && got.names.length === 6, { reply, seen, got });
+  check('`{ ouvert: true }`, le modèle de départ est à l’écran et écrit : la table des modèles a UNE ligne de plus, la sienne', reply.data && reply.data.ouvert === true && seen.name === 'Facture, devis ou avoir' && seen.current != null && got.names.length === 7 && got.names[6] === 'Facture, devis ou avoir', { reply, seen, got });
   await o.context.close();
 }
 
@@ -485,7 +489,7 @@ console.log('\n== L’appel `ouvrir` : une présentation ==');
   const done = await pending;
   const format = await page.evaluate(() => ({ format: PageLayout.getFormat(), orientation: PageLayout.getOrientation() }));
   const seen = await shown(page);
-  check('`{ ouvert: true }` : la présentation est à l’écran non enregistrée, sur la diapositive 16:9 en paysage', done.data && done.data.ouvert === true && seen.current == null && seen.name === entryOf(id).nom.fr && format.format === '190.5x338.7' && format.orientation === 'landscape', { done, seen, format });
+  check('`{ ouvert: true }` : la présentation est à l’écran et écrite (une ligne), sur la diapositive 16:9 en paysage', done.data && done.data.ouvert === true && seen.current != null && seen.name === entryOf(id).nom.fr && format.format === '190.5x338.7' && format.orientation === 'landscape', { done, seen, format });
   check('ses tables sont créées', same((await received(page)).tables, tablesOf(id)), (await received(page)).tables);
   await o.context.close();
 }
@@ -510,13 +514,13 @@ console.log('\n== Le catalogue : chacun des modèles s’ouvre par son `id` ==')
     const reply = await pending;
     const seen = await shown(page);
     const seenSurface = await surfaces(page);
-    const ok = reply.type === 'reponse' && reply.data && reply.data.ouvert === true && seen.current == null && seen.name === entry.nom.fr && WARNING.fr.test(seen.status)
+    const ok = reply.type === 'reponse' && reply.data && reply.data.ouvert === true && seen.current != null && seen.name === entry.nom.fr && !WARNING.fr.test(seen.status) && seen.statusClass !== 'error-msg'
       && (entry.type === 'email' ? seenSurface.emailBanner : entry.type === 'grille' ? seenSurface.grid : !seenSurface.emailBanner && !seenSurface.grid);
-    check(`« ${entry.id} » (${entry.type}) : \`{ ouvert: true }\`, « ${entry.nom.fr} » à l’écran non enregistré, sous la forme de son type`, ok, { reply, seen, seenSurface });
+    check(`« ${entry.id} » (${entry.type}) : \`{ ouvert: true }\`, « ${entry.nom.fr} » à l’écran et écrit, sous la forme de son type`, ok, { reply, seen, seenSurface });
   }
   check('aucune demande n’a rencontré de conflit de tables avec un modèle ouvert avant elle', problems.length === 0, problems);
   const got = await received(page);
-  check('22 modèles ouverts l’un après l’autre : rien n’est écrit dans la table des modèles', got.models === 0 && got.names.length === 6, got);
+  check('22 modèles ouverts l’un après l’autre : une ligne chacun dans la table des modèles (6 + 22), tous de noms différents', got.names.length === 6 + CATALOGUE.length && new Set(got.names).size === got.names.length, got.names);
   await o.context.close();
 }
 
@@ -530,7 +534,7 @@ console.log('\n== Le catalogue en anglais : les noms viennent de l’interface =
     await pressDialog(page, 'Create');
     const reply = await pending;
     const seen = await shown(page);
-    check(`« ${id} » : \`{ ouvert: true }\`, « ${entryOf(id).nom.en} » dans le champ du nom`, reply.data && reply.data.ouvert === true && seen.name === entryOf(id).nom.en && seen.current == null && WARNING.en.test(seen.status), { reply, seen });
+    check(`« ${id} » : \`{ ouvert: true }\`, « ${entryOf(id).nom.en} » dans le champ du nom, écrit (un identifiant)`, reply.data && reply.data.ouvert === true && seen.name === entryOf(id).nom.en && seen.current != null && !WARNING.en.test(seen.status), { reply, seen });
   }
   const refused = await ask(page, MODEL('inexistant', { type: 'document' }), 8000);
   const seen = await shown(page);

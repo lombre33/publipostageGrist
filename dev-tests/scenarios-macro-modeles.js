@@ -2417,7 +2417,7 @@
         if (macroRow(macro.id).Contenu !== original) problems.push('la ligne a bougé : ' + macroRow(macro.id).Contenu);
         const cached = Templates.getCached().find(t => String(t.id) === String(macro.id));
         if ((cached.macroSlots.slots[1].hiddenModeleIds || []).length) problems.push('le cache garde le masquage : ' + JSON.stringify(cached.macroSlots.slots[1]));
-        if (statusNow().text !== 'Échec de l’enregistrement.' || !statusNow().error) problems.push("coin d'état : " + JSON.stringify(statusNow()));
+        if (statusNow().text !== I18n.t('status.saveError') || !statusNow().error) problems.push("coin d'état : " + JSON.stringify(statusNow()));
         window.grist.docApi.applyUserActions = real;
         eyeOf(1, macro.otherId).click();
         await h.sleep(700);

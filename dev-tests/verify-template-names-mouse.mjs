@@ -7,11 +7,12 @@
 //   2) le crayon « Renommer » : taper le nom d'un autre modèle ne change rien sous les doigts, Entrée le numérote et le dit, l'enregistrement automatique écrit le nom retenu ;
 //      rouvrir le crayon et valider sans rien changer ne le numérote pas ;
 //   3) la galerie : « Utiliser ce modèle » deux fois de suite donne « nom » puis « nom (2) » ;
-//   4) Entrée valide le nom (demande d'Antoine du 20/10) : la fenêtre du macro-modèle (nom saisi puis Entrée, nom changé puis Entrée, Échap qui garde son rôle, nom vide), puis un modèle neuf dont le crayon valide un nom
-//      (le titre le montre au lieu de « — Nouveau document — », le modèle suivant repart de l'invite) ;
+//   4) Entrée valide le nom (demande d'Antoine du 20/10) : la fenêtre du macro-modèle (nom saisi puis Entrée, nom changé puis Entrée, Échap qui garde son rôle, nom vide), puis un document neuf dont le crayon valide un nom
+//      (le titre le montre au lieu de « — Nouveau document — » et la ligne naît sous ce nom ; le document suivant repart de l'invite, sans question : le précédent est écrit) ;
 //   5) nom effacé et Échap dans le crayon (suite du 20/10, carte « Nom effacé et Échap seulement ») : le nom effacé puis Entrée ou un clic ailleurs revient et le coin d'état le dit,
 //      ce qui est tapé ensuite s'enregistre ; Échap abandonne la frappe, y compris un nom tapé à moitié que l'enregistrement automatique avait déjà écrit ;
-//   6) interface en anglais : la proposition et les messages.
+//   5 bis) un document neuf jamais nommé (consigne 120 de GFS, 03/12) : sa ligne naît au premier caractère tapé sous « Sans titre » (« Sans titre (2) » quand il est pris), Ctrl+S ne demande plus de nom, le crayon le renomme ;
+//   6) interface en anglais : la proposition et les messages, et « Untitled » (le nom provisoire d'un document neuf).
 // Lancé par run-headless.mjs (groupe Node "templateNamesMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-template-names-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -248,7 +249,12 @@ const openGalleryCard = async () => {
   const row = await rectOf(page, '#v2-btn-new-from-template');
   await page.mouse.move(newBtn.x, row.y, { steps: 10 }); await page.mouse.move(row.x, row.y, { steps: 4 });
   await page.mouse.click(row.x, row.y); await page.waitForTimeout(400);
-  await page.waitForSelector('#tpl-gallery-grid .tpl-gallery-card', { timeout: 8000 }).catch(() => {});
+  const cardShown = await page.waitForSelector('#tpl-gallery-grid .tpl-gallery-card', { timeout: 8000 }).then(() => true, () => false);
+  if (!cardShown) { // pas de vignette dans ce harnais (le catalogue n'arrive pas) : les deux étapes de la galerie le disent en échec, la galerie est refermée et le reste du parcours se joue quand même
+    await page.evaluate(() => { const close = document.getElementById('tpl-gallery-close'); if (close) close.click(); });
+    await page.waitForTimeout(300);
+    return null;
+  }
   await page.waitForTimeout(300);
   await realClick(page, '#tpl-gallery-grid .tpl-gallery-card', 400);
   await page.waitForFunction(() => document.getElementById('tpl-preview-tiptap').children.length > 0, null, { timeout: 8000 }).catch(() => {});
@@ -357,37 +363,38 @@ check('un nom vide puis Entrée : le message « Le macro-modèle doit avoir un n
 await page.keyboard.press('Escape'); await page.waitForTimeout(400);
 await away(page);
 
-// Un modèle neuf : le crayon valide un nom, le titre le montre.
+// Un document neuf : le crayon valide un nom, le titre le montre, et la ligne naît sous ce nom (consigne 120 de GFS, 03/12 : plus aucun nom qui n'existe que dans la page).
 await newMenuRow('#v2-btn-new-document');
 let title = await titleInfo();
 const barBefore = (await statusInfo(page)).barH;
-check('« Nouveau document » : le titre dit « — Nouveau document — », aucun modèle courant', title.label === '— Nouveau document —' && title.id == null && !title.fieldOpen, title);
+check('« Nouveau document » : le titre dit « — Nouveau document — », aucun document courant', title.label === '— Nouveau document —' && title.id == null && !title.fieldOpen, title);
 await realClick(page, '#btn-rename-template', 250);
-await page.keyboard.type('Facture en cours');
+await page.keyboard.type('Facture brouillon');
 title = await titleInfo();
-check('... pendant la frappe, le champ est ouvert et le titre ne bouge pas', title.fieldOpen && title.field === 'Facture en cours', title);
-await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+check('... pendant la frappe, le champ est ouvert et le titre ne bouge pas', title.fieldOpen && title.field === 'Facture brouillon', title);
+await page.keyboard.press('Enter'); await page.waitForTimeout(600);
 title = await titleInfo();
 st = await statusInfo(page);
-check('Entrée : le champ se ferme et le titre montre « Facture en cours » (plus « — Nouveau document — »), dans le panneau, sans changer la hauteur de la barre ; le modèle n’est pas encore enregistré',
-  !title.fieldOpen && title.label === 'Facture en cours' && title.field === 'Facture en cours' && title.id == null && title.triggerShown && st.barH === barBefore && !(await names(page)).includes('Facture en cours'), { title, st, barBefore });
+n = await names(page);
+check('Entrée : le champ se ferme et le titre montre « Facture brouillon » (plus « — Nouveau document — »), dans le panneau, sans changer la hauteur de la barre ; la ligne naît sous ce nom, une seule fois, sans « Sans titre »',
+  !title.fieldOpen && title.label === 'Facture brouillon' && title.field === 'Facture brouillon' && title.id != null && title.triggerShown && st.barH === barBefore && n.filter(x => x === 'Facture brouillon').length === 1 && !n.some(x => /^Sans titre/.test(x)), { title, st, barBefore, n });
 await page.screenshot({ path: SHOTS + '/4-modele-neuf-nom-valide.png', clip: { x: 0, y: 0, width: 700, height: 150 } });
 await away(page);
 
-// Le modèle suivant : le nom du précédent (abandonné) ne s'y affiche pas.
+// Le document suivant : le nom du précédent ne s'y affiche pas, et aucune question ne vient (le précédent est écrit).
 await newMenuRow('#v2-btn-new-document', 600);
-await clickQuestion('Ne pas enregistrer');
+const leaving = await dialogInfo(page);
 title = await titleInfo();
-check('« Ne pas enregistrer » puis un modèle vierge : le titre repart de « — Nouveau document — », le champ est vide', title.label === '— Nouveau document —' && title.field === '' && title.id == null, title);
+check('« Nouveau document » après un document nommé : aucune question (il est déjà écrit), le titre repart de « — Nouveau document — », le champ est vide', !leaving.shown && title.label === '— Nouveau document —' && title.field === '' && title.id == null, { leaving, title });
 
-// Entrée, puis Enregistrer : le modèle existe sous ce nom, le titre ne bouge pas.
+// Entrée, puis Enregistrer : le document existe sous ce nom, le titre ne bouge pas.
 await realClick(page, '#btn-rename-template', 250);
 await page.keyboard.type('Facture en cours');
 await page.keyboard.press('Enter'); await page.waitForTimeout(300);
 await realClick(page, '#btn-save', 900);
 title = await titleInfo();
 n = await names(page);
-check('Enregistrer après Entrée : le modèle existe sous ce nom (une fois), le titre est le même', n.filter(x => x === 'Facture en cours').length === 1 && title.label === 'Facture en cours' && title.id != null, { title, n });
+check('Enregistrer après Entrée : le document existe sous ce nom (une fois), le titre est le même', n.filter(x => x === 'Facture en cours').length === 1 && title.label === 'Facture en cours' && title.id != null, { title, n });
 await away(page);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
@@ -461,63 +468,45 @@ check('... et l’enregistrement automatique l’écrit (une ligne, l’ancien n
 await away(page);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-// 5 bis) Le premier Ctrl+S d'un modèle sans nom (audit confort du 12/11, idée 11) : la fenêtre du nom arrive avec le premier titre déjà écrit
+// 5 bis) Un document neuf sans nom n'a plus de fenêtre du nom (consigne 120 de GFS, 03/12 : « Enregistrer ne demande plus un nom ») : sa ligne naît au premier caractère tapé, sous « Sans titre »
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-console.log('\n== Premier Ctrl+S sans nom ==');
-const dialogText = (page) => page.evaluate(() => {
-  const m = document.getElementById('pp-dialog-modal'); if (!m || getComputedStyle(m).display === 'none') return null;
-  const q = (sel) => { const e = m.querySelector(sel); return e ? e.textContent : null; };
-  return { title: q('#pp-dialog-title'), message: q('#pp-dialog-message'), label: q('.pp-dialog-label, label') };
-});
-// Un modèle neuf, un titre (« ## » + espace) puis une ligne de texte, tapés au vrai clavier ; la question « Ne pas enregistrer » du modèle d'avant, si elle vient, est répondue.
-async function newDocumentWithHeading(heading, discard = 'Ne pas enregistrer') {
+console.log('\n== Document neuf sans nom : « Sans titre », jamais de fenêtre du nom ==');
+// Un document neuf, un titre (« ## » + espace) puis une ligne de texte, tapés au vrai clavier ; aucune question ne vient du document d'avant (il est écrit).
+async function newDocumentWithHeading(heading) {
   await newMenuRow('#v2-btn-new-document', 600);
-  if ((await dialogInfo(page)).shown) await clickQuestion(discard);
+  if ((await dialogInfo(page)).shown) throw new Error('une question est posée en quittant un document déjà écrit');
   await typeInEditor('## ' + heading);
   await page.keyboard.press('Enter');
   await page.keyboard.type('Une ligne de texte');
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(400);
 }
-let firstSave;
-await newDocumentWithHeading('Bail de location');
 let before = (await names(page)).length;
-await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
-dlg = await dialogInfo(page);
-firstSave = await dialogText(page);
-check('Ctrl+S sur un modèle neuf sans nom : la fenêtre « Enregistrer » arrive avec « Bail de location » (le premier titre) saisi et sélectionné, le focus dans le champ, entière dans le panneau',
-  dlg.shown && dlg.value === 'Bail de location' && dlg.selected && dlg.focused && dlg.inPanel && firstSave.title === 'Enregistrer', { dlg, firstSave });
-check('elle dit d’où vient la proposition et garde ses deux boutons « Annuler » et « Enregistrer »', firstSave.message === 'Proposé : le premier titre du document.' && dlg.buttons.join('|') === 'Annuler|Enregistrer', { firstSave, buttons: dlg.buttons });
-await page.screenshot({ path: SHOTS + '/5-premier-ctrl-s.png', clip: { x: 0, y: 0, width: 700, height: 400 } });
 await markStatus(page);
-await page.keyboard.press('Enter'); await page.waitForTimeout(900);
-n = await names(page);
-st = await statusInfo(page);
-check('Entrée enregistre le modèle sous « Bail de location » (une ligne de plus), le titre le montre, sans phrase rouge « Nom du document requis. »',
-  n.length === before + 1 && n.filter(x => x === 'Bail de location').length === 1 && (await label(page)) === 'Bail de location' && !st.seen.some(t => /requis/.test(t)), { n, label: await label(page), seen: st.seen });
-await away(page);
-
-// Annuler (Échap) : rien n'est écrit, rien n'est dit en rouge, le modèle reste sans nom, le focus revient dans le texte.
-await newDocumentWithHeading('Quittance de loyer');
-before = (await names(page)).length;
-await markStatus(page);
-await page.keyboard.press('Control+s'); await page.waitForTimeout(500);
-await page.keyboard.press('Escape'); await page.waitForTimeout(500);
-dlg = await dialogInfo(page);
+await newDocumentWithHeading('Bail de location');
 n = await names(page);
 st = await statusInfo(page);
 title = await titleInfo();
-check('Échap dans cette fenêtre : elle se ferme, rien n’est enregistré, aucune phrase rouge, le modèle reste sans nom (« — Nouveau document — »)',
-  !dlg.shown && n.length === before && !n.includes('Quittance de loyer') && !st.seen.some(t => /requis/.test(t)) && title.label === '— Nouveau document —' && title.id == null, { dlg, n, seen: st.seen, title });
-await page.keyboard.press('Control+s'); await page.waitForTimeout(500);
-dlg = await dialogInfo(page);
-check('Ctrl+S une seconde fois : la fenêtre revient avec la même proposition', dlg.shown && dlg.value === 'Quittance de loyer', dlg);
-await page.keyboard.type('Quittance mars'); await page.keyboard.press('Enter'); await page.waitForTimeout(900);
+check('un document neuf dont on tape un titre : sa ligne est née toute seule sous « Sans titre » (une ligne de plus), le titre le montre, aucune fenêtre du nom, aucune phrase rouge',
+  n.length === before + 1 && n.filter(x => x === 'Sans titre').length === 1 && title.label === 'Sans titre' && title.id != null && !(await dialogInfo(page)).shown && !st.seen.some(t => /requis|required/.test(t)), { n, title, seen: st.seen });
+await markStatus(page);
+await page.keyboard.press('Control+s'); await page.waitForTimeout(700);
+st = await statusInfo(page);
 n = await names(page);
-check('une frappe remplace la proposition : « Quittance mars » est enregistré, « Quittance de loyer » ne l’est pas', n.includes('Quittance mars') && !n.includes('Quittance de loyer') && (await label(page)) === 'Quittance mars', { n, label: await label(page) });
+check('Ctrl+S sur ce document : aucune fenêtre du nom, aucune phrase rouge « Nom du document requis. », la ligne garde « Sans titre » et reste seule', !(await dialogInfo(page)).shown && !st.seen.some(t => /requis|required/.test(t)) && n.length === before + 1 && n.filter(x => x === 'Sans titre').length === 1 && (await label(page)) === 'Sans titre', { n, st, label: await label(page) });
 await away(page);
-// Un modèle qui a déjà un nom n'ouvre jamais la fenêtre.
+
+// Un second document neuf, jamais nommé : « Sans titre » est pris, il s'appelle « Sans titre (2) ». Le crayon le renomme dans la même ligne.
+await newDocumentWithHeading('Quittance de loyer');
+n = await names(page);
+check('un second document neuf : « Sans titre (2) », le premier reste seul sous « Sans titre » (une ligne de plus, rien ne demande de nom)', n.length === before + 2 && n.includes('Sans titre (2)') && n.filter(x => x === 'Sans titre').length === 1 && (await label(page)) === 'Sans titre (2)', { n, label: await label(page) });
+await realClick(page, '#btn-rename-template', 250);
+await page.keyboard.type('Quittance mars'); await page.keyboard.press('Enter'); await page.waitForTimeout(3300); // le nom d'une ligne qui existe déjà est écrit par le passage suivant de l'enregistrement automatique (2,5 s)
+n = await names(page);
+check('le crayon change le nom provisoire : « Quittance mars » remplace « Sans titre (2) » dans la même ligne (aucune ligne de plus)', n.length === before + 2 && n.includes('Quittance mars') && !n.includes('Sans titre (2)') && (await label(page)) === 'Quittance mars', { n, label: await label(page) });
+await away(page);
+// Un document qui a déjà un nom n'ouvre jamais de fenêtre.
 await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
-check('Ctrl+S sur un modèle nommé : aucune fenêtre (il s’enregistre directement)', !(await dialogInfo(page)).shown, await dialogInfo(page));
+check('Ctrl+S sur un document nommé : aucune fenêtre (il s’enregistre directement)', !(await dialogInfo(page)).shown, await dialogInfo(page));
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 // 6) Anglais
@@ -537,12 +526,15 @@ await realClick(page, '#btn-rename-template', 250);
 await page.keyboard.press('Backspace'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
 st = await statusInfo(page);
 check('anglais : le nom effacé revient et le coin d’état dit « Document name required: “Quittance (3)” is kept. »', st.seen.includes('Document name required: “Quittance (3)” is kept.') && (await label(page)) === 'Quittance (3)', { st, label: await label(page) });
-await newDocumentWithHeading('Lease', 'Don’t save');
-await page.keyboard.press('Control+s'); await page.waitForTimeout(600);
-dlg = await dialogInfo(page);
-firstSave = await dialogText(page);
-check('anglais : Ctrl+S sans nom : « Save », « Name of the new document », « Suggested: the first heading of the document. », « Lease » sélectionné', dlg.shown && dlg.value === 'Lease' && dlg.selected && firstSave.title === 'Save' && firstSave.message === 'Suggested: the first heading of the document.' && dlg.buttons.join('|') === 'Cancel|Save', { dlg, firstSave });
-await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+before = (await names(page)).length;
+await newDocumentWithHeading('Lease');
+n = await names(page);
+st = await statusInfo(page);
+check('anglais : un document neuf dont on tape un titre naît sous « Untitled » (une ligne de plus), le titre le montre, aucune fenêtre du nom', n.length === before + 1 && n.filter(x => x === 'Untitled').length === 1 && (await label(page)) === 'Untitled' && !(await dialogInfo(page)).shown, { n, label: await label(page) });
+await markStatus(page);
+await page.keyboard.press('Control+s'); await page.waitForTimeout(700);
+st = await statusInfo(page);
+check('anglais : Ctrl+S sur ce document : aucune fenêtre, aucune phrase rouge, la ligne garde « Untitled »', !(await dialogInfo(page)).shown && !st.seen.some(t => /required/.test(t)) && (await label(page)) === 'Untitled', { st, label: await label(page) });
 await page.evaluate(() => I18n.setLang('fr'));
 await page.context().close();
 

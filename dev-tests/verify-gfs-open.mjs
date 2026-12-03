@@ -8,7 +8,7 @@
 //   « Nouveau », identifiant inconnu, type que la garde de la 002 refuse, forme inattendue) l'ordre habituel reste, sans message ; une raison inconnue ouvre sans rien dire ; un GFS qui ne répond pas
 //   n'empêche pas le démarrage.
 //  « NOUVEAU » (consigne 014 : `fichier` nul et un `type`) AU DÉMARRAGE : un modèle vierge de ce type s'ouvre à la place de l'ordre habituel - document, email avec son bandeau, grille avec son tableau, présentation en 16:9
-//   quand l'extension « diapositives » est active - sans que le ★ ni aucun modèle s'ouvre, sans rien écrire, le coin d'état garde l'avertissement « modèle non enregistré » (français et anglais), la ligne courante ne
+//   quand l'extension « diapositives » est active - sans que le ★ ni aucun modèle s'ouvre, sans rien écrire (sa ligne ne naît qu'au premier geste, consigne GFS 120 : js/main-autosave.js), le coin d'état ne dit rien (plus de phrase « non enregistré », en rouge ou autrement), la ligne courante ne
 //   rouvre pas son modèle ; le macro-modèle garde l'ordre habituel et ouvre par-dessus son écran de composition, vide, dans le panneau ; `dossier` ne change rien à l'ouverture (il attend le premier enregistrement : dev-tests/verify-gfs-folder.mjs) ; un type absent, refusé par la garde, une présentation
 //   sans l'extension, un document en lecture seule : l'ordre habituel, sans message.
 //  « NOUVEAU > IMPORTER » (consigne 035 : `raison` `importer` et `importation: { valeur, fichier: File }`, js/gfs-link.js `normalizeOpening`, js/gfs-open.js, js/main.js `importFileFromGfs`) : l'importation est gardée pour cette
@@ -39,7 +39,9 @@ const READY = { fr: 'Widget prêt.', en: 'Widget ready.' };
 const WHAT = (id, extra) => Object.assign({ fichier: id == null ? null : { id: String(id), type: 'modele' }, type: id == null ? 'document' : '', dossier: '', raison: 'explorateur' }, extra || {});
 // « Nouveau » (consigne 014) : pas de fichier, le type demandé.
 const NEW = (type, extra) => Object.assign({ fichier: null, type, dossier: '', raison: 'nouveau' }, extra || {});
-const WARNING = { fr: /^Document non enregistré/, en: /^Document not saved/ };
+// L'ancienne phrase rouge d'un modèle jamais enregistré (retirée par la consigne GFS 120) : un document neuf ne la dit plus, ni sous cette forme ni sous une autre.
+const WARNING = { fr: /non enregistré|pas enregistré/i, en: /not saved|unsaved/i };
+const QUIET = got => got.status === '' && got.statusClass === '';
 const MACRO_TITLE = { fr: 'Macro-modèle', en: 'Macro template' };
 const ROW_RULES = { enabled: true, rules: [{ column: 'Statut', operator: '=', value: 'Urgent', modeleId: '3' }], otherwise: 'default' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -278,7 +280,7 @@ console.log('\n== Au démarrage : « Nouveau » ouvre un modèle vierge du type 
   let seen = await probe(o.page);
   check('« Nouveau » document : un éditeur vide, sans nom ni modèle courant, la liste sur « Nouveau modèle »', got.current == null && got.list === '' && got.name === '' && got.text === '', got);
   check('le ★ (ni aucun autre modèle) ne s’est ouvert : seul le vierge est passé par `setCurrentId`', onlyBlank(seen.opened), seen.opened);
-  check('le coin d’état garde l’avertissement « modèle non enregistré », pas « Widget prêt. »', WARNING.fr.test(got.status) && got.statusClass === 'error-msg', got);
+  check('le coin d’état ne dit rien : ni l’ancien avertissement « non enregistré » (la ligne naît au premier geste), ni « Widget prêt. », rien en rouge', QUIET(got), got);
   check('rien n’est écrit : ni modèle, ni ★, ni option de la vue', await nothingWritten(o.page), await writes(o.page));
   const sent = await o.page.evaluate(() => window.__gfsStub.calls.map(c => c.nom).filter(nom => nom !== 'securite'));   // hors le `relais` du kit (`securite`, consigne 084) : ce n'est pas une demande à GFS ; dev-tests/verify-gfs-violations.mjs le juge
   check('GFS a reçu l’appel `contexte` et rien d’autre au démarrage', JSON.stringify(sent) === JSON.stringify(['contexte']), sent);
@@ -288,7 +290,7 @@ console.log('\n== Au démarrage : « Nouveau » ouvre un modèle vierge du type 
   got = await shown(o.page); seen = await probe(o.page);
   let s = await surfaces(o.page);
   check('« Nouveau » email : un modèle vierge, son bandeau Objet / À / Cc / Cci est montré avec l’éditeur', got.current == null && got.name === '' && got.text === '' && s.emailBanner && s.editor && !s.macroSummary && onlyBlank(seen.opened), { got, s, seen });
-  check('l’email vierge garde l’avertissement « modèle non enregistré »', WARNING.fr.test(got.status), got);
+  check('l’email vierge ne dit rien non plus dans le coin d’état', QUIET(got), got);
   await o.context.close();
 
   o = await startNew({ ouverture: NEW('grille') });
@@ -310,7 +312,7 @@ console.log('\n== Au démarrage : « Nouveau » ouvre un modèle vierge du type 
   o = await startNew({ ouverture: NEW('presentation'), extensions: ['graphique', 'diapositives'] });
   got = await shown(o.page); seen = await probe(o.page);
   check('« Nouveau » présentation (extension active) : un modèle vierge, sur la diapositive 16:9 en paysage', got.current == null && got.name === '' && got.text === '' && onlyBlank(seen.opened) && seen.format === '190.5x338.7' && seen.orientation === 'landscape', { got, seen });
-  check('la présentation vierge garde l’avertissement et rien n’est écrit', WARNING.fr.test(got.status) && await nothingWritten(o.page), got);
+  check('la présentation vierge ne dit rien dans le coin d’état et rien n’est écrit', QUIET(got) && await nothingWritten(o.page), got);
   await o.context.close();
 
   o = await startNew({ ouverture: NEW('email', { dossier: 'Contrats/2026' }) });
@@ -501,7 +503,7 @@ console.log('\n== L’appel `ouvrir` avec des modifications en attente : la ques
   got = await shown(page);
   const surf = await surfaces(page);
   const savesAfter = await page.evaluate(() => window.__gristStub.countSaves('Publipostage_Modeles'));
-  check('« Ne pas enregistrer » : `{ ouvert: true }`, l’email vierge est à l’écran avec son bandeau et son avertissement « modèle non enregistré »', reply.type === 'reponse' && reply.data.ouvert === true && got.current == null && got.name === '' && surf.emailBanner && WARNING.fr.test(got.status), { reply, got, surf });
+  check('« Ne pas enregistrer » : `{ ouvert: true }`, l’email vierge est à l’écran avec son bandeau, sans phrase dans le coin d’état', reply.type === 'reponse' && reply.data.ouvert === true && got.current == null && got.name === '' && surf.emailBanner && QUIET(got), { reply, got, surf });
   check('rien n’a été enregistré de plus', savesAfter === 1, savesAfter);
   check('aucune boîte native (confirm / alert / prompt) n’a été posée', o.natives.length === 0, o.natives);
   await o.context.close();
@@ -528,7 +530,7 @@ console.log('\n== L’appel `ouvrir` sans fichier : « Nouveau » (l’app est d
   let reply = await ask(page, NEW('document'));
   got = await shown(page);
   check('document : `{ ouvert: true }` avec l’`id` de l’appel, le ★ cède la place à un éditeur vide, sans nom ni modèle courant', reply.type === 'reponse' && reply.gfs === 0 && Number.isInteger(reply.id) && reply.data.ouvert === true && got.current == null && got.list === '' && got.name === '' && got.text === '', { reply, got });
-  check('le coin d’état garde l’avertissement « modèle non enregistré » : aucune phrase de GFS par-dessus', WARNING.fr.test(got.status) && got.statusClass === 'error-msg', got);
+  check('le coin d’état ne dit rien : aucune phrase de GFS ni de l’app (la ligne du document naît au premier geste)', QUIET(got), got);
 
   reply = await ask(page, NEW('email'));
   got = await shown(page);
@@ -622,7 +624,7 @@ console.log('\n== L’appel `ouvrir` sans fichier reçu pendant le démarrage ==
   });
   await o.page.waitForFunction(() => !!window.__early, null, { timeout: 30000 }).catch(() => {});
   const early = await o.page.evaluate(() => ({ early: window.__early || null, order: window.__order }));
-  check('la réponse arrive : `{ ouvert: true }`, l’email vierge est à l’écran avec son bandeau et son avertissement', !!early.early && early.early.message.type === 'reponse' && early.early.message.data.ouvert === true && early.early.current == null && early.early.banner && WARNING.fr.test(early.early.status), early.early);
+  check('la réponse arrive : `{ ouvert: true }`, l’email vierge est à l’écran avec son bandeau, sans phrase dans le coin d’état', !!early.early && early.early.message.type === 'reponse' && early.early.message.data.ouvert === true && early.early.current == null && early.early.banner && early.early.status === '', early.early);
   const at = word => early.order.findIndex(e => e === word || e.startsWith(word + ':'));
   check('elle n’arrive qu’après la fin du démarrage : le ★ s’ouvre, « Widget prêt. » est posé, puis le vierge s’ouvre, puis la réponse part', at('ouvert:1') !== -1 && at('ouvert:1') < at('prêt') && at('prêt') < early.order.lastIndexOf('ouvert:null') && early.order.lastIndexOf('ouvert:null') < at('réponse'), early.order);
   await o.context.close();
@@ -1185,16 +1187,14 @@ for (const [lang, colorScheme] of [['fr', 'light'], ['en', 'dark']]) {
   if (SHOTS) await o.page.screenshot({ path: `${SHOTS}/gfs-open-${lang}-${colorScheme}.png` });
   await o.context.close();
 
-  // « Nouveau » (consigne 014) : l'avertissement « modèle non enregistré » du coin d'état (le message entier se lit au survol), puis l'écran de composition d'un macro-modèle.
+  // « Nouveau » (consigne 014) : un document vierge ne dit rien dans le coin d'état (consigne GFS 120 : plus de phrase « non enregistré »), puis l'écran de composition d'un macro-modèle.
   const blank = await t.openPage({ hosted: true, stub: { ouverture: NEW('document') }, seed: seedModels(), lang, colorScheme, init: TRACK });
   await started(blank.page);
   const warn = await blank.page.evaluate(() => {
     const e = document.getElementById('status-msg'); const r = e.getBoundingClientRect();
-    return { text: e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, visibility: getComputedStyle(e).visibility, cls: e.className };
+    return { text: e.textContent, w: r.width, h: r.height, cls: e.className, editor: !!document.querySelector('.ProseMirror') && document.querySelector('.ProseMirror').getBoundingClientRect().width > 0, red: getComputedStyle(e).color };
   });
-  const warnContrast = await contrastOf(blank.page, '#status-msg');
-  check(`${lang} ${colorScheme} : « Nouveau » : l’avertissement « modèle non enregistré » est dans le panneau, visible, en erreur`, WARNING[lang].test(warn.text) && warn.cls === 'error-msg' && warn.w > 0 && warn.h > 0 && warn.l >= 0 && warn.t >= 0 && warn.r <= WIDTH && warn.b <= HEIGHT && warn.visibility === 'visible', warn);
-  check(`${lang} ${colorScheme} : son texte a un contraste d’au moins 4,5:1`, warnContrast >= 4.5, warnContrast);
+  check(`${lang} ${colorScheme} : « Nouveau » : le coin d’état est vide, sans rouge ni phrase « non enregistré », et l’éditeur vierge est à l’écran`, warn.text === '' && !/error-msg/.test(warn.cls) && warn.editor, warn);
   if (SHOTS) await blank.page.screenshot({ path: `${SHOTS}/gfs-nouveau-${lang}-${colorScheme}.png` });
   await blank.context.close();
 

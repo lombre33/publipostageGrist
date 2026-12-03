@@ -2,7 +2,7 @@
 
 Ce dossier est le catalogue que Grist Factory Suite (GFS) affiche dans **Nouveau > Depuis un modèle** : `modeles.json` (une entrée par modèle) et une vignette WebP par modèle, à côté. GFS ne charge rien depuis ce dépôt : son outil `outils/modeles.mjs` copie ces fichiers chez lui. Les modèles eux-mêmes sont ceux de la galerie de l'app (`templates-gallery/`) : le catalogue ne les duplique pas, il les désigne par leur `id`.
 
-**Ce qui se passe au clic sur « Créer » dans GFS** : l'app s'ouvre sur un modèle **non enregistré**, fait d'après le modèle de cet `id`, comme un « Nouveau » qui aurait déjà son texte (le nom de la galerie est déjà dans le champ du nom). Rien n'est écrit avant le premier « Enregistrer » ; les tables du modèle ne sont créées qu'après la demande d'accord « Créer les tables du modèle ? » ; un refus ou « Annuler » ne laisse rien derrière lui. Un `id` que l'app ne connaît pas n'ouvre rien (jamais un modèle vierge à la place). Le code est dans `js/gfs-link.js`, `js/gfs-open.js` et `js/template-gallery-modal.js` (`openFromGfs`).
+**Ce qui se passe au clic sur « Créer » dans GFS** : l'app ouvre un document fait d'après le modèle de cet `id`, comme un « Nouveau » qui aurait déjà son texte, et l'**écrit tout de suite**, sous le nom de la galerie (consigne 120 : plus aucun texte qui n'existe que dans la page ; avant elle, le document restait non enregistré jusqu'au premier « Enregistrer »). Les tables du modèle ne sont créées qu'après la demande d'accord « Créer les tables du modèle ? » ; un refus ou « Annuler » ne laisse rien derrière lui (ni tables, ni ligne). Un `id` que l'app ne connaît pas n'ouvre rien (jamais un modèle vierge à la place). Le code est dans `js/gfs-link.js`, `js/gfs-open.js` et `js/template-gallery-modal.js` (`openFromGfs`).
 
 ## Les règles
 
@@ -30,7 +30,7 @@ Ce dossier n'est **pas** publié dans le dépôt public (`outils/depot-propre/`)
 
 This folder is the catalogue Grist Factory Suite (GFS) shows in **New > From a template**: `modeles.json` (one entry per template) and one WebP thumbnail per template next to it. GFS loads nothing from this repository: its `outils/modeles.mjs` tool copies these files into GFS. The templates themselves are the ones in the app's gallery (`templates-gallery/`): the catalogue does not copy them, it points to them by `id`.
 
-**What happens when someone clicks “Create” in GFS**: the app opens a **not-saved** template made from that `id`, like a “New” that already has its text (the gallery name is already in the name field). Nothing is written before the first “Save”; the template's tables are only created after the “Create the template's tables?” consent; refusing or “Cancel” leaves nothing behind. An `id` the app does not know opens nothing (never a blank template instead). The code is in `js/gfs-link.js`, `js/gfs-open.js` and `js/template-gallery-modal.js` (`openFromGfs`).
+**What happens when someone clicks “Create” in GFS**: the app opens a document made from that `id`, like a “New” that already has its text, and **writes it at once**, under the gallery's name (directive 120: no text exists only in the page any more; before it, the document stayed unsaved until the first “Save”). The template's tables are only created after the “Create the template's tables?” consent; refusing or “Cancel” leaves nothing behind (no tables, no row). An `id` the app does not know opens nothing (never a blank template instead). The code is in `js/gfs-link.js`, `js/gfs-open.js` and `js/template-gallery-modal.js` (`openFromGfs`).
 
 ## The rules
 

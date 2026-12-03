@@ -500,17 +500,14 @@ const openNoTables = async (mode) => {
   const now = await snap(o.page);
   check('GFS refuse (« Refuser ») : `{ ouvert: false }` sans attendre, UNE fenêtre de GFS seulement (le refus tient, GFS ne repose pas la question), AUCUNE écriture, aucun modèle, aucune table', got.data && got.data.ouvert === false && windows.length === 1 && log.length === 0 && (await rowsOf(o.page, 0)).length === 0 && (await o.page.evaluate(() => window.__gristStub.state.tables.length)) === 0 && waited < 20000, { got, windows, log, waited });
   check('… la question de l’app est retirée (et non répondue), rien de montré, aucune boîte native', question.length === 1 && (await modalTexts(o.page)).length === 0 && modalsOf(now.seen).length === 0 && o.natives.length === nativesBefore, { question, questionNow: await modalTexts(o.page), seen: now.seen, natives: o.natives });
-  // Le refus de GFS ne laisse rien derrière lui dans l'app : la personne qui agit ensuite (« Enregistrer », après avoir nommé son document) retrouve la question de l'app, comme avant.
+  // Le refus de GFS ne laisse rien derrière lui dans l'app : la personne qui agit ensuite (« Enregistrer ») retrouve la question de l'app, comme avant. Depuis la consigne 120, « Enregistrer » ne demande plus de nom (le document a son nom
+  // provisoire « Sans titre ») : la question des tables est la première fenêtre, sans fenêtre de nom devant elle.
   await o.page.evaluate(() => { window.__gristStub.state.hostTables.mode = null; });
   const save = await center(o.page, '#btn-save');
   await o.page.mouse.click(save.x, save.y);
-  await o.page.waitForFunction(() => Array.from(document.querySelectorAll('.pp-modal')).some(m => getComputedStyle(m).display !== 'none'), null, { timeout: 8000 }).catch(() => {});
-  const naming = await modalTexts(o.page);
-  await o.page.keyboard.type('Après le refus');
-  await o.page.keyboard.press('Enter');
   await o.page.waitForFunction(() => Array.from(document.querySelectorAll('.pp-modal')).some(m => getComputedStyle(m).display !== 'none' && /table/i.test(m.textContent)), null, { timeout: 8000 }).catch(() => {});
-  const again = await modalTexts(o.page);
-  check('… et rien n’est gardé du côté de l’app : le geste suivant de la personne (« Enregistrer », le document nommé) rouvre SA question de création des tables', naming.length === 1 && again.length === 1 && /table/i.test(again[0]), { naming, again });
+  const asked = await modalTexts(o.page);
+  check('… et rien n’est gardé du côté de l’app : le geste suivant de la personne (« Enregistrer ») rouvre SA question de création des tables, sans demander de nom d’abord (consigne 120)', asked.length === 1 && /table/i.test(asked[0]), { asked });
   await o.context.close();
 }
 {

@@ -34,7 +34,7 @@ const HEIGHT = 400;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un Markdown…', excel: 'Importer un Excel…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler',
+    row: 'Importer un Markdown…', excel: 'Importer un Excel…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', retry: 'Réessayer', leave: 'Quitter sans enregistrer', cancel: 'Annuler',
     reading: /^Lecture du fichier Markdown/, savedAs: name => `Enregistré dans Grist sous « ${name} ». `, savedTwice: name => `Enregistré dans Grist sous « ${name} » (le nom existait déjà). `, imported: 'Markdown importé.',
     importedImages: 'Markdown importé ; 1 image non reprise (fichier à côté ou adresse web).',
     unreadable: 'Ce fichier n’est pas un texte Markdown lisible.', empty: 'Ce fichier Markdown est vide : il n’y a rien à importer.',
@@ -44,7 +44,7 @@ const TEXTS = {
     importedImageVariables: 'Markdown importé ; 1 image non reprise, 2 variables inconnues.',
   },
   en: {
-    row: 'Import from Markdown…', excel: 'Import from Excel…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel',
+    row: 'Import from Markdown…', excel: 'Import from Excel…', unsaved: 'Unsaved changes', discard: 'Don’t save', retry: 'Try again', leave: 'Leave without saving', cancel: 'Cancel',
     reading: /^Reading the Markdown file/, savedAs: name => `Saved to Grist as “${name}”. `, savedTwice: name => `Saved to Grist as “${name}” (the name was already taken). `, imported: 'Markdown imported.',
     importedImages: 'Markdown imported; 1 image not imported (file alongside or web address).',
     unreadable: 'This file is not readable Markdown text.', empty: 'This Markdown file is empty: there is nothing to import.',
@@ -116,7 +116,8 @@ const statusOf = async page => {
   return { ...s, whole: !s.clipped || s.tooltip === s.text };
 };
 // Les lignes de la table des documents dans Grist (le faux Grist du test) : ce que l'import y a écrit, relu.
-const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length })); });
+// Les documents écrits : sans la ligne réservée aux réglages du document (type « reglages », créée avec le tout premier document d'un fichier vide : js/templates.js `pinFormatLocale`), qui n'est le texte de personne.
+const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length, type: t.TypeModele ? t.TypeModele[i] : '' })).filter(row => row.type !== 'reglages').map(({ id, name, length }) => ({ id, name, length })); });
 const dialogState = page => page.evaluate(() => {
   const ov = document.getElementById('pp-dialog-modal');
   const shown = !!ov && getComputedStyle(ov).display !== 'none';
@@ -431,7 +432,8 @@ async function run(theme, lang) {
       check(`${label} - depuis ${kind} : l'import quitte ce modèle, le document s'affiche sur sa page`, isOpen(opened) && isGone(imported) && imported.title === 'Venu d’ailleurs' && imported.page && imported.sheet, { opened, imported });
     }
     // 7) Grist refuse d'écrire dans la table des documents : le document s'affiche quand même (rien n'est perdu), mais le coin d'état ne dit PAS « Enregistré dans Grist », il dit l'échec en rouge,
-    // aucune ligne n'est écrite, et le document reste « à enregistrer » : la question « Modifications non enregistrées » se pose encore quand on le quitte.
+    // aucune ligne n'est écrite, et le document reste « à enregistrer » : quand on le quitte (un autre fichier à importer), l'app tente l'écriture une dernière fois ; Grist refusant encore, la question
+    // « Modifications non enregistrées » se pose, avec « Réessayer » et « Quitter sans enregistrer » (consigne GFS 120 : tout ce qui peut s'écrire l'est avant de répondre), et « Annuler » garde le document.
     await makeUnsaved(page);
     const rowsBeforeRefusal = (await stored(page)).length;
     await page.evaluate(() => window.__gristStub.denyTable('Publipostage_Modeles', true));
@@ -443,14 +445,14 @@ async function run(theme, lang) {
     const refusedWrite = await statusOf(page);
     const refusedShown = await snapshot(page);
     const rowsRefused = await stored(page);
-    await page.evaluate(() => window.__gristStub.denyTable('Publipostage_Modeles', false));
-    await pickFile(page, mdFile('suite.md', meeting('Document suivant')));
+    await pickFile(page, mdFile('suite.md', meeting('Document suivant')));   // la table reste refusée : l'écriture d'avant la sortie échoue, la question se pose
     await settle(page, /^$/);
     const asksStill = await dialogState(page);
     await clickDialogButton(page, T.cancel);
+    await page.evaluate(() => window.__gristStub.denyTable('Publipostage_Modeles', false));
     check(`${label} - Grist refuse d'écrire : le document s'affiche, le coin d'état le dit en rouge sans prétendre qu'il est enregistré, et aucune ligne n'est écrite`,
       refusedShown.title === 'Document refusé' && refusedWrite.error && !/Enregistré dans Grist|Saved to Grist/.test(refusedWrite.text) && refusedWrite.text.trim() !== '' && rowsRefused.length === rowsBeforeRefusal, { refusedWrite, title: refusedShown.title, rows: rowsRefused.length, rowsBeforeRefusal });
-    check(`${label} - le document refusé reste à enregistrer : en importer un autre pose encore la question « ${T.unsaved} », et « ${T.cancel} » le garde`, asksStill.shown && asksStill.title === T.unsaved && (await snapshot(page)).title === 'Document refusé', { asksStill });
+    check(`${label} - le document refusé reste à enregistrer : en importer un autre pose encore la question « ${T.unsaved} » (« ${T.retry} » ou « ${T.leave} », Grist refusant toujours l'écriture), et « ${T.cancel} » le garde`, asksStill.shown && asksStill.title === T.unsaved && asksStill.buttons.includes(T.retry) && asksStill.buttons.includes(T.leave) && (await snapshot(page)).title === 'Document refusé', { asksStill });
 
     check(`${label} - aucune erreur de page, aucune boîte du navigateur`, realErrors(w).length === 0 && w.dialogs.length === 0, { errors: realErrors(w), dialogs: w.dialogs });
   } finally {

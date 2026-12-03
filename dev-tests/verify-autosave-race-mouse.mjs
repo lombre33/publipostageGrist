@@ -9,15 +9,17 @@
 //   3) un autre modèle choisi dans la liste, à la vraie souris, pendant qu'un passage relit la table : pas de bandeau, l'écran montre le nouveau modèle, aucune des deux lignes touchée ;
 //   4) un vrai conflit (quelqu'un d'autre a enregistré) reste signalé même Grist lent : bandeau visible dans la fenêtre, aucune écriture pendant le gel, la version de l'autre intacte, un
 //      vrai clic sur « Recharger la dernière version » la charge et le lève ;
-//   5) (carte « Corriger » d'Antoine, 02/10) un autre modèle choisi à la vraie souris, puis « Abandonner » à la vraie question, pendant qu'un Enregistrer lent écrit : à son retour l'écran, la
-//      liste et le modèle courant restent ceux du modèle choisi, et la frappe qui suit va dans SA ligne - jamais dans celle du modèle quitté ;
-//   6) (carte « Corriger » d'Antoine, 02/10) un vrai double clic sur Enregistrer d'un modèle tout neuf, puis un clic, une vraie frappe et Ctrl+S pendant que Grist écrit (~2,5 s) : une seule
-//      ligne est créée, sous le nom tapé, le geste en trop attend la première écriture et enregistre ensuite le texte à jour dans la MÊME ligne, jamais deux écritures à la fois ;
+//   5) (carte « Corriger » d'Antoine, 02/10 ; consigne 120 de GFS : quitter écrit d'abord) un autre modèle choisi à la vraie souris pendant qu'un Enregistrer lent écrit : le changement attend la fin
+//      de l'écriture sans poser de question (tout ce qui attendait y est), puis à son retour l'écran, la liste et le modèle courant sont ceux du modèle choisi, et la frappe qui suit va dans SA
+//      ligne - jamais dans celle du modèle quitté ;
+//   6) (carte « Corriger » d'Antoine, 02/10 ; consigne 120 de GFS : la ligne naît au premier caractère) un vrai double clic sur Enregistrer d'un document tout neuf, puis un clic, une vraie frappe et Ctrl+S
+//      pendant que sa ligne naît et que Grist écrit (~1,2 s par appel) : une seule ligne est créée, sous le nom tapé, les gestes en trop attendent la naissance et enregistrent ensuite le texte à jour
+//      dans la MÊME ligne, jamais deux écritures à la fois ;
 //   7) (carte « Corriger » d'Antoine, 02/10) un vrai double clic sur « Utiliser ce modèle » dans l'aperçu de la galerie pendant que Grist écrit (~2,5 s) : un seul modèle est créé, sous le nom
 //      de la galerie (jamais « (2) »), la galerie se ferme, il devient le modèle courant et le clic en trop n'écrit rien de plus ;
-//   8) (carte « Corriger » du 20/10, consigne 020 de GFS) la question « Enregistrer / Abandonner / Annuler » posée pendant qu'un passage de l'enregistrement automatique est en cours : pendant la relecture de la table elle attend
-//      la fin du passage, et rien ne s'écrit tant qu'elle est ouverte, même quand la personne hésite - « Abandonner » abandonne ; pendant l'écriture il n'y a plus rien à demander (le texte vient d'être enregistré) ;
-//      un vrai double clic ne la double pas (rien ne s'écrit non plus) ; un Grist qui ne répond plus ne la retient pas plus de ~8 s.
+//   8) (carte « Corriger » du 20/10, consigne 020 de GFS ; consigne 120 : quitter écrit d'abord) le départ pendant qu'un passage de l'enregistrement automatique est en cours : pendant la relecture de la table il attend
+//      la fin du passage puis écrit le texte tapé, sans poser de question ; pendant l'écriture il n'y a plus rien à demander (le texte vient d'être enregistré) ; un vrai double clic sur « + » ne le double pas
+//      (une seule écriture) ; un Grist qui ne répond plus ne retient pas la question plus de ~8 s (elle reste celle d'un texte que Grist n'a pas écrit : « Annuler » laisse la personne où elle est).
 // Lancé par run-headless.mjs (groupe Node "autosaveRaceMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-autosave-race-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -295,25 +297,26 @@ console.log('\n== 4) un vrai conflit reste signalé, Grist lent (relecture ~0,8 
 }
 
 // === 5) un autre modèle choisi pendant qu'un Enregistrer lent écrit ===
-console.log("\n== 5) un autre modèle choisi à la vraie souris pendant qu'un Enregistrer lent écrit (écriture ~2,5 s), puis une frappe dans ce modèle ==");
+console.log("\n== 5) un autre modèle choisi à la vraie souris pendant qu'un Enregistrer lent écrit (~1 s par appel à Grist, cinq appels), puis une frappe dans ce modèle ==");
 {
   const page = await openPage();
   await page.evaluate(() => { localStorage.setItem('pp_autosave_enabled', 'false'); }); // l'écriture lente est celle du bouton, pas d'un passage de l'enregistrement automatique
   await pickTemplate(page, 'Bail habitation');
   await clickIntoText(page);
   await page.keyboard.type(' modifié', { delay: 40 });
-  await setLatency(page, { fetchTable: 0, applyUserActions: 2500 });
+  await setLatency(page, { fetchTable: 0, applyUserActions: 1000 }); // un enregistrement fait cinq appels : ~5 s, moins que les 8 s que le départ sait attendre (au-delà, il pose la question : cas 8d)
   await realClick(page, '#btn-save', 100);
   const writing = await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions > 0, null, 5000);
   check("l'écriture lente de « Bail habitation » est partie", writing);
-  await pickTemplate(page, 'Contrat de vente', 700); // des modifications attendent : la liste pose la question « Enregistrer / Ne pas enregistrer / Annuler »
-  const asked = await dialogState(page);
-  check('la question « Enregistrer / Ne pas enregistrer / Annuler » s\'ouvre dans le panneau de 700x400', asked.open && asked.inPanel && JSON.stringify(asked.labels) === '["Annuler","Ne pas enregistrer","Enregistrer"]', asked);
-  await clickDialog(page, 'Ne pas enregistrer', 800);
-  check('pendant l\'écriture : l\'écran montre déjà « Contrat de vente »', (await triggerLabel(page)) === 'Contrat de vente' && (await editorText(page)) === 'texte b', { label: await triggerLabel(page), text: await editorText(page) });
-  await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions === 0, null, 8000);
+  await pickTemplate(page, 'Contrat de vente', 700); // le Enregistrer lent écrit encore : le changement l'attend, tout ce qui attendait y est (consigne 120 de GFS : quitter écrit d'abord)
+  const waiting = await dialogState(page);
+  check('pendant l\'écriture lente aucune question « Enregistrer / Ne pas enregistrer / Annuler » ne s\'ouvre : rien n\'attend hors de cette écriture', !waiting.open, waiting);
+  await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions === 0, null, 15000);
+  await waitFor(page, () => Templates.getCurrentId() === 2, null, 15000); // « Contrat de vente » se charge dès que l'écriture est finie
   await page.waitForTimeout(1200); // la fin de l'enregistrement : la liste relue
   await untilQuiet(page);
+  check('l\'écriture finie, l\'écran montre « Contrat de vente » et aucune question n\'a été posée', (await triggerLabel(page)) === 'Contrat de vente' && (await editorText(page)) === 'texte b' && !(await dialogState(page)).open,
+    { label: await triggerLabel(page), text: await editorText(page), dialog: await dialogState(page) });
   const snap = await page.evaluate(() => ({ current: Templates.getCurrentId(), select: document.getElementById('template-select').value, name: document.getElementById('template-name').value }));
   check('à son retour, l\'enregistrement laisse « Contrat de vente » à l\'écran, dans la liste et comme modèle courant', (await triggerLabel(page)) === 'Contrat de vente' && (await editorText(page)) === 'texte b' && snap.current === 2 && snap.select === '2' && snap.name === 'Contrat de vente',
     { label: await triggerLabel(page), text: await editorText(page), snap });
@@ -331,17 +334,19 @@ console.log("\n== 5) un autre modèle choisi à la vraie souris pendant qu'un En
   await page.context().close();
 }
 
-// === 6) un deuxième clic sur Enregistrer pendant l'écriture d'un modèle tout neuf ===
-console.log("\n== 6) un vrai double clic, puis clic + frappe + Ctrl+S, sur Enregistrer d'un modèle tout neuf pendant que Grist écrit (écriture ~2,5 s) ==");
+// === 6) un deuxième clic sur Enregistrer pendant la naissance d'un document tout neuf ===
+console.log("\n== 6) un vrai double clic, puis clic + frappe + Ctrl+S, sur Enregistrer d'un document tout neuf pendant que sa ligne naît (premier caractère, consigne 120 de GFS) et que Grist écrit (~1,2 s par appel) ==");
 {
   const rowsNamed = (page, nom) => page.evaluate((n) => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.filter((id, i) => t.Nom[i] === n); }, nom);
   // « UpdateRecord » : les enregistrements du contenu (countSaves), pas l'écriture du jeton qui accompagne la première copie de version du modèle (Templates.ensureToken).
   const actions = (page, type) => page.evaluate((ty) => (ty === 'UpdateRecord' ? window.__gristStub.countSaves('Publipostage_Modeles') : window.__gristStub.countActions(ty, 'Publipostage_Modeles')), type);
   const listed = (page, nom) => page.evaluate((n) => Array.from(document.getElementById('template-select').options).filter(o => o.textContent.replace(' ★', '').trim() === n).length, nom);
   const currentId = (page) => page.evaluate(() => Templates.getCurrentId());
+  // Tout est écrit : la naissance (une création), l'enregistrement qui la suit (au moins une mise à jour), plus aucun appel en vol.
+  const allWritten = (page) => waitFor(page, () => window.__gristStub.countActions('AddRecord', 'Publipostage_Modeles') >= 1 && window.__gristStub.countSaves('Publipostage_Modeles') >= 1 && window.__gristStub.state.inFlight.applyUserActions === 0, null, 60000);
   const page = await openPage();
-  await page.evaluate(() => { localStorage.setItem('pp_autosave_enabled', 'false'); }); // l'écriture lente est celle du bouton
-  // Un modèle de départ enregistré d'abord : la table et ses colonnes existent, l'enregistrement qui suit ne fait plus que l'écriture de la ligne.
+  await page.evaluate(() => { localStorage.setItem('pp_autosave_enabled', 'false'); }); // la naissance n'en dépend pas (consigne 120) ; la suite, si : seuls les clics enregistrent
+  // Un modèle de départ enregistré d'abord : la table et ses colonnes existent, ce qui suit ne fait plus que l'écriture de la ligne.
   await pickTemplate(page, 'Bail habitation');
   await clickIntoText(page);
   await page.keyboard.type(' base', { delay: 30 });
@@ -350,33 +355,38 @@ console.log("\n== 6) un vrai double clic, puis clic + frappe + Ctrl+S, sur Enreg
   // 6a) le double clic
   await realClick(page, '#btn-new', 500);
   check('un modèle tout neuf (sans identifiant) est à l\'écran', (await currentId(page)) === null, await currentId(page));
+  // Grist lent AVANT la frappe : la ligne naît au premier caractère et cette naissance est l'écriture lente pendant laquelle tombent les clics.
+  await page.evaluate(() => { window.__gristStub.clearActionLog(); window.__clicks = 0; document.getElementById('btn-save').addEventListener('click', () => { window.__clicks++; }, true); });
+  await setLatency(page, { fetchTable: 0, applyUserActions: 1200 });
   await clickIntoText(page);
   await page.keyboard.type('Premier texte', { delay: 30 });
   await page.evaluate(() => { document.getElementById('template-name').value = 'Double clic réel'; });
-  await page.evaluate(() => { window.__gristStub.clearActionLog(); window.__clicks = 0; document.getElementById('btn-save').addEventListener('click', () => { window.__clicks++; }, true); });
-  await setLatency(page, { fetchTable: 0, applyUserActions: 2500 });
+  const born = await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions > 0, null, 5000);
+  check('la ligne est en train de naître (premier caractère tapé) quand le double clic tombe', born);
   const save = await rectOf(page, '#btn-save');
   await page.mouse.move(save.x - 12, save.y, { steps: 2 }); await page.mouse.move(save.x, save.y, { steps: 3 });
   await page.mouse.click(save.x, save.y, { clickCount: 2 }); // un vrai double clic : deux enfoncements, deux relâchements
   check('le double clic a bien envoyé deux évènements click au bouton', (await page.evaluate(() => window.__clicks)) === 2, await page.evaluate(() => window.__clicks));
-  await waitFor(page, () => window.__gristStub.countSaves('Publipostage_Modeles') >= 1 && window.__gristStub.state.inFlight.applyUserActions === 0, null, 15000);
+  await allWritten(page);
   await page.waitForTimeout(1500); // une écriture en trop se montrerait ici
   const maxA = await maxWrites(page); // avant setLatency(page, 0) : il remet ce compte à zéro
   await setLatency(page, 0);
   await untilQuiet(page);
   let ids = await rowsNamed(page, 'Double clic réel');
-  check('une seule ligne est créée sous ce nom, jamais « (2) »', ids.length === 1 && (await rowsNamed(page, 'Double clic réel (2)')).length === 0, { ids, second: await rowsNamed(page, 'Double clic réel (2)') });
-  check('une création, une mise à jour (le deuxième clic enregistre après la première écriture), jamais deux écritures à la fois', (await actions(page, 'AddRecord')) === 1 && (await actions(page, 'UpdateRecord')) === 1 && maxA <= 1,
+  check('une seule ligne est créée sous ce nom, jamais « (2) » ni « Sans titre » laissé derrière', ids.length === 1 && (await rowsNamed(page, 'Double clic réel (2)')).length === 0 && (await rowsNamed(page, 'Sans titre')).length === 0,
+    { ids, second: await rowsNamed(page, 'Double clic réel (2)'), untitled: await rowsNamed(page, 'Sans titre') });
+  check('une création (la naissance), une mise à jour (les deux clics enregistrent ensemble, après la naissance), jamais deux écritures à la fois', (await actions(page, 'AddRecord')) === 1 && (await actions(page, 'UpdateRecord')) === 1 && maxA <= 1,
     { adds: await actions(page, 'AddRecord'), updates: await actions(page, 'UpdateRecord'), max: maxA });
   check('la ligne porte le texte tapé, la liste et le titre disent le même nom, une seule fois', ids.length === 1 && /Premier texte/.test(String(await rowContent(page, ids[0]))) && (await listed(page, 'Double clic réel')) === 1 && (await triggerLabel(page)) === 'Double clic réel',
     { content: ids.length ? await rowContent(page, ids[0]) : null, listed: await listed(page, 'Double clic réel'), label: await triggerLabel(page) });
   check('le modèle courant est cette ligne, le coin d\'état dit « Enregistré »', ids.length === 1 && (await currentId(page)) === ids[0] && /Enregistré|Saved/.test(await statusOf(page)), { current: await currentId(page), status: await statusOf(page) });
   // 6b) un clic, une vraie frappe, Ctrl+S, un clic : un seul enregistrement de plus
   await realClick(page, '#btn-new', 500);
+  await page.evaluate(() => { window.__gristStub.clearActionLog(); });
+  await setLatency(page, { fetchTable: 0, applyUserActions: 1200 });
   await clickIntoText(page);
   await page.keyboard.type('Texte B', { delay: 30 });
-  await page.evaluate(() => { document.getElementById('template-name').value = 'Double clic clavier'; window.__gristStub.clearActionLog(); });
-  await setLatency(page, { fetchTable: 0, applyUserActions: 2500 });
+  await page.evaluate(() => { document.getElementById('template-name').value = 'Double clic clavier'; });
   await realClick(page, '#btn-save', 100);
   const started = await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions > 0, null, 5000);
   check('la première écriture est partie', started);
@@ -384,7 +394,7 @@ console.log("\n== 6) un vrai double clic, puis clic + frappe + Ctrl+S, sur Enreg
   await page.keyboard.type(' DERNIER', { delay: 30 }); // tapé pendant la première écriture
   await page.keyboard.press('Control+s');
   await realClick(page, '#btn-save', 100);
-  await waitFor(page, () => window.__gristStub.countSaves('Publipostage_Modeles') >= 1 && window.__gristStub.state.inFlight.applyUserActions === 0, null, 15000);
+  await allWritten(page);
   await page.waitForTimeout(1500);
   const maxB = await maxWrites(page);
   await setLatency(page, 0);
@@ -478,28 +488,21 @@ console.log("\n== 8) la question « Enregistrer / Ne pas enregistrer / Annuler �
     return page;
   };
 
-  console.log('  -- 8a) le choix d\'un autre modèle tombe pendant la relecture de la table (~2,5 s), puis la personne hésite 5,5 s avant de répondre');
+  console.log('  -- 8a) le choix d\'un autre modèle tombe pendant la relecture de la table (~2,5 s) : le départ attend la fin du passage, écrit le texte tapé, et ne pose aucune question');
   {
     const page = await openDirty({ fetchTable: 2500, applyUserActions: 0 });
     const reading = await waitFor(page, () => window.__gristStub.state.inFlight.fetchTable > 0, null, 8000);
     check('un passage de l\'enregistrement automatique relit la table pendant que le texte tapé attend', reading);
     await pickTemplate(page, 'Contrat de vente', 300);
-    const open = await waitQuestion(page, 12000);
+    const switched = await waitFor(page, () => document.querySelector('.ProseMirror').textContent === 'texte b', null, 60000); // la relecture dure 2,5 s PAR APPEL : le passage, puis l'écriture du départ (plusieurs relectures) vont jusqu'à ~25 s
+    await setLatency(page, { fetchTable: 200, applyUserActions: 100 });
+    await page.waitForTimeout(3000); // un passage de plus : rien d'autre ne s'écrit
+    await untilQuiet(page);
     const seen = await asked(page);
-    const state = await dialogState(page);
-    check('la question « Enregistrer / Ne pas enregistrer / Annuler » s\'ouvre dans le panneau de 700x400', open && state.open && state.inPanel && JSON.stringify(state.labels) === '["Annuler","Ne pas enregistrer","Enregistrer"]', state);
-    check('elle attend la fin du passage en cours : aucun appel à Grist n\'est en vol quand elle s\'ouvre', seen.busyAtOpen === 0, seen);
-    await setLatency(page, { fetchTable: 200, applyUserActions: 100 }); // si un passage partait quand même, il irait vite
-    await page.waitForTimeout(5500); // la personne hésite : deux passages auraient eu le temps de passer
-    await untilQuiet(page);
-    check('pendant qu\'elle hésite rien n\'est écrit (« Bail habitation » est tel qu\'avant) et la question est toujours là', (await dialogState(page)).open && (await updates(page)) === 0 && (await rowContent(page, 1)) === '<p>texte a</p>',
-      { open: (await dialogState(page)).open, updates: await updates(page), a: await rowContent(page, 1) });
-    await clickDialog(page, 'Ne pas enregistrer', 800);
-    await page.waitForTimeout(3000); // un passage de plus : rien ne s'écrit
-    await untilQuiet(page);
-    check('« Ne pas enregistrer » abandonne : l\'écran montre « Contrat de vente » et aucune des deux lignes n\'a été réécrite',
-      (await triggerLabel(page)) === 'Contrat de vente' && (await editorText(page)) === 'texte b' && (await currentId(page)) === 2 && (await rowContent(page, 1)) === '<p>texte a</p>' && (await rowContent(page, 2)) === '<p>texte b</p>' && (await updates(page)) === 0,
-      { label: await triggerLabel(page), text: await editorText(page), a: await rowContent(page, 1), b: await rowContent(page, 2), updates: await updates(page) });
+    check('aucune question n\'est posée : le texte tapé est écrit avant le départ, il n\'y a plus rien à abandonner', !seen.seen && !(await dialogState(page)).open, seen);
+    check('l\'écran montre « Contrat de vente », qui est le modèle courant', switched && (await triggerLabel(page)) === 'Contrat de vente' && (await currentId(page)) === 2, { switched, label: await triggerLabel(page), current: await currentId(page) });
+    check('« Bail habitation » porte le texte tapé (une seule écriture) et « Contrat de vente » n\'a pas bougé', (await rowContent(page, 1)) === '<p>texte a modifié</p>' && (await rowContent(page, 2)) === '<p>texte b</p>' && (await saves(page)) === 1,
+      { a: await rowContent(page, 1), b: await rowContent(page, 2), saves: await saves(page) });
     await page.context().close();
   }
 
@@ -520,7 +523,7 @@ console.log("\n== 8) la question « Enregistrer / Ne pas enregistrer / Annuler �
     await page.context().close();
   }
 
-  console.log('  -- 8c) un vrai double clic sur « + » pendant la relecture de la table (~2,5 s), puis 5,5 s d\'hésitation');
+  console.log('  -- 8c) un vrai double clic sur « + » pendant la relecture de la table (~2,5 s) : le départ attend la fin du passage, écrit le texte tapé, une seule fois, sans question');
   {
     const page = await openDirty({ fetchTable: 2500, applyUserActions: 0 });
     const reading = await waitFor(page, () => window.__gristStub.state.inFlight.fetchTable > 0, null, 8000);
@@ -530,19 +533,14 @@ console.log("\n== 8) la question « Enregistrer / Ne pas enregistrer / Annuler �
     await page.mouse.move(plus.x - 12, plus.y, { steps: 2 }); await page.mouse.move(plus.x, plus.y, { steps: 3 });
     await page.mouse.click(plus.x, plus.y, { clickCount: 2 }); // un vrai double clic : deux enfoncements, deux relâchements
     check('le double clic a bien envoyé deux évènements click au bouton', (await page.evaluate(() => window.__clicks)) === 2, await page.evaluate(() => window.__clicks));
-    const open = await waitQuestion(page, 12000);
-    const state = await dialogState(page);
-    check('une seule question est ouverte, dans le panneau de 700x400', open && state.open && state.inPanel && JSON.stringify(state.labels) === '["Annuler","Ne pas enregistrer","Enregistrer"]', state);
-    await setLatency(page, { fetchTable: 200, applyUserActions: 100 }); // si un passage partait quand même, il irait vite
-    await page.waitForTimeout(5500); // la personne hésite
+    const switched = await waitFor(page, () => Templates.getCurrentId() === null && document.querySelector('.ProseMirror').textContent === '', null, 60000); // même durée qu'en 8a
+    await setLatency(page, { fetchTable: 200, applyUserActions: 100 });
+    await page.waitForTimeout(3000); // un passage de plus : rien d'autre ne s'écrit
     await untilQuiet(page);
-    check('pendant qu\'elle hésite rien n\'est écrit et la question est toujours là', (await dialogState(page)).open && (await updates(page)) === 0 && (await rowContent(page, 1)) === '<p>texte a</p>',
-      { open: (await dialogState(page)).open, updates: await updates(page), a: await rowContent(page, 1) });
-    await clickDialog(page, 'Ne pas enregistrer', 800);
-    await page.waitForTimeout(3000);
-    await untilQuiet(page);
-    check('« Ne pas enregistrer » abandonne : un document vierge est à l\'écran et « Bail habitation » est tel qu\'avant', (await currentId(page)) === null && (await editorText(page)) === '' && (await rowContent(page, 1)) === '<p>texte a</p>' && (await updates(page)) === 0,
-      { current: await currentId(page), text: await editorText(page), a: await rowContent(page, 1), updates: await updates(page) });
+    const seen = await asked(page);
+    check('aucune question n\'est posée (ni une, ni deux) : le texte tapé est écrit avant le départ', !seen.seen && !(await dialogState(page)).open, seen);
+    check('un document vierge est à l\'écran, « Bail habitation » porte le texte tapé, écrit une seule fois (le double clic ne double pas le départ)', switched && (await currentId(page)) === null && (await editorText(page)) === '' && (await rowContent(page, 1)) === '<p>texte a modifié</p>' && (await saves(page)) === 1,
+      { switched, current: await currentId(page), text: await editorText(page), a: await rowContent(page, 1), saves: await saves(page) });
     await page.context().close();
   }
 
@@ -559,9 +557,10 @@ console.log("\n== 8) la question « Enregistrer / Ne pas enregistrer / Annuler �
     check('la question finit par s\'ouvrir sans la réponse de Grist (l\'écriture est encore en vol)', open && seen.busyAtOpen > 0, seen);
     check('après avoir attendu le passage plusieurs secondes (jamais la réponse de Grist en entier)', waited !== null && waited >= 6000, { waited });
     await clickDialog(page, 'Annuler', 600);
+    await setLatency(page, { fetchTable: 200, applyUserActions: 100 }); // Grist revient : l'appel en vol finit tard, les suivants du passage vont vite
     check('« Annuler » : la personne reste dans « Bail habitation », avec son texte', (await currentId(page)) === 1 && /texte a modifié/.test(await editorText(page)) && (await triggerLabel(page)) === 'Bail habitation',
       { current: await currentId(page), text: await editorText(page), label: await triggerLabel(page) });
-    await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions === 0, null, 15000);
+    await waitFor(page, () => window.__gristStub.state.inFlight.applyUserActions === 0 && window.__gristStub.countSaves('Publipostage_Modeles') >= 1, null, 40000);
     await untilQuiet(page);
     check('l\'écriture en vol va au bout : le texte est enregistré et le coin d\'état dit « Enregistré à… »', (await rowContent(page, 1)) === '<p>texte a modifié</p>' && /^(Enregistré à|Saved at)/.test(await statusOf(page)), { a: await rowContent(page, 1), status: await statusOf(page) });
     await page.context().close();

@@ -12,6 +12,10 @@
 //  - le clavier seul : le focus sur le bouton Tableau ouvre le volet, Tab atteint la ligne, Entrée ouvre la liste, la frappe filtre, Entrée pose ;
 //  - les deux sens (lot 6b) : le menu du lien tient dans le panneau avec ses trois lignes (contrastes ≥ 4,5:1), « Mettre à jour depuis le modèle » ramène les cases du modèle (curseur dans la
 //    même case, ligne d'état), « Envoyer au modèle » ouvre une confirmation dans le panneau, « Annuler » n'écrit rien, « Envoyer » écrit le modèle et lui seul.
+//  - consigne 120 de GFS (un document que la personne touche devient une ligne dès son premier geste) : le passage de l'enregistrement automatique qui suit cette ligne envoie au modèle le tableau lié que le document
+//    a changé (lot 6c-2b), à l'instant où il tombe : tantôt avant, tantôt après un geste de l'essai (« Ce tableau est déjà identique à celui du modèle »). Cet essai regarde les gestes de la personne (« Mettre à jour »,
+//    « Envoyer »), pas ce passage : il est coupé pour toute la passe (la naissance de la ligne, elle, ne se coupe pas), et les lignes « Sans titre » nées en route sont retirées avant que la confirmation de
+//    suppression compte les modèles où le tableau est posé.
 // Lancé par run-headless.mjs (groupe Node "linkedTableMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-linked-table-mouse.mjs
 // LINKED_TABLE_SHOTS=<dossier> : enregistre aussi des captures (à relire à l'œil) ; sans elle, rien n'est écrit.
 import { createServer } from 'node:http';
@@ -272,6 +276,21 @@ async function clickInText(text, at = 0.5) {
 }
 
 let modelsMade = false;
+// L'enregistrement automatique coupé pour toute une passe (le réglage de la page ; la naissance de la ligne d'un document neuf ne se coupe pas) : voir l'en-tête.
+const autosaveOff = () => page.evaluate(() => { try { localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* stockage indisponible */ } });
+// Quitter le document par « Nouveau » (la question, s'il en reste une, reçoit « Abandonner »), puis retirer les lignes « Sans titre » que les gestes de l'essai ont fait naître : elles portent le tableau lié et la
+// confirmation de suppression du modèle les compterait parmi les modèles où il est posé.
+async function leaveAndForgetBornRows() {
+  await page.evaluate(async () => {
+    const realChoose = Dialogs.choose;
+    Dialogs.choose = async () => 'discard';
+    document.getElementById('btn-new').click();
+    await new Promise(r => setTimeout(r, 500));
+    Dialogs.choose = realChoose;
+    for (const row of Templates.getCached().filter(t => /^(Sans titre|Untitled)( \(\d+\))?$/.test(t.nom))) await Templates.remove(row.id);
+    await Templates.loadAll();
+  });
+}
 async function makeModels() {
   if (modelsMade) return;
   await page.evaluate(async ({ grid, longName }) => {
@@ -427,6 +446,7 @@ async function followScenario(label, lang) {
 async function run(theme) {
   const T = theme;
   await makeModels();
+  await autosaveOff();
 
   // 1) Le menu : un survol réel du bouton Tableau ouvre le volet, sa ligne est dans le panneau et au premier plan.
   await setDoc(DOC);
@@ -713,6 +733,8 @@ async function run(theme) {
 
   // 9) Les deux sens, à la vraie souris. Le menu du lien : trois lignes dans le panneau, au premier plan, lisibles ; « Mettre à jour depuis le modèle » ramène les cases du modèle (le curseur reste
   // dans la même case) ; « Envoyer au modèle » demande confirmation dans une fenêtre qui tient dans le panneau ; « Annuler » n'écrit rien ; « Envoyer » écrit le modèle et lui seul.
+  // Les lignes « Sans titre » nées dans les sections d'avant porteraient le tableau lié : la confirmation d'« Envoyer » dirait « Il est aussi posé dans 1 autre modèle ».
+  await leaveAndForgetBornRows();
   await setDoc(DOC);
   await clickInText('entier', 0.98);
   await openPickerByMouse();
@@ -811,7 +833,8 @@ async function run(theme) {
   // et son bandeau « Revenir au document » (une ligne, dans le panneau, contrastes ≥ 4,5:1), le clic sur « Revenir au document » (le curseur dans la même case, la barre du tableau), la fenêtre « Modifications non
   // enregistrées » devant un document modifié (« Annuler » ne change rien, « Enregistrer » écrit puis ouvre), et la confirmation de suppression du modèle, qui dit où il est posé.
   const docName = 'Contrat ' + T;
-  await page.evaluate(() => { try { localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* stockage indisponible */ } });
+  await autosaveOff();
+  await leaveAndForgetBornRows();
   const savedDoc = await page.evaluate(async ({ grid, nom }) => {
     const model = Templates.getCached().find(t => t.nom === 'Grille des tarifs');
     const saved = await Templates.save(null, nom, '<p>Bonjour</p>' + grid.replace('<table>', `<table data-linked-template="${model.id}">`) + '<p>Au revoir</p>', '', null, null, 'document', null);
@@ -940,6 +963,7 @@ async function runEnglish() {
   // Le rechargement repart d'un document neuf : les modèles de la liste sont à refaire.
   modelsMade = false;
   await makeModels();
+  await autosaveOff();
   await setDoc(DOC);
   await clickInText('entier', 0.98);
   await openMenu();
@@ -1008,7 +1032,8 @@ async function runEnglish() {
   check('anglais, deux sens : « Cancel » ferme la fenêtre et n\'écrit rien dans le modèle', enAfter === enBefore && !(await page.evaluate(() => { const ov = document.getElementById('pp-dialog-modal'); return ov && ov.style.display !== 'none'; })), { same: enAfter === enBefore });
   // Ouvrir le modèle, revenir au document et supprimer le modèle, en anglais : la ligne du menu, le bandeau (texte, bouton, étiquette), la confirmation de suppression qui dit où le modèle est posé.
   const enDocName = 'Contract en';
-  await page.evaluate(() => { try { localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* stockage indisponible */ } });
+  await autosaveOff();
+  await leaveAndForgetBornRows();
   const enDoc = await page.evaluate(async ({ grid, nom }) => {
     const model = Templates.getCached().find(t => t.nom === 'Grille des tarifs');
     const saved = await Templates.save(null, nom, '<p>Hello</p>' + grid.replace('<table>', `<table data-linked-template="${model.id}">`) + '<p>Bye</p>', '', null, null, 'document', null);

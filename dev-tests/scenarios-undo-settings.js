@@ -73,8 +73,18 @@ window.EditorTestSuites.undoSettings = (function () {
     Mention.applyGlyph();
   }
 
+  // Un document neuf, par le vrai chemin (le « + », `onNew`) : sans ligne, et l'horloge du premier geste (consigne 120 de GFS : une ligne naît au premier geste de la personne) remise à zéro. Les réglages se changent
+  // par des `click()` sur des cases et des listes : le navigateur en tire des évènements `input` et `change` DE CONFIANCE, donc des gestes de la personne pour l'enregistrement. Sans ce départ, le premier de ces gestes
+  // ferait naître une ligne au premier texte posé par un script (`setHTML`), puis l'enregistrement automatique, qui a désormais une ligne à écrire, remplacerait le coin d'état par « Enregistré à… » au gré de son passage
+  // de 2,5 s, par-dessus ce que dit Ctrl + Z : deux cas rouges sous charge, jamais en jouant le cas seul.
+  async function freshDocument(h) {
+    await h.clickButton('btn-new');
+    await h.sleep(300);
+  }
+
   // Clair, bulles par défaut, « # », Standard, les touches d'origine, « § » pour les abréviations : le départ de chaque cas, l'historique vide.
   async function seed(h) {
+    await freshDocument(h);
     await h.resetEditor();
     savePrefs();
     wipeAbbreviations();
