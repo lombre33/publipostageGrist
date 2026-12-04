@@ -130,15 +130,15 @@
     },
     "carte": {
       "fixes": {
-        "kit/ambiance-message": "./kit/js/ambiance-message.js?v=bdf0a6a",
-        "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=bdf0a6a",
-        "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=bdf0a6a",
-        "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=bdf0a6a",
+        "kit/ambiance-message": "./kit/js/ambiance-message.js?v=4957583",
+        "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=4957583",
+        "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=4957583",
+        "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=4957583",
         "kit/i18n": "./kit/js/i18n.js",
-        "kit/names-update": "./kit/js/names-update/index.js?v=bdf0a6a",
-        "kit/person-message": "./kit/js/person-message.js?v=bdf0a6a",
-        "kit/script-loader": "./kit/js/script-loader.js?v=bdf0a6a",
-        "kit/violations-pose": "./kit/js/violations-pose.js?v=bdf0a6a"
+        "kit/names-update": "./kit/js/names-update/index.js?v=4957583",
+        "kit/person-message": "./kit/js/person-message.js?v=4957583",
+        "kit/script-loader": "./kit/js/script-loader.js?v=4957583",
+        "kit/violations-pose": "./kit/js/violations-pose.js?v=4957583"
       },
       "paquets": [
         "prosemirror-model",
