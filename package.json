@@ -130,17 +130,17 @@
     },
     "carte": {
       "fixes": {
-        "kit/ambiance-message": "./kit/js/ambiance-message.js?v=4957583",
-        "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=4957583",
-        "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=4957583",
-        "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=4957583",
+        "kit/ambiance-message": "./kit/js/ambiance-message.js?v=d5a6d52",
+        "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=d5a6d52",
+        "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=d5a6d52",
+        "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=d5a6d52",
         "kit/i18n": "./kit/js/i18n.js",
-        "kit/marque": "./kit/js/marque.js?v=4957583",
-        "kit/names-update": "./kit/js/names-update/index.js?v=4957583",
+        "kit/marque": "./kit/js/marque.js?v=d5a6d52",
+        "kit/names-update": "./kit/js/names-update/index.js?v=d5a6d52",
         "kit/noms": "./kit/js/noms.js",
-        "kit/person-message": "./kit/js/person-message.js?v=4957583",
-        "kit/script-loader": "./kit/js/script-loader.js?v=4957583",
-        "kit/violations-pose": "./kit/js/violations-pose.js?v=4957583"
+        "kit/person-message": "./kit/js/person-message.js?v=d5a6d52",
+        "kit/script-loader": "./kit/js/script-loader.js?v=d5a6d52",
+        "kit/violations-pose": "./kit/js/violations-pose.js?v=d5a6d52"
       },
       "paquets": [
         "prosemirror-model",
