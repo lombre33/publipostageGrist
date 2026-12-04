@@ -8,7 +8,8 @@
 //   AutosaveCut.wasCut(id)             vrai quand la personne l'avait coupé (une session d'avant, ou ce document avant qu'elle n'aille ailleurs) : la question « le réactiver ? » se pose alors.
 //   AutosaveCut.hold(id)               le garde coupé en attendant la réponse à cette question : rien ne s'écrit derrière la fenêtre.
 //   AutosaveCut.nameOf(id)             rien ; voir js/main-autosave.js.
-//   AutosaveCut.init()                 une promesse, la même à chaque appel : la lecture du document (son adresse dans Grist) et la reprise de l'ancien réglage global (ci-dessous) sont faites quand elle se résout.
+//   AutosaveCut.settleLegacy()         une promesse, la même à chaque appel : la reprise de l'ancien réglage global (ci-dessous), faite dès que l'espace de la personne est là (js/main.js, au démarrage).
+//   AutosaveCut.init()                 une promesse, la même à chaque appel : la lecture du document (son adresse dans Grist, une fois Grist prêt) et la reprise de l'ancien réglage, faites quand elle se résout.
 // L'ANCIEN réglage global (`pp_autosave_enabled` = 'false', posé par les versions d'avant) vaut encore pour toute cette session, sur tous les documents, puis il est effacé : la personne qui l'avait posé retrouve l'enregistrement
 // automatique allumé à sa prochaine visite, ce que la règle d'aujourd'hui demande, et un essai qui part « coupé » le reste le temps de sa page. Cette version ne l'écrit plus ; s'il reparaît pendant la séance (un autre onglet
 // d'une version d'avant), il vaut de la même façon jusqu'à « réactiver ».
@@ -62,14 +63,17 @@ const AutosaveCut = (function () {
     } catch (e) { return ''; }
   }
 
+  // L'ancien réglage global se prend dès que l'espace de la personne est là (au démarrage de la page, sans attendre un document) : une coupure posée plus tard dans la séance est la sienne, pas l'ancienne.
+  let legacyPromise = null;
+  function settleLegacy() {
+    if (!legacyPromise) legacyPromise = Promise.resolve(typeof PersonStore !== 'undefined' && PersonStore.ready ? PersonStore.ready : null).then(takeLegacy);
+    return legacyPromise;
+  }
+  // Le document dans Grist se lit une fois Grist prêt (au premier document ouvert) : avant, son interface de programmation n'est pas encore là.
   let initPromise = null;
   function init() {
     if (initPromise) return initPromise;
-    const ready = typeof PersonStore !== 'undefined' && PersonStore.ready ? PersonStore.ready : Promise.resolve();
-    initPromise = Promise.all([ready, readDocKey()]).then(([, key]) => {
-      docKey = key;
-      takeLegacy();
-    });
+    initPromise = Promise.all([settleLegacy(), readDocKey()]).then(([, key]) => { docKey = key; });
     return initPromise;
   }
 
@@ -102,5 +106,5 @@ const AutosaveCut = (function () {
   const wasCut = id => id != null && readList().indexOf(entryOf(id)) !== -1;
   function hold(id) { if (id != null) cutEntry = entryOf(id); }
 
-  return { init, isEnabled, cut, reenable, wasCut, hold };
+  return { init, settleLegacy, isEnabled, cut, reenable, wasCut, hold };
 })();

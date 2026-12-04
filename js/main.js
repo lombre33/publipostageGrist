@@ -1412,6 +1412,7 @@
     syncSaveButtonLook();
     // Hébergé par GFS, le réglage vient de l'espace de l'app, qui arrive avec le contexte : l'aspect du bouton se remet à l'heure à ce moment-là (js/person-store.js).
     PersonStore.onLoaded(syncSaveButtonLook);
+    AutosaveCut.settleLegacy().then(syncSaveButtonLook); // l'ancien réglage global « coupé » se prend (et s'efface) dès le départ de la page, pas au premier document ouvert (js/autosave-cut.js)
     wireAccessLockGuard();
     // Grist (schéma, règles de liaison), les modèles et l'éditeur se chargent ensemble : en série, leurs aller-retour et leurs téléchargements
     // faisaient attendre 6 s le premier modèle. index.html a pu les lancer plus tôt encore (window.__earlyStart), pendant que les derniers scripts

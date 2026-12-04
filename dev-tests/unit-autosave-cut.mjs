@@ -100,6 +100,11 @@ console.log('\n== L\'ancien réglage global ==');
   check('l\'ancien réglage reposé pendant la séance (un autre onglet d\'une version d\'avant) vaut aussi : coupé sur tous les documents', l.run('AutosaveCut.isEnabled(5, 1)') === false && l.run('AutosaveCut.isEnabled(null, 2)') === false);
   l.run('AutosaveCut.reenable(5, 1)');
   check('... « réactiver » l\'efface et rallume', l.run('AutosaveCut.isEnabled(5, 1)') === true && !late.data.has('pp_autosave_enabled'), [...late.data.keys()]);
+  const boot = makeStore(); const bt = session(boot);
+  await bt.run('AutosaveCut.settleLegacy()');                // la page démarre : l'ancien réglage est pris tout de suite, avant tout document
+  boot.data.set('pp_autosave_enabled', 'false');              // une coupure posée ensuite, pendant la séance, avant le premier document ouvert
+  await bt.ready();                                           // le premier document s'ouvre : cela ne doit pas la prendre pour l'ancien réglage (l'effacer, la garder coupée pour toujours)
+  check('une coupure posée après le départ de la page n\'est pas prise pour l\'ancien réglage : elle vaut, et se lève quand la clé disparaît', bt.run('AutosaveCut.isEnabled(5, 1)') === false && boot.data.get('pp_autosave_enabled') === 'false' && (boot.data.delete('pp_autosave_enabled'), bt.run('AutosaveCut.isEnabled(5, 1)') === true));
   const early = makeStore({ pp_autosave_enabled: 'false' });
   const e = session(early);
   e.run('AutosaveCut.reenable(5, 1)');
