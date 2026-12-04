@@ -135,7 +135,9 @@
         "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=4957583",
         "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=4957583",
         "kit/i18n": "./kit/js/i18n.js",
+        "kit/marque": "./kit/js/marque.js?v=4957583",
         "kit/names-update": "./kit/js/names-update/index.js?v=4957583",
+        "kit/noms": "./kit/js/noms.js",
         "kit/person-message": "./kit/js/person-message.js?v=4957583",
         "kit/script-loader": "./kit/js/script-loader.js?v=4957583",
         "kit/violations-pose": "./kit/js/violations-pose.js?v=4957583"

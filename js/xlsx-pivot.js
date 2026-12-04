@@ -171,7 +171,7 @@ const XlsxPivot = (function () {
       const items = built.fields[column].list;
       return '<cacheField name="' + xmlAttr(name) + '" numFmtId="0"><sharedItems count="' + items.length + '">' + items.map(item => '<s v="' + xmlAttr(item) + '"/>').join('') + '</sharedItems></cacheField>';
     });
-    const cacheDefinition = XML_HEAD + '<pivotCacheDefinition xmlns="' + NS_MAIN + '" xmlns:r="' + NS_REL + '" r:id="' + place.relationId + '" refreshOnLoad="1" refreshedBy="Grist Factory" refreshedDate="' + refreshed
+    const cacheDefinition = XML_HEAD + '<pivotCacheDefinition xmlns="' + NS_MAIN + '" xmlns:r="' + NS_REL + '" r:id="' + place.relationId + '" refreshOnLoad="1"' + (WhiteLabel.signature() ? ' refreshedBy="' + xmlAttr(WhiteLabel.signature()) + '"' : '') + ' refreshedDate="' + refreshed
       + '" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="' + built.source.rows.length + '">'
       + '<cacheSource type="worksheet"><worksheetSource ref="' + sourceRef + '" sheet="' + xmlAttr(place.sourceSheet) + '"/></cacheSource>'
       + '<cacheFields count="' + cacheFields.length + '">' + cacheFields.join('') + '</cacheFields></pivotCacheDefinition>';

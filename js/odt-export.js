@@ -12,7 +12,8 @@
 const OdtExport = (function () {
   const STYLE = ExportCommon.EDITOR_STYLE;
   const MIME = 'application/vnd.oasis.opendocument.text';
-  const GENERATOR = 'Grist Factory';
+  // La signature de l'app dans meta.xml (js/white-label.js : « Grist Factory » ; en marque blanche, pas de balise du tout : rien n'est mis à la place, consigne 122 de GFS).
+  const generatorXml = () => { const name = WhiteLabel.signature(); return name ? '<meta:generator>' + name + '</meta:generator>' : ''; };
   const BODY_FONT = 'Roboto';
   const CODE_FONT = 'Courier New';
   const PT_PER_PX = 0.75;
@@ -789,7 +790,7 @@ const OdtExport = (function () {
     + '</style:master-page></office:master-styles></office:document-styles>';
   const contentXml = (ctx, body) => XML_HEAD + '<office:document-content ' + namespaceAttrs + ' office:version="1.3"><office:font-face-decls>' + fontFaces(ctx) + '</office:font-face-decls><office:automatic-styles>'
     + ctx.autoStyles.join('') + '</office:automatic-styles><office:body><office:text>' + body + '</office:text></office:body></office:document-content>';
-  const metaXml = title => XML_HEAD + '<office:document-meta ' + namespaceAttrs + ' office:version="1.3"><office:meta><meta:generator>' + GENERATOR + '</meta:generator>' + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
+  const metaXml = title => XML_HEAD + '<office:document-meta ' + namespaceAttrs + ' office:version="1.3"><office:meta>' + generatorXml() + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
     + '<meta:creation-date>' + new Date().toISOString().replace(/\.\d+Z$/, '') + '</meta:creation-date></office:meta></office:document-meta>';
   const manifestXml = (ctx) => XML_HEAD + '<manifest:manifest ' + namespaceAttrs + ' manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="' + MIME + '"/>'
     + ['content.xml', 'styles.xml', 'meta.xml'].map(path => '<manifest:file-entry manifest:full-path="' + path + '" manifest:media-type="text/xml"/>').join('')

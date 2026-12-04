@@ -146,6 +146,10 @@ const GfsLink = (function () {
     if (hostOrigin === null && typeof origin === 'string' && ORIGIN_PATTERN.test(origin)) hostOrigin = origin;
   }
 
+  // Les messages d'erreur qui nomment GFS (la raison d'un rangement qui échoue peut finir à l'écran) : le nom vient de WhiteLabel (js/white-label.js : « GFS », « Explorateur+ » en marque blanche), jamais écrit en dur.
+  const said = text => WhiteLabel.fill(text, 'fr');
+  const hostAbsent = () => new Error(said('{nom.gfs} absent'));
+
   function call(name, args, timeoutMs) {
     return new Promise((resolve, reject) => {
       const id = nextId;
@@ -153,7 +157,7 @@ const GfsLink = (function () {
       let timer = 0;
       const done = fn => (value) => { clearTimeout(timer); pending.delete(id); fn(value); };
       pending.set(id, { resolve: done(resolve), reject: done(reject) });
-      if (timeoutMs) timer = setTimeout(() => done(reject)(new Error('GFS ne répond pas : ' + name)), timeoutMs);
+      if (timeoutMs) timer = setTimeout(() => done(reject)(new Error(said('{nom.gfs} ne répond pas : ') + name)), timeoutMs);
       const message = { gfs: CONTRACT, type: 'appel', id, nom: name };
       if (args !== undefined) message.args = args;
       try { sendToHost(message); } catch (e) { done(reject)(e); }
@@ -411,7 +415,7 @@ const GfsLink = (function () {
       if (!entry) return;
       if (message.type === 'reponse') entry.resolve(message.data);
       // L'erreur garde le `code` de GFS (`GFS_ANNULE`, `GFS_ECHEC`, `GFS_REFUSE`…, contrats 5.1 point 3) : la réaction de l'appelant en dépend (consigne 043 : `GFS_ANNULE` arrête les rangements d'un export, `GFS_ECHEC` non).
-      else entry.reject(Object.assign(new Error(String(message.message || message.code || 'erreur de GFS')), { code: typeof message.code === 'string' ? message.code : '' }));
+      else entry.reject(Object.assign(new Error(String(message.message || message.code || said('erreur de {nom.gfs}'))), { code: typeof message.code === 'string' ? message.code : '' }));
     } else if (message.type === 'evenement' && message.nom === 'extensions') apply(message.data);
     else if (message.type === 'evenement' && message.nom === 'langue') applyLanguage(message.data);
     else if (message.type === 'evenement' && message.nom === 'barre') applyBar(message.data);
@@ -633,7 +637,7 @@ const GfsLink = (function () {
   // Ouvre, dans GFS, la fenêtre d'installation de l'extension `extension` (un clic sur une fonction grisée). Rend les extensions actives après le choix de la personne ; l'événement
   // `extensions` suit si elle en a activé une. Deux clics pendant que la fenêtre est ouverte ne posent qu'une demande.
   function install(extension) {
-    if (!hosted) return Promise.reject(new Error('GFS absent'));
+    if (!hosted) return Promise.reject(hostAbsent());
     if (!installing.has(extension)) {
       const request = call('installer', { extension }).then(data => (data && Array.isArray(data.actives) ? data.actives : []));
       installing.set(extension, request);
@@ -659,7 +663,7 @@ const GfsLink = (function () {
   // hors de cette forme n'est pas lue au hasard : elle est une erreur (`GFS_REPONSE`), et l'export, lui, ne se perd pas (PdfDelivery télécharge le fichier).
   const DEPOSIT_STATUSES = ['ajoute', 'remplace', 'copie', 'ignore'];
   function normalizeDeposit(data) {
-    if (!data || typeof data !== 'object' || DEPOSIT_STATUSES.indexOf(data.statut) === -1) throw Object.assign(new Error('Réponse de GFS illisible : ranger'), { code: 'GFS_REPONSE' });
+    if (!data || typeof data !== 'object' || DEPOSIT_STATUSES.indexOf(data.statut) === -1) throw Object.assign(new Error(said('Réponse de {nom.gfs} illisible : ranger')), { code: 'GFS_REPONSE' });
     return { statut: data.statut, id: data.id == null ? null : String(data.id), nom: typeof data.nom === 'string' ? data.nom : null };
   }
 
@@ -669,7 +673,7 @@ const GfsLink = (function () {
   // Rend `{ statut: 'ajoute' | 'remplace' | 'copie' | 'ignore', id, nom }` (`nom` : celui que GFS a gardé, « Facture (1).pdf » pour une copie) ; rejette avec le `code` de GFS quand il refuse ou échoue. Un seul fichier à la fois : l'appelant
   // attend la réponse avant d'envoyer le suivant (chaque appel copie les octets). Seule, rejette sans rien envoyer.
   function deposit(fields) {
-    if (!hosted) return Promise.reject(new Error('GFS absent'));
+    if (!hosted) return Promise.reject(hostAbsent());
     const given = fields && typeof fields === 'object' ? fields : {};
     const args = { fichier: given.fichier, nom: given.nom, type: 'pdf' };
     if (typeof given.lot === 'string' && given.lot) args.lot = given.lot;
@@ -682,7 +686,7 @@ const GfsLink = (function () {
   // ne déclare pas `actions.personnes.choisir`), `GFS_INCONNU` (un GFS d'avant ce geste). Un second choix pendant le premier est refusé, le même (deux gestes de suite) rend la même promesse. Seule, rejette sans rien envoyer.
   let personChoice = null;   // { key, promise } : le choix en cours
   function choosePerson(request) {
-    if (!hosted) return Promise.reject(new Error('GFS absent'));
+    if (!hosted) return Promise.reject(hostAbsent());
     const args = request && typeof request.titre === 'string' ? { titre: request.titre } : {};
     const key = JSON.stringify(args);
     if (personChoice) return personChoice.key === key ? personChoice.promise : failure('Un choix de personne est déjà en cours', 'GFS_REFUSE');
@@ -717,7 +721,7 @@ const GfsLink = (function () {
   // un `Blob`), nom }) et `mode` (`remplacer` par défaut, ou `ajouter`) ; GFS en vérifie les limites (`GFS_REFUSE`, avec sa phrase). Sans délai : GFS envoie les fichiers un à un et ne rend son rapport qu'à la fin. Rend `{ colonne, probleme, joints, echecs }` ;
   // rejette avec le `code` de GFS quand il refuse l'appel. Seule, rejette sans rien envoyer.
   function attach(request) {
-    if (!hosted) return Promise.reject(new Error('GFS absent'));
+    if (!hosted) return Promise.reject(hostAbsent());
     const asked = isObject(request) ? request : {};
     const entries = Array.isArray(asked.fichiers) ? asked.fichiers : [];
     const valid = entry => isObject(entry) && Number.isInteger(entry.ligne) && entry.ligne >= 1 && isBlob(entry.fichier) && typeof entry.nom === 'string' && entry.nom.trim() !== '';

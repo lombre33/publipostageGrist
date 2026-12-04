@@ -58,7 +58,7 @@ const I18nTextsTemplates = {
   'notice.lock.unsaved': { fr: 'Indisponible : enregistrez d’abord le document pour lui ajouter une notice', en: 'Unavailable: save the document first to add instructions to it' },
   'notice.lock.nothing': { fr: 'Ce document n’a pas de notice', en: 'This document has no instructions' },
   // Un modèle d'un type que le widget ne sait pas ouvrir (garde « type inconnu », js/templates.js:unavailableText) : la raison sous son nom dans la liste et dans « Organiser mes modèles ».
-  'template.unavailable.extension': { fr: 'Demande l’extension {name} (Grist Factory Suite)', en: 'Needs the {name} extension (Grist Factory Suite)' },
+  'template.unavailable.extension': { fr: 'Demande l’extension {name} ({nom.suite})', en: 'Needs the {name} extension ({nom.suite})' },
   'template.unavailable.newer': { fr: 'Créé avec une version plus récente de Publipostage+', en: 'Created with a newer version of Publipostage+' },
   // --- Extensions de Grist Factory Suite (js/extensions.js, js/chart-entry.js) : une fonction dont le code est à part et que GFS active ou non. Sans elle, elle est grisée ; son clic ouvre cette fenêtre. ---
   'extension.graphique.name': { fr: 'Graphique', en: 'Chart' },
@@ -67,10 +67,10 @@ const I18nTextsTemplates = {
   'extension.lecturePdf.name': { fr: 'Lecture de PDF', en: 'PDF reading' },
   'extension.polices.name': { fr: 'Polices', en: 'Fonts' },
   'extension.etat.name': { fr: 'Identité de l’État', en: 'State identity' },
-  'extension.off.title': { fr: 'Cette fonction demande Grist Factory Suite', en: 'This feature needs Grist Factory Suite' },
+  'extension.off.title': { fr: 'Cette fonction demande {nom.suite}', en: 'This feature needs {nom.suite}' },
   'extension.off.message': {
-    fr: '« {feature} » fait partie de l’extension « {extension} », qui n’est disponible que dans Grist Factory Suite. Ouvrez Publipostage+ depuis Grist Factory Suite pour l’utiliser.',
-    en: '“{feature}” is part of the “{extension}” extension, which is only available in Grist Factory Suite. Open Publipostage+ from Grist Factory Suite to use it.',
+    fr: '« {feature} » fait partie de l’extension « {extension} », qui n’est disponible que dans {nom.suite}. Ouvrez Publipostage+ depuis {nom.suite} pour l’utiliser.',
+    en: '“{feature}” is part of the “{extension}” extension, which is only available in {nom.suite}. Open Publipostage+ from {nom.suite} to use it.',
   },
   'extension.failed.title': { fr: 'Extension indisponible', en: 'Extension unavailable' },
   'extension.failed.message': { fr: 'L’extension « {extension} » n’a pas pu être chargée. Vérifiez la connexion, puis réessayez.', en: 'The “{extension}” extension could not be loaded. Check your connection, then try again.' },

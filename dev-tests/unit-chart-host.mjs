@@ -186,7 +186,7 @@ console.log('Le branchement sur GristAPI et Variables');
   const grist = readFileSync(new URL('../js/grist-api.js', import.meta.url), 'utf8');
   const variables = readFileSync(new URL('../js/variables.js', import.meta.url), 'utf8');
   const exportedBy = (code, anchor) => (code.slice(code.lastIndexOf(anchor)).match(/\{[^}]*\}/) || [''])[0];
-  const gristExports = exportedBy(grist, '  return { init,');
+  const gristExports = exportedBy(grist, '\n  return { '); // la dernière ligne `return { …}` de l'IIFE, en retrait de deux espaces (la liste commence par `rowsOf, init,` depuis la lecture par lignes)
   const used = ['getTables', 'getVisibleColumns', 'getColumnType', 'getColumnLabel', 'getDisplayColumn', 'getColumnFormatOptions', 'getDocumentSettings', 'fetchTableRows', 'getLinkRule', 'findReferenceColumns'];
   check('chaque fonction de GristAPI que l\'hôte appelle est bien exportée par js/grist-api.js', used.every(name => new RegExp('\\b' + name + '\\b').test(gristExports)), used.filter(name => !new RegExp('\\b' + name + '\\b').test(gristExports)).join(','));
   check('Variables.resolveRows est exportée par js/variables.js', /\bresolveRows\b/.test(variables.slice(variables.lastIndexOf('resolveLinkedRows, resolveRows'))));

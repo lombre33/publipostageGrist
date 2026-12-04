@@ -399,8 +399,8 @@ const labels = await sa.evaluate(() => ({
 check('Réglages > Thème : « Système » devient « Automatique », et le texte dit que Grist passe avant le système', labels.fr === 'Automatique' && /Grist/.test(labels.intro) && /système/.test(labels.intro), labels);
 const sources = readFileSync(join(ROOT, 'js', 'i18n-texts-settings.js'), 'utf8');
 check('le même texte existe en anglais : « Automatic » et la phrase sur Grist', /'settings\.theme\.system': \{ fr: 'Automatique', en: 'Automatic' \}/.test(sources) && /“Automatic” follows the Grist theme/.test(sources));
-check('la section « Couleurs » a ses textes en français et en anglais (titre, phrase, les deux thèmes, la note de GFS)', /'settings\.palette\.title': \{ fr: 'Couleurs', en: 'Colors' \}/.test(sources) && /'settings\.palette\.factory': \{ fr: 'Grist Factory', en: 'Grist Factory' \}/.test(sources)
-  && /'settings\.palette\.grist': \{ fr: 'Grist', en: 'Grist' \}/.test(sources) && /“Grist Factory” keeps our colors/.test(sources) && /'settings\.palette\.gfsNote'/.test(sources));
+check('la section « Couleurs » a ses textes en français et en anglais (titre, phrase, les deux thèmes, la note de GFS)', /'settings\.palette\.title': \{ fr: 'Couleurs', en: 'Colors' \}/.test(sources) && /'settings\.palette\.factory': \{ fr: '\{nom\.marque\}', en: '\{nom\.marque\}', white: \{ fr: 'Par défaut', en: 'Default' \} \}/.test(sources)
+  && /'settings\.palette\.grist': \{ fr: 'Grist', en: 'Grist' \}/.test(sources) && /“\{nom\.marque\}” keeps our colors/.test(sources) && /'settings\.palette\.gfsNote'/.test(sources));
 await setGrist(sa, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
 const viaSettings = await sa.evaluate(() => {
   Settings.setTheme('light');

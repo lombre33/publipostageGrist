@@ -562,3 +562,7 @@ input, select, textarea, button { font-family: var(--font-ui); }
 /* « 2 variables à revoir » (js/variable-review.js) : le message mène à la bulle rouge ou orange suivante au clic ; souligné comme un lien, sans couleur d'erreur (la bulle seule est signalée). */
 #status-msg.pp-status-review { color: var(--text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 #status-msg.pp-status-review:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* Marque blanche (consigne 122 de GFS, `marque=0` dans l'adresse) : ce qui porte `data-sans-marque` (le logo, les lignes Auteur, Site et Bio des Crédits) est caché dès le premier affichage, avant que le kit ne le retire
+   (Marque.start(), js/white-label.js) : le script de <head> d'index.html pose `data-marque="blanche"` sur <html>. Rien n'est mis à la place ; la ligne de licence ne porte jamais cette marque. Sans le paramètre, aucune règle ne s'applique. */
+:root[data-marque="blanche"] [data-sans-marque] { display: none !important; }

@@ -962,7 +962,8 @@ const XlsxExport = (function () {
 
   function newWorkbook() {
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Grist Factory';
+    // La signature de l'app (js/white-label.js : « Grist Factory », rien en marque blanche, consigne 122 de GFS). ExcelJS met « Unknown » à la place d'un auteur vide : une espace garde le champ vide, rien n'est mis à la place.
+    workbook.creator = WhiteLabel.signature() || ' ';
     workbook.created = new Date();
     workbook.modified = workbook.created;
     return workbook;

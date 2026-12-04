@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><title>Publipostage+ · Grist Factory</title><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Publipostage+ : un widget Grist pour écrire des courriers, contrats et e-mails types, les remplir avec les lignes d'une table et les exporter en PDF, Word ou Excel. / A Grist widget to write template letters, contracts and e-mails, fill them with a table's rows and export them as PDF, Word or Excel.">
-<link rel="icon" type="image/jpeg" href="img/grist-factory-logo.jpg">
+<link rel="icon" type="image/jpeg" href="img/grist-factory-logo.jpg" data-sans-marque>
 <!-- Politique de sécurité du contenu (contrôle du 04/10, AUDIT_CODE.md §3.2) : même si du HTML piégé échappait au filtre (js/html-sanitize.js), le navigateur refuse tout script en ligne, tout
      gestionnaire d'événement, toute adresse javascript:, tout script d'une autre adresse que celles-ci (l'adresse entière quand la bibliothèque est figée), tout cadre sauf ceux de YouTube (youtube-nocookie.com) et de Vimeo (player.vimeo.com), tout objet, formulaire et toute
      balise de base. Ces deux cadres sont la SEULE ouverture de `frame-src` : le lecteur d'une vidéo que l'app seule (sans GFS) pose au clic sur ▶ (js/video-frame.js, choix du 09/11 : une baisse de sécurité voulue, deux sites nommés) ; hébergée par GFS, l'app ne pose aucun cadre. Les trois scripts en ligne de cette page y sont cités par leur empreinte : en modifier un (la carte d'importation comprise) change son empreinte. Cette politique est ÉCRITE par l'outil du kit, d'après la liste
@@ -29,7 +29,7 @@
     https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js
     https://cdn.jsdelivr.net/npm/pdfmake@0.2.7/build/pdfmake.min.js https://cdn.jsdelivr.net/npm/pdfmake@0.2.7/build/vfs_fonts.js
     https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js
-    'sha256-iEgG+lx6BYj01AetUqtEKyWs+T6PLGAdtYpuew/mYy0=' 'sha256-fTV4vYufc0Gz8iZwK7THgpobPlFOtnxeqITfQo1lNsQ='
+    'sha256-EqVFgbxjiJ7uJF15qkaONrRVmV4erPrRi4rfXer87zc=' 'sha256-cSoZ+GiSJqgQuTqeYtuyqcBPYUYs3EihSAxfUbN2rgQ='
     'sha256-Ju+vNoncsiRhUbNSxr1nwqCkvJGIjcELvN5FaeZc+xw=';
   object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'none';
   default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:;
@@ -62,7 +62,9 @@
     "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=4957583",
     "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=4957583",
     "kit/i18n": "./kit/js/i18n.js",
+    "kit/marque": "./kit/js/marque.js?v=4957583",
     "kit/names-update": "./kit/js/names-update/index.js?v=4957583",
+    "kit/noms": "./kit/js/noms.js",
     "kit/person-message": "./kit/js/person-message.js?v=4957583",
     "kit/script-loader": "./kit/js/script-loader.js?v=4957583",
     "kit/violations-pose": "./kit/js/violations-pose.js?v=4957583",
@@ -106,14 +108,23 @@
 (function () {
   // Le tampon des fichiers que le rapport de fluidité (js/perf-trace.js) relit : 250 entrées par défaut, les 280 scripts le remplissent avant le reste ; il en garde assez pour tout voir.
   try { performance.setResourceTimingBufferSize(1000); } catch (e) { /* navigateur sans cette fonction */ }
+  // La marque blanche (consigne 122 de GFS) : `marque=0` dans l'adresse de la page pose `data-marque="blanche"` sur <html> AVANT le premier affichage, et css/style.css cache ce qui porte `data-sans-marque` (le logo, les lignes
+  // Auteur, Site et Bio des Crédits) : rien de la marque ne paraît, même un instant. L'icône d'onglet, déjà lue, part tout de suite. js/white-label.js reprend la même réponse ; le kit (Marque.start()) retire ensuite les éléments eux-mêmes
+  // et le suffixe du titre. Sans le paramètre, rien ne se passe.
+  try {
+    if (new URLSearchParams(window.location.search).get('marque') === '0') {
+      document.documentElement.setAttribute('data-marque', 'blanche');
+      Array.prototype.forEach.call(document.head.querySelectorAll('link[data-sans-marque]'), function (link) { link.remove(); });
+    }
+  } catch (e) { /* adresse illisible : la marque reste, comme avant */ }
 })();
 </script>
 <link rel="stylesheet" href="css/roboto-fonts.css?v=0.69">
-<link rel="stylesheet" href="css/style.css?v=0.118">
+<link rel="stylesheet" href="css/style.css?v=0.119">
 <link rel="stylesheet" href="css/reader-guide.css?v=0.6">
 <link rel="stylesheet" href="css/mail-help.css?v=0.1">
 <link rel="stylesheet" href="css/editor-v2.css?v=0.156">
-<link rel="stylesheet" href="css/toolbar-v2.css?v=0.95">
+<link rel="stylesheet" href="css/toolbar-v2.css?v=0.96">
 <link rel="stylesheet" href="css/grid.css?v=0.20">
 <link rel="stylesheet" href="css/template-tree-select.css?v=0.26">
 <link rel="stylesheet" href="css/template-organize-modal.css?v=0.11">
@@ -200,6 +211,7 @@
 <link rel="preload" as="script" href="js/gfs-bar.js?v=0.6">
 <link rel="preload" as="script" href="js/gfs-ambiance.js?v=0.3">
 <link rel="preload" as="script" href="js/gfs-correcteurs.js?v=0.1">
+<link rel="preload" as="script" href="js/white-label.js?v=0.1">
 <link rel="preload" as="script" href="js/perf-trace.js?v=0.12">
 <link rel="preload" as="script" href="js/open-reads.js?v=0.1">
 <link rel="preload" as="script" href="js/dom.js?v=0.4">
@@ -238,7 +250,7 @@
 <link rel="preload" as="script" href="js/i18n-texts-lockbubble.js?v=0.9">
 <link rel="preload" as="script" href="js/i18n-texts-state.js?v=0.1">
 <link rel="preload" as="script" href="js/i18n-texts-fill.js?v=0.1">
-<link rel="preload" as="script" href="js/i18n.js?v=0.383">
+<link rel="preload" as="script" href="js/i18n.js?v=0.384">
 <link rel="preload" as="script" href="js/shortcuts.js?v=0.45">
 <link rel="preload" as="script" href="js/page-layout.js?v=0.32">
 <link rel="preload" as="script" href="js/page-sections.js?v=0.3">
@@ -383,7 +395,7 @@
 <link rel="preload" as="script" href="js/anchors.js?v=0.8">
 <link rel="preload" as="script" href="js/qr-code.js?v=0.13">
 <link rel="preload" as="script" href="js/gfs-open.js?v=0.16">
-<link rel="preload" as="script" href="js/extensions.js?v=0.103">
+<link rel="preload" as="script" href="js/extensions.js?v=0.104">
 <link rel="preload" as="script" href="js/pdf-reading.js?v=0.4">
 <link rel="preload" as="script" href="js/chart-entry.js?v=0.5">
 <link rel="preload" as="script" href="js/fill-entry.js?v=0.1">
@@ -495,7 +507,7 @@
 <link rel="preload" as="script" href="js/main-reader.js?v=0.3">
 <link rel="preload" as="script" href="js/main-live.js?v=0.6">
 <link rel="preload" as="script" href="js/main-slides.js?v=0.2">
-<link rel="preload" as="script" href="js/main.js?v=0.290">
+<link rel="preload" as="script" href="js/main.js?v=0.291">
 <!-- précharge des scripts : fin -->
 </head>
 <body>
@@ -647,8 +659,8 @@
           <span class="v2-hover-hsep" data-export-for="pdf pdfProtected pdfArchive"></span>
           <span class="v2-hover-flyout-label" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.label">Destination du PDF</span>
           <span class="v2-hover-row v2-hover-row-check-start" role="menuitemradio" aria-checked="true" tabindex="0" data-destination="download" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.download">Télécharger</span>
-          <span class="v2-hover-row v2-hover-row-check-start" role="menuitemradio" aria-checked="false" tabindex="0" data-destination="gfs" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.gfs">Ranger dans GFS</span>
-          <span class="v2-hover-row v2-hover-row-check-start" role="menuitemradio" aria-checked="false" tabindex="0" data-destination="both" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.both">Télécharger et ranger dans GFS</span>
+          <span class="v2-hover-row v2-hover-row-check-start" role="menuitemradio" aria-checked="false" tabindex="0" data-destination="gfs" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.gfs">Ranger dans {nom.gfs}</span>
+          <span class="v2-hover-row v2-hover-row-check-start" role="menuitemradio" aria-checked="false" tabindex="0" data-destination="both" data-export-for="pdf pdfProtected pdfArchive" data-i18n="destination.both">Télécharger et ranger dans {nom.gfs}</span>
           <!-- Joindre le PDF à sa ligne Grist (js/row-attachment.js) : une case de la personne (PersonStore, clé pp_export_attach), EN PLUS de la destination ci-dessus. La colonne de pièces jointes se choisit dans Réglages > Vue ; sans colonne, en lecture seule ou pour un PDF qui réunit plusieurs lignes la case est grisée, jamais retirée, et dit pourquoi. -->
           <span class="v2-hover-hsep" data-export-for="pdf pdfProtected pdfArchive"></span>
           <span class="v2-hover-row v2-hover-row-check-start" id="v2-export-attach" role="menuitemcheckbox" aria-checked="false" tabindex="0" data-export-for="pdf pdfProtected pdfArchive" data-i18n="attach.label">Joindre à la ligne</span>
@@ -678,7 +690,7 @@
       <button type="button" id="btn-create-emails" aria-label="Tous les emails : un brouillon par ligne" data-i18n="email.createAllButton" data-i18n-aria="email.createAllAria" hidden>Tous les emails…</button>
       <span id="status-msg"></span>
       <button type="button" id="v2-btn-settings" data-tip="Réglages" aria-label="Réglages" data-i18n-tip="settings.tooltip" data-i18n-aria="settings.tooltip"></button>
-      <img id="v2-brand-logo" src="img/grist-factory-logo.jpg?v=1" alt="Grist Factory" width="20" height="20">
+      <img id="v2-brand-logo" src="img/grist-factory-logo.jpg?v=1" alt="Grist Factory" width="20" height="20" data-sans-marque>
     </div>
     <div id="v2-email-fields-row" hidden>
       <span class="v2-email-field-label" id="v2-email-subject-label" data-i18n="email.subject.label">Objet</span>
@@ -1117,7 +1129,7 @@
           <label><input type="radio" name="settings-lang" value="en"><span data-i18n="settings.language.en">English</span></label>
         </div>
         <!-- Hébergée par GFS (js/settings.js:applyLanguageLock) : la langue est celle de GFS, les deux cases sont grisées et cette phrase dit pourquoi ; cachée seule. -->
-        <p class="settings-panel-intro settings-language-gfs-note" id="settings-language-gfs-note" data-i18n="settings.language.gfsNote" hidden>La langue se choisit dans Grist Factory Suite (bouton Réglages de l’explorateur, ligne Langue).</p>
+        <p class="settings-panel-intro settings-language-gfs-note" id="settings-language-gfs-note" data-i18n="settings.language.gfsNote" hidden>La langue se choisit dans {nom.suite} (bouton Réglages de l’explorateur, ligne Langue).</p>
         <!-- Format des dates et des nombres du document (js/format-locale.js) : le format régional dans lequel le DOCUMENT écrit ses dates et ses nombres, le même pour tout le monde ; gardé dans le document, grisé en lecture seule. -->
         <section class="settings-section settings-theme-section settings-format-locale-section" id="settings-format-locale-section" aria-labelledby="settings-format-locale-title">
           <h4 class="settings-section-title" id="settings-format-locale-title" data-i18n="settings.formatLocale.title">Format des dates et des nombres du document</h4>
@@ -1153,12 +1165,12 @@
         <!-- Couleurs (js/settings.js:setPalette, clé pp_palette) : « Grist Factory » (nos couleurs, au départ) ou « Grist » (l'app suit l'instance de Grist au plus près : data-palette sur <html>, css/style.css). Grisé sous une ambiance de GFS. -->
         <section class="settings-section settings-theme-section" aria-labelledby="settings-palette-title">
           <h4 class="settings-section-title" id="settings-palette-title" data-i18n="settings.palette.title">Couleurs</h4>
-          <p class="settings-panel-intro" data-i18n="settings.palette.intro">« Grist Factory » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.</p>
+          <p class="settings-panel-intro" data-i18n="settings.palette.intro">« {nom.marque} » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.</p>
           <div class="settings-radio-row" role="radiogroup" aria-labelledby="settings-palette-title">
-            <label><input type="radio" name="settings-palette" value="factory"><span data-i18n="settings.palette.factory">Grist Factory</span></label>
+            <label><input type="radio" name="settings-palette" value="factory"><span data-i18n="settings.palette.factory">{nom.marque}</span></label>
             <label><input type="radio" name="settings-palette" value="grist"><span data-i18n="settings.palette.grist">Grist</span></label>
           </div>
-          <p class="settings-access-hint" id="settings-palette-gfs-note" data-i18n="settings.palette.gfsNote" hidden>Dans Grist Factory Suite, les couleurs sont celles de l’ambiance choisie dans GFS (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.</p>
+          <p class="settings-access-hint" id="settings-palette-gfs-note" data-i18n="settings.palette.gfsNote" hidden>Dans {nom.suite}, les couleurs sont celles de l’ambiance choisie dans {nom.gfs} (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.</p>
         </section>
         <!-- Saisie (js/french-typography.js) : la typographie française à la frappe ; sans choix, elle suit la langue de l'interface. -->
         <section class="settings-section settings-theme-section" aria-labelledby="settings-typing-title">
@@ -1197,7 +1209,7 @@
             <label><input type="radio" name="settings-pdf-many" value="each"><span data-i18n="settings.pdfMany.each">Des PDF un par un</span></label>
             <label><input type="radio" name="settings-pdf-many" value="ask"><span data-i18n="settings.pdfMany.ask">Me demander à chaque export</span></label>
           </div>
-          <p class="settings-access-hint" data-i18n="settings.pdfMany.hint">Archive ZIP : un seul fichier, comme avant. Un par un : chaque PDF se télécharge seul, sous son nom ; le navigateur peut demander une fois l’autorisation de télécharger plusieurs fichiers, et au-delà de quelques dizaines de PDF l’archive reste plus confortable. Me demander : une fenêtre pose la question à chaque export de plusieurs PDF. Ce choix ne touche ni le PDF unique, ni « Ranger dans GFS » (il range déjà chaque PDF seul), ni Word, Excel et les autres formats.</p>
+          <p class="settings-access-hint" data-i18n="settings.pdfMany.hint">Archive ZIP : un seul fichier, comme avant. Un par un : chaque PDF se télécharge seul, sous son nom ; le navigateur peut demander une fois l’autorisation de télécharger plusieurs fichiers, et au-delà de quelques dizaines de PDF l’archive reste plus confortable. Me demander : une fenêtre pose la question à chaque export de plusieurs PDF. Ce choix ne touche ni le PDF unique, ni « Ranger dans {nom.gfs} » (il range déjà chaque PDF seul), ni Word, Excel et les autres formats.</p>
           <p class="settings-access-hint" data-i18n="settings.pdfMany.perBrowser">Ce choix est propre à ce navigateur, comme la langue et le thème.</p>
         </section>
         <!-- Identité de l'État (js/state-mode.js) : le mode DSFR, éteint au départ, réservé à l'administration. Sans Grist Factory Suite, ou sans son extension « etat », le bouton est grisé (aria-disabled), la phrase du dessous dit pourquoi et le clic explique. -->
@@ -1418,8 +1430,8 @@
           </div>
           <p class="settings-rowattachment-status" id="settings-rowattachment-status" role="status" hidden></p>
           <p class="settings-access-locked" id="settings-rowattachment-locked" data-i18n="settings.rowAttachment.locked" hidden>Vous êtes en lecture seule : ce réglage est verrouillé.</p>
-          <p class="settings-access-locked" id="settings-rowattachment-locked-gfs" data-i18n="settings.rowAttachment.lockedGfs" hidden>Désactivé pour le moment dans Grist Factory Suite : le PDF n’y est pas joint à la ligne. Ce réglage est verrouillé.</p>
-          <p class="settings-access-hint" data-i18n="settings.rowAttachment.hint">La case se coche dans le menu Exporter, pour les deux PDF. Le PDF d’une ligne et chaque PDF d’une archive ZIP vont dans leur propre ligne ; le PDF réuni et l’assemblage avant impression n’ont pas de ligne à eux, la case est alors grisée. Le PDF reste téléchargé (ou rangé dans GFS) comme d’habitude. Un compte en lecture seule dans Grist ne peut rien joindre.</p>
+          <p class="settings-access-locked" id="settings-rowattachment-locked-gfs" data-i18n="settings.rowAttachment.lockedGfs" hidden>Désactivé pour le moment dans {nom.suite} : le PDF n’y est pas joint à la ligne. Ce réglage est verrouillé.</p>
+          <p class="settings-access-hint" data-i18n="settings.rowAttachment.hint">La case se coche dans le menu Exporter, pour les deux PDF. Le PDF d’une ligne et chaque PDF d’une archive ZIP vont dans leur propre ligne ; le PDF réuni et l’assemblage avant impression n’ont pas de ligne à eux, la case est alors grisée. Le PDF reste téléchargé (ou rangé dans {nom.gfs}) comme d’habitude. Un compte en lecture seule dans Grist ne peut rien joindre.</p>
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="access" hidden>
@@ -1443,10 +1455,10 @@
         <dl class="settings-credits-list">
           <dt data-i18n="settings.credits.version">Version</dt><dd id="settings-credits-version"></dd>
           <dt data-i18n="settings.credits.news">Nouveautés</dt><dd id="settings-credits-news-cell"><button type="button" class="pp-news-open" id="settings-credits-news" data-i18n="news.open">Voir les nouveautés</button></dd>
-          <dt data-i18n="settings.credits.author">Auteur</dt><dd id="settings-credits-author">Grist Factory</dd>
-          <dt data-i18n="settings.credits.website">Site</dt><dd id="settings-credits-website"><a href="https://grist-factory.fr" id="settings-credits-website-link" target="_blank" rel="noopener noreferrer">grist-factory.fr</a></dd>
+          <dt data-i18n="settings.credits.author" data-sans-marque>Auteur</dt><dd id="settings-credits-author" data-sans-marque>Grist Factory</dd>
+          <dt data-i18n="settings.credits.website" data-sans-marque>Site</dt><dd id="settings-credits-website" data-sans-marque><a href="https://grist-factory.fr" id="settings-credits-website-link" target="_blank" rel="noopener noreferrer">grist-factory.fr</a></dd>
           <dt data-i18n="settings.credits.license">Licence</dt><dd id="settings-credits-license"><a href="https://github.com/grist-factory/Publipostage-Plus/blob/main/LICENSE" id="settings-credits-license-link" target="_blank" rel="noopener noreferrer">GNU GPL v3.0</a></dd>
-          <dt data-i18n="settings.credits.bio">Bio</dt><dd id="settings-credits-bio" data-i18n="settings.credits.bioText">Grist Factory conçoit des widgets libres pour Grist. Publipostage+ en est un : rédiger contrats, factures et courriers à partir de vos données, sans écrire une ligne de code.</dd>
+          <dt data-i18n="settings.credits.bio" data-sans-marque>Bio</dt><dd id="settings-credits-bio" data-i18n="settings.credits.bioText" data-sans-marque>{nom.marque} conçoit des widgets libres pour Grist. Publipostage+ en est un : rédiger contrats, factures et courriers à partir de vos données, sans écrire une ligne de code.</dd>
         </dl>
       </div>
     </div>
@@ -1457,13 +1469,15 @@
 <!-- GFS (js/gfs-link.js), le relais des appels que la politique de contenu de cette page bloque (js/gfs-violations.js, consigne 084 : une violation qui arrive avant qu'il écoute n'est pas vue, d'où sa place, juste après le lien), les préférences de la personne (js/person-store.js), la barre de GFS (js/gfs-bar.js), la pose de son ambiance (js/gfs-ambiance.js, consigne 041) puis la coupure des correcteurs du navigateur quand son bouton
      le dit (js/gfs-correcteurs.js, consigne 068) AVANT tout autre script : le contexte que GFS donne (dont l'espace de l'app, consigne 024, sa barre, consigne 025, l'ambiance qu'il a choisie et ses correcteurs) est demandé dès le premier script
      et arrive pendant que les autres se chargent, si bien que le thème, les raccourcis ou le caractère de déclenchement que ces scripts lisent en se chargeant sont déjà ceux de la personne, que la zone de la barre est connue de qui voudra
-     s'en écarter, que l'ambiance est posée avant que les autres n'aient fini de se charger et que la marque des correcteurs est sur chaque zone de texte dès qu'elle naît. -->
+     s'en écarter, que l'ambiance est posée avant que les autres n'aient fini de se charger et que la marque des correcteurs est sur chaque zone de texte dès qu'elle naît. La marque blanche et les noms de la suite (js/white-label.js, consigne 122 de GFS)
+     viennent juste après eux et avant tout script qui dit un nom ou signe un fichier : le kit se charge pendant que les autres scripts arrivent, js/main.js l'attend au démarrage. -->
 <script src="js/gfs-link.js?v=0.29"></script>
 <script src="js/gfs-violations.js?v=0.1"></script>
 <script src="js/person-store.js?v=0.5"></script>
 <script src="js/gfs-bar.js?v=0.6"></script>
 <script src="js/gfs-ambiance.js?v=0.3"></script>
 <script src="js/gfs-correcteurs.js?v=0.1"></script>
+<script src="js/white-label.js?v=0.1"></script>
 <script src="js/perf-trace.js?v=0.12"></script>
 <script src="js/open-reads.js?v=0.1"></script>
 <script src="js/dom.js?v=0.4"></script>
@@ -1527,7 +1541,7 @@
 <script src="js/i18n-texts-lockbubble.js?v=0.9"></script>
 <script src="js/i18n-texts-state.js?v=0.1"></script>
 <script src="js/i18n-texts-fill.js?v=0.1"></script>
-<script src="js/i18n.js?v=0.383"></script>
+<script src="js/i18n.js?v=0.384"></script>
 <script src="js/shortcuts.js?v=0.45"></script>
 <script src="js/page-layout.js?v=0.32"></script>
 <script src="js/page-sections.js?v=0.3"></script>
@@ -1629,21 +1643,21 @@
 <script type="text/x-lazy-engine" data-engine="merge" src="js/pdf-merge.js?v=0.10"></script>
 <script type="text/x-lazy-engine" data-engine="archive" src="js/pdf-archive.js?v=0.2"></script>
 <script type="text/x-lazy-engine" data-engine="docx" src="js/docx-export.js?v=0.115"></script>
-<script type="text/x-lazy-engine" data-engine="xlsx" src="js/xlsx-export.js?v=0.38"></script>
+<script type="text/x-lazy-engine" data-engine="xlsx" src="js/xlsx-export.js?v=0.39"></script>
 <script type="text/x-lazy-engine" data-engine="xlsxFormat" src="js/xlsx-number-format.js?v=0.4"></script>
-<script type="text/x-lazy-engine" data-engine="xlsxPivot" src="js/xlsx-pivot.js?v=0.1"></script>
+<script type="text/x-lazy-engine" data-engine="xlsxPivot" src="js/xlsx-pivot.js?v=0.2"></script>
 <script type="text/x-lazy-engine" data-engine="md" src="js/markdown-export.js?v=0.14"></script>
 <script type="text/x-lazy-engine" data-engine="html" src="js/html-export.js?v=0.26"></script>
-<script type="text/x-lazy-engine" data-engine="pptx" src="js/pptx-export.js?v=0.39"></script>
-<script type="text/x-lazy-engine" data-engine="pptxImport" src="js/pptx-import.js?v=0.71"></script>
+<script type="text/x-lazy-engine" data-engine="pptx" src="js/pptx-export.js?v=0.40"></script>
+<script type="text/x-lazy-engine" data-engine="pptxImport" src="js/pptx-import.js?v=0.72"></script>
 <script type="text/x-lazy-engine" data-engine="metafile" src="js/metafile-render.js?v=0.1"></script>
 <script type="text/x-lazy-engine" data-engine="docxImport" src="js/docx-import.js?v=0.11"></script>
 <script type="text/x-lazy-engine" data-engine="odtImport" src="js/odt-import.js?v=0.8"></script>
 <script type="text/x-lazy-engine" data-engine="odsImport" src="js/ods-import.js?v=0.1"></script>
 <script type="text/x-lazy-engine" data-engine="odpImport" src="js/odp-import.js?v=0.4"></script>
-<script type="text/x-lazy-engine" data-engine="odtExport" src="js/odt-export.js?v=0.12"></script>
-<script type="text/x-lazy-engine" data-engine="odsExport" src="js/ods-export.js?v=0.1"></script>
-<script type="text/x-lazy-engine" data-engine="odpExport" src="js/odp-export.js?v=0.3"></script>
+<script type="text/x-lazy-engine" data-engine="odtExport" src="js/odt-export.js?v=0.13"></script>
+<script type="text/x-lazy-engine" data-engine="odsExport" src="js/ods-export.js?v=0.2"></script>
+<script type="text/x-lazy-engine" data-engine="odpExport" src="js/odp-export.js?v=0.4"></script>
 <!-- Historique des versions : le magasin (js/versions-store.js) se charge avec la page ; la fenêtre (js/versions-history.js) attend le premier clic de « Historique des versions… »
      (VersionsStore.loadWindow) et la comparaison (js/versions-compare.js) celui de « Comparer » (VersionsStore.loadCompare) : balises inertes comme celles des moteurs ci-dessus, dont
      elles gardent l'adresse et la version de cache. -->
@@ -1701,7 +1715,7 @@
 <script src="js/anchors.js?v=0.8"></script>
 <script src="js/qr-code.js?v=0.13"></script>
 <script src="js/gfs-open.js?v=0.16"></script>
-<script src="js/extensions.js?v=0.103"></script>
+<script src="js/extensions.js?v=0.104"></script>
 <script src="js/pdf-reading.js?v=0.4"></script>
 <script src="js/chart-entry.js?v=0.5"></script>
 <script src="js/fill-entry.js?v=0.1"></script>
@@ -1813,6 +1827,6 @@
 <script src="js/main-reader.js?v=0.3"></script>
 <script src="js/main-live.js?v=0.6"></script>
 <script src="js/main-slides.js?v=0.2"></script>
-<script src="js/main.js?v=0.290"></script>
+<script src="js/main.js?v=0.291"></script>
 </body>
 </html>

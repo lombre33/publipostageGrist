@@ -632,6 +632,10 @@
       const ownY = slidesOf(own.html)[0].frames[0].y;
       const otherY = slidesOf(other.html)[0].frames[0].y;
       expect('un fichier écrit par « Grist Factory » garde son cadre à y = 100', near(ownY, 100, 0.05), ownY);
+      // En marque blanche (`?marque=0`, consigne 122 de GFS) l'export ne signe rien : sa balise `Application` est VIDE. Ce fichier-là est lui aussi un fichier de l'export, il garde son cadre ; sans quoi l'aller-retour d'un fichier sans marque descendrait le texte d'un cran.
+      const blank = await run1({ slides: [{ shapes: shape }], parts: { 'docProps/app.xml': appXml.replace('<Application>Grist Factory</Application>', '<Application></Application>') } });
+      const blankY = slidesOf(blank.html)[0].frames[0].y;
+      expect('un fichier de l\'export en marque blanche (balise `Application` vide, rien n\'est signé) garde lui aussi son cadre à y = 100', near(blankY, 100, 0.05), blankY);
       expect('le même fichier réenregistré par PowerPoint est descendu de l\'écart de ligne de base (60 pt à 100 % : 3,33 pt)', near(otherY, 103.33, 0.1), otherY);
       return result(bad);
     });

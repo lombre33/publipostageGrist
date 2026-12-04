@@ -31,7 +31,7 @@ const Extensions = (function () {
     // chargée.
     diapositives: {
       nameKey: 'extension.diapositives.name',
-      version: '0.92',
+      version: '0.93',
       scripts: ['slide-strip.js', 'slide-overview.js', 'page-slides.js', 'slide-raster.js', 'slide-import.js', 'slide-links-ui.js', 'slide-transitions.js', 'slide-transitions-ui.js', 'slide-background-ui.js', 'slide-themes.js', 'slide-theme-ui.js', 'slide-decor-ui.js', 'slide-notes-ui.js', 'frame-anim-ui.js', 'slide-player.js', 'slide-window.js', 'slide-speaker.js', 'slide-show.js'],
       styles: ['slide-strip.css', 'slide-overview.css', 'slide-import.css', 'slide-transitions.css', 'slide-background.css', 'slide-theme-ui.css', 'slide-decor-ui.css', 'slide-notes.css', 'frame-anim.css', 'slide-show.css', 'slide-speaker.css'],
       // La fenêtre à part du diaporama : une page et son script, que le navigateur charge seul quand l'app ouvre la fenêtre (slide-window.js) ; le widget ne les charge jamais.
@@ -123,8 +123,8 @@ const Extensions = (function () {
   // sécurité du contenu) ou qu'il ne pose rien. Les bibliothèques d'un module partagent la fenêtre : charger deux fois la même adresse n'exécute le fichier qu'une fois.
   function loadModuleLibrary(id) {
     const source = library(id);
-    if (!source) return Promise.reject(new Error('Bibliothèque absente : GFS ne donne pas « ' + id + ' »'));
-    if (source.forme !== 'module') return Promise.reject(new Error('Bibliothèque « ' + id + ' » : GFS la donne en forme « ' + source.forme + ' », pas en forme « module »'));
+    if (!source) return Promise.reject(new Error(WhiteLabel.fill('Bibliothèque absente : {nom.gfs} ne donne pas « ', 'fr') + id + ' »'));
+    if (source.forme !== 'module') return Promise.reject(new Error('Bibliothèque « ' + id + ' » : ' + WhiteLabel.fill('{nom.gfs} la donne en forme « ', 'fr') + source.forme + ' », pas en forme « module »'));
     if (!/^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(String(source.integrite || ''))) return Promise.reject(new Error('Bibliothèque « ' + id + ' » : empreinte absente ou illisible'));
     const refusal = ExportCommon.scriptRefusal({ src: source.src, integrity: source.integrite });
     if (refusal) return Promise.reject(new Error('Bibliothèque « ' + id + ' » refusée (' + refusal + ')'));

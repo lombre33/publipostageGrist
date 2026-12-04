@@ -10,7 +10,8 @@
 const OdsExport = (function () {
   const STYLE = ExportCommon.EDITOR_STYLE;
   const MIME = 'application/vnd.oasis.opendocument.spreadsheet';
-  const GENERATOR = 'Grist Factory';
+  // La signature de l'app dans meta.xml (js/white-label.js : « Grist Factory » ; en marque blanche, pas de balise du tout : rien n'est mis à la place, consigne 122 de GFS).
+  const generatorXml = () => { const name = WhiteLabel.signature(); return name ? '<meta:generator>' + name + '</meta:generator>' : ''; };
   const BASE_FONT = 'Arial';
   const CM_PER_PX = 2.54 / 96;
   const CM_PER_PT = 2.54 / 72;
@@ -327,7 +328,7 @@ const OdsExport = (function () {
     + '<office:automatic-styles>' + ctx.pageXml.join('') + '</office:automatic-styles><office:master-styles>' + ctx.masterXml.join('') + '</office:master-styles></office:document-styles>';
   const contentXml = (ctx, body) => XML_HEAD + '<office:document-content ' + namespaceAttrs + ' office:version="1.3"><office:font-face-decls>' + fontFaces(ctx) + '</office:font-face-decls><office:automatic-styles>'
     + ctx.dataStyleXml.join('') + ctx.autoStyles.join('') + '</office:automatic-styles><office:body><office:spreadsheet>' + body + '</office:spreadsheet></office:body></office:document-content>';
-  const metaXml = title => XML_HEAD + '<office:document-meta ' + namespaceAttrs + ' office:version="1.3"><office:meta><meta:generator>' + GENERATOR + '</meta:generator>' + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
+  const metaXml = title => XML_HEAD + '<office:document-meta ' + namespaceAttrs + ' office:version="1.3"><office:meta>' + generatorXml() + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
     + '<meta:creation-date>' + new Date().toISOString().slice(0, 19) + '</meta:creation-date></office:meta></office:document-meta>';
   // Le quadrillage de LibreOffice éteint : les cases portent leurs traits, comme à l'écran de l'éditeur (js/xlsx-export.js : `showGridLines: false`).
   const settingsXml = () => XML_HEAD + '<office:document-settings ' + namespaceAttrs + ' office:version="1.3"><office:settings><config:config-item-set config:name="ooo:configuration-settings">'

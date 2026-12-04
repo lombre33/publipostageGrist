@@ -13,7 +13,8 @@
 // (la même couleur partout), les graphiques créés (repris en image, plus modifiables).
 const OdpExport = (function () {
   const MIME = 'application/vnd.oasis.opendocument.presentation';
-  const GENERATOR = 'Grist Factory';
+  // La signature de l'app dans meta.xml (js/white-label.js : « Grist Factory » ; en marque blanche, pas de balise du tout : rien n'est mis à la place, consigne 122 de GFS).
+  const generatorXml = () => { const name = WhiteLabel.signature(); return name ? '<meta:generator>' + name + '</meta:generator>' : ''; };
   const { XML_HEAD, NAMESPACES, escText, escAttr, fixed, attrsOf, textXml } = ExportCommon.OdfXml;
   const { kids, kid, descendants, localAttr, relAttr } = ExportCommon.Ooxml;
   const NAMESPACE_ATTRS = NAMESPACES.concat([
@@ -640,7 +641,7 @@ const OdpExport = (function () {
     + masterPages + '</office:master-styles></office:document-styles>';
   const contentXml = (ctx, styles, body) => XML_HEAD + '<office:document-content ' + NAMESPACE_ATTRS + ' office:version="1.3"><office:scripts/><office:font-face-decls>' + fontFaces(ctx.fonts) + '</office:font-face-decls><office:automatic-styles>'
     + styles + '</office:automatic-styles><office:body><office:presentation>' + body + '</office:presentation></office:body></office:document-content>';
-  const metaXml = (title, pages) => XML_HEAD + '<office:document-meta ' + NAMESPACE_ATTRS + ' office:version="1.3"><office:meta><meta:generator>' + GENERATOR + '</meta:generator>' + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
+  const metaXml = (title, pages) => XML_HEAD + '<office:document-meta ' + NAMESPACE_ATTRS + ' office:version="1.3"><office:meta>' + generatorXml() + (title ? '<dc:title>' + escText(title) + '</dc:title>' : '')
     + '<meta:creation-date>' + new Date().toISOString().slice(0, 19) + '</meta:creation-date><meta:document-statistic meta:page-count="' + pages + '"/></office:meta></office:document-meta>';
   function manifestXml(ctx) {
     const entry = (path, type) => '<manifest:file-entry manifest:full-path="' + path + '" manifest:media-type="' + type + '"/>';

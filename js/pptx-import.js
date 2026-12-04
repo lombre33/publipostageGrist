@@ -3167,12 +3167,13 @@ const PptxImport = (function () {
         else report.sections += 1;
       });
     });
-    // Un fichier que l'export de l'éditeur a écrit (`docProps/app.xml`, « Grist Factory ») garde ses cadres où il les a mis : la hauteur du texte n'y est pas corrigée (firstLineShift), sans quoi chaque aller-retour
-    // l'abaisserait d'un cran de plus. Un fichier repris et réenregistré par PowerPoint n'a plus cette marque : son texte est celui que PowerPoint dessine.
+    // Un fichier que l'export de l'éditeur a écrit (`docProps/app.xml`, « Grist Factory », ou une balise `Application` vide : en marque blanche l'export ne signe rien, consigne 122 de GFS) garde ses cadres où il les a mis :
+    // la hauteur du texte n'y est pas corrigée (firstLineShift), sans quoi chaque aller-retour l'abaisserait d'un cran de plus. Un fichier repris et réenregistré par PowerPoint n'a plus cette marque : son texte est celui que PowerPoint dessine.
     const appProps = await pkg.xml('docProps/app.xml');
-    const writtenBy = appProps ? ((descendants(appProps.documentElement, 'Application')[0] || {}).textContent || '') : '';
+    const application = appProps ? descendants(appProps.documentElement, 'Application')[0] : null;
+    const writtenBy = application ? (application.textContent || '') : '';
     const ctx = {
-      ownExport: /^\s*Grist Factory\s*$/i.test(writtenBy),
+      ownExport: /^\s*Grist Factory\s*$/i.test(writtenBy) || (!!application && writtenBy.trim() === ''),
       pkg, k: page.k, pageEmu, charts: [], probes: [], report, realReport: report, images: new Map(), imageBytes: 0, decorBytes: 0, prepared: new Map(), skipped: new Set(), objects: 0, masters: new Map(), layouts: new Map(), counted: new Set(), holderUse: new Map(),
       defaultText: kid(presentation, 'defaultTextStyle'), presentationRels, pace: pacer(), embedded: 0, heavy: buffer.byteLength >= HEAVY_FILE_BYTES,
     };

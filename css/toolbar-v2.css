@@ -52,6 +52,8 @@
    dessous. Quand la barre de GFS est à droite et que le cadre est bas, le logo recule devant elle (js/toolbar-gap.js, GfsBar.keepClear) et `--pp-logo-shift`
    (0px sinon) ajoute ce recul à la réserve. */
 .bar-row { padding-right: calc(34px + var(--pp-logo-shift, 0px)); }
+/* Marque blanche (consigne 122 de GFS) : sans logo (js/white-label.js le retire), la rangée reprend la place qu'il réservait : son retrait de droite redevient celui de gauche (css/style.css : `.bar-row`, 10px). */
+:root[data-marque="blanche"] .bar-row { padding-right: 10px; }
 /* Le vide laissé à la barre de GFS posée en haut, à gauche ou en bas du cadre (js/toolbar-gap.js) : une marge à gauche sur UN élément de la ligne, le premier que la zone de la barre recouvre ; ce qui le suit le suit, le retour
    à la ligne fait le reste. Préfixée par #toolbar-top pour passer devant la marge d'un séparateur (`.bar-sep`, `.v2-sep`, css/style.css, css/editor-v2.css) quand c'est lui qui la porte. La valeur n'est jamais écrite ici : la zone vient de GFS. */
 #toolbar-top .pp-gfs-gap { margin-left: var(--pp-gfs-gap, 0px); }

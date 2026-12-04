@@ -1407,6 +1407,8 @@
   }
 
   async function init() {
+    // Les noms de la suite (« GFS », « Grist Factory Suite » ou « Explorateur+ » en marque blanche) viennent du kit, que js/white-label.js charge dès le premier script : les textes que le démarrage écrit les ont tous (au plus 5 s).
+    await WhiteLabel.ready;
     Templates.onCompleted(onTemplatesCompleted);
     FirstContact.start(); // widget ouvert hors de Grist, adresse bloquée par le réseau, démarrage trop long : js/first-contact.js
     syncSaveButtonLook();

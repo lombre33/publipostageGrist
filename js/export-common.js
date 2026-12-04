@@ -93,7 +93,7 @@ const ExportCommon = (function () {
     if (!spare || scriptRefusal(lib)) return loadScriptTag(lib);
     const primary = { src: lib.src, integrite: lib.integrity, forme: lib.type === 'module' ? 'module' : 'script' };
     return import('kit/script-loader').then(
-      module => module.loadScript(primary, { secours: spare }).then(() => undefined, () => { throw new Error('Échec de chargement du script : ' + lib.src + ' (et de sa copie chez GFS)'); }),
+      module => module.loadScript(primary, { secours: spare }).then(() => undefined, () => { throw new Error('Échec de chargement du script : ' + lib.src + WhiteLabel.fill(' (et de sa copie chez {nom.gfs})', 'fr')); }),
       () => loadScriptTag(lib),
     );
   }

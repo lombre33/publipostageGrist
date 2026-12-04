@@ -82,7 +82,7 @@ const I18nTextsReview = {
   'live.row.stopAria': { fr: 'Arrêter l’écriture en direct', en: 'Stop live editing' },
   // Pourquoi la ligne est grisée (info-bulle et fenêtre de son clic).
   'live.unavailable.title': { fr: 'Écriture en direct indisponible', en: 'Live editing unavailable' },
-  'live.unavailable.loadFailed': { fr: 'Le fichier de Grist Factory Suite n’a pas pu être chargé ({reason}). Cliquer pour réessayer', en: 'The Grist Factory Suite file could not be loaded ({reason}). Click to try again' },
+  'live.unavailable.loadFailed': { fr: 'Le fichier de {nom.suite} n’a pas pu être chargé ({reason}). Cliquer pour réessayer', en: 'The {nom.suite} file could not be loaded ({reason}). Click to try again' },
   'live.unavailable.readOnly': { fr: 'Indisponible : ce document est en lecture seule pour vous', en: 'Unavailable: this document is read-only for you' },
   'live.unavailable.type': { fr: 'Indisponible : seul le texte d’un document ou d’une présentation s’écrit en direct (ni un modèle email, ni une grille, ni un macro-modèle)', en: 'Unavailable: only the text of a document or a presentation can be edited live (not an email template, a grid or a macro-template)' },
   'live.unavailable.unsaved': { fr: 'Indisponible : enregistrez d’abord ce modèle', en: 'Unavailable: save this template first' },
@@ -127,7 +127,7 @@ const I18nTextsReview = {
   'lock.keysAllDefault': { fr: 'Aucune touche n’a été changée : il n’y a rien à remettre', en: 'No key has been changed: there is nothing to reset' },
   'live.failed.title': { fr: 'Écriture en direct impossible', en: 'Live editing not possible' },
   'live.failed.message': { fr: 'L’extension « {extension} » n’a pas pu être chargée ({reason}). Vérifiez la connexion, puis réessayez.', en: 'The “{extension}” extension could not be loaded ({reason}). Check your connection, then try again.' },
-  'live.failed.modules': { fr: 'il manque dans le fichier de Grist Factory Suite : {names}', en: 'missing from the Grist Factory Suite file: {names}' },
+  'live.failed.modules': { fr: 'il manque dans le fichier de {nom.suite} : {names}', en: 'missing from the {nom.suite} file: {names}' },
   'live.failed.start': { fr: 'L’écriture en direct n’a pas pu démarrer ({reason}). Le modèle reste comme il était.', en: 'Live editing could not start ({reason}). The template stays as it was.' },
   'live.failed.projection': { fr: 'Ce widget ne peut pas lire le texte partagé : il contient un élément qu’une version plus récente du widget a ajouté. L’écriture en direct est arrêtée ; le texte affiché ici n’a pas changé.', en: 'This widget can’t read the shared text: it contains an element added by a newer version of the widget. Live editing is stopped; the text shown here hasn’t changed.' },
   'live.lost.title': { fr: 'Écriture en direct arrêtée', en: 'Live editing stopped' },
@@ -154,7 +154,7 @@ const I18nTextsReview = {
   'live.bar.together': { fr: 'Écriture en direct · {n} {n|autre personne|autres personnes}', en: 'Live editing · {n} other {n|person|people}' },
   'live.bar.connecting': { fr: 'Écriture en direct · connexion…', en: 'Live editing · connecting…' },
   'live.bar.stopping': { fr: 'Écriture en direct · arrêt…', en: 'Live editing · stopping…' },
-  'live.bar.paused': { fr: 'Écriture en direct · en pause : une autre application de Grist Factory Suite est active', en: 'Live editing · paused: another Grist Factory Suite app is active' },
+  'live.bar.paused': { fr: 'Écriture en direct · en pause : une autre application de {nom.suite} est active', en: 'Live editing · paused: another {nom.suite} app is active' },
   'live.bar.trouble': { fr: 'Écriture en direct · connexion difficile, nouvel essai en cours', en: 'Live editing · connection trouble, trying again' },
 
   // --- Suivi des modifications (js/track-changes.js) ---

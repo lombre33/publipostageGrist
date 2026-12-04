@@ -30,11 +30,13 @@ const SlideWindow = (function () {
   // Les étapes de la fenêtre dans le rapport de fluidité de l'app (js/perf-trace.js, TEMPORAIRE : à retirer avec lui). La page de la fenêtre ne le charge pas : rien ne s'y trace.
   const trace = (label) => { if (typeof PerfTrace !== 'undefined') PerfTrace.mark('diaporama : ' + label); };
 
-  // L'adresse de la page : à côté de ce fichier, avec sa version de cache (?v=) pour qu'une page restée en cache ne parle pas à un autre format.
+  // L'adresse de la page : à côté de ce fichier, avec sa version de cache (?v=) pour qu'une page restée en cache ne parle pas à un autre format. En marque blanche (`marque=0` dans l'adresse de l'app, consigne 122 de
+  // GFS), la fenêtre en reçoit le paramètre : sa page est une page à part, elle lit sa propre adresse (js/white-label.js) et n'a ni l'icône ni le nom de la marque.
   function address() {
     const base = OWN || new URL('extensions/diapositives/slide-window.js', document.baseURI).href;
     const url = new URL(PAGE, base);
     url.search = new URL(base).search;
+    if (typeof WhiteLabel !== 'undefined' && WhiteLabel.on) url.searchParams.set('marque', '0');
     return url.href;
   }
 

@@ -296,6 +296,7 @@
     "#v2-btn-export-*": {"class": "export"},
     "#btn-create-email": {"class": "export", "note": "ouvre le courrier : rien n'est écrit"},
     "#btn-create-emails": {"class": "export", "note": "ouvre les brouillons de toutes les lignes dans la messagerie : rien n'est écrit"},
+    "#btn-mail-help": {"class": "navigation", "note": "ouvre l'aide « L'email ne s'ouvre pas ? » (js/mail-help.js : selon le poste, comment ouvrir les emails, ou le réglage de la messagerie) : une fenêtre qui explique, rien n'est écrit ; le bouton ne se montre que pour un email"},
     "#v2-quality-flyout span[export-type=*]": {"class": "covered", "cases": ["undoLibrary", "undoLibraryMouse"], "note": "le type d'export, choisi par modèle : un pas de l'historique du modèle ouvert (domaine « exportChoices »)"},
     "#v2-quality-flyout span[quality=*]": {"class": "covered", "cases": ["undoLibrary", "undoLibraryMouse"], "note": "la qualité d'export, choisie par modèle : un pas de l'historique du modèle ouvert (domaine « exportChoices »)"},
     "#v2-export-pdf-flyout span[destination=*]": {"class": "covered", "cases": ["pdfShelve"], "note": "la destination des PDF (Télécharger, Ranger dans GFS, les deux), choisie par personne et non par modèle (clé pp_export_destination de PersonStore) : un pas d'Annuler (SettingsHistory.track, js/pdf-delivery.js) ; une ligne grisée sans GFS explique et n'écrit rien"},

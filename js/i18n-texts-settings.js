@@ -18,15 +18,24 @@ const I18nTextsSettings = {
   'settings.theme.dark': { fr: 'Sombre', en: 'Dark' },
   // Réglages > Thème > Couleurs (js/settings.js:setPalette, clé pp_palette) : « Grist Factory » (nos couleurs, au départ) ou « Grist » (l'app suit l'instance de Grist au plus près, css/style.css).
   'settings.palette.title': { fr: 'Couleurs', en: 'Colors' },
+  // `white` : le texte de la marque blanche (`?marque=0`, js/white-label.js) : le nom de la marque ne se dit plus et rien n'est mis à sa place, le premier choix s'appelle « Par défaut » (sa valeur enregistrée, `factory`, ne change pas).
   'settings.palette.intro': {
-    fr: '« Grist Factory » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.',
-    en: '“Grist Factory” keeps our colors. “Grist” follows your Grist instance as closely as it can: its grays, its green, the corners of its buttons and its font. The document page stays white.',
+    fr: '« {nom.marque} » garde nos couleurs. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.',
+    en: '“{nom.marque}” keeps our colors. “Grist” follows your Grist instance as closely as it can: its grays, its green, the corners of its buttons and its font. The document page stays white.',
+    white: {
+      fr: '« Par défaut » garde les couleurs de l’app. « Grist » suit votre instance de Grist au plus près : ses gris, son vert, l’angle de ses boutons et sa police. La page du document reste blanche.',
+      en: '“Default” keeps the app’s colors. “Grist” follows your Grist instance as closely as it can: its grays, its green, the corners of its buttons and its font. The document page stays white.',
+    },
   },
-  'settings.palette.factory': { fr: 'Grist Factory', en: 'Grist Factory' },
+  'settings.palette.factory': { fr: '{nom.marque}', en: '{nom.marque}', white: { fr: 'Par défaut', en: 'Default' } },
   'settings.palette.grist': { fr: 'Grist', en: 'Grist' },
   'settings.palette.gfsNote': {
-    fr: 'Dans Grist Factory Suite, les couleurs sont celles de l’ambiance choisie dans GFS (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.',
-    en: 'In Grist Factory Suite the colors are those of the ambiance chosen in GFS (the explorer’s Theme window): this choice changes nothing while it is applied.',
+    fr: 'Dans {nom.suite}, les couleurs sont celles de l’ambiance choisie dans {nom.gfs} (fenêtre Thème de l’explorateur) : ce choix ne change rien tant qu’elle est posée.',
+    en: 'In {nom.suite} the colors are those of the ambiance chosen in {nom.gfs} (the explorer’s Theme window): this choice changes nothing while it is applied.',
+    white: {
+      fr: 'Dans {nom.suite}, les couleurs sont celles de l’ambiance choisie dans la fenêtre Thème de l’explorateur : ce choix ne change rien tant qu’elle est posée.',
+      en: 'In {nom.suite} the colors are those of the ambiance chosen in the explorer’s Theme window: this choice changes nothing while it is applied.',
+    },
   },
   'settings.bubbleMarks.title': { fr: 'Bulles et puces dans l’éditeur', en: 'Bubbles and chips in the editor' },
   'settings.bubbleMarks.intro': {
@@ -106,8 +115,8 @@ const I18nTextsSettings = {
   'settings.pdfMany.each': { fr: 'Des PDF un par un', en: 'PDFs one by one' },
   'settings.pdfMany.ask': { fr: 'Me demander à chaque export', en: 'Ask me at each export' },
   'settings.pdfMany.hint': {
-    fr: 'Archive ZIP : un seul fichier, comme avant. Un par un : chaque PDF se télécharge seul, sous son nom ; le navigateur peut demander une fois l’autorisation de télécharger plusieurs fichiers, et au-delà de quelques dizaines de PDF l’archive reste plus confortable. Me demander : une fenêtre pose la question à chaque export de plusieurs PDF. Ce choix ne touche ni le PDF unique, ni « Ranger dans GFS » (il range déjà chaque PDF seul), ni Word, Excel et les autres formats.',
-    en: 'ZIP archive: a single file, as before. One by one: each PDF downloads on its own, under its name; the browser may ask once for permission to download several files, and beyond a few dozen PDFs the archive stays more comfortable. Ask me: a window asks the question at each export of several PDFs. This choice does not touch the single PDF, “Save to GFS” (it already saves each PDF on its own), or Word, Excel and the other formats.',
+    fr: 'Archive ZIP : un seul fichier, comme avant. Un par un : chaque PDF se télécharge seul, sous son nom ; le navigateur peut demander une fois l’autorisation de télécharger plusieurs fichiers, et au-delà de quelques dizaines de PDF l’archive reste plus confortable. Me demander : une fenêtre pose la question à chaque export de plusieurs PDF. Ce choix ne touche ni le PDF unique, ni « Ranger dans {nom.gfs} » (il range déjà chaque PDF seul), ni Word, Excel et les autres formats.',
+    en: 'ZIP archive: a single file, as before. One by one: each PDF downloads on its own, under its name; the browser may ask once for permission to download several files, and beyond a few dozen PDFs the archive stays more comfortable. Ask me: a window asks the question at each export of several PDFs. This choice does not touch the single PDF, “Save to {nom.gfs}” (it already saves each PDF on its own), or Word, Excel and the other formats.',
   },
   'settings.pdfMany.perBrowser': { fr: 'Ce choix est propre à ce navigateur, comme la langue et le thème.', en: 'This choice is specific to this browser, like the language and the theme.' },
   // Marges internes des cases des tableaux neufs (js/cell-padding.js:START_SETTING, clé pp_table_padding) : le niveau que prend un tableau quand on l'insère ; le réglage d'un tableau déjà posé est dans le menu « Bordures » de sa barre.
@@ -136,12 +145,12 @@ const I18nTextsSettings = {
   'settings.etat.button.resume': { fr: 'Rallumer', en: 'Turn back on' },
   'settings.etat.button.renew': { fr: 'Relire et déclarer…', en: 'Read and declare again…' },
   'settings.etat.hint.needsGfs': {
-    fr: 'Ce mode demande Grist Factory Suite : ici, il reste grisé. Rien ne change dans vos documents : un modèle qui porte du style de l’État s’ouvre et s’enregistre tel quel.',
-    en: 'This mode requires Grist Factory Suite: here, it stays grayed out. Nothing changes in your documents: a template that carries State styling opens and saves as it is.',
+    fr: 'Ce mode demande {nom.suite} : ici, il reste grisé. Rien ne change dans vos documents : un modèle qui porte du style de l’État s’ouvre et s’enregistre tel quel.',
+    en: 'This mode requires {nom.suite}: here, it stays grayed out. Nothing changes in your documents: a template that carries State styling opens and saves as it is.',
   },
   'settings.etat.hint.needsExtension': {
-    fr: 'Ce mode demande l’extension « {extension} » de Grist Factory Suite, qui n’est pas activée. Le bouton ouvre la fenêtre de Grist Factory Suite où la cocher.',
-    en: 'This mode requires the “{extension}” extension of Grist Factory Suite, which is not turned on. The button opens the Grist Factory Suite window where you can tick it.',
+    fr: 'Ce mode demande l’extension « {extension} » de {nom.suite}, qui n’est pas activée. Le bouton ouvre la fenêtre de {nom.suite} où la cocher.',
+    en: 'This mode requires the “{extension}” extension of {nom.suite}, which is not turned on. The button opens the {nom.suite} window where you can tick it.',
   },
   'settings.etat.hint.off': {
     fr: 'Éteint, rien ne change. Le mode ne s’allume qu’après une déclaration. Aucun document n’en garde de trace : un modèle qui porte du style de l’État s’ouvre et s’enregistre tel quel, mode allumé ou non. Ce choix est propre à ce navigateur.',
@@ -338,8 +347,12 @@ const I18nTextsSettings = {
   'settings.viewOpen.status.edit': { fr: 'Le modèle de cette vue s’ouvre en Édition, même si la personne était en Lecture la dernière fois.', en: 'This view’s template opens in Edit mode, even if the person was in Read mode last time.' },
   // Le choix n'a pas été gardé dans la vue (écriture refusée) : dite en rouge sous la liste, à la place de la phrase du choix.
   'settings.viewOpen.refused.gfs': {
-    fr: 'Ce choix n’est pas gardé : Grist Factory ne connaît pas encore ce réglage de la vue. La vue s’ouvrira comme avant.',
-    en: 'This choice is not kept: Grist Factory does not know this view setting yet. The view will open as before.',
+    fr: 'Ce choix n’est pas gardé : {nom.marque} ne connaît pas encore ce réglage de la vue. La vue s’ouvrira comme avant.',
+    en: 'This choice is not kept: {nom.marque} does not know this view setting yet. The view will open as before.',
+    white: {
+      fr: 'Ce choix n’est pas gardé : {nom.gfs} ne connaît pas encore ce réglage de la vue. La vue s’ouvrira comme avant.',
+      en: 'This choice is not kept: {nom.gfs} does not know this view setting yet. The view will open as before.',
+    },
   },
   'settings.viewOpen.refused.other': {
     fr: 'Ce choix n’est pas gardé : Grist a refusé de l’écrire dans la vue. La vue s’ouvrira comme avant.',
@@ -408,10 +421,10 @@ const I18nTextsSettings = {
   'settings.rowAttachment.createDenied': { fr: 'Grist refuse de créer la colonne dans « {table} » : les droits sur la structure du document manquent. Demandez à un propriétaire du document.', en: 'Grist refuses to create the column in “{table}”: you lack the rights on the document structure. Ask a document owner.' },
   'settings.rowAttachment.createFailed': { fr: 'La colonne n’a pas pu être créée dans « {table} ».', en: 'The column could not be created in “{table}”.' },
   'settings.rowAttachment.locked': { fr: 'Vous êtes en lecture seule : ce réglage est verrouillé.', en: 'You are read-only: this setting is locked.' },
-  'settings.rowAttachment.lockedGfs': { fr: 'Désactivé pour le moment dans Grist Factory Suite : le PDF n’y est pas joint à la ligne. Ce réglage est verrouillé.', en: 'Turned off for now in Grist Factory Suite: the PDF is not attached to the row there. This setting is locked.' },
+  'settings.rowAttachment.lockedGfs': { fr: 'Désactivé pour le moment dans {nom.suite} : le PDF n’y est pas joint à la ligne. Ce réglage est verrouillé.', en: 'Turned off for now in {nom.suite}: the PDF is not attached to the row there. This setting is locked.' },
   'settings.rowAttachment.hint': {
-    fr: 'La case se coche dans le menu Exporter, pour les deux PDF. Le PDF d’une ligne et chaque PDF d’une archive ZIP vont dans leur propre ligne ; le PDF réuni et l’assemblage avant impression n’ont pas de ligne à eux, la case est alors grisée. Le PDF reste téléchargé (ou rangé dans GFS) comme d’habitude. Un compte en lecture seule dans Grist ne peut rien joindre.',
-    en: 'The box is checked in the Export menu, for both PDFs. The PDF of a row and each PDF of a ZIP archive go to their own row; the combined PDF and the assembly before printing have no row of their own, so the box is grayed out. The PDF is still downloaded (or saved to GFS) as usual. A read-only account in Grist cannot attach anything.',
+    fr: 'La case se coche dans le menu Exporter, pour les deux PDF. Le PDF d’une ligne et chaque PDF d’une archive ZIP vont dans leur propre ligne ; le PDF réuni et l’assemblage avant impression n’ont pas de ligne à eux, la case est alors grisée. Le PDF reste téléchargé (ou rangé dans {nom.gfs}) comme d’habitude. Un compte en lecture seule dans Grist ne peut rien joindre.',
+    en: 'The box is checked in the Export menu, for both PDFs. The PDF of a row and each PDF of a ZIP archive go to their own row; the combined PDF and the assembly before printing have no row of their own, so the box is grayed out. The PDF is still downloaded (or saved to {nom.gfs}) as usual. A read-only account in Grist cannot attach anything.',
   },
   'settings.rowTemplate.exportHint': {
     fr: 'Quand ce réglage est coché, un export en lot rend chaque ligne avec le modèle que les règles lui désignent.',
@@ -464,7 +477,7 @@ const I18nTextsSettings = {
   'settings.language.fr': { fr: 'Français', en: 'Français' },
   'settings.language.en': { fr: 'English', en: 'English' },
   // Hébergée par GFS, la langue est celle de GFS : les deux cases sont grisées avec cette raison (consigne 019, textes de GFS).
-  'settings.language.gfsNote': { fr: 'La langue se choisit dans Grist Factory Suite (bouton Réglages de l’explorateur, ligne Langue).', en: 'The language is chosen in Grist Factory Suite (Settings button in the explorer, Language row).' },
+  'settings.language.gfsNote': { fr: 'La langue se choisit dans {nom.suite} (bouton Réglages de l’explorateur, ligne Langue).', en: 'The language is chosen in {nom.suite} (Settings button in the explorer, Language row).' },
   // Réglages > Langue > Format des dates et des nombres du document (js/format-locale.js) : le format régional dans lequel le DOCUMENT écrit ses dates et ses nombres, le même pour tout le monde.
   'settings.formatLocale.title': { fr: 'Format des dates et des nombres du document', en: 'Date and number format of the document' },
   'settings.formatLocale.intro': {
@@ -544,8 +557,8 @@ const I18nTextsSettings = {
   'settings.credits.license': { fr: 'Licence', en: 'License' },
   'settings.credits.bio': { fr: 'Bio', en: 'Bio' },
   'settings.credits.bioText': {
-    fr: 'Grist Factory conçoit des widgets libres pour Grist. Publipostage+ en est un : rédiger contrats, factures et courriers à partir de vos données, sans écrire une ligne de code.',
-    en: 'Grist Factory builds free and open-source widgets for Grist. Publipostage+ is one of them: write contracts, invoices and letters straight from your data, without a single line of code.',
+    fr: '{nom.marque} conçoit des widgets libres pour Grist. Publipostage+ en est un : rédiger contrats, factures et courriers à partir de vos données, sans écrire une ligne de code.',
+    en: '{nom.marque} builds free and open-source widgets for Grist. Publipostage+ is one of them: write contracts, invoices and letters straight from your data, without a single line of code.',
   },
 
   // --- Fenêtre des nouveautés (js/whats-new.js) : le carrousel des nouveautés de la version, ouvert par Réglages > Crédits, et sa fenêtre « Exporter, en détail ». Les textes se lisent sans les images. ---

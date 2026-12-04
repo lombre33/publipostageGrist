@@ -101,7 +101,7 @@ const PdfDelivery = (function () {
         if (tell) tell(i + 1, files.length);
         try {
           const answer = await GfsLink.deposit({ fichier: await fileOf(files[i]), nom: nameFor(files[i].name), lot: files.length > 1 ? given.lot : undefined, suivants: files.length - 1 - i });
-          if (STATUSES.indexOf(answer.statut) === -1) throw Object.assign(new Error('Réponse de GFS illisible : ranger'), { code: 'GFS_REPONSE' });
+          if (STATUSES.indexOf(answer.statut) === -1) throw Object.assign(new Error(WhiteLabel.fill('Réponse de {nom.gfs} illisible : ranger', 'fr')), { code: 'GFS_REPONSE' });
           outcome[i] = answer.statut;
           report.counts[answer.statut] += 1;
           if (answer.statut === 'copie') report.copies.push(answer.nom || nameFor(files[i].name));

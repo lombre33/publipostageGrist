@@ -250,7 +250,7 @@ const linkMutants = [
   ['un lien qui rend la réponse de GFS sans la lire', () => mutate(LINK_SOURCE, '.then(data => readPerson(data));', '.then(data => data);')],
   ['un lien qui garde le choix fini (plus aucun autre ne part)', () => mutate(LINK_SOURCE, 'promise.then(settled, settled);', '')],
   ['un lien qui appelle GFS sans lecteur chargé', () => mutate(LINK_SOURCE, "if (readPerson === null) throw Object.assign(new Error('Le lecteur de personnes du kit manque'), { code: 'GFS_ECHEC' });", '')],
-  ['un lien qui répond « GFS absent » trop tard (seule, il appelle)', () => mutate(LINK_SOURCE, "if (!hosted) return Promise.reject(new Error('GFS absent'));\n    const args = request && typeof request.titre", 'const args = request && typeof request.titre')],
+  ['un lien qui répond « GFS absent » trop tard (seule, il appelle)', () => mutate(LINK_SOURCE, "if (!hosted) return Promise.reject(hostAbsent());\n    const args = request && typeof request.titre", 'const args = request && typeof request.titre')],
 ];
 for (const [name, make] of linkMutants) {
   let source;

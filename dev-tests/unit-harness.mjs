@@ -7,14 +7,32 @@
 // par dev-tests/run-headless.mjs (le vrai DOM + grist-stub.js) - ne pas la laisser vivre ici.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// Le global `WhiteLabel` (js/white-label.js, la marque blanche et les noms de la suite, consigne 122 de GFS) tel qu'il répond SANS `marque=0` : les modules qui disent « GFS » dans un message d'erreur ou qui signent un fichier
+// le lisent comme un global nu. Les noms sont ceux du kit (kit/js/noms.js), jamais écrits ici ; sans le kit (essai lancé sans `git submodule update --init kit`), `fill` rend le texte tel quel et un essai qui lit un nom échoue
+// pour cette raison, comme les autres essais « kit absent ». Un essai de la marque blanche elle-même passe son propre `WhiteLabel` dans `globals`.
+let kitNames = null;
+try { kitNames = await import(pathToFileURL(join(ROOT, 'kit', 'js', 'noms.js')).href); } catch (e) { kitNames = null; }
+export const WHITE_LABEL_OFF = Object.freeze({
+  on: false,
+  ready: Promise.resolve(true),
+  fill: (text, lang) => {
+    if (!kitNames || typeof text !== 'string') return text;
+    const language = lang === 'en' ? 'en' : 'fr';
+    return kitNames.fillNames(text, kitNames.namesFor({ whiteLabel: false, lang: language }), language);
+  },
+  pending: () => false,
+  onNames: callback => callback(),
+  signature: () => (kitNames ? kitNames.NOMS.marque : ''),
+});
+
 export function createContext(globals) {
   // `__schemaNames` : le mode des noms du widget que js/schema-columns.js lit au chargement ; « legacy » : le document porte les noms d'avant et le widget n'y touche pas (un essai qui joue autre chose le dit dans `globals`).
-  return vm.createContext(Object.assign({ console, __schemaNames: 'legacy' }, globals));
+  return vm.createContext(Object.assign({ console, __schemaNames: 'legacy', WhiteLabel: WHITE_LABEL_OFF }, globals));
 }
 
 export function loadScript(context, relPath) {

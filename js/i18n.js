@@ -103,11 +103,19 @@ const I18n = (function () {
     return out;
   }
 
+  // La marque blanche (`marque=0` dans l'adresse, js/white-label.js, consigne 122 de GFS) : une entrée peut porter, en plus de `fr` et `en`, sa phrase `white: { fr, en }` que seule la marque blanche lit (la palette « Grist Factory »
+  // devient « Par défaut », la phrase qui la nommait se dit sans elle). Les noms de la suite ne s'écrivent jamais en dur : `{nom.gfs}` et `{nom.suite}` sont remplis par WhiteLabel (le kit, kit/js/noms.js : « GFS » et « Grist Factory
+  // Suite », ou « Explorateur+ » en marque blanche) sur le modèle, AVANT les variables et les pluriels, pour qu'une valeur saisie (un nom de colonne) ne soit jamais lue comme un nom.
+  const whiteLabel = typeof WhiteLabel !== 'undefined' && WhiteLabel.on;
+  const fillNames = (text) => (typeof WhiteLabel === 'undefined' ? text : WhiteLabel.fill(text, lang));
+  const waitsForNames = (text) => typeof WhiteLabel !== 'undefined' && WhiteLabel.pending(text);
+
   function translate(key, vars) {
     const entry = STRINGS[key];
     if (!entry) { console.warn('[I18n] clé inconnue :', key); return key; }
     if (!entry[lang]) console.warn('[I18n] traduction "' + lang + '" manquante pour "' + key + '" (repli FR).');
-    let s = entry[lang] || entry.fr;
+    let s = (whiteLabel && entry.white && entry.white[lang]) || entry[lang] || entry.fr;
+    s = fillNames(s);
     if (vars) {
       s = expandPlurals(s, vars);
       Object.keys(vars).forEach(k => { s = s.split('{' + k + '}').join(vars[k]); });
@@ -134,16 +142,33 @@ const I18n = (function () {
   // Traduit la page statique : les 4 variantes d'attribut de traduction déclarative - le texte français d'origine reste en dur dans le HTML comme repli si
   // ce fichier n'a pas encore chargé.
   function applyTranslations() {
-    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = translate(el.getAttribute('data-i18n')); });
-    document.querySelectorAll('[data-i18n-tip]').forEach(el => { el.setAttribute('data-tip', translate(el.getAttribute('data-i18n-tip'))); });
-    document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', translate(el.getAttribute('data-i18n-aria'))); });
-    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.setAttribute('placeholder', translate(el.getAttribute('data-i18n-placeholder'))); });
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = put(el, translate(el.getAttribute('data-i18n'))); });
+    document.querySelectorAll('[data-i18n-tip]').forEach(el => { el.setAttribute('data-tip', put(el, translate(el.getAttribute('data-i18n-tip')))); });
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', put(el, translate(el.getAttribute('data-i18n-aria')))); });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.setAttribute('placeholder', put(el, translate(el.getAttribute('data-i18n-placeholder')))); });
+  }
+
+  // Le kit (les noms de la suite) arrive en parallèle des scripts : un texte de la page traduit avant lui garde son `{nom.…}`, et son élément est marqué `data-nom-pending` ; dès que les noms sont là, seuls ces éléments sont repris
+  // (jamais la page entière : un texte que le code a changé depuis ne serait pas rendu à son état d'origine). Hors de ces marqués, rien ne change.
+  function put(el, text) {
+    if (waitsForNames(text)) el.setAttribute('data-nom-pending', '');
+    return text;
+  }
+  function applyPendingNames() {
+    document.querySelectorAll('[data-nom-pending]').forEach((el) => {
+      el.removeAttribute('data-nom-pending');
+      if (el.hasAttribute('data-i18n')) el.textContent = translate(el.getAttribute('data-i18n'));
+      if (el.hasAttribute('data-i18n-tip')) el.setAttribute('data-tip', translate(el.getAttribute('data-i18n-tip')));
+      if (el.hasAttribute('data-i18n-aria')) el.setAttribute('aria-label', translate(el.getAttribute('data-i18n-aria')));
+      if (el.hasAttribute('data-i18n-placeholder')) el.setAttribute('placeholder', translate(el.getAttribute('data-i18n-placeholder')));
+    });
   }
 
   // Appliqué une seule fois, au chargement : ce script est placé après tout le HTML du bandeau/des modales (les <script> sont en fin de <body>), donc le DOM
   // à traduire existe déjà - un utilisateur ayant déjà choisi EN voit l'anglais dès l'ouverture. Changer de langue recharge la page, qui repasse ici.
   document.documentElement.lang = lang;
   applyTranslations();
+  if (typeof WhiteLabel !== 'undefined') WhiteLabel.onNames(applyPendingNames);
 
   return { t: translate, has, getLang, setLang, storeLang };
 })();

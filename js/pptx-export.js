@@ -82,11 +82,11 @@ const PptxExport = (function () {
     const fonts = (tag, face) => `<a:${tag}><a:latin typeface="${esc(face)}"/><a:ea typeface=""/><a:cs typeface=""/></a:${tag}>`;
     const accent = (n, fallback) => `<a:accent${n}><a:srgbClr val="${t ? hex('accent' + n) : fallback}"/></a:accent${n}>`;
     return XML_HEAD + `<a:theme xmlns:a="${NS.a}" name="${esc(t && t.name ? t.name : name)}"><a:themeElements>`
-      + `<a:clrScheme name="${esc(t && t.name ? t.name : 'Grist Factory')}"><a:dk1><a:srgbClr val="${t ? hex('text') : TEXT_COLOR}"/></a:dk1><a:lt1><a:srgbClr val="${t ? hex('bg') : 'FFFFFF'}"/></a:lt1><a:dk2><a:srgbClr val="${t ? hex('title') : '44546A'}"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>`
+      + `<a:clrScheme name="${esc(t && t.name ? t.name : name)}"><a:dk1><a:srgbClr val="${t ? hex('text') : TEXT_COLOR}"/></a:dk1><a:lt1><a:srgbClr val="${t ? hex('bg') : 'FFFFFF'}"/></a:lt1><a:dk2><a:srgbClr val="${t ? hex('title') : '44546A'}"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>`
       + accent(1, '2F6FED') + accent(2, 'ED7D31') + accent(3, 'A5A5A5') + accent(4, 'FFC000')
       + accent(5, '5B9BD5') + accent(6, '70AD47') + `<a:hlink><a:srgbClr val="${LINK_COLOR}"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme>`
-      + `<a:fontScheme name="${esc(t && t.name ? t.name : 'Grist Factory')}">${fonts('majorFont', t ? t.fonts.title : 'Arial')}${fonts('minorFont', t ? t.fonts.body : 'Arial')}</a:fontScheme>`
-      + `<a:fmtScheme name="Grist Factory"><a:fillStyleLst>${fill}${fill}${fill}</a:fillStyleLst><a:lnStyleLst>${line(6350)}${line(12700)}${line(19050)}</a:lnStyleLst>`
+      + `<a:fontScheme name="${esc(t && t.name ? t.name : name)}">${fonts('majorFont', t ? t.fonts.title : 'Arial')}${fonts('minorFont', t ? t.fonts.body : 'Arial')}</a:fontScheme>`
+      + `<a:fmtScheme name="${esc(name)}"><a:fillStyleLst>${fill}${fill}${fill}</a:fillStyleLst><a:lnStyleLst>${line(6350)}${line(12700)}${line(19050)}</a:lnStyleLst>`
       + `<a:effectStyleLst>${effect}${effect}${effect}</a:effectStyleLst><a:bgFillStyleLst>${fill}${fill}${fill}</a:bgFillStyleLst></a:fmtScheme>`
       + '</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>';
   }
@@ -188,13 +188,13 @@ const PptxExport = (function () {
   }
   function corePropertiesXml(title, when) {
     return XML_HEAD + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-      + `<dc:title>${esc(title)}</dc:title><dc:creator>Grist Factory</dc:creator><cp:lastModifiedBy>Grist Factory</cp:lastModifiedBy><cp:revision>1</cp:revision>`
+      + `<dc:title>${esc(title)}</dc:title><dc:creator>${esc(WhiteLabel.signature())}</dc:creator><cp:lastModifiedBy>${esc(WhiteLabel.signature())}</cp:lastModifiedBy><cp:revision>1</cp:revision>`
       + `<dcterms:created xsi:type="dcterms:W3CDTF">${when}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${when}</dcterms:modified></cp:coreProperties>`;
   }
   function appPropertiesXml(slideCount, noteCount, size) {
     const wide = Math.abs(size.cx / size.cy - 16 / 9) < 0.01;
     return XML_HEAD + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
-      + `<TotalTime>0</TotalTime><Application>Grist Factory</Application><PresentationFormat>${wide ? 'Widescreen' : 'Custom'}</PresentationFormat><Slides>${slideCount}</Slides><Notes>${noteCount}</Notes><HiddenSlides>0</HiddenSlides><AppVersion>16.0000</AppVersion></Properties>`;
+      + `<TotalTime>0</TotalTime><Application>${esc(WhiteLabel.signature())}</Application><PresentationFormat>${wide ? 'Widescreen' : 'Custom'}</PresentationFormat><Slides>${slideCount}</Slides><Notes>${noteCount}</Notes><HiddenSlides>0</HiddenSlides><AppVersion>16.0000</AppVersion></Properties>`;
   }
   function contentTypesXml(parts) {
     const extensions = Array.from(new Set(parts.media.map(m => m.ext)));
@@ -1330,7 +1330,7 @@ const PptxExport = (function () {
     put('ppt/presProps.xml', PRESENTATION_PROPERTIES);
     put('ppt/viewProps.xml', VIEW_PROPERTIES);
     put('ppt/tableStyles.xml', TABLE_STYLES);
-    put('ppt/theme/theme1.xml', themeXml('Grist Factory', marginsPt.theme));
+    put('ppt/theme/theme1.xml', themeXml(WhiteLabel.signature(), marginsPt.theme));
     put('ppt/slideMasters/slideMaster1.xml', masterXml(size, !!themed, decor));
     const hasFirstLayout = !!decor && decor.first !== null;
     put('ppt/slideMasters/_rels/slideMaster1.xml.rels', relsXml([
@@ -1350,7 +1350,7 @@ const PptxExport = (function () {
     if (noted.length) {
       put('ppt/notesMasters/notesMaster1.xml', notesMasterXml(size));
       put('ppt/notesMasters/_rels/notesMaster1.xml.rels', relsXml([{ id: 'rId1', type: REL + 'theme', target: '../theme/theme2.xml' }]));
-      put('ppt/theme/theme2.xml', themeXml('Grist Factory', marginsPt.theme));
+      put('ppt/theme/theme2.xml', themeXml(WhiteLabel.signature(), marginsPt.theme));
     }
     slides.forEach((slide, i) => {
       const rels = slide.rels.slice();
