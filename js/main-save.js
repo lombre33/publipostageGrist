@@ -4,7 +4,7 @@
 const MainSave = (function () {
   function create(api) {
     const {
-      AUTOSAVE_ENABLED_STORAGE, followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele, hideConflictBanner,
+      followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele, hideConflictBanner,
       isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, noteWriteFailed, noteWritten, onMacroSaved,
       persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument, syncDefaultTemplateButton,
       syncSaveButtonLook, templateNameInput, templateSelect, updateSaveStatus, whenAutosaveTickDone,
@@ -124,7 +124,7 @@ const MainSave = (function () {
         if (epoch === persist.autosaveEpoch) noteWriteFailed('error', 'status.saveError');
         return;
       }
-      if (epoch === persist.autosaveEpoch) { Templates.setCurrentId(savedId); ExportChoices.adopt(savedId); LiveEntry.changed(); TemplateNotice.sync(); } // un modèle neuf enregistré peut s'écrire en direct
+      if (epoch === persist.autosaveEpoch) { Templates.setCurrentId(savedId); syncSaveButtonLook(); ExportChoices.adopt(savedId); LiveEntry.changed(); TemplateNotice.sync(); } // un modèle neuf enregistré peut s'écrire en direct ; syncSaveButtonLook : un document neuf coupé qui reçoit son numéro y garde sa coupure (js/autosave-cut.js)
       await refreshTemplateList();
       // L'écriture et la relecture de la liste durent des secondes quand Grist est lent : un autre modèle a pu être choisi entre-temps (autosaveEpoch).
       // L'écran, la liste et le modèle courant sont alors les siens : ce geste ne les remet pas sur le modèle qu'il vient d'écrire (l'enregistrement
@@ -484,13 +484,7 @@ const MainSave = (function () {
       wireRow(historyRow, (viaKeyboard) => { if (viaKeyboard) saveBtn.focus(); openVersionHistory(); });
       wireRow(autosaveRow, toggleAutosave);
       syncAutosaveRow();
-      // Le choix est par navigateur : un autre onglet (ou un autre widget du même document) qui le change se voit ici aussi, sans rechargement.
-      // L'évènement ne part que dans les autres pages ; `key` vaut null quand tout le stockage est vidé.
-      window.addEventListener('storage', (event) => {
-        if (event.key !== null && event.key !== AUTOSAVE_ENABLED_STORAGE) return;
-        syncAutosaveRow();
-        if (persist.autosaveDirty) updateSaveStatus();
-      });
+      // La coupure est celle du document de l'écran, pour cette session (js/autosave-cut.js) : un autre onglet n'en sait rien, la coche se remet à l'heure à chaque document chargé (js/main-autosave.js, resetAutosaveState).
     }
 
     return { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, whenSaveFinished, wireSaveMenu };

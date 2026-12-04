@@ -2,10 +2,11 @@
 // Ce que le widget retient de CHAQUE PERSONNE quand Grist Factory Suite l'héberge (consigne GFS 024, contrats de GFS 5.1 `stockage.ecrire` et 5.2 `contexte.stockage`) : 700x400, à la vraie souris et au vrai clavier,
 // l'app dans le cadre isolé de GFS (sans `allow-same-origin` : le cadre refuse son propre stockage, c'est pourquoi GFS garde les préférences pour l'app) que porte une page parente qui joue GFS
 // (dev-tests/gfs-stub.js : `stockage` est l'espace de l'app, que GFS rend au contexte et que l'appel `stockage.ecrire` change). js/person-store.js est le seul point d'entrée des dix modules concernés.
-//  1) AU DÉPART la page applique ce que GFS garde : le thème, l'enregistrement automatique coupé (bouton Enregistrer noir et blanc), la messagerie du mode Email, la touche de déclenchement (la liste s'ouvre sur
+//  1) AU DÉPART la page applique ce que GFS garde : le thème, le document que la personne avait coupé la dernière fois (l'enregistrement automatique y reste coupé, bouton Enregistrer noir et blanc, derrière la
+//     fenêtre qui propose de le réactiver : js/autosave-cut.js, demande du 04/12), la messagerie du mode Email, la touche de déclenchement (la liste s'ouvre sur
 //     « @ », plus sur « # »), le caractère des abréviations, la vue du panneau des raccourcis, une touche choisie (Alt+K ouvre la Lecture), le niveau de zoom du modèle ; et rien ne repart chez GFS : lire n'écrit jamais.
 //  2) CHAQUE CHANGEMENT part chez GFS, un appel `stockage.ecrire` sans `id` (aucune réponse attendue) par clé, et seulement les dix clés de la consigne (jamais la langue ni les noms de colonnes d'un document) : thème,
-//     messagerie, touche de déclenchement, vue des raccourcis, caractère des abréviations, touche choisie, enregistrement automatique, zoom, assemblage avant impression, PDF protégé (jamais le mot de passe tapé) ;
+//     messagerie, touche de déclenchement, vue des raccourcis, caractère des abréviations, touche choisie, documents coupés (`pp_autosave_cut`, plus l'ancien `pp_autosave_enabled`), zoom, assemblage avant impression, PDF protégé (jamais le mot de passe tapé) ;
 //     GFS ne refuse rien (clés et valeurs dans sa règle).
 //  3) LE CADRE RECHARGÉ retrouve tout ce que l'app a écrit, à l'identique (GFS garde l'espace, la page parente reste la même), sans rien réécrire au redémarrage.
 //  4) UN CONTEXTE QUI ARRIVE TARD (2,5 secondes) : la page démarre quand même, applique l'espace à son arrivée (thème, bouton Enregistrer, vue des raccourcis), et rien ne s'écrit avant ni après ; ce que GFS
@@ -33,13 +34,18 @@ const wanted = n => ONLY.length === 0 || ONLY.includes(String(n));
 const SEEN = { pp_news_seen: '1.0' };
 // La douzième clé, `pp_bubble_marks` (« default » ou « marks » : js/settings.js:setBubbleMarks, Réglages > Thème > Bulles et puces dans l'éditeur) : choisie à la vraie souris au scénario 2, semée aux scénarios 1 et 4.
 const BUBBLE_KEY = 'pp_bubble_marks';
-const TEN = ['pp_theme', 'pp_trigger_char', 'pp_expansion_char', 'pp_shortcuts', 'pp_shortcuts_view', 'pp_mail_client', 'pp_autosave_enabled', 'pp_sheet_assembly', 'pp_page_zoom', 'pp_pdf_protection'];
+const TEN = ['pp_theme', 'pp_trigger_char', 'pp_expansion_char', 'pp_shortcuts', 'pp_shortcuts_view', 'pp_mail_client', 'pp_autosave_cut', 'pp_sheet_assembly', 'pp_page_zoom', 'pp_pdf_protection'];
+// L'enregistrement automatique n'est plus un réglage de la personne : il est coupé DOCUMENT PAR DOCUMENT et pour la séance (js/autosave-cut.js, demande du 04/12) ; GFS garde seulement la courte liste des documents
+// coupés (`pp_autosave_cut`, « document de Grist|numéro de ligne »), qui sert à proposer de le réactiver au retour. Le faux Grist prend un identifiant de document au hasard : on le fixe (`window.__stubDocId`).
+const DOC_ID = 'stubgfsdoc01';
+const SAME_DOC = `window.__stubDocId = '${DOC_ID}';`;
+const CUT_LIST = JSON.stringify([`localhost/${DOC_ID}|1`]);
 const GFS_KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
 // Ce que la personne a gardé chez GFS (scénarios 1 et 4) : un modèle « Départ A défaut » (le ★, celui qui s'ouvre) zoomé à 150 %.
 const SAVED_SPACE = () => ({
   ...SEEN,
   pp_theme: 'dark',
-  pp_autosave_enabled: 'false',
+  pp_autosave_cut: CUT_LIST,
   pp_mail_client: 'zimbra',
   pp_trigger_char: '@',
   pp_expansion_char: '&',
@@ -152,6 +158,19 @@ async function clearEditorLine(page) {
   await page.keyboard.press('Backspace');
   await sleep(150);
 }
+// La fenêtre du retour (« Enregistrement automatique coupé ») : GFS garde ce document comme coupé la dernière fois, la page le tient coupé et le demande ; « Le laisser coupé » la ferme sans rien écrire chez GFS.
+async function answerReturnWindow(page, app, label) {
+  const shown = await waitThrough(app, () => { const m = document.getElementById('pp-dialog-modal'); return !!m && getComputedStyle(m).display !== 'none'; }, 12000);
+  const at = shown ? await app.evaluate(() => {
+    const m = document.getElementById('pp-dialog-modal');
+    const b = Array.from(m.querySelectorAll('button')).find(x => x.textContent.trim() === 'Le laisser coupé' && x.offsetWidth > 0);
+    if (!b) return { title: m.querySelector('h3').textContent, button: null };
+    const r = b.getBoundingClientRect();
+    return { title: m.querySelector('h3').textContent, button: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
+  }) : null;
+  check(`${label} : la liste que GFS garde (\`pp_autosave_cut\`) dit que ce document était coupé : la fenêtre « Enregistrement automatique coupé » s’ouvre avec « Le laisser coupé »`, !!at && at.title === 'Enregistrement automatique coupé' && !!at.button, at);
+  if (at && at.button) { await page.mouse.move(at.button.x - 12, at.button.y, { steps: 2 }); await page.mouse.click(at.button.x, at.button.y); await sleep(500); }
+}
 // L'attente du redémarrage d'un cadre qui se recharge : le repère posé avant a disparu, l'éditeur répond et le coin d'état dit que la page est prête.
 const markPage = app => app.evaluate(() => { window.__marker = 'avant'; });
 const READY = () => !window.__marker && typeof EditorCore !== 'undefined' && !!EditorCore.getEditor && !!EditorCore.getEditor() && /prêt|ready|ouvert|opened|non enregistré|not saved/i.test((document.getElementById('status-msg') || {}).textContent || '');
@@ -168,11 +187,12 @@ const waitReady = (app, ms) => app.waitForFunction(() => typeof EditorCore !== '
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 if (wanted(1)) {
   console.log('\n1) Au départ, la page applique ce que GFS garde pour la personne - et rien ne repart chez GFS');
-  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { stockage: SAVED_SPACE() } });
+  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'fr', init: SAME_DOC, stub: { stockage: SAVED_SPACE() } });
+  await answerReturnWindow(page, app, 'au départ');
   const look = await lookOf(app);
   check('le cadre est isolé (origine « null », son propre stockage refusé) : ce qui suit ne peut venir que de GFS', look.origin === 'null' && look.storage === 'refusé', look);
   check('thème « sombre » (<html data-theme>), repris du contexte de GFS', look.theme === 'dark', look);
-  check('enregistrement automatique coupé : <html> et bouton Enregistrer noir et blanc, ligne du menu décochée', look.autosaveOffClass && look.saveButtonOff && look.autosaveRow === 'false', look);
+  check('le document ouvert était coupé la dernière fois : <html> et bouton Enregistrer noir et blanc, ligne du menu décochée (tenu coupé)', look.autosaveOffClass && look.saveButtonOff && look.autosaveRow === 'false', look);
   check('niveau de zoom du modèle ouvert (150 %) lu à la pastille', /150/.test(look.zoom), look);
   check('PersonStore dit que les préférences sont celles de GFS', look.shared === true && look.space === true, look);
   check('bulles et puces : « Mise en forme » (`pp_bubble_marks` = marks chez GFS) est en vigueur dès le départ (<html data-bubble-marks>)', look.bubbleMarks === 'marks', look);
@@ -222,7 +242,7 @@ if (wanted(1)) {
 let round = null;   // la page des scénarios 2 et 3 : les changements, puis le cadre rechargé
 if (wanted(2) || wanted(3)) {
   console.log('\n2) Chaque changement part chez GFS, par `stockage.ecrire`, sans rien d’autre que les dix clés');
-  const opened = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { stockage: { ...SEEN } } });
+  const opened = await t.openPage({ framed: true, seed: SEED, lang: 'fr', init: SAME_DOC, stub: { stockage: { ...SEEN } } });
   const { page, app } = opened;
   round = opened;
   const spaceKey = async key => (await gfsSpace(page))[key];
@@ -270,8 +290,8 @@ if (wanted(2) || wanted(3)) {
   await closeSettings(page, app);
 
   await clickMenuRow(page, app, '#btn-save', '#v2-btn-autosave');
-  check('menu d’Enregistrer, « Enregistrement automatique » décoché : `pp_autosave_enabled` = false chez GFS, bouton noir et blanc',
-    (await spaceKey('pp_autosave_enabled')) === 'false' && (await lookOf(app)).saveButtonOff === true, { value: await spaceKey('pp_autosave_enabled') });
+  check('menu d’Enregistrer, « Enregistrement automatique » décoché : `pp_autosave_cut` = la liste de ce seul document chez GFS (jamais l’ancien `pp_autosave_enabled`), bouton noir et blanc',
+    (await spaceKey('pp_autosave_cut')) === CUT_LIST && (await spaceKey('pp_autosave_enabled')) === undefined && (await lookOf(app)).saveButtonOff === true, { value: await spaceKey('pp_autosave_cut'), old: await spaceKey('pp_autosave_enabled') });
 
   await clickZoomIn(page, app);
   await sleep(700);
@@ -324,11 +344,12 @@ if (wanted(3) && round) {
   const back = await waitThrough(app, READY);
   check('le cadre repart et redevient prêt', back === true, back);
   await sleep(500);
+  await answerReturnWindow(page, app, 'le cadre rechargé');
   const reread = await app.evaluate(keys => keys.reduce((found, key) => Object.assign(found, { [key]: typeof PersonStore !== 'undefined' ? PersonStore.get(key) : null }), {}), TEN.concat(BUBBLE_KEY));
   check('chacune des dix clés, et celle des bulles et des puces, est relue à l’identique de ce qu’elle avait écrit', TEN.concat(BUBBLE_KEY).every(key => reread[key] === before[key]), { reread, before });
   const look = await lookOf(app);
   check('la page rouverte a « Mise en forme » des bulles et des puces en vigueur (l’espace de GFS relu au contexte)', look.bubbleMarks === 'marks', look);
-  check('la page rouverte est sombre, l’enregistrement automatique reste coupé, le zoom du modèle est repris', look.theme === 'dark' && look.autosaveOffClass && look.saveButtonOff && look.zoom !== '' && look.shared === true, look);
+  check('la page rouverte est sombre, le document coupé la dernière fois est tenu coupé, le zoom du modèle est repris', look.theme === 'dark' && look.autosaveOffClass && look.saveButtonOff && look.zoom !== '' && look.shared === true, look);
   await realClick(page, app, '.tiptap p');
   await sleep(250);
   await page.keyboard.press('Alt+k');
@@ -350,15 +371,16 @@ if (wanted(4)) {
   console.log('\n4) Un contexte qui arrive tard : la page démarre quand même, applique l’espace à son arrivée, et ne l’écrase pas');
   const space = SAVED_SPACE();
   const initial = JSON.stringify(space);
-  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'fr', ready: false, stub: { stockage: space, contextDelayMs: 2500 } });
+  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'fr', ready: false, init: SAME_DOC, stub: { stockage: space, contextDelayMs: 2500 } });
   // Avant l'arrivée du contexte (2,5 secondes) : rien de GFS n'est encore appliqué, et rien ne s'écrit.
   const early = await app.evaluate(() => ({ shared: typeof PersonStore !== 'undefined' ? PersonStore.shared() : 'absent', theme: document.documentElement.getAttribute('data-theme'), bubbleMarks: document.documentElement.getAttribute('data-bubble-marks'), kept: typeof PersonStore !== 'undefined' ? PersonStore.set('pp_theme', 'light') : 'absent' })).catch(e => ({ error: String(e) }));
   check('avant le contexte, les préférences ne sont pas encore celles de GFS, et une écriture n’est retenue nulle part', early.shared === false && early.theme === null && early.kept === false, early);
   check('avant le contexte, « Mise en forme » des bulles et des puces n’est pas encore en vigueur (la page ne sait pas encore ce que GFS garde)', early.bubbleMarks === null, early);
   await waitReady(app, 60000);
   await sleep(500);
+  await answerReturnWindow(page, app, 'à l’arrivée du contexte');
   const look = await lookOf(app);
-  check('à l’arrivée du contexte, la page prend le thème de GFS et l’aspect de l’enregistrement automatique coupé', look.shared === true && look.theme === 'dark' && look.autosaveOffClass && look.saveButtonOff && /150/.test(look.zoom), look);
+  check('à l’arrivée du contexte, la page prend le thème de GFS et tient coupé le document que GFS dit coupé', look.shared === true && look.theme === 'dark' && look.autosaveOffClass && look.saveButtonOff && /150/.test(look.zoom), look);
   check('à l’arrivée du contexte, la page prend aussi « Mise en forme » des bulles et des puces que GFS garde (relue à PersonStore.onLoaded)', look.bubbleMarks === 'marks', look);
   await openSettings(page, app);
   await settingsTab(page, app, 'shortcuts');
@@ -428,7 +450,9 @@ if (wanted(7)) {
   console.log('\n7) Seul (adresse sans `gfs=`) : le stockage du navigateur, comme avant');
   const { page, app } = await t.openPage({ hosted: false, seed: SEED, lang: 'fr', storage: { pp_theme: 'dark', pp_autosave_enabled: 'false' } });
   const look = await lookOf(app);
-  check('lu au départ dans le navigateur : sombre, enregistrement automatique coupé ; les préférences ne sont pas celles de GFS (il n’y en a pas)', look.shared === false && look.space === false && look.theme === 'dark' && look.saveButtonOff === true, look);
+  check('lu au départ dans le navigateur : sombre, l’ancien réglage global « coupé » repris pour la séance ; les préférences ne sont pas celles de GFS (il n’y en a pas)', look.shared === false && look.space === false && look.theme === 'dark' && look.saveButtonOff === true, look);
+  const legacy = await app.evaluate(() => localStorage.getItem('pp_autosave_enabled'));
+  check('l’ancien réglage global est effacé du navigateur une fois repris (la coupure ne vaut plus que pour la séance)', legacy === null, legacy);
   await openSettings(page, app);
   await settingsTab(page, app, 'theme');
   await realClick(page, app, 'input[name="settings-theme"][value="light"]');
@@ -443,6 +467,18 @@ if (wanted(7)) {
   check('chaque changement est écrit dans le navigateur (`pp_theme` = light, `pp_shortcuts_view` = expansion) et le thème s’applique', stored.theme === 'light' && stored.view === 'expansion' && (await lookOf(app)).theme === 'light', stored);
   const nothing = await app.evaluate(() => typeof window.__gfsStub);
   check('rien n’est envoyé à un GFS : il n’y en a pas dans cette page', nothing === 'undefined', nothing);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+if (wanted(8)) {
+  console.log('\n8) L’ancien réglage global que GFS garde encore : repris pour la séance, puis effacé chez GFS (un seul appel, rien d’autre)');
+  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'fr', init: SAME_DOC, stub: { stockage: { ...SEEN, pp_autosave_enabled: 'false' } } });
+  await sleep(600);
+  const look = await lookOf(app);
+  check('l’ancien « enregistrement automatique coupé » de GFS vaut pour la séance : bouton noir et blanc, ligne décochée, aucune fenêtre', look.saveButtonOff === true && look.autosaveRow === 'false' && !(await app.evaluate(() => { const m = document.getElementById('pp-dialog-modal'); return !!m && getComputedStyle(m).display !== 'none'; })), look);
+  const writes = await gfsWrites(page);
+  check('... et GFS l’oublie : un seul appel `stockage.ecrire`, celui qui efface `pp_autosave_enabled`, et sa valeur n’est plus dans l’espace', writes.length === 1 && writes[0].args.cle === 'pp_autosave_enabled' && writes[0].args.valeur === null && (await gfsSpace(page)).pp_autosave_enabled === undefined, { writes, space: await gfsSpace(page) });
   await page.context().close();
 }
 

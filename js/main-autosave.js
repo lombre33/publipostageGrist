@@ -5,7 +5,7 @@
 const MainAutosave = (function () {
   function create(api) {
     const {
-      adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentTypeModele, getEmailFieldsFromInputs, getPdfFilenameTemplate,
+      adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentMode, getCurrentTypeModele, getEmailFieldsFromInputs, getPdfFilenameTemplate,
       getTitleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, onSave, persist, refreshTemplateList, saveIsRunning, setStatus, setTitleNameBase,
       statusMsg, templateNameInput,
     } = api;
@@ -137,32 +137,32 @@ const MainAutosave = (function () {
         setTimeout(go, 100);
       });
     }
-    // Préférence par navigateur (comme la touche de déclenchement #Variable, cf. js/settings.js), pas par document : chacun choisit s'il veut
-    // l'enregistrement automatique, indépendamment des autres personnes qui ouvrent le même widget.
-    const AUTOSAVE_ENABLED_STORAGE = 'pp_autosave_enabled';
-
     const autosaveRefused = () => persist.autosaveRefusedEpoch === persist.autosaveEpoch;
     const AUTOSAVE_TICK_WATCHDOG_MS = 60000;
 
-    // Le réglage est gardé par js/person-store.js (le navigateur, ou GFS quand elle héberge le widget).
+    // L'enregistrement automatique est coupé DOCUMENT PAR DOCUMENT (js/autosave-cut.js, demande du 04/12) : la coupure vaut pour le document que l'écran montre et pour cette session, un autre document garde
+    // l'enregistrement automatique allumé, et au retour sur le document coupé une fenêtre propose de le réactiver (offerToReenable).
     function isAutosaveEnabled() {
-      return PersonStore.get(AUTOSAVE_ENABLED_STORAGE) !== 'false'; // absent = activé par défaut ; stockage indisponible (navigation privée, quota) : lu absent, donc activé, plutôt que figé désactivé
+      return AutosaveCut.isEnabled(Templates.getCurrentId(), persist.autosaveEpoch);
     }
 
+    // Allume ou coupe l'enregistrement automatique du document de l'écran.
     function setAutosaveEnabled(enabled) {
-      PersonStore.set(AUTOSAVE_ENABLED_STORAGE, enabled ? 'true' : 'false'); // non retenu (stockage indisponible) : actif pour cette session
+      if (enabled) AutosaveCut.reenable(Templates.getCurrentId(), persist.autosaveEpoch);
+      else AutosaveCut.cut(Templates.getCurrentId(), persist.autosaveEpoch);
     }
 
-    // Aspect du bouton Enregistrer d'après ce réglage : bleu et blanc enregistrement automatique allumé, noir et blanc coupé. Deux classes le disent :
-    // celle du bouton, et celle de <html> (pp-autosave-off), que le <head> d'index.html pose avant le premier affichage (le stockage du navigateur : chez GFS
-    // il est refusé, l'espace de l'app n'arrive qu'avec le contexte) ; posée ici, à la fin du chargement des scripts, elle arriverait après un premier affichage
-    // en bleu suivi d'un fondu vers le noir chez qui a coupé l'enregistrement automatique. Remise à l'heure au début d'init, à chaque clic de la ligne du menu,
-    // quand un autre onglet change le réglage et quand l'espace de GFS arrive (PersonStore.onLoaded, dans init).
+    // Aspect du bouton Enregistrer d'après ce réglage pour le document de l'écran : bleu et blanc enregistrement automatique allumé, noir et blanc coupé. Deux classes le disent :
+    // celle du bouton, et celle de <html> (pp-autosave-off). Remise à l'heure au début d'init, à chaque clic de la ligne du menu, à chaque document chargé (resetAutosaveState : le
+    // réglage change d'un document à l'autre) et quand l'espace de GFS arrive (PersonStore.onLoaded, dans init).
     function syncSaveButtonLook() {
       const off = !isAutosaveEnabled();
       document.documentElement.classList.toggle('pp-autosave-off', off);
       const saveBtn = document.getElementById('btn-save');
       if (saveBtn) saveBtn.classList.toggle('is-autosave-off', off);
+      // La coche de la ligne du menu dit la même chose que le bouton, pour le document de l'écran (elle change d'un document à l'autre).
+      const row = document.getElementById('v2-btn-autosave');
+      if (row) row.setAttribute('aria-checked', off ? 'false' : 'true');
     }
 
     function markAutosaveDirty() { persist.autosaveEditVersion++; persist.autosaveLastEditAt = performance.now(); persist.autosaveDirty = true; persist.autosaveSettingsDirty = true; updateSaveStatus(); noteEdit(); }
@@ -290,8 +290,64 @@ const MainAutosave = (function () {
       SlideLinks.noteKnown(tpl);
       persist.autosaveLastCheckAt = performance.now();
       hideConflictBanner();
+      noteDocumentOpened(tpl);
+      syncSaveButtonLook();
       updateSaveStatus();
     }
+
+    // Le document que l'écran vient de charger a-t-il été coupé « la dernière fois » ? (js/autosave-cut.js : une session d'avant, un F5, ou ce document avant que la personne n'aille ailleurs.) Il reste coupé, rien ne s'écrit
+    // derrière la fenêtre, et la fenêtre propose de le réactiver - quand l'écran le permet (offerToReenable). Un document rechargé à la même place (le bandeau « modifié ailleurs », une version restaurée) n'est pas un retour.
+    let lastOpenedId = null;
+    let reenableAsk = null;               // la question à poser : { id }
+    function noteDocumentOpened(tpl) {
+      const id = tpl && tpl.id != null ? String(tpl.id) : null;
+      const sameAsBefore = id !== null && id === lastOpenedId;
+      lastOpenedId = id;
+      if (id === null || sameAsBefore) return;
+      AutosaveCut.init().then(() => {
+        if (String(Templates.getCurrentId()) !== id || !AutosaveCut.wasCut(id)) return;
+        AutosaveCut.hold(id);
+        reenableAsk = { id };
+        syncSaveButtonLook();
+        updateSaveStatus();
+        offerToReenable();
+      }).catch(e => console.warn('[main] enregistrement automatique : mémoire de la coupure illisible', e));
+    }
+    const REENABLE_RETRY_MS = 600;
+    const REENABLE_TRIES = 50;
+    const aModalIsOpen = () => Array.from(document.querySelectorAll('.pp-modal')).some(overlay => getComputedStyle(overlay).display !== 'none');
+    // « L'enregistrement automatique était coupé la dernière fois : le réactiver ? » Posée en Édition seulement (en Lecture rien ne s'enregistre : la question attend le passage en Édition, js/main.js `switchMode`),
+    // pas par-dessus une autre fenêtre (la question de l'accord pour créer les tables, une question de départ : une demande de plus fermerait l'autre), et pas pour un document en lecture seule ni un macro-modèle.
+    async function offerToReenable(tries = 0) {
+      const ask = reenableAsk;
+      if (!ask) return;
+      const current = Templates.getCurrentId();
+      if (current == null || String(current) !== ask.id || isReadOnly() || getCurrentTypeModele() === 'macro') { reenableAsk = null; return; }
+      if (getCurrentMode() !== 'edit' || aModalIsOpen()) {
+        if (tries < REENABLE_TRIES) setTimeout(() => offerToReenable(tries + 1), REENABLE_RETRY_MS);
+        return;
+      }
+      reenableAsk = null;
+      const name = (Templates.byId(current) || {}).nom || (templateNameInput && templateNameInput.value.trim()) || '';
+      let again = false;
+      try {
+        again = await Dialogs.confirm({
+          title: I18n.t('autosaveCut.title'),
+          message: I18n.t(name ? 'autosaveCut.message' : 'autosaveCut.messageNoName', { name }),
+          confirmLabel: I18n.t('autosaveCut.reenable'),
+          cancelLabel: I18n.t('autosaveCut.keepOff'),
+        });
+      } catch (e) { console.warn('[main] enregistrement automatique : la question du retour a échoué', e); }
+      if (String(Templates.getCurrentId()) !== ask.id) return;          // la personne est partie ailleurs pendant la question : rien à dire
+      if (again) {
+        AutosaveCut.reenable(current, persist.autosaveEpoch);
+        setStatus(I18n.t('status.autosaveEnabled'));
+      }
+      syncSaveButtonLook();
+      if (persist.autosaveDirty) updateSaveStatus();
+    }
+    // Un document qui attendait le passage en Édition pour poser sa question (js/main.js `switchMode`).
+    const offerToReenableIfWaiting = () => { if (reenableAsk) offerToReenable(); };
 
     // Coin d'état de la barre d'outils (#status-msg, setStatus). Sans cette fonction, il garderait le dernier message (« Modèle enregistré. », « PDF
     // généré. », une erreur…) même après de nouvelles frappes jamais enregistrées, sans rien dire que ce message est devenu faux. Appelée après chaque
@@ -552,8 +608,8 @@ const MainAutosave = (function () {
     }
 
     return {
-      AUTOSAVE_ENABLED_STORAGE, AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
-      markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
+      AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
+      markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, offerToReenableIfWaiting, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
       startAutosaveLoop, syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
     };
   }

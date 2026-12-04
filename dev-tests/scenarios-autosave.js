@@ -373,18 +373,36 @@
   // Bascule de l'enregistrement automatique (retours d'Antoine du 01/10, point 6) : la bascule de la barre est devenue la ligne cochée « Enregistrement automatique » du
   // menu du bouton Enregistrer (js/main.js:wireSaveMenu). Aucun scénario ne touchait la bascule jusque-là : ni son état au départ, ni qu'éteinte elle n'écrive plus
   // rien. Les deux cas ci-dessous passent par la vraie ligne (clic, Entrée, Espace) et comptent les ÉCRITURES réelles, et laissent l'enregistrement automatique
-  // allumé en sortant - le choix est gardé dans localStorage, une bascule oubliée éteindrait tous les cas suivants.
+  // allumé en sortant - la coupure est celle du DOCUMENT de l'écran (js/autosave-cut.js, demande du 04/12), gardée par personne : une coupure oubliée ferait poser la question « le réactiver ? » au retour sur ce document.
   const autoRow = () => document.getElementById('v2-btn-autosave');
-  const autoStored = () => { try { return localStorage.getItem('pp_autosave_enabled'); } catch (e) { return 'indisponible'; } };
+  // La liste des documents coupés que la personne garde (`pp_autosave_cut`) : null tant qu'aucun ne l'est.
+  const autoStored = () => { try { return localStorage.getItem('pp_autosave_cut'); } catch (e) { return 'indisponible'; } };
   async function ensureAutosave(h, on) {
     if ((autoRow().getAttribute('aria-checked') === 'true') !== on) await h.clickButton('v2-btn-autosave');
   }
+  // Le document coupé, puis quitté, est coupé « la dernière fois » : à son retour la fenêtre « Enregistrement automatique coupé » s'ouvre. Ce que le scénario en fait : répondre (« Le laisser coupé » ou « Le réactiver »).
+  async function answerReturnWindow(h, label) {
+    for (let waited = 0; waited < 2500; waited += 100) {
+      const open = !!document.getElementById('pp-dialog-modal') && getComputedStyle(document.getElementById('pp-dialog-modal')).display !== 'none';
+      if (open && document.getElementById('pp-dialog-title').textContent === 'Enregistrement automatique coupé') {
+        const button = Array.from(document.querySelectorAll('#pp-dialog-modal .pp-modal-actions button')).find(b => b.textContent === label);
+        if (!button) throw new Error('bouton « ' + label + ' » absent de la fenêtre du retour');
+        button.click();
+        await h.sleep(400);
+        return true;
+      }
+      await h.sleep(100);
+    }
+    return false;
+  }
+  // Un scénario qui a coupé l'enregistrement automatique d'un document le rallume en sortant, sans repasser par la fenêtre du retour (une liste qui garde un document coupé le ferait redemander aux scénarios suivants).
+  const forgetCut = (...ids) => ids.forEach(id => { if (id != null) AutosaveCut.reenable(id, 0); });
 
   cases.push({
     id: 'autosave_row_is_checked_by_default_and_flips_with_click_enter_and_space',
     description: "La ligne « Enregistrement automatique » est cochée au départ (activé par défaut) ; un clic, Entrée ou Espace la décochent puis la recochent, le choix est écrit dans localStorage et dit dans le coin d'état, une autre touche ne fait rien",
     run: async (h) => {
-      const startedChecked = autoRow().getAttribute('aria-checked') === 'true' && autoStored() !== 'false';
+      const startedChecked = autoRow().getAttribute('aria-checked') === 'true' && autoStored() === null;
       await h.clickButton('v2-btn-autosave');
       const afterClick = { checked: autoRow().getAttribute('aria-checked'), stored: autoStored(), status: document.getElementById('status-msg').textContent };
       const key = (k) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); autoRow().dispatchEvent(e); return e; };
@@ -397,10 +415,10 @@
       key(' ');
       const afterSecondSpace = { checked: autoRow().getAttribute('aria-checked'), stored: autoStored() };
       await ensureAutosave(h, true);
-      const pass = startedChecked && afterClick.checked === 'false' && afterClick.stored === 'false' && /désactivé|turned off/.test(afterClick.status)
-        && afterEnter.checked === 'true' && afterEnter.stored === 'true' && enter.defaultPrevented
-        && afterOther === 'true' && afterSpace.checked === 'false' && afterSpace.stored === 'false' && space.defaultPrevented
-        && afterSecondSpace.checked === 'true' && afterSecondSpace.stored === 'true';
+      const pass = startedChecked && afterClick.checked === 'false' && afterClick.stored !== null && /désactivé|turned off/.test(afterClick.status)
+        && afterEnter.checked === 'true' && afterEnter.stored === null && enter.defaultPrevented
+        && afterOther === 'true' && afterSpace.checked === 'false' && afterSpace.stored !== null && space.defaultPrevented
+        && afterSecondSpace.checked === 'true' && afterSecondSpace.stored === null;
       return { pass, notes: JSON.stringify({ startedChecked, afterClick, afterEnter, afterOther, afterSpace, afterSecondSpace }) };
     },
   });
@@ -580,9 +598,9 @@
       const idB = await saveTemplate(h, 'Quitter B', '<p>Contenu B</p>');
       if (!idA || !idB || idA === idB) return { pass: false, notes: 'deux modèles distincts attendus : ' + idA + ' / ' + idB };
       try {
-        await ensureAutosave(h, false);
         chooseTemplate(idA);
         await h.sleep(300);
+        await ensureAutosave(h, false); // coupé pour « Quitter A » seulement : c'est le document dont on part
         const silent = { open: dialogOpen(), current: Templates.getCurrentId(), text: editorText() };
         await h.focusAtEnd();
         await h.typeText(' modifié');
@@ -614,6 +632,7 @@
         return { pass, notes: JSON.stringify({ silent, asked, heldBack, afterCancel, afterEscape, afterDiscard }) };
       } finally {
         await closeDialogIfOpen(h);
+        forgetCut(idA, idB);
         await ensureAutosave(h, true);
       }
     }),
@@ -680,6 +699,7 @@
         const blank = { open: dialogOpen(), current: Templates.getCurrentId(), text: editorText() };
         chooseTemplate(idA);
         await h.sleep(300);
+        await answerReturnWindow(h, 'Le laisser coupé'); // le retour sur le document coupé : la fenêtre propose de le réactiver, il reste coupé
         await h.focusAtEnd();
         await h.typeText(' vers un nouveau');
         await h.clickButton('btn-new');
@@ -701,6 +721,7 @@
         const draftName = document.getElementById('template-name').value;
         chooseTemplate(idA);
         await h.sleep(500);
+        await answerReturnWindow(h, 'Le laisser coupé'); // de nouveau le retour sur le document coupé (la question de la coupure, pas celle des modifications en attente)
         const draftLeft = { open: dialogOpen(), current: Templates.getCurrentId(), list: selectEl().value, text: editorText() };
         const draftKept = draftRow ? stub().getRow(TABLE, draftId) : null;
         // Supprimer le modèle courant avec une modification en attente : aucune question.
@@ -724,17 +745,18 @@
         return { pass, notes: JSON.stringify({ blank, askedNew, keptNew, askedEmail, email, draftId, draftName, draftLeft, draftKept: !!draftKept, afterDelete }) };
       } finally {
         await closeDialogIfOpen(h);
+        forgetCut(idA);
         await ensureAutosave(h, true);
       }
     }),
   });
 
   // Aspect du bouton Enregistrer (retour d'Antoine du 01/10) : bleu et blanc enregistrement automatique allumé, noir et blanc classique coupé (js/main.js:wireSaveMenu pose la classe
-  // `is-autosave-off`, css/style.css les couleurs). Le choix est par navigateur : un AUTRE onglet qui le change (évènement `storage`, jamais envoyé à la page qui écrit) se voit ici
-  // aussi, sans rechargement. Les couleurs attendues se lisent sur les jetons du thème en cours, clair puis sombre ; les transitions du bouton sont coupées le temps de la mesure.
+  // `is-autosave-off`, css/style.css les couleurs). Le choix est celui du DOCUMENT de l'écran (js/autosave-cut.js, demande du 04/12) : un autre document est allumé, le retour sur le document coupé le tient coupé
+  // derrière la fenêtre qui propose de le réactiver. Les couleurs attendues se lisent sur les jetons du thème en cours, clair puis sombre ; les transitions du bouton sont coupées le temps de la mesure.
   cases.push({
-    id: 'autosave_save_button_is_blue_and_white_with_autosave_on_black_and_white_with_it_off_in_both_themes_and_follows_another_tab',
-    description: "Le bouton Enregistrer est bleu et blanc (fond --accent-solid, glyphe blanc) enregistrement automatique allumé, noir et blanc classique (fond --solid-neutral, glyphe blanc) coupé, sans changer de taille, en clair et en sombre ; un autre onglet qui change le choix (évènement storage) le fait suivre à la ligne du menu, au bouton et au coin d'état, une autre clé du stockage ne fait rien",
+    id: 'autosave_save_button_is_blue_and_white_with_autosave_on_black_and_white_with_it_off_in_both_themes_and_follows_the_document',
+    description: "Le bouton Enregistrer est bleu et blanc (fond --accent-solid, glyphe blanc) enregistrement automatique allumé, noir et blanc classique (fond --solid-neutral, glyphe blanc) coupé, sans changer de taille, en clair et en sombre ; le choix suit le document : un autre document est allumé (ligne cochée, bouton bleu), le retour sur le document coupé le tient coupé derrière la fenêtre qui propose de le réactiver (« Le réactiver » le rallume), et la coupure faite avec une modification en attente le dit tout de suite au coin d'état",
     run: async (h) => {
       await clearConflictIfAny(h);
       const id = await saveTemplate(h, 'Bouton noir', '<p>Contenu</p>');
@@ -748,7 +770,7 @@
       const token = (v) => { const p = document.createElement('i'); p.style.background = v; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; };
       const look = () => { const cs = getComputedStyle(btn), r = btn.getBoundingClientRect(); return { off: btn.classList.contains('is-autosave-off'), bg: cs.backgroundColor, color: cs.color, glyph: getComputedStyle(btn, '::before').backgroundColor, w: Math.round(r.width), h: Math.round(r.height) }; };
       const WHITE = 'rgb(255, 255, 255)';
-      const otherTab = (value, key) => { try { localStorage.setItem('pp_autosave_enabled', value); } catch (e) { /* stockage indisponible */ } window.dispatchEvent(new StorageEvent('storage', { key: key === undefined ? 'pp_autosave_enabled' : key, newValue: value })); };
+      const idsToForget = [id];
       try {
         const themes = {};
         for (const theme of ['light', 'dark']) {
@@ -764,35 +786,46 @@
           await ensureAutosave(h, true);
         }
         if (themeBefore === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', themeBefore);
-        // Un autre onglet éteint puis rallume : la ligne du menu, le bouton, le coin d'état. Une autre clé du stockage est ignorée.
-        otherTab('false');
-        const offFromOther = { off: btn.classList.contains('is-autosave-off'), checked: autoRow().getAttribute('aria-checked') };
-        otherTab('true');
-        const onFromOther = { off: btn.classList.contains('is-autosave-off'), checked: autoRow().getAttribute('aria-checked') };
-        try { localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* idem */ }
-        window.dispatchEvent(new StorageEvent('storage', { key: 'une_autre_cle', newValue: 'x' }));
-        const otherKey = { off: btn.classList.contains('is-autosave-off'), checked: autoRow().getAttribute('aria-checked') };
-        window.dispatchEvent(new StorageEvent('storage', { key: null }));
-        const cleared = { off: btn.classList.contains('is-autosave-off'), checked: autoRow().getAttribute('aria-checked') };
-        otherTab('true');
-        // Une modification en attente quand l'autre onglet éteint : le coin d'état le dit tout de suite. Si le passage de l'enregistrement automatique (2,5 s) tombe entre la frappe
-        // et l'évènement, la frappe est déjà en base : on recommence (trois essais au plus).
+        // Le réglage suit le DOCUMENT : coupé ici, un autre document est allumé ; au retour sur le document coupé, la fenêtre le tient coupé le temps de la réponse, « Le réactiver » le rallume.
+        const here = () => ({ off: btn.classList.contains('is-autosave-off'), checked: autoRow().getAttribute('aria-checked') });
+        await newTemplate(h);
+        const id2 = await saveTemplate(h, 'Bouton noir 2', '<p>Contenu 2</p>');
+        if (!id2) return { pass: false, notes: 'second modèle non créé' };
+        idsToForget.push(id2);
+        chooseTemplate(id);
+        await h.sleep(400);
+        await ensureAutosave(h, false);
+        const cutHere = here();
+        chooseTemplate(id2);
+        await h.sleep(500);
+        const otherDoc = { ...here(), asked: dialogOpen() };
+        chooseTemplate(id);
+        await h.sleep(700);
+        const returned = { ...here(), asked: dialogOpen() && document.getElementById('pp-dialog-title').textContent === 'Enregistrement automatique coupé' };
+        await answerReturnWindow(h, 'Le réactiver');
+        const reenabled = { ...here(), open: dialogOpen() };
+        // Une modification en attente quand on coupe : le coin d'état le dit tout de suite. Si le passage de l'enregistrement automatique (2,5 s) tombe entre la frappe et la coupure, la frappe est déjà
+        // en base : on recommence (trois essais au plus).
         let pending = null;
         for (let attempt = 1; attempt <= 3 && !pending; attempt++) {
           await ensureAutosave(h, true);
           await h.focusAtEnd();
           await h.typeText(' x' + attempt);
-          otherTab('false');
+          await ensureAutosave(h, false);
           const status = statusNow();
           if (UNSAVED_RE.test(status.text)) pending = { attempt, status };
         }
         const pass = themes.light.ok && themes.dark.ok
-          && offFromOther.off && offFromOther.checked === 'false' && !onFromOther.off && onFromOther.checked === 'true'
-          && !otherKey.off && otherKey.checked === 'true' && cleared.off && cleared.checked === 'false' && !!pending;
-        return { pass, notes: JSON.stringify({ themes, offFromOther, onFromOther, otherKey, cleared, pending }) };
+          && cutHere.off && cutHere.checked === 'false'
+          && !otherDoc.off && otherDoc.checked === 'true' && !otherDoc.asked
+          && returned.asked && returned.off && returned.checked === 'false'
+          && !reenabled.off && reenabled.checked === 'true' && !reenabled.open && !!pending;
+        return { pass, notes: JSON.stringify({ themes, cutHere, otherDoc, returned, reenabled, pending }) };
       } finally {
         if (themeBefore === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', themeBefore);
         noMotion.remove();
+        await closeDialogIfOpen(h);
+        forgetCut(...idsToForget);
         await ensureAutosave(h, true);
       }
     },
