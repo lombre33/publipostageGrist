@@ -918,16 +918,16 @@
   // L'enregistrement automatique (js/main-autosave.js), l'enregistrement manuel avec les versions, la suppression et la copie d'un modèle (js/main-save.js) et la sortie d'un modèle
   // (js/main-leave.js) : leur état partagé est `persist` ci-dessus ; créés ici, dans cet ordre (le deuxième tire du premier, le troisième des deux), après les exports (isExportRunning).
   const {
-    AUTOSAVE_ENABLED_STORAGE, AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
-    markTextDirty, noteKnownState, noteSaved, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner, startAutosaveLoop,
+    AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
+    markTextDirty, noteKnownState, noteSaved, offerToReenableIfWaiting, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner, startAutosaveLoop,
     syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
   } = MainAutosave.create({
-    adoptTableName, conflictBanner, conflictReloadBtn, saveNewDocumentQuietly: (...args) => saveNewDocumentQuietly(...args), followLinkedModels, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
+    adoptTableName, conflictBanner, conflictReloadBtn, saveNewDocumentQuietly: (...args) => saveNewDocumentQuietly(...args), followLinkedModels, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
     getPdfFilenameTemplate, getTitleNameBase: () => titleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, persist, refreshTemplateList, setStatus,
     setTitleNameBase: value => { titleNameBase = value; }, statusMsg, templateNameInput,
   });
   const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, saveNewDocumentQuietly, whenSaveFinished, wireSaveMenu } = MainSave.create({
-    AUTOSAVE_ENABLED_STORAGE, followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
+    followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
     hideConflictBanner, isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, onMacroSaved,
     persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument,
     syncDefaultTemplateButton, syncSaveButtonLook, templateNameInput, templateSelect, updateSaveStatus, whenAutosaveTickDone,
@@ -1003,6 +1003,7 @@
     CleanReading.onModeChange(mode);
     if (mode === 'read') Editor.exitHeaderFooterModeIfActive();
     currentMode = mode;
+    if (mode === 'edit') offerToReenableIfWaiting(); // la question « réactiver l'enregistrement automatique ? » qui attendait l'Édition (js/main-autosave.js)
     applyFormattingBarLock();
     applyCommentsPermissions();
     btnEdit.classList.toggle('active', mode === 'edit');

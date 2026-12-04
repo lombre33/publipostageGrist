@@ -142,7 +142,13 @@ const I18nTextsStatus = {
   // « Ready » : les essais (et GFS) lisent ce mot pour savoir que le widget est démarré, comme avec « Widget prêt. » ou l'ancienne alerte « Document non enregistré ».
   'status.newDocumentAutosaves': { fr: 'Prêt : le document s’enregistre dès le premier caractère.', en: 'Ready: the document saves as soon as you type.' },
   'status.autosaveConflictReloaded': { fr: 'Dernière version rechargée.', en: 'Latest version reloaded.' },
-  'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé.', en: 'Auto-save turned off.' },
+  'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé pour ce document.', en: 'Auto-save turned off for this document.' },
+  // La fenêtre du retour sur un document dont l'enregistrement automatique avait été coupé (js/autosave-cut.js, js/main-autosave.js `offerToReenable`) : la coupure ne vaut que pour la session où elle est faite.
+  'autosaveCut.title': { fr: 'Enregistrement automatique coupé', en: 'Auto-save turned off' },
+  'autosaveCut.message': { fr: 'L’enregistrement automatique était coupé la dernière fois sur « {name} ». Voulez-vous le réactiver ?', en: 'Auto-save was turned off for “{name}” last time. Do you want to turn it back on?' },
+  'autosaveCut.messageNoName': { fr: 'L’enregistrement automatique était coupé la dernière fois sur ce document. Voulez-vous le réactiver ?', en: 'Auto-save was turned off for this document last time. Do you want to turn it back on?' },
+  'autosaveCut.reenable': { fr: 'Le réactiver', en: 'Turn it back on' },
+  'autosaveCut.keepOff': { fr: 'Le laisser coupé', en: 'Keep it off' },
   'status.autosaveEnabled': { fr: 'Enregistrement automatique réactivé.', en: 'Auto-save turned back on.' },
   'status.autosaveError': { fr: 'Échec de l’enregistrement automatique.', en: 'Auto-save failed.' },
   'status.saveError': { fr: 'Échec de l’enregistrement.', en: 'Save failed.' },

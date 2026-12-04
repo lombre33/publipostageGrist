@@ -426,6 +426,7 @@ if (has('README.md')) {
     pp_mail_help: ['où vous lisez vos emails', 'where you read your emails'],
     pp_email_length_warning: ['avertissement « email trop long »', 'warning “email too long”'],
     pp_autosave_enabled: ['enregistrement automatique', 'autosave'],
+    pp_autosave_cut: ["documents dont l'enregistrement automatique est coupé", 'documents whose autosave is turned off'],
     pp_track_format: ['suivre la mise en forme', 'track formatting'],
     pp_sheet_assembly: ['assemblage avant impression', 'sheet assembly before printing'],
     pp_export_destination: ['destination des pdf', 'pdf destination'],

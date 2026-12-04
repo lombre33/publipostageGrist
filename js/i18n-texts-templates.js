@@ -294,7 +294,7 @@ const I18nTextsTemplates = {
   'grid.sheets.default': { fr: 'Feuille {n}', en: 'Sheet {n}' },
   'grid.pageBreak': { fr: 'Saut de page · nouvelle page du PDF, nouvelle feuille de l’Excel', en: 'Page break · new page in the PDF, new sheet in the Excel file' },
   'grid.pageBreakDocument': { fr: 'Saut de page · nouvelle page du PDF et du Word', en: 'Page break · new page in the PDF and Word files' },
-  'toolbar.autosave.aria': { fr: 'Enregistrement automatique — enregistre le document toutes les ~2,5 secondes pendant que vous éditez. Désactiver si vous préférez enregistrer vous-même.', en: 'Auto-save — saves the document roughly every 2.5 seconds while you edit. Turn off if you prefer to save manually.' },
+  'toolbar.autosave.aria': { fr: 'Enregistrement automatique — enregistre le document toutes les ~2,5 secondes pendant que vous éditez. Désactiver, pour ce document et cette session, si vous préférez enregistrer vous-même.', en: 'Auto-save — saves the document roughly every 2.5 seconds while you edit. Turn off, for this document and this session, if you prefer to save manually.' },
   // --- L'historique des versions d'un modèle : la ligne du menu Enregistrer, la fenêtre (js/versions-history.js) et la restauration (js/main.js) ---
   'toolbar.versionsRow': { fr: 'Historique des versions…', en: 'Version history…' },
   'versions.titleFor': { fr: 'Historique des versions : {name}', en: 'Version history: {name}' },

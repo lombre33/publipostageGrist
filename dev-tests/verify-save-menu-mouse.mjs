@@ -6,9 +6,9 @@
 //   1) le menu : s'ouvre au survol sous le bouton, tient dans la fenêtre, titre « Enregistrer (Ctrl+S) », « Enregistrer sous (dupliquer)… » et « Enregistrement automatique » avec sa coche, plus
 //      de bouton « Enregistrer sous » ni de bascule dans la barre, la barre garde sa hauteur ;
 //   2) un clic sur Enregistrer enregistre (une seule action), le focus et le curseur restent dans le texte (la frappe suivante y arrive), le menu ne reste pas ouvert souris partie ;
-//   3) la ligne « Enregistrement automatique » : cochée au départ, un vrai clic la décoche (coche disparue, choix gardé après rechargement, plus aucune écriture automatique, Enregistrer
-//      écrit toujours), la recoche et la modification en attente part ; au rechargement, coupée, le bouton est noir et blanc dès la PREMIÈRE image rendue (image par image, et pixel du rendu
-//      réel) : il était peint en bleu jusqu'à la fin des scripts, puis fondait vers le noir ;
+//   3) la ligne « Enregistrement automatique » : cochée au départ, un vrai clic la décoche (coche disparue, coupure retenue POUR CE DOCUMENT seulement, plus aucune écriture automatique, Enregistrer
+//      écrit toujours), la recoche et la modification en attente part ; au rechargement, le document était coupé la dernière fois : une fenêtre propose de le réactiver (« Le réactiver » : coche
+//      revenue, bouton bleu, coupure oubliée) - la coupure ne se garde plus comme un réglage du navigateur (demande du 04/12, js/autosave-cut.js ; son essai complet : verify-autosave-cut-mouse.mjs) ;
 //   4) « Enregistrer sous (dupliquer)… » au vrai clic : la fenêtre s'ouvre, Entrée crée la copie sous le nom tapé (l'original reste), Échap n'en crée pas et rend le focus là où il était ;
 //      renommer puis cliquer Enregistrer : le champ de nom se referme (il perd le focus comme avant) et le nouveau nom est enregistré ;
 //   5) au clavier : Tab depuis Enregistrer descend dans le menu (anneau de focus visible), dans l'ordre (« Enregistrer sous (dupliquer)… », « Historique des versions… », « Enregistrement automatique »), puis sort ; Entrée sur « Enregistrer sous (dupliquer)… » ouvre la fenêtre, le focus revient au
@@ -117,6 +117,8 @@ async function openPage(extraSeed) {
       await page.route('**://fonts.gstatic.com/**', route => route.fulfill({ status: 200, body: '' }));
   }
   await page.addInitScript(`window.__preSeedGristStub = (stub) => { ${TEMPLATES} ${extraSeed || ''} };`);
+  // Le même document de Grist à chaque chargement (un rechargement de la page) : la coupure de l'enregistrement automatique est retenue avec son identifiant (js/autosave-cut.js).
+  await page.addInitScript("window.__stubDocId = 'stubmenu0001';");
   await page.goto(`${BASE}/_test-harness.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
   await page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
@@ -145,7 +147,7 @@ const flyOpen = (page) => page.evaluate(() => getComputedStyle(document.getEleme
 const expandedOf = (page) => page.evaluate(() => document.getElementById('btn-save').getAttribute('aria-expanded'));
 const autoState = (page) => page.evaluate(() => {
   const r = document.getElementById('v2-btn-autosave');
-  let stored; try { stored = localStorage.getItem('pp_autosave_enabled'); } catch (e) { stored = 'indisponible'; }
+  let stored; try { stored = localStorage.getItem('pp_autosave_cut'); } catch (e) { stored = 'indisponible'; }  // la liste des documents coupés (js/autosave-cut.js), jamais l'ancien réglage global
   return { checked: r.getAttribute('aria-checked'), tick: getComputedStyle(r, '::after').visibility, stored, status: document.getElementById('status-msg').textContent,
     open: getComputedStyle(document.getElementById('v2-save-flyout')).display, focus: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null };
 });
@@ -208,7 +210,7 @@ for (const theme of ['light', 'dark']) {
   // 1) la barre et le menu
   const bar = await page.evaluate(() => ({
     oldSaveAs: !!document.getElementById('btn-save-as'), oldToggle: !!document.getElementById('v2-autosave-toggle'), tip: document.getElementById('btn-save').hasAttribute('data-tip'),
-    checked: document.getElementById('v2-btn-autosave').getAttribute('aria-checked'), stored: (() => { try { return localStorage.getItem('pp_autosave_enabled'); } catch (e) { return 'x'; } })(),
+    checked: document.getElementById('v2-btn-autosave').getAttribute('aria-checked'), stored: (() => { try { return localStorage.getItem('pp_autosave_cut'); } catch (e) { return 'x'; } })(),
     saveInGroup: document.getElementById('btn-save').parentElement.id,
   }));
   check(`${T} : plus de bouton « Enregistrer sous » ni de bascule dans la barre, et Enregistrer n’a plus d’info-bulle qui se superposerait au menu`, !bar.oldSaveAs && !bar.oldToggle && !bar.tip && bar.saveInGroup === 'v2-save-group', bar);
@@ -236,7 +238,7 @@ for (const theme of ['light', 'dark']) {
   // 2) la ligne « Enregistrement automatique » : un vrai clic la décoche
   await clickMenuRow(page, '#v2-btn-autosave');
   const off = await autoState(page);
-  check(`${T} : un vrai clic sur « Enregistrement automatique » la décoche : coche disparue, choix gardé, dit dans le coin d’état`, off.checked === 'false' && off.tick === 'hidden' && off.stored === 'false' && /désactivé/.test(off.status), off);
+  check(`${T} : un vrai clic sur « Enregistrement automatique » la décoche : coche disparue, coupure retenue pour ce document seulement, dite dans le coin d’état`, off.checked === 'false' && off.tick === 'hidden' && /\|\d+"\]$/.test(off.stored || '') && /désactivé pour ce document/.test(off.status), off);
   check(`${T} : ... le menu reste ouvert sous la souris et aucune ligne n’a pris le focus`, off.open === 'flex' && !/^v2-btn-|^btn-save$/.test(off.focus || ''), off);
   const offLook = await saveLook(page);
   check(`${T} : ... le bouton Enregistrer passe au noir et blanc classique (fond --solid-neutral, glyphe blanc, bordure du thème), sans changer de taille`, offLook.off && offLook.bg === offLook.neutral && offLook.bg !== offLook.blue && offLook.glyph === WHITE && offLook.color === WHITE && offLook.border === offLook.neutralBorder && offLook.w === onLook.w && offLook.h === onLook.h, { onLook, offLook });
@@ -288,7 +290,7 @@ for (const theme of ['light', 'dark']) {
   // 4) rallumée : ce qui a été tapé pendant la coupure part au tick suivant
   await clickMenuRow(page, '#v2-btn-autosave');
   const on = await autoState(page);
-  check(`${T} : un second clic la recoche : coche revenue, choix gardé`, on.checked === 'true' && on.tick === 'visible' && on.stored === 'true', on);
+  check(`${T} : un second clic la recoche : coche revenue, coupure oubliée`, on.checked === 'true' && on.tick === 'visible' && on.stored === null, on);
   const onAgain = await saveLook(page);
   check(`${T} : ... et le bouton Enregistrer redevient bleu et blanc`, !onAgain.off && onAgain.bg === onAgain.blue && onAgain.glyph === WHITE, onAgain);
   await away(page);
@@ -340,10 +342,10 @@ for (const theme of ['light', 'dark']) {
   const scrollBefore = await page.evaluate(() => scrollY);
   await page.keyboard.press(' ');
   const sp1 = await autoState(page), scrollAfter = await page.evaluate(() => scrollY);
-  check(`${T} : Espace sur « Enregistrement automatique » la décoche, la page ne défile pas, le focus reste sur la ligne`, sp1.checked === 'false' && sp1.stored === 'false' && sp1.tick === 'hidden' && sp1.focus === 'v2-btn-autosave' && scrollAfter === scrollBefore, { sp1, scrollBefore, scrollAfter });
+  check(`${T} : Espace sur « Enregistrement automatique » la décoche, la page ne défile pas, le focus reste sur la ligne`, sp1.checked === 'false' && sp1.stored !== null && sp1.tick === 'hidden' && sp1.focus === 'v2-btn-autosave' && scrollAfter === scrollBefore, { sp1, scrollBefore, scrollAfter });
   await page.keyboard.press('Enter');
   const sp2 = await autoState(page);
-  check(`${T} : Entrée la recoche`, sp2.checked === 'true' && sp2.stored === 'true' && sp2.tick === 'visible' && sp2.focus === 'v2-btn-autosave', sp2);
+  check(`${T} : Entrée la recoche`, sp2.checked === 'true' && sp2.stored === null && sp2.tick === 'visible' && sp2.focus === 'v2-btn-autosave', sp2);
   await page.keyboard.press('Shift+Tab');
   check(`${T} : Maj+Tab dans le menu : retour sur « Historique des versions… »`, (await activeId(page)) === 'v2-btn-history');
   await page.keyboard.press('Shift+Tab');
@@ -420,71 +422,36 @@ for (const theme of ['light', 'dark']) {
   }
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
 
-  // 7) le choix survit à un rechargement ; interface en anglais
+  // 7) la coupure ne vaut que pour ce document et cette session : au rechargement la page demande si on la réactive (le document était coupé la dernière fois) ; interface en anglais
   if (theme === 'light') {
-    await clickMenuRow(page, '#v2-btn-autosave');
-    await away(page);
-    // Sonde posée avant le rechargement : l'aspect du bouton à la fin du chargement des scripts (DOMContentLoaded), avant que Grist ait répondu à quoi que ce soit.
-    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
-      const b = document.getElementById('btn-save');
-      window.__saveOffAtDomReady = !!b && b.classList.contains('is-autosave-off');
-    }));
-    // Image par image : à chaque image rendue où le bouton Enregistrer existe, porte-t-il déjà l'aspect noir et blanc (sa classe, ou celle de <html> posée par le <head> d'index.html) ? Les rappels de
-    // requestAnimationFrame précèdent le calcul de style et la peinture de l'image : une image où le bouton existe sans l'une des deux classes est peinte en bleu, puis le fondu de .12s la ramène au noir.
-    await page.addInitScript(() => {
-      const F = window.__saveFrames = { seen: 0, blue: 0, firstBlueAt: null };
-      const tick = () => {
-        const b = document.getElementById('btn-save');
-        if (b) {
-          F.seen++;
-          if (!b.classList.contains('is-autosave-off') && !document.documentElement.classList.contains('pp-autosave-off')) { F.blue++; if (F.firstBlueAt === null) F.firstBlueAt = Math.round(performance.now()); }
-        }
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    // Le rendu réel : les images que Chromium compose pendant le rechargement (screencast), dont on lit le pixel du fond du bouton une fois la page chargée.
-    const cdp = await page.context().newCDPSession(page);
-    const cast = [];
-    cdp.on('Page.screencastFrame', async (ev) => { cast.push(ev.data); try { await cdp.send('Page.screencastFrameAck', { sessionId: ev.sessionId }); } catch (e) { /* page déjà fermée */ } });
-    await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+    const reloadReady = () => page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
+    // Un rechargement rouvre le document de départ : c'est lui qu'on coupe (les essais d'avant ont fini sur une copie, qui ne se rouvre pas toute seule).
     await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
-    await cdp.send('Page.stopScreencast').catch(() => {});
-    const reloaded = await autoState(page);
-    check('clair : après un rechargement de la page, « Enregistrement automatique » est toujours décochée (choix gardé par navigateur)', reloaded.checked === 'false' && reloaded.tick === 'hidden' && reloaded.stored === 'false', reloaded);
-    const reloadedLook = await saveLook(page);
-    check('clair : ... et le bouton Enregistrer est noir et blanc dès le premier affichage (pas bleu le temps d’un clic)', reloadedLook.off && reloadedLook.bg === reloadedLook.neutral, reloadedLook);
-    const offAtDomReady = await page.evaluate(() => window.__saveOffAtDomReady);
-    check('clair : ... il l’est déjà quand les scripts ont fini de se charger, sans attendre la réponse de Grist (pas bleu pendant tout le chargement)', offAtDomReady === true, offAtDomReady);
-    // « Dès le premier affichage » : le contrôle du DOMContentLoaded ci-dessus arrive trop tard, la première image est peinte avant la fin des scripts (le bouton y était bleu, puis fondait vers le noir en .12s).
-    const frames = await page.evaluate(() => window.__saveFrames);
-    check('clair : ... aucune image rendue ne montre le bouton Enregistrer sans son aspect noir et blanc (ni bleu, ni en fondu vers le noir) : images vues avec le bouton > 0, images bleues = 0', frames && frames.seen > 0 && frames.blue === 0, frames);
-    const geo = await rectOf(page, '#btn-save');
-    const decoder = await page.context().newPage();
-    const bluish = [];
-    let painted = 0;
-    for (const b64 of cast) {
-      const px = await decoder.evaluate(async ({ b64, x, y }) => {
-        const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
-        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-        const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-        const d = g.getImageData(Math.round(x), Math.round(y), 1, 1).data; return [d[0], d[1], d[2]];
-      }, { b64, x: geo.l + 2, y: geo.y });
-      if (!(px[0] === 255 && px[1] === 255 && px[2] === 255)) painted++; // une page encore blanche n'a pas peint le bouton
-      if (px[2] - px[0] > 30) bluish.push(px.join(',')); // le bleu du thème (47,111,237) et son fondu vers le noir (30,47,76...) ; le noir et blanc (27,36,48) reste sous 30
-    }
-    await decoder.close();
-    check('clair : ... et, dans les images du rendu réel du rechargement, le fond du bouton n’est bleuté à aucun moment (images composées > 0, images bleutées = 0)', cast.length > 0 && painted > 0 && bluish.length === 0, { images: cast.length, peintes: painted, bleutees: bluish });
+    await reloadReady();
+    check('clair : un rechargement sans rien de coupé ne pose aucune question', !(await dialogState(page)).shown && (await autoState(page)).checked === 'true' && (await autoState(page)).stored === null, await autoState(page));
     await clickMenuRow(page, '#v2-btn-autosave');
     await away(page);
-    check('clair : un clic la recoche (état de départ rétabli)', (await autoState(page)).checked === 'true');
+    check('clair : coupée, « Enregistrement automatique » est décochée et la coupure est retenue pour ce document', (await autoState(page)).checked === 'false' && (await autoState(page)).stored !== null, await autoState(page));
+    const askedBack = async () => { for (let i = 0; i < 40; i++) { const d = await dialogState(page); if (d.shown) return d; await page.waitForTimeout(250); } return { shown: false }; };
+    const pressDialogButton = async (label) => {
+      const at = await page.evaluate((l) => { const b = Array.from(document.querySelectorAll('#pp-dialog-modal button')).find(x => x.textContent.trim() === l && x.offsetWidth > 0); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, label);
+      if (!at) return false;
+      await page.mouse.move(at.x - 12, at.y, { steps: 2 }); await page.mouse.click(at.x, at.y); await page.waitForTimeout(450);
+      return true;
+    };
+    await page.reload({ waitUntil: 'load' });
+    await reloadReady();
+    const asked = await askedBack();
+    check('clair : après un rechargement de la page, une fenêtre dit que l’enregistrement automatique était coupé la dernière fois et propose de le réactiver', asked.shown && asked.title === 'Enregistrement automatique coupé', asked);
+    const held = await autoState(page);
+    check('clair : ... derrière la fenêtre, le document reste coupé (coche décochée, bouton noir et blanc)', held.checked === 'false' && (await saveLook(page)).off === true, held);
+    check('clair : « Le réactiver » : la fenêtre se ferme, la coche revient et la coupure est oubliée', (await pressDialogButton('Le réactiver')) && !(await dialogState(page)).shown && (await autoState(page)).checked === 'true' && (await autoState(page)).stored === null, await autoState(page));
     const recheckedLook = await saveLook(page);
     check('clair : ... et le bouton Enregistrer est de nouveau bleu et blanc', !recheckedLook.off && recheckedLook.bg === recheckedLook.blue, recheckedLook);
     // La page ne change plus de langue en route : le script garde l'anglais et recharge, comme Réglages > Langue.
     await page.evaluate(() => I18n.storeLang('en'));
     await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
+    await reloadReady();
     await hoverSave(page);
     const en = await page.evaluate(() => ({ title: document.getElementById('v2-save-flyout-label').textContent, saveAs: document.getElementById('v2-btn-save-as').textContent, auto: document.getElementById('v2-btn-autosave').textContent,
       aria: document.getElementById('btn-save').getAttribute('aria-label'), autoAria: document.getElementById('v2-btn-autosave').getAttribute('aria-label') }));
