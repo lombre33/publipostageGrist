@@ -8,7 +8,7 @@
 //   2) ce que du HTML piégé, posé tel quel dans la page (comme si le filtre avait laissé passer), n'arrive plus à faire : gestionnaire en ligne, script en ligne, script d'une autre
 //      adresse ou d'une bibliothèque non figée, balise de base, cadre (hors les deux lecteurs vidéo que nomme frame-src), objet, formulaire, adresse javascript: ; et dans le conteneur de l'impression par le navigateur (arbre ombre de la page : plus de cadre à bac à sable, c'est la politique de la page qui le protège) ;
 //   3) le VRAI fichier d'API de Grist (docs.getgrist.com/grist-plugin-api.js) s'évalue sous la politique : c'est un bundle de développement dont chaque module passe par eval(), le faux
-//      Grist des autres tests n'en a pas besoin, et une politique sans 'unsafe-eval' laisserait le widget sans objet grist, donc mort, chez Antoine ; ce contrôle demande le réseau ;
+//      Grist des autres tests n'en a pas besoin, et une politique sans 'unsafe-eval' laisserait le widget sans objet grist, donc mort, chez Antoine ; ce contrôle demande le réseau ; il fait aussi poser au vrai fichier sa feuille de thème (`<style id="grist-theme">`, un style en ligne que `style-src 'unsafe-inline'` laisse passer), avec un témoin qui la voit refusée sous « style-src 'self' » seul ;
 //   4) le widget démarre dans un cadre à bac à sable comme celui d'un document Grist, avec et sans allow-same-origin ;
 //   5) la politique est FERMÉE (24/11, « plus aucun appel externe », lot 3 des images d'autres sites) : `default-src 'none'`, puis chaque famille nommée, et ce que chacune ouvre est écrit ici EN ENTIER (styles, polices,
 //      images, connexions ; médias, workers et manifestes se replient sur 'none') : un hôte, un schéma ou un joker de plus fait échouer le contrôle et se décide. Les deux dossiers de polices de jsDelivr que `connect-src` nomme
@@ -440,7 +440,10 @@ check('aucune erreur de page (pageerror) pendant tout le parcours', pageErrors.l
 function fetchRealGristApi() {
   try { return execFileSync('curl', ['-sSfL', '-m', '60', 'https://docs.getgrist.com/grist-plugin-api.js'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); } catch (e) { return String((e && e.message) || e).split('\n')[0]; }
 }
-async function realGristApi(policyText, apiSource) {
+// `withTheme` : ce que Grist envoie à chaque widget juste après `ready` (un message de l'échange avec le cadre parent, type 4 « Custom », champ `theme`). Le vrai fichier répond en posant sur la page une
+// feuille `<style id="grist-theme">` (les variables `--grist-theme-*`) : c'est un style EN LIGNE, que seule la directive `style-src` peut laisser passer. Sans ce message la sonde ne le voit jamais.
+const GRIST_THEME_MESSAGE = { mtype: 4, data: { theme: { appearance: 'light', name: 'GristLight', colors: { white: '#ffffff', text: '#262633', primary: '#16b378' } } } };
+async function realGristApi(policyText, apiSource, withTheme = false) {
   const ctx = await browser.newContext();
   const probe = await ctx.newPage();
   await ctx.addInitScript(() => {
@@ -453,8 +456,13 @@ async function realGristApi(policyText, apiSource) {
     body: `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policyText.replace(/"/g, '&quot;')}"><title>sonde</title><script src="https://docs.getgrist.com/grist-plugin-api.js"></script>`,
   }));
   await probe.goto(`${BASE}/__sonde.html`, { waitUntil: 'load' });
+  if (withTheme) {
+    await probe.evaluate(message => window.postMessage(message, '*'), GRIST_THEME_MESSAGE);
+    await probe.waitForFunction(() => document.documentElement.getAttribute('data-grist-theme') === 'GristLight', null, { timeout: 5000 }).catch(() => {});
+  }
   const out = await probe.evaluate(() => ({
     complete: typeof window.grist === 'object' && !!window.grist && ['ready', 'onRecord', 'docApi', 'getTable'].every(k => k in window.grist),
+    themed: document.documentElement.getAttribute('data-grist-theme') === 'GristLight',
     violations: window.__v.slice(0, 3),
   }));
   await ctx.close();
@@ -465,6 +473,13 @@ if (!/var grist/.test(gristApiSource) || gristApiSource.length < 100000) skip('l
 else {
   const real = await realGristApi(policy, gristApiSource);
   check('l\'API Grist réelle (docs.getgrist.com/grist-plugin-api.js) s\'évalue sous la politique : l\'objet grist est complet, aucune violation', real.complete && real.violations.length === 0, real);
+  // Le style de thème que Grist fait poser à chaque widget (04/12 : des lignes « style-src 'self' ... grist-plugin-api.js » dans la console d'Antoine n'étaient PAS de cette page, mais d'un cadre dont la
+  // politique n'a que 'self' pour les styles ; ici, sous la politique d'index.html, le vrai fichier pose sa feuille sans une violation). Le second essai est le témoin : sans 'unsafe-inline' la même sonde voit la
+  // violation `style-src-elem`, donc le premier ne passe pas faute de regarder.
+  const themed = await realGristApi(policy, gristApiSource, true);
+  check('l\'API Grist réelle pose sa feuille de thème (<style id="grist-theme">, un thème de Grist reçu) sous la politique : thème posé, aucune violation', themed.themed && themed.violations.length === 0, themed);
+  const themedStrict = await realGristApi(policy.replace("style-src 'self' 'unsafe-inline'", "style-src 'self'"), gristApiSource, true);
+  check('témoin : avec « style-src \'self\' » seul, la même sonde voit la violation style-src-elem (la sonde regarde bien)', themedStrict.violations.some(v => v.startsWith('style-src-elem')), themedStrict);
   const strict = await realGristApi(policy.replace(/\s*'unsafe-eval'/, ''), gristApiSource);
   if (strict.complete && strict.violations.length === 0) console.log('  info - l\'API Grist réelle n\'a plus besoin de \'unsafe-eval\' : la politique peut le retirer');
   else console.log('  info - sans \'unsafe-eval\' l\'API Grist réelle ne s\'évalue plus (' + (strict.violations[0] || 'objet grist incomplet') + ') : l\'ouverture reste nécessaire');
