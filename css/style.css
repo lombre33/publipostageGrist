@@ -113,11 +113,11 @@
    page reste blanche avec son texte sombre dans les deux thèmes : c'est du papier, et ses couleurs sont celles qui partent au PDF et au Word ; les
    inverser ferait mentir l'aperçu sur le document produit. Trois points d'entrée, dans cet ordre : le choix explicite de la personne (`data-theme`
    sur `<html>`, js/settings.js), puis le thème de Grist (`data-grist-appearance="light|dark"`, posé sur `<html>` par grist-plugin-api.js avec les variables
-   `--grist-theme-*`), puis à défaut la préférence du système. La requête média est neutralisée quand la personne ou Grist a tranché. Hébergée par GFS
-   (`data-gfs-hosted`, js/gfs-ambiance.js), l'app ne lit pas le thème de Grist : le kit de GFS, qui repeint l'ambiance, observe `data-theme` et le système mais
-   pas encore `data-grist-appearance`, et peindrait sinon les jetons d'un mode pendant que l'app en affiche un autre. */
+   `--grist-theme-*`), puis à défaut la préférence du système. La requête média est neutralisée quand la personne ou Grist a tranché. Hébergée par GFS,
+   l'app suit Grist comme seule (consigne 119 de GFS) : GFS relaie à son cadre le message `theme` de Grist, qui y pose `data-grist-appearance`, et le kit de GFS, qui repeint l'ambiance, observe `data-theme`,
+   `data-grist-appearance` et le système : js/gfs-ambiance.js:isDark lit le même mode que ces feuilles, donc les jetons posés par l'ambiance sont ceux du mode que l'app affiche. */
 :root[data-theme="dark"],
-:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+:root[data-grist-appearance="dark"]:not([data-theme="light"]) {
   --bg: #171b23;
   --surface: #1e2430;
   --surface-sunken: #262e3c;
@@ -154,9 +154,9 @@
   --pp-scrim: rgba(3, 6, 12, .62);
 }
 
-/* Même palette, appliquée d'après la préférence du système, sauf si la personne a choisi un thème ou si Grist a dit le sien (hébergée par GFS : Grist n'est pas lu). */
+/* Même palette, appliquée d'après la préférence du système, sauf si la personne a choisi un thème ou si Grist a dit le sien. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) {
+  :root:not([data-theme]):not([data-grist-appearance]) {
     --bg: #171b23;
     --surface: #1e2430;
     --surface-sunken: #262e3c;
@@ -207,10 +207,9 @@
      pour le texte et les icônes d'accent ;
    - le rouge, l'ambre, le vert d'état et les couleurs de sorte de modèle restent ceux de l'app (le rouge sombre de Grist ne tient que 2,23:1 sur son fond ; le vert ne dit jamais un état).
    Ces jetons ne s'appliquent que lorsque le mode affiché est celui de Grist, sinon (choix explicite de l'autre thème dans Réglages) l'app prend les valeurs de Grist relevées dans ce mode : le vert ci-dessous est
-   posé en dur pour chaque mode, puis lu chez Grist quand Grist a dit le même mode. L'ambiance de GFS, posée en ligne sur <html>, passe devant (et Grist n'est pas lu quand l'app est hébergée par GFS :
-   `data-gfs-hosted`). `.pp-print-host` redit tous ces jetons ci-dessus : l'impression ne change pas.
+   posé en dur pour chaque mode, puis lu chez Grist quand Grist a dit le même mode. L'ambiance de GFS, posée en ligne sur <html>, passe devant. `.pp-print-host` redit tous ces jetons ci-dessus : l'impression ne change pas.
    `--pp-grist-*` : un mélange (`color-mix`) dont une variable de Grist manque est invalide, et `var(--pp-grist-muted, <valeur de l'app>)` retombe alors sur la valeur de l'app. */
-:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]) {
   --bg: var(--grist-theme-page-bg, #f4f6fa);
   --surface: var(--grist-theme-bg-default, #ffffff);
   --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
@@ -223,7 +222,7 @@
   --text-faint: var(--text-muted);
   --pp-page-gutter: var(--grist-theme-decoration-secondary, #e4e8ef);
 }
-:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]) {
   --bg: var(--grist-theme-page-bg, #171b23);
   --surface: var(--grist-theme-bg-default, #1e2430);
   --pp-grist-sunken: color-mix(in srgb, var(--grist-theme-control-secondary-hover-bg) 40%, var(--grist-theme-bg-default));
@@ -252,7 +251,7 @@
   --accent-soft-border: #aee4d0;
 }
 :root[data-theme="dark"][data-palette="grist"],
-:root[data-grist-appearance="dark"][data-palette="grist"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+:root[data-grist-appearance="dark"][data-palette="grist"]:not([data-theme="light"]) {
   --accent: #13d78d;
   --accent-hover: #5ee6b0;
   --accent-solid: #157a54;
@@ -262,7 +261,7 @@
   --accent-soft-border: #276656;
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-palette="grist"]:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) {
+  :root[data-palette="grist"]:not([data-theme]):not([data-grist-appearance]) {
     --accent: #13d78d;
     --accent-hover: #5ee6b0;
     --accent-solid: #157a54;
@@ -272,7 +271,7 @@
     --accent-soft-border: #276656;
   }
 }
-:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]) {
   --pp-grist-accent-hover: color-mix(in srgb, var(--grist-theme-primary-dim) 80%, #000);
   --pp-grist-accent-border: color-mix(in srgb, var(--grist-theme-primary) 35%, var(--grist-theme-bg-default));
   --accent: var(--grist-theme-primary-dim, #007548);
@@ -283,7 +282,7 @@
   --accent-soft: var(--grist-theme-token-selection-opaque, #dcf4eb);
   --accent-soft-border: var(--pp-grist-accent-border, #aee4d0);
 }
-:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+:root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]) {
   --pp-grist-accent-hover: color-mix(in srgb, var(--grist-theme-primary-emphasis) 85%, #fff);
   --pp-grist-solid-hover: color-mix(in srgb, var(--grist-theme-primary-dim) 80%, #000);
   --pp-grist-accent-border: color-mix(in srgb, var(--grist-theme-primary) 40%, var(--grist-theme-bg-default));
@@ -303,7 +302,7 @@
    Les survols sont leur couleur à 80 % de noir. Le vert clair de Grist (2,71:1) est ramené à ≈ #0f905d (bouton) et ≈ #0c7c52 (encre) ; #3e5de7 reste #3e5de7. En sombre l'encre reste `primary-emphasis` (la couleur claire que Grist donne
    au texte d'accent). Valeurs en dur : seulement en repli, si la variable manque (hors de Grist) ; un navigateur qui ne lit pas `color(from ...)` (Firefox avant 128) garde les blocs ci-dessus (`primary-dim`). */
 @supports (color: color(from red xyz-d65 x y z)) {
-  :root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]):not([data-gfs-hosted]) {
+  :root[data-palette="grist"][data-grist-appearance="light"]:not([data-theme="dark"]) {
     --pp-grist-fill: color(from color(from var(--grist-theme-control-primary-bg) xyz-d65 calc(x * min(1, 0.18 / y)) calc(y * min(1, 0.18 / y)) calc(z * min(1, 0.18 / y))) srgb r g b);
     --pp-grist-fill-hover: color-mix(in srgb, var(--pp-grist-fill) 80%, #000);
     --pp-grist-ink: color(from color(from var(--grist-theme-control-primary-bg) xyz-d65 calc(x * min(1, 0.15 / y)) calc(y * min(1, 0.15 / y)) calc(z * min(1, 0.15 / y))) srgb r g b);
@@ -314,15 +313,15 @@
     --accent-solid-hover: var(--pp-grist-fill-hover, var(--pp-grist-accent-hover, #005c39));
     --accent-ink: var(--pp-grist-ink, var(--grist-theme-primary-dim, #007548));
   }
-  :root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) {
+  :root[data-palette="grist"][data-grist-appearance="dark"]:not([data-theme="light"]) {
     --pp-grist-fill: color(from color(from var(--grist-theme-control-primary-bg) xyz-d65 calc(x * min(1, 0.18 / y)) calc(y * min(1, 0.18 / y)) calc(z * min(1, 0.18 / y))) srgb r g b);
     --pp-grist-fill-hover: color-mix(in srgb, var(--pp-grist-fill) 80%, #000);
     --accent-solid: var(--pp-grist-fill, var(--grist-theme-primary-dim, #157a54));
     --accent-solid-hover: var(--pp-grist-fill-hover, var(--pp-grist-solid-hover, #106243));
   }
 }
-/* « Grist » : l'angle des boutons et des champs (`control-border-radius`, 4 px) et la police de l'interface (`font-family`) sont ceux de Grist, nos valeurs en repli ; hébergée par GFS, ou sans Grist, rien ne change. */
-:root[data-palette="grist"][data-grist-appearance]:not([data-gfs-hosted]) {
+/* « Grist » : l'angle des boutons et des champs (`control-border-radius`, 4 px) et la police de l'interface (`font-family`) sont ceux de Grist, nos valeurs en repli ; sans Grist (aucun mode dit), rien ne change. */
+:root[data-palette="grist"][data-grist-appearance] {
   --radius-btn: var(--grist-theme-control-border-radius, var(--radius-sm));
   --radius-input: var(--grist-theme-control-border-radius, var(--radius-sm));
   --font-ui: var(--grist-theme-font-family, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
@@ -331,9 +330,9 @@
 /* Texte d'aide des champs (« Valeur », « Rechercher un modèle… ») : le gris par défaut du navigateur tombe à 3,4:1 sur les fonds sombres ; en
    clair il reste celui du navigateur. Même couleur que le texte secondaire, sans l'atténuation d'opacité que Firefox y ajoute. */
 :root[data-theme="dark"] :is(input, textarea)::placeholder,
-:root[data-grist-appearance="dark"]:not([data-theme="light"]):not([data-gfs-hosted]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
+:root[data-grist-appearance="dark"]:not([data-theme="light"]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]):is(:not([data-grist-appearance]), [data-gfs-hosted]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
+  :root:not([data-theme]):not([data-grist-appearance]) :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 }
 
 html, body { margin:0; padding:0; height:100%; font-family: Arial, sans-serif; background: var(--bg); }

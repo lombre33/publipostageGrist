@@ -5,8 +5,9 @@
 // Il ne prend QUE le module de pose du kit, jamais `kit/js/ambiance.js` : celui-ci démarrerait le lien du kit à côté de celui de l'app, et deux liens dans un même cadre numérotent chacun leurs appels depuis 1 et se
 // prendraient les réponses. Le lien donné à `createAmbiance` est donc `GfsLink` (`ambiance()`, `onAmbiance(fn)`, `ready`), et le mode est celui de l'app.
 //   - Hébergée (adresse avec `gfs=`) seulement : seule, il n'y a pas d'ambiance, rien n'est chargé, rien n'est posé et les couleurs sont celles de la charte (css/style.css).
-//   - Le mode : le choix de la personne dans Réglages (`data-theme` sur <html>, js/settings.js), à défaut la préférence du système - ce que lisent les feuilles de css/style.css. Ici (hébergée) le thème de Grist n'est PAS lu (`data-gfs-hosted`) : voir plus bas. La pose suit l'un et l'autre (le kit
-//     observe `data-theme` et la préférence du système) : le thème qui change repeint les jetons de l'autre mode sans que GFS dise rien.
+//   - Le mode : le choix de la personne dans Réglages (`data-theme` sur <html>, js/settings.js), à défaut le thème de Grist (`data-grist-appearance` sur <html> : GFS relaie à l'app le message `theme` de Grist, que lit
+//     grist-plugin-api.js), à défaut la préférence du système - ce que lisent les feuilles de css/style.css, comme l'app seule (consigne 119 de GFS). La pose suit chacun des trois (le kit observe `data-theme`, `data-grist-appearance`
+//     et la préférence du système) : le mode qui change repeint les jetons de l'autre mode sans que GFS dise rien.
 //   - GFS dit `null` (rien n'est choisi, ou la personne revient à Grist Factory) : tout ce qui avait été posé est retiré, et rien d'autre. L'app retrouve ses couleurs sans recharger.
 //   - Ce que l'app PRODUIT (la page écrite dans l'éditeur, le PDF, l'e-mail, les exports) garde l'aspect du modèle : l'ambiance ne vaut que pour ce que l'app montre à la personne (dev-tests/ambiance-exceptions.json dit
 //     pourquoi chaque couleur écrite en dur dans les feuilles y reste ; le papier ne lit aucun jeton de l'ambiance).
@@ -19,16 +20,18 @@
 const GfsAmbiance = (function () {
   const DARK_QUERY = '(prefers-color-scheme: dark)';
 
-  // Hébergée par GFS, l'app ne lit pas le thème de Grist (css/style.css : `data-gfs-hosted`). Le mode que lit `isDark` ci-dessous est celui de Réglages, à défaut celui du système, et c'est aussi celui que le kit observe pour repeindre
-  // l'ambiance (`data-theme` et la préférence du système) : un mode qui suivrait Grist sans que le kit le sache laisserait les jetons d'un mode sur la page de l'autre. Posé ici, avant tout message de Grist.
-  if (GfsLink.hosted) document.documentElement.setAttribute('data-gfs-hosted', '');
   let running = null;
 
-  // Le mode que l'app affiche, comme css/style.css le choisit : `data-theme="dark"` ou `"light"` (le choix de la personne), à défaut le système.
+  // Le mode que l'app affiche, dans l'ordre où css/style.css le choisit : `data-theme="dark"` ou `"light"` (le choix de la personne dans Réglages), puis `data-grist-appearance="dark"` ou `"light"` (le mode de Grist :
+  // le kit de GFS observe cet attribut comme `data-theme` et le système, donc les jetons de l'ambiance sont repeints d'après le même mode que les feuilles), à défaut le système.
   function isDark() {
-    const choice = document.documentElement.getAttribute('data-theme');
+    const root = document.documentElement;
+    const choice = root.getAttribute('data-theme');
     if (choice === 'dark') return true;
     if (choice === 'light') return false;
+    const grist = root.getAttribute('data-grist-appearance');
+    if (grist === 'dark') return true;
+    if (grist === 'light') return false;
     return typeof window.matchMedia === 'function' && window.matchMedia(DARK_QUERY).matches;
   }
 

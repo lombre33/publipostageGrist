@@ -14,9 +14,9 @@
 //     couleurs de sorte de modèle, des icônes, et pour l'accent seul), pour chacun des deux thèmes ; le blanc sur le bouton plein et sur son survol aussi, et l'encre de l'accent sur le fond teinté de l'accent.
 //  3) CE QUI NE BOUGE PAS : le papier (la feuille de la page et son texte) est le même dans tous les cas ; `.pp-print-host` (l'impression) garde les couleurs claires et le bleu de la charte même dans un Grist sombre et sous
 //     « Grist » ; le rouge et l'ambre sont ceux de l'app ; une variable qui manque (l'attribut sans la feuille) laisse les valeurs de l'app (et le vert de Grist en dur sous « Grist »).
-//  4) HÉBERGÉE PAR GFS (`?gfs=`, `data-gfs-hosted`) : le thème de Grist n'est PAS lu (le kit de GFS repeint l'ambiance d'après `data-theme` et le système seulement) ; le mode est celui de Réglages, à défaut du système,
-//     et `GfsAmbiance.isDark()` dit la même chose que les feuilles ; sous « Grist » elle prend le vert en dur de son mode.
-//  5) L'ANGLE ET LA POLICE : sous « Grist » dans Grist, `--radius-btn` et `--radius-input` valent `control-border-radius` de Grist et `--font-ui` sa police ; sous « Grist Factory », hébergée ou sans Grist, rien ne change.
+//  4) HÉBERGÉE PAR GFS (`?gfs=`, consigne 119 de GFS) : l'app suit Grist comme seule - la même matrice (le kit de GFS repeint l'ambiance d'après `data-theme`, `data-grist-appearance` et le système) ; le mode est celui de Réglages,
+//     puis celui de Grist, puis celui du système, et `GfsAmbiance.isDark()` dit la même chose que les feuilles pour chacune des 24 combinaisons ; sous « Grist » elle prend aussi l'angle et la police de Grist.
+//  5) L'ANGLE ET LA POLICE : sous « Grist » dans Grist, `--radius-btn` et `--radius-input` valent `control-border-radius` de Grist et `--font-ui` sa police ; sous « Grist Factory », ou sans Grist, rien ne change.
 //  6) RÉGLAGES : « Système » devient « Automatique » (« Automatic »), le texte du thème dit que Grist passe avant le système ; la section « Couleurs » (Grist Factory, Grist) est cochée sur « Grist Factory » au départ, le clic
 //     sur « Grist » pose `data-palette` et garde `pp_palette`, le rechargement le relit, Ctrl + Z le défait, « Grist Factory » le retire ; sous une ambiance de GFS les deux cases sont grisées avec la raison.
 // Lancé par run-headless.mjs (groupe Node « gristTheme », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-grist-theme.mjs
@@ -133,9 +133,10 @@ const show = values => Object.fromEntries(Object.entries(values).map(([k, v]) =>
 const standalone = await t.openPage({ hosted: false, seed: SEED, lang: 'fr' });
 const hosted = await t.openPage({ hosted: true, seed: SEED, lang: 'fr' });
 const sa = standalone.app, hs = hosted.app;
+// Hébergée ou seule, l'app lit le thème de Grist : plus aucune marque ne l'en écarte (`data-gfs-hosted` n'existe plus).
 const marker = app => app.evaluate(() => document.documentElement.hasAttribute('data-gfs-hosted'));
-check('l\'app seule ne porte pas data-gfs-hosted', (await marker(sa)) === false);
-check('hébergée par GFS (?gfs=), elle porte data-gfs-hosted', (await marker(hs)) === true);
+check('ni l\'app seule ni l\'app hébergée par GFS (?gfs=) ne portent data-gfs-hosted (Grist est lu des deux façons)', (await marker(sa)) === false && (await marker(hs)) === false);
+check('hébergée par GFS, GfsAmbiance est bien là (la pose de l\'ambiance existe) ; seule, elle ne démarre pas', (await hs.evaluate(() => typeof GfsAmbiance.isDark)) === 'function' && (await hs.evaluate(() => GfsLink.hosted)) === true && (await sa.evaluate(() => GfsLink.hosted)) === false);
 const paletteAttr = app => app.evaluate(() => document.documentElement.getAttribute('data-palette'));
 check('au départ l\'app est en « Grist Factory » : pas de data-palette', (await paletteAttr(sa)) === null && (await sa.evaluate(() => Settings.getPalette())) === 'factory');
 
@@ -316,19 +317,45 @@ check('une feuille où il ne reste que le texte de Grist : le texte le suit, le 
   && close(partial['--surface-sunken'], hex(OURS.dark['--surface-sunken']), 0) && sameOn(ACCENT, partial, accentOf(GREEN.dark), 0), show(partial));
 await setGrist(sa, null); await setPalette(sa, 'factory');
 
-// --- 4) hébergée par GFS : Grist n'est pas lu
-await matrix(hs, hosted.page, { honorsGrist: false, palette: 'factory', label: 'hébergée par GFS (Grist non lu), « Grist Factory »' });
-await matrix(hs, hosted.page, { honorsGrist: false, palette: 'grist', label: 'hébergée par GFS (Grist non lu), « Grist »' });
+// --- 4) hébergée par GFS : Grist est lu comme seule (consigne 119 de GFS : « Automatique » suit Grist, puis le système, le choix de Réglages restant devant)
+await matrix(hs, hosted.page, { honorsGrist: true, palette: 'factory', label: 'hébergée par GFS, « Grist Factory »' });
+await matrix(hs, hosted.page, { honorsGrist: true, palette: 'grist', label: 'hébergée par GFS, « Grist »' });
+// `GfsAmbiance.isDark()` : ce que le kit lit pour repeindre l'ambiance. Il dit le mode que montrent les feuilles, pour chacune des 30 combinaisons (choix de Réglages x aucun thème ou quatre thèmes de Grist x système) : le choix, puis Grist, puis le système.
+const isDarkBad = [];
+let isDarkCount = 0;
+for (const os of SYSTEMS) {
+  await hosted.page.emulateMedia({ colorScheme: os });
+  for (const g of GRISTS) {
+    await setGrist(hs, g ? { name: g, appearance: GRIST[g].appearance, vars: GRIST[g].vars } : null);
+    for (const choice of CHOICES) {
+      await setChoice(hs, choice);
+      const mode = choice || (g ? GRIST[g].appearance : null) || os;
+      const dark = await hs.evaluate(() => GfsAmbiance.isDark());
+      const paints = luminance(toRgb(await read(hs, ['--surface']))['--surface']) < 0.1;
+      isDarkCount++;
+      if (dark !== (mode === 'dark') || paints !== dark) isDarkBad.push({ os, grist: g, choice, mode, isDark: dark, feuilles: paints ? 'sombre' : 'clair' });
+    }
+  }
+}
+check(`hébergée par GFS : GfsAmbiance.isDark() dit le mode des feuilles dans les ${isDarkCount} combinaisons (le choix de Réglages, puis Grist, puis le système)`, isDarkBad.length === 0 && isDarkCount === SYSTEMS.length * GRISTS.length * CHOICES.length && isDarkCount === 30, isDarkBad.slice(0, 3));
+await setChoice(hs, null);
+// Les deux cas que GFS a mesurés (Grist et le système n'ont pas le même mode), dits en clair.
+await hosted.page.emulateMedia({ colorScheme: 'light' });
 await setGrist(hs, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
 const hostedDark = toRgb(await read(hs, TOKENS));
-check('hébergée par GFS, dans un Grist sombre sur un système clair : l\'app garde son mode clair et ses valeurs', same(hostedDark, ours('light')), show(hostedDark));
-const isDarkHosted = await hs.evaluate(() => GfsAmbiance.isDark());
-check('GfsAmbiance.isDark() dit le mode des feuilles (clair ici, Grist n\'est pas lu)', isDarkHosted === false, isDarkHosted);
-await standalone.page.emulateMedia({ colorScheme: 'dark' });
+check('hébergée par GFS, dans un Grist sombre sur un système clair : l\'app est sombre avec ses valeurs (plus un îlot clair), et GfsAmbiance.isDark() le dit', same(hostedDark, ours('dark')) && luminance(hostedDark['--surface']) < 0.1 && (await hs.evaluate(() => GfsAmbiance.isDark())) === true, show(hostedDark));
 await hosted.page.emulateMedia({ colorScheme: 'dark' });
 await setGrist(hs, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
-const hostedDarkSystem = toRgb(await read(hs, TOKENS));
-check('hébergée par GFS, Grist clair sur un système sombre : l\'app suit le système (sombre), comme avant', same(hostedDarkSystem, ours('dark')) && (await hs.evaluate(() => GfsAmbiance.isDark())) === true, show(hostedDarkSystem));
+const hostedLightGrist = toRgb(await read(hs, TOKENS));
+check('hébergée par GFS, Grist clair sur un système sombre : l\'app est claire avec ses valeurs (plus un îlot sombre), et GfsAmbiance.isDark() le dit', same(hostedLightGrist, ours('light')) && (await hs.evaluate(() => GfsAmbiance.isDark())) === false, show(hostedLightGrist));
+// Le choix explicite de la personne (Réglages > Thème) reste devant Grist, hébergée aussi.
+await setChoice(hs, 'dark');
+const hostedChoseDark = toRgb(await read(hs, TOKENS));
+check('hébergée par GFS, Grist clair mais « Sombre » choisi dans Réglages : l\'app est sombre (le choix passe devant Grist), et GfsAmbiance.isDark() le dit', same(hostedChoseDark, ours('dark')) && (await hs.evaluate(() => GfsAmbiance.isDark())) === true, show(hostedChoseDark));
+await setChoice(hs, null);
+// Un changement de thème dans Grist repeint l'app hébergée sans recharger, et le mode que lit le kit change avec lui.
+await setGrist(hs, { name: 'GristDark', appearance: 'dark', vars: GRIST.GristDark.vars });
+check('hébergée par GFS, Grist passe en sombre en direct : l\'app suit sans recharger et GfsAmbiance.isDark() aussi', luminance(toRgb(await read(hs, ['--surface']))['--surface']) < 0.1 && (await hs.evaluate(() => GfsAmbiance.isDark())) === true);
 await setGrist(hs, null);
 await standalone.page.emulateMedia({ colorScheme: 'light' });
 await hosted.page.emulateMedia({ colorScheme: 'light' });
@@ -360,7 +387,7 @@ check('« Grist », sans Grist (variables absentes) : l\'angle et la police de l
 await setPalette(hs, 'grist');
 await setGrist(hs, { name: 'GristLight', appearance: 'light', vars: GRIST.GristLight.vars });
 const gristHosted = await shape(hs);
-check('« Grist », hébergée par GFS : Grist n\'est pas lu, angle et police de l\'app', gristHosted.btn === '' && gristHosted.font === OUR_FONT, gristHosted);
+check('« Grist », hébergée par GFS : comme seule, l\'angle des boutons et des champs est celui de Grist (4 px) et la police de l\'interface la sienne', gristHosted.btn === '4px' && gristHosted.input === '4px' && gristHosted.font === gristFont, gristHosted);
 await setGrist(hs, null); await setPalette(hs, 'factory'); await setPalette(sa, 'factory');
 
 // --- 6) Réglages
