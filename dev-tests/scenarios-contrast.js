@@ -989,6 +989,25 @@
   });
 
   cases.push({
+    id: 'contrast_reply_fields_of_the_note_and_comment_bubbles_write_on_the_surface_and_reach_4_5_in_light_and_dark',
+    description: 'Zones de saisie de la bulle de note de bas de page et de la bulle de commentaire (`#v2-footnote-popup textarea`, `.v2-comment-popup-reply`) : le fond est la surface de la bulle (--surface), pas le blanc du navigateur sous un texte clair en sombre (ce qu’on tapait y devenait illisible) ; 4,5:1 au moins en clair et en sombre.',
+    run: async () => {
+      const markup = '<div>'
+        + '<div id="v2-footnote-popup"><textarea>Texte de la note</textarea></div>'
+        + '<div id="v2-comment-popup"><textarea class="v2-comment-popup-reply">Texte du commentaire</textarea></div>'
+        + '</div>';
+      return withProbe(markup, root => {
+        const byTheme = inBothThemes(() => ({
+          'zone de saisie de la note de bas de page': round2(textRatio(root.querySelector('#v2-footnote-popup textarea'))),
+          'zone de réponse du commentaire': round2(textRatio(root.querySelector('.v2-comment-popup-reply'))),
+        }));
+        const bad = failing(byTheme, 4.5);
+        return { pass: bad.length === 0, notes: JSON.stringify({ bad, byTheme }) };
+      });
+    },
+  });
+
+  cases.push({
     id: 'contrast_toolbar_tooltips_write_in_the_surface_colour_on_their_bubble_and_reach_4_5_in_light_and_dark',
     description: 'Info-bulles des boutons de la barre (`[data-tip]::after`) : le texte reprend la couleur de la surface sur la bulle `--text`, qui s’éclaircit en sombre (un blanc écrit en dur y tombait à 1,19:1, une bulle claire à texte blanc) ; 4,5:1 au moins sur la bulle, en clair et en sombre, pour chaque bouton qui en porte une',
     run: async () => {
