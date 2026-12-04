@@ -6,7 +6,8 @@
 //     curseur après ; la suite se tape normalement ; le message publié garde ce texte dans la table ; la fenêtre du fil le montre en pastille (le nom, l'adresse en info-bulle, le « @ » dessiné à part), le volet des commentaires
 //     en « @Nom » ; Ctrl + Z défait le tag d'un coup ;
 //  2) CE QUI NE TAGUE PAS : « Annuler » (réponse `null`) laisse le « @ » du texte ; un « @ » au milieu d'un mot (une adresse), un « @ » collé et un « @ » tapé hors de GFS n'appellent rien ; GFS qui refuse (`GFS_REFUSE`) ou qui ne
-//     connaît pas le geste (un GFS d'avant) laisse le « @ » sans bruit ; une personne sans adresse utilisable (vide, avec une espace ou une parenthèse) n'est pas taguée et la phrase sous la zone le dit (elle part à la frappe suivante) ;
+//     connaît pas le geste (un GFS d'avant) ou échoue laisse le « @ » ET la phrase sous la zone le dit (consigne GFS 124, « jamais d'impasse » : la console seule ne suffit pas) ; une personne sans adresse utilisable (vide, avec une espace ou une
+//     parenthèse) n'est pas taguée, la phrase sous la zone le dit (elle part à la frappe suivante) et le bouton « Choisir une autre personne » refait le choix pour le MÊME « @ » (vraie souris, puis le clavier) ;
 //  3) LA FORME DU TAG : un nom avec `[`, `]` ou des parenthèses, un nom de plus de 80 signes, une personne sans nom (l'adresse en tient lieu), une espace insécable ou un retour à la ligne dans le nom : le tag se relit toujours en entier ;
 //  4) UN SEUL CHOIX À LA FOIS : un second « @ » tapé pendant que la fenêtre de GFS est ouverte n'ouvre rien ; le texte tapé pendant ce temps est gardé ;
 //  5) LE TEXTE EST DU TEXTE : un message qui contient du HTML ne crée aucun élément (la pastille est la seule balise) ;
@@ -23,6 +24,11 @@ const JEANNE = { nom: 'Jeanne Martin', email: 'jeanne.martin@exemple.fr', titre:
 const TAG_JEANNE = '@[Jeanne Martin](jeanne.martin@exemple.fr)';
 const AREA = '#v2-comment-popup .v2-comment-popup-reply';
 const TABLE = 'Publipostage_Commentaires';
+const FAILED = { fr: 'Le choix d’une personne n’a pas abouti : Grist Factory Suite n’a pas répondu ou ne l’a pas permis. Le « @ » reste du texte.', en: 'Choosing a person did not work: Grist Factory Suite did not answer or did not allow it. The “@” stays as text.' };
+const AGAIN = { fr: 'Choisir une autre personne', en: 'Choose another person' };
+const NOBODY = { nom: 'Paul Sansadresse', email: '' };
+const SHOTS = process.env.PP_SHOTS || '';
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
 const boxOf = (page, selector) => page.evaluate((sel) => {
   const el = document.querySelector(sel);
@@ -41,6 +47,37 @@ const rowsOf = page => page.evaluate((TABLE) => {
 }, TABLE);
 const setPeople = (page, setting) => page.evaluate((s) => { window.__gfsStub.personnes = s; }, setting);
 const note = page => page.evaluate(() => { const n = document.querySelector('#v2-comment-popup .pp-person-tag-note'); return n ? n.textContent : null; });
+// Le bouton « Choisir une autre personne » de la phrase (null quand il n'y est pas) : ce que la personne voit et où cliquer.
+const againButton = page => page.evaluate(() => {
+  const b = document.querySelector('#v2-comment-popup .pp-person-tag-note .pp-person-tag-again');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { label: b.textContent, tag: b.tagName, type: b.type, x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+});
+const sentenceOf = page => page.evaluate(() => { const n = document.querySelector('#v2-comment-popup .pp-person-tag-note .pp-person-tag-note-text'); return n ? n.textContent : null; });
+const waitFailed = page => page.waitForFunction(() => !!document.querySelector('#v2-comment-popup .pp-person-tag-note'), null, { timeout: 5000 });
+const waitAgain = page => page.waitForFunction(() => !!document.querySelector('#v2-comment-popup .pp-person-tag-note .pp-person-tag-again'), null, { timeout: 5000 });
+// Un clic de vraie souris sur le bouton (la souris vient de la gauche, comme une main).
+async function pressAgain(page) {
+  const b = await againButton(page);
+  if (!b) throw new Error('bouton « Choisir une autre personne » absent');
+  await page.mouse.move(b.x - 40, b.y, { steps: 2 });
+  await page.mouse.move(b.x, b.y, { steps: 3 });
+  await page.mouse.click(b.x, b.y);
+}
+// Le rapport de contraste du texte d'un élément sur le premier fond opaque de ses parents (le bouton n'a pas de fond à lui).
+const contrastUnder = (page, selector) => page.evaluate((sel) => {
+  const el = document.querySelector(sel);
+  if (!el) return null;
+  const parse = (value) => { const m = /rgba?\(([^)]+)\)/.exec(value); return m ? m[1].split(',').slice(0, 3).map(Number) : null; };
+  const lum = ([r, g, b]) => { const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  let bgEl = el; let bg = null;
+  while (bgEl && !bg) { const css = getComputedStyle(bgEl).backgroundColor; const alpha = /rgba\([^)]*,\s*([\d.]+)\)$/.exec(css); const value = parse(css); if (value && !(alpha && Number(alpha[1]) === 0)) bg = value; else bgEl = bgEl.parentElement; }
+  const fg = parse(getComputedStyle(el).color);
+  if (!fg || !bg) return null;
+  const a = lum(fg); const b = lum(bg);
+  return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100;
+}, selector);
 const messages = page => page.evaluate(() => Array.from(document.querySelectorAll('#v2-comment-popup .v2-comment-popup-message .v2-comment-popup-text')).map(m => ({
   text: m.textContent, html: m.innerHTML,
   tags: Array.from(m.querySelectorAll('.pp-person-tag')).map(p => ({ name: p.textContent, title: p.title, email: p.getAttribute('data-person-email'), before: getComputedStyle(p, '::before').content, tag: p.tagName })),
@@ -188,7 +225,12 @@ console.log('\n== Ce qui ne tague pas ==');
     await page.keyboard.type('Pour @');
     await waitCalls(page, was + 1);
     await sleep(300);
-    check(`${label} : le « @ » reste du texte, sans phrase ni fenêtre`, (await areaValue(page)) === 'Pour @' && (await note(page)) === null, await areaValue(page));
+    await waitFailed(page);
+    const saidNow = await note(page);
+    check(`${label} : le « @ » reste du texte et la phrase sous la zone dit que le choix n'a pas abouti (nom de la suite compris), sans fenêtre`, (await areaValue(page)) === 'Pour @' && saidNow === FAILED.fr, JSON.stringify({ value: await areaValue(page), saidNow }));
+    check(`${label} : pas de bouton « Choisir une autre personne » (le refaire n'y change rien) ni de fenêtre de l'app`, (await againButton(page)) === null && (await page.evaluate(() => document.querySelectorAll('dialog[open], .pp-person-window').length)) === 0);
+    await page.keyboard.type(' ');
+    check(`${label} : la phrase part à la frappe suivante`, (await note(page)) === null);
   }
 
   // une personne sans adresse utilisable : pas de tag, la phrase le dit
@@ -206,9 +248,105 @@ console.log('\n== Ce qui ne tague pas ==');
     await page.waitForFunction(() => !!document.querySelector('#v2-comment-popup .pp-person-tag-note'), null, { timeout: 5000 });
     const said = await note(page);
     check(`une personne ${label} n'est pas taguée : le « @ » reste et la phrase sous la zone dit pourquoi (avec son nom)`, (await areaValue(page)) === 'Voir @' && said.includes(person.nom) && /pas taguée/.test(said) && /adresse/.test(said), JSON.stringify({ said, value: await areaValue(page) }));
+    const again = await againButton(page);
+    check(`… et le bouton « ${AGAIN.fr} » est là, à la suite de la phrase (un vrai bouton, qui ne soumet rien)`, !!again && again.label === AGAIN.fr && again.tag === 'BUTTON' && again.type === 'button' && (await sentenceOf(page)) === said.replace(' ' + AGAIN.fr, ''), JSON.stringify({ again, said }));
     await page.keyboard.type(' ');
     check(`la phrase part à la frappe suivante (personne ${label})`, (await note(page)) === null);
   }
+  await page.close();
+}
+
+console.log('\n== « Choisir une autre personne » : un second choix pour le même « @ » (consigne GFS 124, jamais d\'impasse) ==');
+{
+  const { page } = await open({ stub: { ouverture: WHAT(2), personnes: { reponse: NOBODY } } });
+  await newThread(page);
+  await page.keyboard.type('Voir @');
+  await waitCalls(page, 1);
+  await waitAgain(page);
+  const btn = await againButton(page);
+  const popup = await boxOf(page, '#v2-comment-popup');
+  check('le bouton est entier dans la fenêtre du fil, qui tient dans le panneau de 700x400', !!btn && btn.left >= popup.left && btn.right <= popup.right && btn.top >= popup.top && btn.bottom <= popup.bottom && popup.left >= 0 && popup.right <= 700 && popup.top >= 0 && popup.bottom <= 400, JSON.stringify({ btn, popup }));
+  const ratio = await contrastUnder(page, '#v2-comment-popup .pp-person-tag-again');
+  check('le texte du bouton se lit en clair (4,5:1 au moins)', ratio !== null && ratio >= 4.5, ratio);
+  const noteSize = await page.evaluate(() => { const n = document.querySelector('#v2-comment-popup .pp-person-tag-note'); return { overflow: n.scrollWidth > n.clientWidth + 1, tall: n.getBoundingClientRect().height }; });
+  check('la phrase et son bouton ne débordent pas de la fenêtre', noteSize.overflow === false, noteSize);
+  await shot(page, 'etiquette-sans-adresse-fr-clair');
+
+  // 1) la personne clique : GFS reçoit un SECOND appel ; il rend, cette fois, une personne qui a une adresse
+  await setPeople(page, { reponse: JEANNE });
+  await pressAgain(page);
+  await waitCalls(page, 2);
+  await waitValue(page, `Voir ${TAG_JEANNE} `);
+  const afterSecond = await calls(page);
+  check('un clic de souris sur le bouton refait le choix pour le même « @ » : GFS reçoit un SECOND appel (le même titre), la personne choisie remplace le « @ »', afterSecond.length === 2 && afterSecond[1].args.titre === 'Taguer une personne' && (await areaValue(page)) === `Voir ${TAG_JEANNE} `, JSON.stringify({ calls: afterSecond.length, value: await areaValue(page) }));
+  check('la phrase et son bouton s’en vont, aucune fenêtre de l’app, la zone a le focus et le curseur est après le tag', (await note(page)) === null && (await againButton(page)) === null && await page.evaluate((sel) => document.activeElement === document.querySelector(sel), AREA) && (await caret(page))[0] === (await caret(page))[2], JSON.stringify(await caret(page)));
+  await page.keyboard.press('Control+z');
+  await sleep(200);
+  check('Ctrl + Z défait ce second tag d’un coup, comme le premier (le « @ » revient)', (await areaValue(page)) === 'Voir @', JSON.stringify(await areaValue(page)));
+
+  // 2) une autre personne sans adresse : le bouton reste, le même « @ » ; la phrase ne s'empile pas
+  await clearArea(page);
+  await setPeople(page, { reponse: NOBODY });
+  const base = (await calls(page)).length;
+  await page.keyboard.type('Encore @');
+  await waitCalls(page, base + 1);
+  await waitAgain(page);
+  await pressAgain(page);
+  await waitCalls(page, base + 2);
+  await sleep(300);
+  const stacked = await page.evaluate(() => ({ notes: document.querySelectorAll('#v2-comment-popup .pp-person-tag-note').length, buttons: document.querySelectorAll('#v2-comment-popup .pp-person-tag-again').length }));
+  check('encore sans adresse : le bouton est toujours là, UNE seule phrase et UN seul bouton (rien ne s’empile), le « @ » reste', stacked.notes === 1 && stacked.buttons === 1 && (await areaValue(page)) === 'Encore @', JSON.stringify(stacked));
+
+  // 3) « Annuler » dans la fenêtre de GFS : rien ne change, la phrase vraie reste avec son bouton
+  await setPeople(page, { reponse: null });
+  await pressAgain(page);
+  await waitCalls(page, base + 3);
+  await sleep(300);
+  check('« Annuler » au second choix : le « @ » reste, la phrase (toujours vraie) et son bouton restent', (await areaValue(page)) === 'Encore @' && !!(await againButton(page)), JSON.stringify({ value: await areaValue(page), note: await note(page) }));
+
+  // 4) GFS échoue au second choix : la phrase dit que le choix n'a pas abouti, sans bouton
+  await setPeople(page, { erreur: { code: 'GFS_ECHEC', message: 'annuaire illisible' } });
+  await pressAgain(page);
+  await waitCalls(page, base + 4);
+  await page.waitForFunction(() => !document.querySelector('#v2-comment-popup .pp-person-tag-again'), null, { timeout: 5000 });
+  check('GFS qui échoue au second choix : la phrase dit que le choix n’a pas abouti, sans bouton, le « @ » reste', (await note(page)) === FAILED.fr && (await areaValue(page)) === 'Encore @', JSON.stringify(await note(page)));
+
+  // 5) le texte change entre-temps (le « @ » n'y est plus) : le bouton n'écrit rien à la place
+  await clearArea(page);
+  await setPeople(page, { reponse: NOBODY });
+  await page.keyboard.type('Plus @');
+  await waitAgain(page);
+  await setPeople(page, { reponse: JEANNE, delai: 700 });
+  const b5 = await againButton(page);
+  const before5 = (await calls(page)).length;
+  await page.mouse.move(b5.x - 40, b5.y, { steps: 2 });
+  await page.mouse.click(b5.x, b5.y);
+  await waitCalls(page, before5 + 1);
+  await focusArea(page);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('autre texte');
+  await sleep(1100);
+  check('la fenêtre de GFS était ouverte pendant que le texte changeait : rien n’est écrit à la place du « @ » qui n’y est plus', (await areaValue(page)) === 'autre texte', JSON.stringify(await areaValue(page)));
+  await page.close();
+}
+
+console.log('\n== Le bouton « Choisir une autre personne » au clavier ==');
+{
+  const { page } = await open({ stub: { ouverture: WHAT(2), personnes: { reponse: NOBODY } } });
+  await newThread(page);
+  await page.keyboard.type('Clavier @');
+  await waitCalls(page, 1);
+  await waitAgain(page);
+  await setPeople(page, { reponse: JEANNE });
+  await page.keyboard.press('Tab');
+  await sleep(120);
+  const onButton = await page.evaluate(() => { const a = document.activeElement; return a ? { cls: a.className, text: a.textContent } : null; });
+  check('la touche Tab depuis la zone de saisie arrive sur le bouton, qui montre son focus', !!onButton && onButton.cls === 'pp-person-tag-again' && onButton.text === AGAIN.fr && await page.evaluate(() => { const a = document.activeElement; return getComputedStyle(a).outlineStyle !== 'none' && parseFloat(getComputedStyle(a).outlineWidth) >= 2; }), JSON.stringify(onButton));
+  await shot(page, 'etiquette-bouton-focus-fr-clair');
+  await page.keyboard.press('Enter');
+  await waitCalls(page, 2);
+  await waitValue(page, `Clavier ${TAG_JEANNE} `);
+  check('Entrée sur le bouton refait le choix : la personne choisie remplace le « @ », rien d’autre n’est publié', (await areaValue(page)) === `Clavier ${TAG_JEANNE} ` && (await rowsOf(page)).filter(row => String(row.Texte || '').includes('@[')).length === 0, JSON.stringify(await areaValue(page)));
   await page.close();
 }
 
@@ -288,7 +426,7 @@ console.log('\n== Le lecteur du kit ne se charge pas ==');
   await newThread(page);
   await page.keyboard.type('Bonjour @');
   await sleep(500);
-  check('sans le lecteur de personnes du kit (réseau coupé, dépôt sans son kit), l\'app ne tague personne : le « @ » reste, rien n\'est envoyé à GFS, aucune phrase', (await areaValue(page)) === 'Bonjour @' && (await calls(page)).length === 0 && (await note(page)) === null, await areaValue(page));
+  check('sans le lecteur de personnes du kit (réseau coupé, dépôt sans son kit), l\'app ne tague personne : le « @ » reste, rien n\'est envoyé à GFS, et la phrase dit que le choix n\'a pas abouti (consigne GFS 124)', (await areaValue(page)) === 'Bonjour @' && (await calls(page)).length === 0 && (await note(page)) === FAILED.fr, JSON.stringify({ value: await areaValue(page), note: await note(page) }));
   await page.keyboard.type(' suite');
   await post(page, 1);
   check('le commentaire se publie comme un autre', (await rowsOf(page)).some(row => row.Texte === 'Bonjour @ suite'));
@@ -315,6 +453,35 @@ console.log('\n== Sombre, anglais ==');
   await page.waitForFunction(() => !!document.querySelector('#v2-comment-popup .pp-person-tag-note'), null, { timeout: 5000 });
   const said = await note(page);
   check('en anglais, la phrase sous la zone est en anglais et nomme la personne', /No Address/.test(said) && /not tagged/.test(said) && /email/.test(said), said);
+  await page.close();
+}
+
+console.log('\n== Anglais, sombre : le bouton et la phrase d’échec ==');
+{
+  const { page } = await open({ colorScheme: 'dark', lang: 'en', stub: { ouverture: WHAT(2), personnes: { reponse: { nom: 'No Address', email: '' } }, langue: 'en' } });
+  await newThread(page);
+  await page.keyboard.type('See @');
+  await waitCalls(page, 1);
+  await waitAgain(page);
+  const btn = await againButton(page);
+  check('en anglais, le bouton dit « Choose another person » et la phrase nomme la personne', !!btn && btn.label === AGAIN.en && /No Address/.test((await sentenceOf(page)) || ''), JSON.stringify({ btn, said: await note(page) }));
+  const ratio = await contrastUnder(page, '#v2-comment-popup .pp-person-tag-again');
+  check('le texte du bouton se lit en sombre (4,5:1 au moins)', ratio !== null && ratio >= 4.5, ratio);
+  const popup = await boxOf(page, '#v2-comment-popup');
+  check('le bouton est entier dans la fenêtre du fil à 700x400', btn.left >= popup.left && btn.right <= popup.right && btn.bottom <= popup.bottom && popup.right <= 700 && popup.bottom <= 400, JSON.stringify({ btn, popup }));
+  await shot(page, 'etiquette-sans-adresse-en-sombre');
+  await page.close();
+}
+{
+  const { page } = await open({ colorScheme: 'dark', lang: 'en', stub: { ouverture: WHAT(2), personnes: { erreur: { code: 'GFS_REFUSE', message: 'no' } }, langue: 'en' } });
+  await newThread(page);
+  await page.keyboard.type('Hi @');
+  await waitCalls(page, 1);
+  await waitFailed(page);
+  check('en anglais, quand GFS refuse, la phrase dit que le choix n’a pas abouti, sans bouton, le « @ » reste', (await note(page)) === FAILED.en && (await againButton(page)) === null && (await areaValue(page)) === 'Hi @', JSON.stringify(await note(page)));
+  const ratio = await contrastUnder(page, '#v2-comment-popup .pp-person-tag-note');
+  check('la phrase se lit en sombre (4,5:1 au moins)', ratio !== null && ratio >= 4.5, ratio);
+  await shot(page, 'etiquette-refus-en-sombre');
   await page.close();
 }
 

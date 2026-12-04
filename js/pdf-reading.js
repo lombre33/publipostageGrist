@@ -8,6 +8,11 @@
 //    coûte rien) et le mode Lecture montre le PDF. Un PDF déjà à l'écran est remplacé par le suivant sans recharger l'app et sans nouvelle question (il n'y a plus de modèle à quitter) ;
 //  - ce qui reste vrai PENDANT la lecture : `isActive` (js/main.js garde le PDF quand la ligne de la table change, grise ce qui ne s'applique pas à lui - l'édition, l'enregistrement, l'export, les commentaires -
 //    avec sa raison, et ferme le PDF quand un modèle s'ouvre), `render(container)` (la Lecture dessine le PDF à la place du modèle), `close`. Lire n'écrit rien dans le document ;
+//  - JAMAIS D'IMPASSE (consigne GFS 124, règle 17 du guide des apps de GFS) : un PDF qui ne s'ouvre pas laisse le modèle habituel et, dans le coin d'état, une phrase coupée à droite, sans geste. Quand la personne peut y remédier, le
+//    bandeau fin #pdf-reading-bar (index.html, les classes `macro-return-*` comme les autres bandeaux fins) dit la même phrase ET porte le geste : « Activer la lecture de PDF » quand l'extension n'est pas activée dans GFS (la fenêtre des apps de
+//    GFS s'ouvre sur sa ligne, `Extensions.explain` ; seule, le bouton est grisé avec sa raison et son clic explique le passage par GFS), « Régler la lecture de PDF » quand elle l'est mais que GFS n'a pas donné pdf.js (la même fenêtre : on y éteint puis
+//    rallume l'extension), « Réessayer » quand son code ne s'est pas chargé et « Saisir le mot de passe » quand il n'a pas été donné (le MÊME PDF se relit : l'app a gardé le `File` de GFS, la personne n'a pas à le rouvrir de l'explorateur). Le geste fait,
+//    le PDF s'ouvre tout seul (la personne revient là où elle était) ; abandonné, le bandeau reste. Un PDF vide, qui n'en est pas un, illisible, ou un navigateur trop ancien n'ont pas de geste : le fichier ou le navigateur est en cause, pas un réglage ;
 //  - seul (adresse sans `gfs=`) : aucune ouverture n'arrive, rien ne change.
 //   PdfReading.init({ leave() -> Promise<bool>, show() -> Promise<void>, say(texte, erreur?), layoutChanged() })   ce que js/main.js fournit
 //   PdfReading.prefetch(lecture)    prépare la lecture pendant que l'app se charge (l'extension, le PDF) ; `open` la reprend
@@ -99,6 +104,100 @@ const PdfReading = (function () {
     return '';
   }
 
+  // LE BANDEAU « le PDF ne s'ouvre pas » (consigne GFS 124) : `problem` est l'échec qu'il montre, `{ reason, lecture, name }` (la raison est la clé de la phrase `pdf.status.<raison>`, `lecture` ce que GFS a donné : la relecture
+  // reprend le même `File`). `GESTURES` : les raisons où la personne peut agir, avec le mot du bouton ; `again` : le bouton relit le PDF (sinon il ouvre d'abord la fenêtre des apps de GFS sur l'extension).
+  const BAR_ID = 'pdf-reading-bar';
+  const ARRIVAL_MS = 2000;   // l'événement `extensions` suit la réponse de `installer` : le moteur peut arriver un instant après
+  const GESTURES = {
+    off: { button: 'pdf.bar.activate', again: false },
+    engine: { button: 'pdf.bar.setup', again: false },
+    loadFailed: { button: 'pdf.bar.retry', again: true },
+    password: { button: 'pdf.bar.password', again: true },
+  };
+  let problem = null;      // { reason, lecture, name }
+  let gesturing = false;   // le geste du bandeau est en cours : la fenêtre de GFS est ouverte, ou le PDF se relit
+  let barWired = false;
+
+  function barParts() {
+    const band = document.getElementById(BAR_ID);
+    if (!band) return null;
+    return { band, text: band.querySelector('.pp-pdf-reading-bar-text'), go: band.querySelector('.pp-pdf-reading-bar-go'), close: band.querySelector('.pp-pdf-reading-bar-close') };
+  }
+
+  function paintBar() {
+    const parts = barParts();
+    if (!parts) return;
+    if (!problem) { parts.band.hidden = true; return; }
+    const gesture = GESTURES[problem.reason];
+    parts.text.textContent = I18n.t('pdf.status.' + problem.reason, { name: problem.name });
+    parts.go.textContent = I18n.t(gesture.button);
+    // Seule (ou GFS sans réponse), l'app ne peut pas ouvrir la fenêtre des apps : le bouton est grisé avec sa raison, et son clic explique comment passer par GFS (`Extensions.explain`), comme toute fonction d'une extension.
+    const alone = !gesture.again && !(GfsLink.hosted && GfsLink.isAnswering());
+    if (alone) { parts.go.setAttribute('aria-disabled', 'true'); parts.go.title = I18n.t('pdf.bar.aloneWhy'); }
+    else { parts.go.removeAttribute('aria-disabled'); parts.go.removeAttribute('title'); }
+    parts.go.disabled = gesturing;
+    parts.band.hidden = false;
+  }
+
+  function wireBar() {
+    const parts = barParts();
+    if (barWired || !parts) return;
+    barWired = true;
+    parts.go.addEventListener('click', () => { runGesture(); });
+    parts.close.addEventListener('click', () => { problem = null; paintBar(); });
+  }
+
+  function showProblem(reason, lecture, name) {
+    problem = { reason, lecture, name };
+    wireBar();
+    paintBar();
+  }
+
+  function hideProblem() {
+    if (!problem) return;
+    problem = null;
+    paintBar();
+  }
+
+  // L'événement `extensions` suit la réponse de `installer` : l'extension et son moteur peuvent arriver un instant après la fermeture de la fenêtre de GFS (2 secondes au plus).
+  function engineArrives() {
+    if (!unavailable()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let unsubscribe = () => {};
+      const done = () => { clearTimeout(timer); unsubscribe(); resolve(); };
+      const timer = setTimeout(done, ARRIVAL_MS);
+      unsubscribe = Extensions.onChange(() => { if (!unavailable()) done(); });
+    });
+  }
+
+  // Le bouton du bandeau. « Activer » et « Régler » ouvrent la fenêtre des apps de GFS sur l'extension, puis (l'extension est là avec son moteur) lisent le PDF ; « Réessayer » et « Saisir le mot de passe » le relisent. Un geste abandonné
+  // (la fenêtre fermée sans rien activer) laisse le bandeau tel qu'il est.
+  async function runGesture() {
+    const shown = problem;
+    if (!shown || gesturing) return;
+    gesturing = true;
+    paintBar();
+    try {
+      if (!GESTURES[shown.reason].again) {
+        await Extensions.explain(ID, 'pdf.feature');
+        await engineArrives();
+        if (unavailable()) return;
+      }
+      await open(shown.lecture);
+    } catch (e) {
+      console.warn('[PdfReading] le geste du bandeau a échoué', e);
+    } finally {
+      gesturing = false;
+      paintBar();
+    }
+  }
+
+  // Une lecture qui échoue : la phrase dans le coin d'état (comme avant) et, quand la personne peut y remédier, le bandeau avec son bouton.
+  function fail(reason, lecture, name) {
+    host.say(I18n.t('pdf.status.' + reason, { name }), true);
+    if (Object.prototype.hasOwnProperty.call(GESTURES, reason) && lecture && lecture.fichier) showProblem(reason, lecture, name);
+  }
+
   function prefetch(lecture) {
     if (!lecture || !lecture.fichier || unavailable()) return;
     if (prefetched && prefetched.file === lecture.fichier) return;
@@ -109,14 +208,15 @@ const PdfReading = (function () {
 
   async function open(lecture) {
     const name = fileName(lecture && lecture.fichier);
+    hideProblem();   // un nouvel essai : l'échec d'avant n'est plus à dire
     const off = unavailable();
-    if (off) { host.say(I18n.t('pdf.status.' + off), true); return false; }
+    if (off) { fail(off, lecture, name); return false; }
     host.say(I18n.t('pdf.status.reading', { name }));
     let job;
     if (prefetched && prefetched.file === lecture.fichier) { job = prefetched.promise; prefetched = null; releasePrompts(); }
     else job = prepare(lecture, name, Promise.resolve());
     const result = await job;
-    if (!result.doc) { host.say(I18n.t('pdf.status.' + result.reason, { name }), true); return false; }
+    if (!result.doc) { fail(result.reason, lecture, name); return false; }
     // Le PDF est lu : le modèle ouvert se quitte maintenant (pas avant : un PDF refusé ne coûte rien). Un PDF déjà à l'écran n'a plus de modèle derrière lui.
     if (!current && !(await host.leave())) { result.doc.destroy(); host.say(''); return false; }
     const old = current;

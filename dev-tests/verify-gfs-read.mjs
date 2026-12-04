@@ -67,7 +67,7 @@ const fileSrc = key => ({ name: PDFS[key].name, mime: 'application/pdf', base64:
 const PHRASE = {
   fr: {
     ready: 'Widget prêt.', opened: (name, n) => `PDF « ${name} » : ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'La lecture de PDF n’est pas activée dans Grist Factory Suite.',
-    engine: 'La lecture de PDF n’a pas reçu son moteur de Grist Factory Suite.', loadFailed: 'La lecture de PDF n’a pas pu se charger. Rouvrez le PDF depuis l’explorateur.',
+    engine: 'La lecture de PDF est activée, mais Grist Factory Suite ne lui a pas donné son moteur. Éteignez-la puis rallumez-la dans la fenêtre des apps.', loadFailed: 'La lecture de PDF n’a pas pu se charger. Vérifiez la connexion, puis réessayez.',
     old: 'Ce navigateur est trop ancien pour lire un PDF : mettez-le à jour.', empty: name => `Le PDF « ${name} » est vide.`, notPdf: name => `Le fichier « ${name} » n’est pas un PDF lisible.`,
     unreadable: name => `Le PDF « ${name} » n’a pas pu être lu.`, password: name => `Le PDF « ${name} » reste fermé : son mot de passe n’a pas été donné ou n’est pas le bon.`,
     passwordTitle: 'PDF protégé', passwordAsk: name => `Le PDF « ${name} » est protégé par un mot de passe.`, passwordAgain: name => `Ce mot de passe n’est pas le bon pour « ${name} ». Essayez encore.`,
@@ -76,7 +76,7 @@ const PHRASE = {
   },
   en: {
     ready: 'Widget ready.', opened: (name, n) => `PDF “${name}”: ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'PDF reading is not turned on in Grist Factory Suite.',
-    engine: 'PDF reading did not get its engine from Grist Factory Suite.', loadFailed: 'PDF reading could not be loaded. Open the PDF again from the explorer.',
+    engine: 'PDF reading is turned on, but Grist Factory Suite did not give it its engine. Turn it off and on again in the apps window.', loadFailed: 'PDF reading could not be loaded. Check your connection, then try again.',
     old: 'This browser is too old to read a PDF: please update it.', empty: name => `The PDF “${name}” is empty.`, notPdf: name => `The file “${name}” is not a readable PDF.`,
     unreadable: name => `The PDF “${name}” could not be read.`, password: name => `The PDF “${name}” stays closed: its password was not given or is not the right one.`,
     passwordTitle: 'Protected PDF', passwordAsk: name => `The PDF “${name}” is protected by a password.`, passwordAgain: name => `That password is not the right one for “${name}”. Try again.`,

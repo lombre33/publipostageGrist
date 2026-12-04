@@ -2,8 +2,10 @@
 // l'annuaire du document (GfsLink.choosePerson, kit 0.32.0 : une fenêtre de GFS par-dessus l'app) et écrit dans le TEXTE du commentaire `@[Nom](adresse)` : c'est ce texte que GFS lit tel quel - sans jamais le rendre - pour
 // prévenir la personne dans sa cloche, et que la table des commentaires garde. L'app le MONTRE en pastille avec le nom (`render` : la fenêtre d'un fil, celle d'un PDF) ou en « @Nom » (`plain` : l'extrait du volet des
 // commentaires). Elle ne lit jamais l'annuaire et n'en garde aucune liste : GFS donne la personne choisie, l'app en écrit le tag.
-//  - La personne annule (ou GFS n'a aucun annuaire à lui lire, ou le refuse) : rien ne change, le « @ » tapé reste du texte.
-//  - Une personne sans adresse utilisable (vide, ou avec un espace ou une parenthèse, que le format ne peut pas porter) n'est pas taguée : l'app le dit sous la zone de saisie et n'écrit rien.
+//  - La personne annule (ou GFS n'a aucun annuaire à lui lire) : rien ne change, le « @ » tapé reste du texte. GFS qui ne répond pas, ou qui refuse (`GFS_REFUSE`, `GFS_INCONNU`) : le « @ » reste du texte AUSSI, et une phrase sous la zone le dit
+//    (consigne GFS 124, « jamais d'impasse » : seule la console le savait).
+//  - Une personne sans adresse utilisable (vide, ou avec un espace ou une parenthèse, que le format ne peut pas porter) n'est pas taguée : l'app le dit sous la zone de saisie, n'écrit rien, et le bouton « Choisir une autre personne » refait le choix
+//    pour le même « @ » (un second `GfsLink.choosePerson`, consigne GFS 124).
 //  - Le nom (80 signes au plus) n'a ni `]` ni retour à la ligne ; l'adresse e-mail le remplace quand l'annuaire n'a pas de nom. Un `[` ou un `]` du nom devient une parenthèse : le tag se relit toujours en entier.
 //  - Hors de GFS (l'app seule) « @ » reste du texte : rien n'est appelé, rien n'est grisé. Un commentaire supprimé retire ses tags avec lui : GFS lit l'état de la table, jamais un historique.
 //   PersonTag.format(person) -> { text, name, email } | null    le tag d'une personne de l'annuaire ({ nom, email }) ; null quand elle n'a pas d'adresse utilisable
@@ -86,8 +88,9 @@ const PersonTag = (function () {
 
   const canTag = () => typeof GfsLink !== 'undefined' && GfsLink.hosted === true && typeof GfsLink.choosePerson === 'function';
 
-  // La phrase sous la zone de saisie (« n'est pas taguée ») : elle disparaît à la prochaine frappe, ou avec la fenêtre du fil quand elle est redessinée.
-  function say(area, text) {
+  // La phrase sous la zone de saisie (« n'est pas taguée », « n'a pas abouti ») : elle disparaît à la prochaine frappe, ou avec la fenêtre du fil quand elle est redessinée. `again` : le geste du bouton « Choisir une autre personne »
+  // (consigne GFS 124, « jamais d'impasse »), qui refait le choix pour le même « @ » ; sans lui, la phrase seule.
+  function say(area, text, again) {
     const parent = area.parentNode;
     if (!parent) return;
     let note = parent.querySelector('.pp-person-tag-note');
@@ -97,7 +100,20 @@ const PersonTag = (function () {
       note.setAttribute('role', 'status');
       area.insertAdjacentElement('afterend', note);
     }
-    note.textContent = text;
+    note.textContent = '';
+    const sentence = document.createElement('span');
+    sentence.className = 'pp-person-tag-note-text';
+    sentence.textContent = text;
+    note.appendChild(sentence);
+    if (typeof again === 'function') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pp-person-tag-again';
+      button.textContent = I18n.t('comments.tagAnother');
+      button.addEventListener('click', () => { again(); });
+      note.appendChild(document.createTextNode(' '));
+      note.appendChild(button);
+    }
   }
 
   function hideNote(area) {
@@ -124,19 +140,22 @@ const PersonTag = (function () {
     if (choosing || !canTag()) return;
     choosing = true;
     let person = null;
+    let failed = false;
     try {
       person = await GfsLink.choosePerson({ titre: I18n.t('comments.tagTitle') });
     } catch (e) {
-      // GFS refuse (son manifeste ne déclare pas encore le choix d'une personne), ne répond pas, ou n'a rien à lire : le « @ » reste du texte.
+      // GFS refuse (son manifeste ne déclare pas encore le choix d'une personne), ne répond pas, ou n'a rien à lire : le « @ » reste du texte, et la phrase sous la zone le dit (consigne GFS 124).
       console.warn('[PersonTag] le choix d\'une personne n\'a pas abouti', e);
+      failed = true;
     } finally {
       choosing = false;
     }
-    if (!person) return;
     // La fenêtre du fil a pu se fermer, ou le texte changer, pendant que GFS posait sa fenêtre : rien n'est écrit à la place d'un « @ » qui n'y est plus.
     if (!area.isConnected || area.value.charAt(at) !== '@') return;
+    if (failed) { say(area, I18n.t('comments.tagFailed')); return; }
+    if (!person) return;
     const tag = format(person);
-    if (!tag) { say(area, I18n.t('comments.tagNoAddress', { name: cleanName(person.nom) || cleanName(person.email) || '?' })); return; }
+    if (!tag) { say(area, I18n.t('comments.tagNoAddress', { name: cleanName(person.nom) || cleanName(person.email) || '?' }), () => tagAt(area, at)); return; }
     insert(area, at, tag.text);
   }
 

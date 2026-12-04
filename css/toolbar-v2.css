@@ -399,6 +399,13 @@ html[data-gfs-bar="top"] #v2-title-cluster { max-width: max(88px, calc(var(--gfs
 .macro-return-btn { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); font-family: var(--font-ui); font-size: 12px; font-weight: 600; cursor: pointer; }
 .macro-return-btn:hover { background: var(--surface-sunken); }
 .macro-return-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Bandeau « Le PDF ne s'ouvre pas » (#pdf-reading-bar, index.html ; js/pdf-reading.js ; consigne GFS 124, « jamais d'impasse ») : les mêmes classes, mais sa phrase dit ce que la personne peut faire : elle passe à la ligne (deux lignes
+   au plus) au lieu d'être coupée par « … », et le bouton du geste ne rétrécit jamais. Seule, hors de GFS, le geste n'existe pas : le bouton est grisé comme tout ce que l'app grise (opacité), son clic explique encore. Jetons seulement. */
+.pp-pdf-reading-bar .macro-return-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.pp-pdf-reading-bar .pp-pdf-reading-bar-go[aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-pdf-reading-bar .pp-pdf-reading-bar-go[aria-disabled="true"]:hover { background: var(--surface); }
+.pp-pdf-reading-bar .pp-pdf-reading-bar-go:disabled { opacity: .6; cursor: progress; }
+body.pp-clean-reading #pdf-reading-bar { display: none; }
 #btn-edit-macro { font-family: var(--font-ui); font-weight: 600; font-size: 13px; height: 32px; padding: 0 16px; border-radius: var(--radius-btn, var(--radius-sm)); border: 1px solid var(--fill-line, var(--accent-solid)); background: var(--fill, var(--accent-solid)) border-box; color: var(--on-accent); cursor: pointer; }
 #btn-edit-macro:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; border-color: var(--fill-line, var(--accent-solid-hover)); }
 

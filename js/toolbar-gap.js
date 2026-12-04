@@ -217,7 +217,7 @@ const ToolbarGap = (function () {
 
   // Les bandeaux en flux sous la barre d'outils (une ligne fine, texte à gauche et bouton à droite) : la barre de GFS à gauche en recouvre le texte, à droite le bouton. Chacun s'en écarte par un retrait (GfsBar.keepClearBand),
   // seulement quand la zone le recouvre à sa hauteur. La barre de recherche (js/find-replace-panel.js) fait de même à son ouverture.
-  ['autosave-conflict-banner', 'macro-return-bar', 'linked-return-bar', 'pdf-fonts-bar'].forEach((id) => { const band = document.getElementById(id); if (band) GfsBar.keepClearBand(band); });
+  ['autosave-conflict-banner', 'macro-return-bar', 'linked-return-bar', 'pdf-fonts-bar', 'pdf-reading-bar'].forEach((id) => { const band = document.getElementById(id); if (band) GfsBar.keepClearBand(band); });
 
   place();   // l'état d'à présent d'abord, puis les changements
   GfsBar.onChange(place);

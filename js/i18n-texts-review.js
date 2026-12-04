@@ -11,11 +11,17 @@ const I18nTextsReview = {
   'comments.anonymous': { fr: 'Anonyme', en: 'Anonymous' },
   'comments.replyPlaceholder': { fr: 'Répondre…', en: 'Reply…' },
   'comments.firstMessagePlaceholder': { fr: 'Écrivez un commentaire…', en: 'Write a comment…' },
-  // Taguer une personne (js/person-tag.js, consigne 113 de GFS) : `tagTitle` est le titre de la fenêtre que GFS ouvre par-dessus l'app (120 signes au plus, sur une ligne) ; `tagNoAddress` se lit sous la zone de saisie.
+  // Taguer une personne (js/person-tag.js, consigne 113 de GFS) : `tagTitle` est le titre de la fenêtre que GFS ouvre par-dessus l'app (120 signes au plus, sur une ligne) ; `tagNoAddress` se lit sous la zone de saisie, avec le bouton `tagAnother`
+  // (consigne GFS 124, « jamais d'impasse ») ; `tagFailed` s'y lit quand GFS ne répond pas ou refuse le choix.
   'comments.tagTitle': { fr: 'Taguer une personne', en: 'Tag a person' },
   'comments.tagNoAddress': {
     fr: '{name} n’a pas d’adresse email utilisable dans l’annuaire : la personne n’est pas taguée.',
     en: '{name} has no usable email address in the directory: the person is not tagged.',
+  },
+  'comments.tagAnother': { fr: 'Choisir une autre personne', en: 'Choose another person' },
+  'comments.tagFailed': {
+    fr: 'Le choix d’une personne n’a pas abouti : {nom.suite} n’a pas répondu ou ne l’a pas permis. Le « @ » reste du texte.',
+    en: 'Choosing a person did not work: {nom.suite} did not answer or did not allow it. The “@” stays as text.',
   },
   'comments.post': { fr: 'Publier', en: 'Post' },
   'comments.reply': { fr: 'Répondre', en: 'Reply' },
