@@ -527,6 +527,7 @@ const Editor = (function () {
       EditorNodes.createCalcBadgeNode(Node, mergeAttributes),
       EditorNodes.createCalcBadgeKeysExtension(Extension),
       EmojiChip.createKeysExtension(Extension),
+      AppValues.createKeysExtension(Extension),
       EditorNodes.createPageNumberBadgeNode(Node, mergeAttributes),
       EditorNodes.createSmartChipNode(Node, mergeAttributes),
       // Tabulation (js/tab-indent.js) : ce que Tab écrit, un nœud en ligne que le HTML relu garde jusqu'en fin de bloc (un caractère de blanc y serait effacé).

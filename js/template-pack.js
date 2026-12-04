@@ -32,11 +32,18 @@ const TemplatePack = (function () {
   const TEXT_FORMATS_MAX = 3;      // les emplacements du modèle (PageLayout.CUSTOM_FORMATS_MAX)
   // Le format d'une page : A3 à A6, ou « LARGEURxHAUTEUR » en millimètres, côté court d'abord (le format libre de js/page-layout.js : « 55x85 » est une carte de
   // visite, que `orientation: landscape` met en 85 x 55). Une autre écriture serait lue comme A4 en silence : le fichier est refusé.
-  const FREE_FORMAT_RE = /^(\d+(?:\.\d)?)x(\d+(?:\.\d)?)$/;
+  // Un fichier d'une autre app peut l'écrire au centième (« 285.75x285.75 » : 1080 px à 96 ppp, les images de LinkedIn de Calendrier+) ; la page n'a de précision qu'au dixième de millimètre (js/page-layout.js : clampDim), le pack la
+  // dit donc au dixième (« 285.8x285.8 »), comme la page l'écrira : 1080 px, une fois arrondi au pixel (js/png-export.js).
+  const FREE_FORMAT_RE = /^(\d+(?:\.\d{1,2})?)x(\d+(?:\.\d{1,2})?)$/;
   function isPageFormat(format) {
     if (/^A[3-6]$/.test(format)) return true;
     const free = FREE_FORMAT_RE.exec(format);
     return !!free && Number(free[1]) <= Number(free[2]) && Number(free[1]) >= 20 && Number(free[2]) <= 558.8; // les bornes de PageLayout (CUSTOM_MIN_MM, CUSTOM_MAX_MM)
+  }
+  function tenthFormat(format) {
+    const free = FREE_FORMAT_RE.exec(format);
+    const tenth = side => String(Math.round(Number(side) * 10) / 10);
+    return free ? tenth(free[1]) + 'x' + tenth(free[2]) : format;
   }
   const lower = text => String(text).toLowerCase();
 
@@ -126,7 +133,7 @@ const TemplatePack = (function () {
       type,
       pdfName: text(raw.pdfName, 'le modèle (nom du fichier PDF)'),
       page: {
-        format, orientation, margins: margins ? { top: margins[0], right: margins[1], bottom: margins[2], left: margins[3] } : null,
+        format: tenthFormat(format), orientation, margins: margins ? { top: margins[0], right: margins[1], bottom: margins[2], left: margins[3] } : null,
         theme: theme ? JSON.parse(JSON.stringify(theme)) : null, textFormats: textFormats ? JSON.parse(JSON.stringify(textFormats)) : null,
       },
       email: { destinataires: text(email.to, 'l’e-mail (à)'), cc: text(email.cc, 'l’e-mail (cc)'), cci: text(email.bcc, 'l’e-mail (cci)'), objet: text(email.subject, 'l’e-mail (objet)') },
@@ -134,8 +141,9 @@ const TemplatePack = (function () {
   }
 
   // `raw` : le contenu de pack.json ; `family` : le contenu du fichier de famille qu'il nomme (ou null). Rend le pack complet, ou lève une Error qui dit
-  // le défaut (le fichier est écrit par nous : un défaut est un oubli à corriger, pas un cas à contourner).
-  function normalize(raw, family) {
+  // le défaut (le fichier est écrit par nous : un défaut est un oubli à corriger, pas un cas à contourner). `options.existing` : le modèle vient SANS ses tables (`tables: false` au catalogue : les quatre modèles de
+  // Calendrier+, dont l'app crée elle-même les tables) : il ne crée aucune table et n'en contrôle aucune colonne, seule l'existence de chacune compte (`plan`, `apply`).
+  function normalize(raw, family, options) {
     if (!raw || typeof raw !== 'object') fail('le fichier', 'est illisible');
     if (raw.version !== VERSION) fail('la version', 'est inconnue : ' + raw.version);
     if (!Array.isArray(raw.tables) || !raw.tables.length) fail('le fichier', 'ne dit aucune table');
@@ -174,7 +182,7 @@ const TemplatePack = (function () {
       fail('le fichier', 'a des extensions requises illisibles (au plus ' + REQUIRES_MAX + ' identifiants)');
     }
     const requires = requiresRaw.filter((id, i) => requiresRaw.indexOf(id) === i);
-    return { version: VERSION, tables, main, links, requires, template: normalizeTemplate(raw.template) };
+    return { version: VERSION, tables, main, links, requires, existing: !!(options && options.existing), template: normalizeTemplate(raw.template) };
   }
 
   // ---- Le document tel qu'il est ----
@@ -209,6 +217,8 @@ const TemplatePack = (function () {
 
   // Ce que l'installation ferait dans ce document : { create, reuse, conflicts }. Une table du même nom dont toutes les colonnes du pack existent (du même
   // genre) est gardée telle quelle ; sinon c'est un conflit, et rien n'est touché (le widget n'ajoute jamais une colonne à une table qui n'est pas la sienne).
+  // Un modèle qui vient sans ses tables (`pack.existing`) ne contrôle que l'existence : une table absente est dans `create` (ce que l'installation ne fera pas : elle s'arrête, cf. `apply`), une colonne qui manque ou d'un autre type n'est
+  // pas un conflit (la variable qui la vise reste vide ; les tables sont celles d'une autre app, qui les fait évoluer).
   function plan(pack, schema) {
     const create = [];
     const reuse = [];
@@ -218,7 +228,7 @@ const TemplatePack = (function () {
       if (!found) { create.push(table.id); return; }
       const problems = [];
       if (found.id !== table.id) problems.push({ kind: 'name', found: found.id });
-      table.columns.forEach(column => {
+      if (!pack.existing) table.columns.forEach(column => {
         const have = found.columns[lower(column.id)];
         if (!have || have.id !== column.id) problems.push({ kind: 'missing', column: column.id });
         else if (!sameKind(column.type, have.type)) problems.push({ kind: 'type', column: column.id, wanted: column.type, found: have.type });
@@ -299,13 +309,17 @@ const TemplatePack = (function () {
   }
 
   // L'installation. Rend { created, reused, linksSaved, linksKept } ; lève une erreur d'installation (isPackError) pour un conflit ou un nom pris entre-temps.
+  // `options.create === false` : l'appelant ne peut pas poser la question « Créer les tables du modèle ? » (l'appel `fabriquer` de GFS, js/gfs-fabricate.js, ne montre rien à l'écran) ; une table qui manque arrête alors l'installation (`absent`),
+  // comme pour un modèle venu sans ses tables, et rien n'est créé : seules les règles de liaison s'écrivent.
   // Les règles de liaison sont celles de la table principale du modèle (colonne source = une colonne de cette table) : celle que la table principale suit
   // déjà pour la même table liée est gardée telle quelle (la changer casserait les autres modèles de cette page qui s'en servent), un lien posé pour une
   // autre table de page n'y change rien.
-  async function apply(pack) {
+  async function apply(pack, options) {
     const schema = await readDocumentSchema();
     const found = plan(pack, schema);
     if (found.conflicts.length) throw packError('conflict', { conflicts: found.conflicts });
+    // Un modèle sans ses tables n'en crée jamais : une table absente arrête l'installation (`absent`), l'app qui les tient (Calendrier+) les crée. Un appelant qui ne peut pas poser la question des tables (`create: false`) n'en crée pas non plus.
+    if ((pack.existing || (options && options.create === false)) && found.create.length) throw packError('absent', { tables: found.create });
     const created = found.create;
     if (created.length) {
       const result = await grist.docApi.applyUserActions(tableActions(pack, created));

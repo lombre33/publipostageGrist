@@ -956,8 +956,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
 // ce que le banc dev-tests/verify-lazy-engines.mjs ne voit pas d'un coup d'œil : un des fichiers de moteur qui redevient une balise ordinaire (chargé à l'ouverture, comme avant), un nom de moteur
 // écrit de travers dans un export, et un script qui appelle un moteur sans le faire charger (une erreur « PdfExport n'est pas défini » au premier clic, que seul cet export-là montre).
 {
-  const ENGINE_FILES = { pdf: 'pdf-export', sheets: 'sheet-layout', merge: 'pdf-merge', archive: 'pdf-archive', docx: 'docx-export', pptx: 'pptx-export', pptxImport: 'pptx-import', metafile: 'metafile-render', docxImport: 'docx-import', odtImport: 'odt-import', odsImport: 'ods-import', odpImport: 'odp-import', odtExport: 'odt-export', odsExport: 'ods-export', odpExport: 'odp-export', xlsx: 'xlsx-export', xlsxFormat: 'xlsx-number-format', xlsxPivot: 'xlsx-pivot', md: 'markdown-export', html: 'html-export' };
-  const ENGINE_GLOBALS = { PdfExport: 'pdf-export', SheetLayout: 'sheet-layout', PdfMerge: 'pdf-merge', PdfArchive: 'pdf-archive', DocxExport: 'docx-export', PptxExport: 'pptx-export', PptxImport: 'pptx-import', DocxImport: 'docx-import', OdtImport: 'odt-import', OdsImport: 'ods-import', OdpImport: 'odp-import', OdtExport: 'odt-export', OdsExport: 'ods-export', OdpExport: 'odp-export', XlsxExport: 'xlsx-export', XlsxNumberFormat: 'xlsx-number-format', XlsxPivot: 'xlsx-pivot', MarkdownExport: 'markdown-export', HtmlExport: 'html-export' };
+  const ENGINE_FILES = { pdf: 'pdf-export', sheets: 'sheet-layout', merge: 'pdf-merge', archive: 'pdf-archive', docx: 'docx-export', pptx: 'pptx-export', pptxImport: 'pptx-import', metafile: 'metafile-render', docxImport: 'docx-import', odtImport: 'odt-import', odsImport: 'ods-import', odpImport: 'odp-import', odtExport: 'odt-export', odsExport: 'ods-export', odpExport: 'odp-export', domRaster: 'dom-raster', png: 'png-export', xlsx: 'xlsx-export', xlsxFormat: 'xlsx-number-format', xlsxPivot: 'xlsx-pivot', md: 'markdown-export', html: 'html-export' };
+  const ENGINE_GLOBALS = { PdfExport: 'pdf-export', SheetLayout: 'sheet-layout', PdfMerge: 'pdf-merge', PdfArchive: 'pdf-archive', DocxExport: 'docx-export', PptxExport: 'pptx-export', PptxImport: 'pptx-import', DocxImport: 'docx-import', OdtImport: 'odt-import', OdsImport: 'ods-import', OdpImport: 'odp-import', OdtExport: 'odt-export', OdsExport: 'ods-export', OdpExport: 'odp-export', DomRaster: 'dom-raster', PngExport: 'png-export', XlsxExport: 'xlsx-export', XlsxNumberFormat: 'xlsx-number-format', XlsxPivot: 'xlsx-pivot', MarkdownExport: 'markdown-export', HtmlExport: 'html-export' };
   // Les fichiers qui nomment un moteur sans nommer ExportEngines : la fenêtre des planches, que js/main-export.js (onExportBatch) n'ouvre qu'après avoir chargé « sheets ».
   const CALLED_AFTER_ENSURE = ['js/sheet-assembly-dialog.js'];
   const page = read('index.html').replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '));
@@ -1003,7 +1003,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
 {
   // Deux exceptions, deux gestes explicites qui ne sont pas des tables du widget : la galerie de modèles crée la table de DONNÉES que la personne vient de nommer elle-même dans une fenêtre
   // (js/template-gallery-modal.js, useWithData) ; l'installateur des modèles à pack (js/template-pack.js) crée les tables du modèle que la personne a choisi, que la fenêtre lui a nommées une à une
-  // et qu'elle a acceptées (contrôle plus bas : la galerie est la seule à l'appeler, et la question précède l'appel).
+  // et qu'elle a acceptées (contrôle plus bas : la galerie l'appelle après la question ; l'appel `fabriquer` de GFS, js/gfs-fabricate.js, l'appelle sans jamais créer de table).
   const ALLOWED = ['js/grist-api.js', 'js/schema-columns.js', 'js/template-gallery-modal.js', 'js/template-pack.js'];
   const creators = jsFiles.filter(rel => /['"]AddTable['"]/.test(noCommentsJs(read(rel))));
   check('tables : l\'analyse lit bien le code (garde-fou de l\'analyse elle-même : js/grist-api.js écrit un AddTable)', creators.includes('js/grist-api.js'), creators.join(', '));
@@ -1011,8 +1011,14 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     creators.every(rel => ALLOWED.includes(rel)), creators.filter(rel => !ALLOWED.includes(rel)).join(', '));
 
   const installers = jsFiles.filter(rel => /TemplatePack\.apply\(/.test(noCommentsJs(read(rel))));
-  check('tables : l\'installateur des modèles à pack (TemplatePack.apply) n\'est appelé que par la galerie (js/template-gallery-modal.js)',
-    installers.length === 1 && installers[0] === 'js/template-gallery-modal.js', installers.join(', '));
+  check('tables : l\'installateur des modèles à pack (TemplatePack.apply) n\'est appelé que par la galerie (js/template-gallery-modal.js), qui pose la question avant, et par l\'appel `fabriquer` de GFS (js/gfs-fabricate.js)',
+    installers.length === 2 && installers.includes('js/template-gallery-modal.js') && installers.includes('js/gfs-fabricate.js'), installers.join(', '));
+  // La seconde ne montre rien à l'écran : personne n'y répondrait à la question des tables, donc chacun de ses appels passe `{ create: false }` (template-pack.js : une table qui manque arrête l'installation, `absent`, et rien n'est créé).
+  const fabricator = noCommentsJs(read('js/gfs-fabricate.js'));
+  const fabricatorApplies = (fabricator.match(/TemplatePack\.apply\(/g) || []).length;
+  const fabricatorSafe = (fabricator.match(/TemplatePack\.apply\(\s*\w+\s*,\s*\{\s*create:\s*false\s*\}\s*\)/g) || []).length;
+  check('tables : l\'appel `fabriquer` de GFS (js/gfs-fabricate.js) installe les règles de liaison d\'un modèle sans jamais créer de table : chaque TemplatePack.apply y passe { create: false }, et js/template-pack.js l\'honore',
+    fabricatorApplies >= 1 && fabricatorSafe === fabricatorApplies && /options\s*&&\s*options\.create\s*===\s*false/.test(noCommentsJs(read('js/template-pack.js'))), `${fabricatorSafe} sur ${fabricatorApplies}`);
   const gallery = noCommentsJs(read('js/template-gallery-modal.js'));
   const useAt = gallery.indexOf('async function useWithPack');
   const useBody = useAt === -1 ? '' : gallery.slice(useAt, gallery.indexOf('\n  }\n', useAt));

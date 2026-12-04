@@ -914,7 +914,7 @@
   const { forgetOriginUnless: forgetEmailLinkOriginUnless, sync: syncLinkedEmailButton, wire: wireLinkedEmailButton } = MainEmailLink.create({ onTemplateSelectChange, refreshTemplateList, setStatus, templateSelect });
 
   // Les exports (le verrou, l'export d'une ligne, les menus d'export, les exports en lot) sont dans js/main-export.js ; ce qu'il tire d'ici lui est donné, le type du modèle et la table à l'écran en lecture.
-  const { isExportRunning, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock } = MainExport.create({
+  const { isExportRunning, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, renderStored, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock } = MainExport.create({
     buildMailtoForRecord, describeMailForRecord, currentDocumentHtml, getCurrentMacroSlots, getPdfFilenameTemplate, perModelOption, setStatus, templateNameInput,
     getCurrentTableId: () => currentTableId, getCurrentTypeModele: () => currentTypeModele, getEmailFields: () => getEmailFieldsFromInputs(),
   });
@@ -1454,6 +1454,8 @@
     // Un fichier importé est déjà enregistré quand GFS l'a demandé : GfsOpen le range à la fin de l'import (`file`).
     Templates.onCreated(async (newId) => { await fileInGfsFolder(newId, GfsOpen.takeFolder()); });
     GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
+    // L'appel `fabriquer` de GFS (consigne 123 : une autre app, Calendrier+, demande un PNG ou un PDF d'un modèle, cette page tourne alors cachée dans un second cadre) : js/gfs-fabricate.js s'est inscrit auprès de GfsLink à son chargement ; il reçoit ici ce qu'il lui faut de cette page.
+    GfsFabricate.init({ render: renderStored, isReadOnly });
     PdfReading.init({ leave: leaveForPdf, show: () => switchMode('read'), say: (text, isError) => setStatus(text, isError), layoutChanged: () => refreshPageFitZoom() });
     PdfReading.onChange(onPdfReadingChange);
     PdfReading.onLocksChanged(applyPdfLocks);

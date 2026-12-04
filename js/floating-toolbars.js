@@ -1836,7 +1836,9 @@ const FloatingToolbars = (function () {
   // - La puce « Date du jour » : ceux de la bulle d'une colonne Date - les boutons J / M / A, la liste des écritures (VariableFormat.chipDateChoices : « 12/09/2026 », « 2026-09-12 », « 12 septembre
   //   2026 »...) et « Lettres ». Le réglage est un seul attribut (`data-chip-date`, VariableFormat.chipDateFormat) ; une puce qui ne règle rien n'en a pas et écrit « 12/09/2026 », comme avant ce choix :
   //   revenir à cette écriture, relâcher « Lettres » et rallumer J, M et A retire l'attribut.
-  // Dans un champ texte (Objet, À…), qui écrit une ligne sans mise en forme, seules ces deux puces ont une barre, avec leur bouton de mise en forme grisé et sa raison ; les autres puces n'y en ont pas.
+  // - La puce « Valeur d'une app » (js/app-values.js) : deux champs d'une ligne - le nom de la valeur, tel que l'app qui demande le document l'envoie, et le texte à écrire quand elle ne l'envoie pas - qui s'écrivent dans la puce à
+  //   chaque frappe (un champ qu'on saisit garde sa valeur) ; Entrée ou Échap en sortent et rendent le clavier à l'éditeur, derrière la puce. Dans un document seulement : la puce n'est pas offerte à un champ texte.
+  // Dans un champ texte (Objet, À…), qui écrit une ligne sans mise en forme, seules les puces « Date du jour » et « Heure actuelle » ont une barre, avec leur bouton de mise en forme grisé et sa raison ; les autres puces n'y en ont pas.
   function createTimeChipToolbar(editor, options) {
     const inField = !!(options && options.field);
     const DEFAULT_STYLE = 'colon';
@@ -1858,6 +1860,11 @@ const FloatingToolbars = (function () {
         + `<button data-action="chip-date-words" title="${I18n.t('varFmt.wordsDateTitle')}" aria-label="${I18n.t('varFmt.wordsDateTitle')}" aria-pressed="false">${I18n.t('varFmt.wordsButton')}</button>`
         + '<span class="v2-floating-sep"></span>'
         + '</div>'
+        + '<div data-chip-panel="app" hidden>'
+        + `<input type="text" data-role="${AppValues.INPUT_ROLE}" maxlength="${AppValues.NAME_MAX}" placeholder="${I18n.t('appValue.namePlaceholder')}" title="${I18n.t('appValue.nameTitle')}" aria-label="${I18n.t('appValue.nameTitle')}" autocomplete="off" spellcheck="false">`
+        + `<input type="text" data-role="app-fallback" maxlength="${AppValues.FALLBACK_MAX}" placeholder="${I18n.t('appValue.fallbackPlaceholder')}" title="${I18n.t('appValue.fallbackTitle')}" aria-label="${I18n.t('appValue.fallbackTitle')}" autocomplete="off">`
+        + '<span class="v2-floating-sep"></span>'
+        + '</div>'
         + `<button data-action="chip-style" title="${title}" aria-label="${title}">${Icons.svg('varStyle')}</button>`;
     }
     // Pose le réglage de date de la puce : un réglage qui ne règle rien est retiré (la puce retrouve la forme d'avant ce choix), une clé laissée à `undefined` aussi.
@@ -1873,6 +1880,11 @@ const FloatingToolbars = (function () {
         EditorCore.patchNodeAndReselect(editor, chip.pos, Object.assign({}, chip.node.attrs, { time: value === DEFAULT_STYLE ? null : value }));
       } else if (chip.node.attrs.kind === 'date' && role === 'chip-date') {
         setChipDate(chip, { preset: value === VariableFormat.CHIP_DATE_START.key ? undefined : value });
+      } else if (chip.node.attrs.kind === AppValues.KIND && (role === AppValues.INPUT_ROLE || role === 'app-fallback')) {
+        // Le nom et le texte sans l'app s'écrivent dans la puce à chaque frappe, nettoyés comme à la lecture d'un modèle (une ligne, sans espace autour) ; le champ, lui, garde ce qu'on y tape.
+        const patch = role === AppValues.INPUT_ROLE ? { appName: AppValues.cleanName(value) } : { appFallback: AppValues.cleanFallback(value) };
+        if (Object.keys(patch).every(key => (chip.node.attrs[key] || '') === patch[key])) return;
+        EditorCore.patchNodeAndReselect(editor, chip.pos, Object.assign({}, chip.node.attrs, patch));
       }
     }
     function onAction(action) {
@@ -1896,6 +1908,15 @@ const FloatingToolbars = (function () {
       const ui = controlsOf(panel);
       const select = panel.el.querySelector('select[data-role="chip-time"]');
       const datePanel = panel.el.querySelector('[data-chip-panel="date"]');
+      const appPanel = panel.el.querySelector('[data-chip-panel="app"]');
+      // Entrée ou Échap dans un des deux champs de la puce « Valeur d'une app » : ce qui est tapé est déjà dans la puce, le clavier retourne à l'éditeur, derrière elle (la barre, qui ne se montre que sur la puce sélectionnée, se referme).
+      appPanel.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        const chip = selectedChip();
+        if (!chip) return;
+        event.preventDefault();
+        editor.chain().focus().setTextSelection(chip.pos + chip.node.nodeSize).run();
+      });
       const check = ({ transaction } = {}) => {
         // Le blur de l'éditeur ne change ni la sélection ni le document : cf. wireImageFloatingToolbar.
         if (transaction && transaction.getMeta('blur')) return;
@@ -1906,9 +1927,15 @@ const FloatingToolbars = (function () {
         if (!dom || !dom.getClientRects().length) { panel.hide(); return; }
         const isTime = chip.node.attrs.kind === 'time';
         const isDate = chip.node.attrs.kind === 'date';
+        const isApp = chip.node.attrs.kind === AppValues.KIND;
         ui.refreshWritingLists();
         select.hidden = !isTime;
         datePanel.hidden = !isDate;
+        appPanel.hidden = !isApp;
+        if (isApp) {
+          ui.setField('input[data-role="' + AppValues.INPUT_ROLE + '"]', chip.node.attrs.appName || '');
+          ui.setField('input[data-role="app-fallback"]', chip.node.attrs.appFallback || '');
+        }
         if (isTime) select.value = VariableFormat.timeChoiceOf(chip.node.attrs.time) || DEFAULT_STYLE;
         if (isDate) {
           // La barre dit ce que la puce écrit : l'écriture de départ tant que rien n'est réglé, un composant relâché ou « Lettres » allumés comme ceux d'une bulle.

@@ -60,6 +60,9 @@ const Variables = (function () {
       // Un smiley au choix (js/emoji-chip.js), posé avec sa grille de choix ouverte, qu'un clic sur lui rouvre. Un emoji, pas une valeur du moment : il s'écrit tel quel partout, et reste du
       // document (aucun sens dans un champ texte, où un emoji se tape ou se colle déjà). `aliases` : les deux noms qu'on lui donne, trouvés quelle que soit la langue de l'interface.
       { key: 'Smiley', i18nKey: 'chips.emoji', kind: 'chip', chipKind: 'emoji', aliases: 'smiley emoji émoji' },
+      // Une valeur que l'app qui demande le document envoie avec sa demande (js/app-values.js) : la période de Calendrier+, par exemple. Posée sélectionnée, sa barre prend le nom de la valeur et le texte à écrire sans l'app. Elle n'a de
+      // sens que dans un document, rendu à la demande d'une app : un champ texte (Objet, À, nom du PDF) ne la propose pas. `aliases` : les deux noms qu'on lui donne, trouvés quelle que soit la langue de l'interface.
+      { key: 'Valeur d’une app', i18nKey: 'chips.appValue', kind: 'chip', chipKind: 'appValue', aliases: 'valeur app application value période periode' },
       // Un bloc (js/conditional-text.js), pas une puce en ligne : il entoure le texte sélectionné quand le bouton « Insérer une variable » a ouvert la
       // liste dessus, sinon il se pose vide, curseur dedans.
       { key: 'Texte conditionnel', i18nKey: 'chips.conditionalText', kind: 'chip', chipKind: 'conditionalText' },
@@ -475,6 +478,7 @@ const Variables = (function () {
       conditionalCheckbox: (editor, range) => ConditionalCheckbox.insertFromPanel(editor, range),
       calc: (editor, range) => VariableCalc.insertFromPanel(editor, range),
       emoji: (editor, range) => EmojiChip.insertFromPanel(editor, range),
+      appValue: (editor, range) => AppValues.insertFromPanel(editor, range),
     };
     function insertFootnote(editor, range) {
       const id = 'fn-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

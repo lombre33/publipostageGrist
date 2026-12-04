@@ -93,9 +93,12 @@ const FieldEditor = (function () {
           return;
         }
         if (node.matches('span.smart-chip')) {
-          // Un smiley du document se colle ici comme le texte qu'il est : un champ n'a ni grille de choix ni de quoi changer une puce « Smiley », et sa valeur s'écrit en texte.
+          // Un smiley du document se colle ici comme le texte qu'il est : un champ n'a ni grille de choix ni de quoi changer une puce « Smiley », et sa valeur s'écrit en texte. Une « Valeur d'une app » de
+          // même : un champ n'a pas de quoi régler son nom ni son texte sans l'app, elle devient ce texte (js/app-values.js).
           const chip = EditorNodes.smartChipAttrsOf(node);
-          out += chip.kind === EmojiChip.KIND ? FieldCodec.escapeText(chip.emoji) : EditorNodes.smartChipHtml(chip);
+          if (chip.kind === EmojiChip.KIND) out += FieldCodec.escapeText(chip.emoji);
+          else if (chip.kind === AppValues.KIND) out += FieldCodec.escapeText(chip.appFallback || '');
+          else out += EditorNodes.smartChipHtml(chip);
           return;
         }
         if (node.matches('span.mention-chip')) {

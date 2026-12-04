@@ -1,0 +1,44 @@
+{
+  "tables": [
+    {
+      "id": "Calendrier_Agendas",
+      "columns": [
+        {"id": "Name", "type": "Text", "label": "Nom"},
+        {"id": "Kind", "type": "Text", "label": "Genre"},
+        {"id": "ModifiedAt", "type": "DateTime", "label": "Modifié le"},
+        {"id": "ModifiedBy", "type": "Text", "label": "Modifié par"},
+        {"id": "Settings", "type": "Text", "label": "Réglages"}
+      ]
+    },
+    {
+      "id": "Calendrier_Events",
+      "columns": [
+        {"id": "Agenda", "type": "Any", "label": "Agenda"},
+        {"id": "Title", "type": "Text", "label": "Titre"},
+        {"id": "Start", "type": "DateTime", "label": "Début"},
+        {"id": "End", "type": "DateTime", "label": "Fin"},
+        {"id": "Category", "type": "Choice", "label": "Catégorie"},
+        {"id": "Place", "type": "Text", "label": "Lieu"},
+        {"id": "Person", "type": "Text", "label": "Personne"},
+        {"id": "Description", "type": "Text", "label": "Description"},
+        {"id": "Organizer", "type": "Choice", "label": "Organisateur"},
+        {"id": "Partners", "type": "ChoiceList", "label": "Partenaires"},
+        {"id": "Audience", "type": "ChoiceList", "label": "Public"},
+        {"id": "Themes", "type": "ChoiceList", "label": "Thématiques"},
+        {"id": "Macro", "type": "Any", "label": "Macro-événement"},
+        {"id": "Status", "type": "Choice", "label": "Statut", "choices": ["Proposé", "Publié", "Refusé"]},
+        {"id": "Registration", "type": "Text", "label": "Inscription"},
+        {"id": "Seats", "type": "Numeric", "label": "Places"}
+      ]
+    },
+    {
+      "id": "Calendrier_Macros",
+      "columns": [
+        {"id": "Name", "type": "Text", "label": "Nom"},
+        {"id": "Start", "type": "Date", "label": "Début"},
+        {"id": "End", "type": "Date", "label": "Fin"},
+        {"id": "Place", "type": "Text", "label": "Lieu"}
+      ]
+    }
+  ]
+}

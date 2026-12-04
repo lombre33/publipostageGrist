@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hash": "4477edac28d471f8",
+  "preview": [
+    {
+      "src": "agenda-pdf-detaille/capture-1.png",
+      "w": 439,
+      "h": 620
+    },
+    {
+      "src": "agenda-pdf-detaille/capture-2.png",
+      "w": 439,
+      "h": 620
+    }
+  ],
+  "thumb": {
+    "src": "agenda-pdf-detaille/thumb.png",
+    "w": 240,
+    "h": 320
+  }
+}

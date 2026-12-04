@@ -82,7 +82,7 @@ if (!todo.length) { console.log('Rien à faire.'); process.exit(0); }
 
 // ---- Le widget réel : dev-tests/real-widget-kit.mjs (serveur, ouverture, installation d'un modèle, lignes d'exemple, export du PDF) ----
 const kit = await createKit({ port: PORT, viewW: VIEW_W, viewH: VIEW_H, now: CAPTURE_NOW, workName: 'gallery-captures-' });
-const { work, makeImage, openWidget, click, clickMenuRow, installFromGallery, fillRows, fire, exportPdf } = kit;
+const { work, makeImage, openWidget, click, clickMenuRow, installFromGallery, createExistingTables, fillRows, fire, exportPdf } = kit;
 
 
 // L'option « Assemblage avant impression » du menu Exporter, cochée puis lancée par le bouton Exporter : les pages de toutes les lignes posées sur des feuilles A4 (les emplacements au
@@ -160,7 +160,10 @@ for (const job of todo) {
     const type = (pack.template && pack.template.type) || 'document';
     session = await openWidget(browser, imageBuffers, { slides: type === 'presentation', extensions: files.exemple.extensions || [] });
     const { page, problems } = session;
-    await installFromGallery(page, entry.name);
+    // `tables: false` : le modèle vient sans ses tables (js/template-pack.js, `existing`) : elles sont celles d'une autre app, créées d'avance ; la galerie ne propose que « Utiliser avec les tables du document ».
+    const existing = entry.tables === false;
+    if (existing) await createExistingTables(page, pack, files.familyTables);
+    await installFromGallery(page, entry.name, { existing });
     const main = pack.main || tables[0].id;
     await fillRows(page, tables.map((t) => ({ id: t.id, columns: t.columns })), rows);
 

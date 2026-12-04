@@ -367,10 +367,12 @@ const EditorNodes = (function () {
 
     // Chip intelligent (date, heure, email, nom, n° de ligne, smiley), même schéma que varBadge. Jamais de vraie valeur dans l'éditeur (résolu en Lecture et à l'export, cf.
     // js/reader-mode.js:resolveSmartChips) ; vert plutôt que bleu pour signaler « valeur calculée, pas une colonne Grist » - sauf le smiley, qui s'écrit tel quel (js/emoji-chip.js).
-    const KIND_I18N_KEYS = { date: 'chips.date', time: 'chips.time', email: 'chips.email', name: 'chips.name', rowNumber: 'chips.rowNumber', emoji: 'chips.emoji' };
-    // Le libellé d'une puce, dans la langue de l'interface (« Date du jour ») ; celui d'un smiley est le smiley lui-même (`attrs.emoji`), sans lui le mot « Smiley ».
+    const KIND_I18N_KEYS = { date: 'chips.date', time: 'chips.time', email: 'chips.email', name: 'chips.name', rowNumber: 'chips.rowNumber', emoji: 'chips.emoji', appValue: 'chips.appValue' };
+    // Le libellé d'une puce, dans la langue de l'interface (« Date du jour ») ; celui d'un smiley est le smiley lui-même (`attrs.emoji`), sans lui le mot « Smiley » ; celui d'une valeur d'une app est son nom (`attrs.appName`),
+    // sans lui « Valeur d'une app ».
     function smartChipLabel(kind, attrs) {
       if (kind === EmojiChip.KIND && attrs) return EmojiChip.normalize(attrs.emoji);
+      if (kind === AppValues.KIND && attrs && AppValues.cleanName(attrs.appName)) return AppValues.cleanName(attrs.appName);
       const key = KIND_I18N_KEYS[kind];
       return key ? I18n.t(key) : '?';
     }
@@ -380,13 +382,18 @@ const EditorNodes = (function () {
     // `date` : le réglage de date d'une puce « Date du jour » (`data-chip-date`, du JSON : { preset?, day?, month?, year?, words? }, VariableFormat.chipDateFormat) ; absent, la puce écrit « 12/09/2026 » comme avant ce réglage.
     // Aucune autre puce ne porte ni l'un ni l'autre.
     // `emoji` : le smiley d'une puce « Smiley » (`data-chip-emoji`, js/emoji-chip.js) ; aucune autre puce n'en porte.
+    // `appName`, `appFallback` : le nom et le texte sans l'app d'une puce « Valeur d'une app » (`data-chip-app`, `data-chip-fallback`, js/app-values.js) ; aucune autre puce n'en porte.
     // `condStyle` : la mise en forme selon la ligne (js/conditional-style.js, `data-cond-style`), propre au document : un champ texte ne l'écrit pas.
-    const smartChipAttributes = ({ kind, time, date, condStyle, emoji }) => {
+    const smartChipAttributes = ({ kind, time, date, condStyle, emoji, appName, appFallback }) => {
       const attrs = { class: 'smart-chip', contenteditable: 'false', 'data-chip-kind': kind };
       if (kind === 'time' && time) attrs['data-chip-time'] = time;
       const dateFormat = kind === 'date' ? VariableFormat.chipDateFormat(date) : null;
       if (dateFormat) attrs['data-chip-date'] = JSON.stringify(dateFormat);
       if (kind === EmojiChip.KIND) attrs['data-chip-emoji'] = EmojiChip.normalize(emoji);
+      if (kind === AppValues.KIND) {
+        attrs['data-chip-app'] = AppValues.cleanName(appName);
+        if (AppValues.cleanFallback(appFallback)) attrs['data-chip-fallback'] = AppValues.cleanFallback(appFallback);
+      }
       if (condStyle) attrs['data-cond-style'] = JSON.stringify(condStyle);
       return attrs;
     };
@@ -399,6 +406,10 @@ const EditorNodes = (function () {
       const date = attrs.kind === 'date' && VariableFormat.chipDateFormat(el.getAttribute('data-chip-date'));
       if (date) attrs.date = date;
       if (attrs.kind === EmojiChip.KIND) attrs.emoji = EmojiChip.normalize(el.getAttribute('data-chip-emoji') || el.textContent);
+      if (attrs.kind === AppValues.KIND) {
+        attrs.appName = AppValues.cleanName(el.getAttribute('data-chip-app'));
+        attrs.appFallback = AppValues.cleanFallback(el.getAttribute('data-chip-fallback'));
+      }
       const condStyle = ConditionalStyle.parse(el.getAttribute('data-cond-style'));
       if (condStyle) attrs.condStyle = condStyle;
       return attrs;
@@ -416,7 +427,7 @@ const EditorNodes = (function () {
       return inlineAtom(Node, {
         name: 'smartChip',
         addAttributes() {
-          return { kind: internalAttr('date'), time: internalAttr(null), date: internalAttr(null), emoji: internalAttr(null), condStyle: internalAttr(null) };
+          return { kind: internalAttr('date'), time: internalAttr(null), date: internalAttr(null), emoji: internalAttr(null), appName: internalAttr(null), appFallback: internalAttr(null), condStyle: internalAttr(null) };
         },
         parseHTML() {
           return [{ tag: 'span.smart-chip', getAttrs: smartChipAttrsOf }];

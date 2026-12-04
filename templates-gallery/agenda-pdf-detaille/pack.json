@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "family": "calendrier",
+  "main": "Calendrier_Events",
+  "tables": [
+    "Calendrier_Events"
+  ],
+  "links": [],
+  "template": {
+    "type": "document",
+    "pdfName": "#Calendrier_Events.Title",
+    "page": {
+      "format": "A4",
+      "orientation": "portrait",
+      "margins": [
+        18,
+        18,
+        18,
+        18
+      ]
+    }
+  }
+}

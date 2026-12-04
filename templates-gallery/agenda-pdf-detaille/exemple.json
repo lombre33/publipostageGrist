@@ -1,0 +1,391 @@
+{
+  "rows": {
+    "Calendrier_Events": [
+      {
+        "id": 1,
+        "Agenda": 1,
+        "Title": "Le Transmedia Storytelling comme valorisation de projets",
+        "Start": "2026-10-12T09:30",
+        "End": "2026-10-12T12:30",
+        "Category": "Atelier",
+        "Place": "BU Droit-Lettres, salle 205, Pessac",
+        "Person": "",
+        "Description": "Initiation au Transmedia Storytelling : concevoir en groupe une stratégie de récits multiplateformes pour valoriser un projet.",
+        "Organizer": "Université de Bordeaux",
+        "Partners": [],
+        "Audience": [
+          "Pédagogie",
+          "Recherche"
+        ],
+        "Themes": [
+          "Valorisation",
+          "Pédagogie"
+        ],
+        "Macro": "Semaine de l’innovation",
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/transmedia",
+        "Seats": 40
+      },
+      {
+        "id": 2,
+        "Agenda": 1,
+        "Title": "Les DéJEUXners de l’innovation",
+        "Start": "2026-10-12T11:30",
+        "End": "2026-10-12T13:00",
+        "Category": "Atelier",
+        "Place": "Haut-Carré, restaurant des personnels, Talence",
+        "Person": "",
+        "Description": "Jeux de société détournés et défis de créativité pour découvrir les méthodes de l’innovation, sans prérequis.",
+        "Organizer": "Bordeaux INP",
+        "Partners": [],
+        "Audience": [
+          "Pédagogie",
+          "Recherche"
+        ],
+        "Themes": [
+          "Créativité"
+        ],
+        "Macro": "Semaine de l’innovation",
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/dejeuxners",
+        "Seats": 30
+      },
+      {
+        "id": 3,
+        "Agenda": 1,
+        "Title": "Atelier Durable",
+        "Start": "2026-10-13T14:00",
+        "End": "2026-10-13T16:00",
+        "Category": "Atelier",
+        "Place": "ENSMAC - Bordeaux INP, Pessac",
+        "Person": "",
+        "Description": "Évaluer pour mieux maîtriser les impacts environnementaux, avec des outils ludiques.",
+        "Organizer": "Université Bordeaux Montaigne",
+        "Partners": [],
+        "Audience": [
+          "Pédagogie",
+          "Étudiants"
+        ],
+        "Themes": [
+          "Transition écologique"
+        ],
+        "Macro": "Semaine de l’innovation",
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/durable",
+        "Seats": 24
+      },
+      {
+        "id": 4,
+        "Agenda": 1,
+        "Title": "IA générative et propriété intellectuelle",
+        "Start": "2026-10-14T14:00",
+        "End": "2026-10-14T16:00",
+        "Category": "Conférence",
+        "Place": "Agora du Haut-Carré, Talence",
+        "Person": "",
+        "Description": "Qui est l’auteur d’un contenu produit avec une IA ? Juristes et chercheurs croisent leurs regards.",
+        "Organizer": "Université de Bordeaux",
+        "Partners": [
+          "Inria"
+        ],
+        "Audience": [
+          "Recherche",
+          "Étudiants"
+        ],
+        "Themes": [
+          "IA",
+          "Valorisation"
+        ],
+        "Macro": "Semaine de l’innovation",
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/ia-pi",
+        "Seats": 150
+      },
+      {
+        "id": 5,
+        "Agenda": 1,
+        "Title": "Pitcher son projet en trois minutes",
+        "Start": "2026-10-15T12:30",
+        "End": "2026-10-15T14:00",
+        "Category": "Atelier",
+        "Place": "Pôle universitaire d’innovation, Talence",
+        "Person": "",
+        "Description": "Structurer son pitch, le tester devant le groupe et recevoir des retours.",
+        "Organizer": "Pôle universitaire d’innovation",
+        "Partners": [],
+        "Audience": [
+          "Étudiants",
+          "Recherche"
+        ],
+        "Themes": [
+          "Entrepreneuriat"
+        ],
+        "Macro": "Semaine de l’innovation",
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/pitch",
+        "Seats": 20
+      },
+      {
+        "id": 6,
+        "Agenda": 1,
+        "Title": "Visite de la plateforme de prototypage",
+        "Start": "2026-10-16T14:00",
+        "End": "2026-10-16T16:00",
+        "Category": "Visite",
+        "Place": "CATIE, Talence",
+        "Person": "",
+        "Description": "Visite guidée des équipements et démonstrations de cas d’usage industriels.",
+        "Organizer": "CATIE",
+        "Partners": [],
+        "Audience": [
+          "Entreprises",
+          "Recherche"
+        ],
+        "Themes": [
+          "Industrie",
+          "Numérique"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/catie",
+        "Seats": 15
+      },
+      {
+        "id": 7,
+        "Agenda": 2,
+        "Title": "Rencontres de l’agro-innovation",
+        "Start": "2026-10-06T09:30",
+        "End": "2026-10-06T17:00",
+        "Category": "Salon",
+        "Place": "Campus de la Grande Ferrade, Villenave-d’Ornon",
+        "Person": "",
+        "Description": "",
+        "Organizer": "INRAE",
+        "Partners": [
+          "Bordeaux Sciences Agro",
+          "Région Nouvelle-Aquitaine"
+        ],
+        "Audience": [
+          "Entreprises",
+          "Recherche"
+        ],
+        "Themes": [
+          "Transition écologique",
+          "Industrie"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/agro",
+        "Seats": 400
+      },
+      {
+        "id": 8,
+        "Agenda": 2,
+        "Title": "Financer son projet innovant avec France 2030",
+        "Start": "2026-10-08T11:00",
+        "End": "2026-10-08T12:00",
+        "Category": "Webinaire",
+        "Place": "En ligne",
+        "Person": "",
+        "Description": "",
+        "Organizer": "ADI Nouvelle-Aquitaine",
+        "Partners": [],
+        "Audience": [
+          "Recherche",
+          "Entreprises"
+        ],
+        "Themes": [
+          "Financement"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/f2030",
+        "Seats": 300
+      },
+      {
+        "id": 9,
+        "Agenda": 2,
+        "Title": "Les aides de la Région à l’innovation",
+        "Start": "2026-10-13T11:00",
+        "End": "2026-10-13T12:00",
+        "Category": "Webinaire",
+        "Place": "En ligne",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Région Nouvelle-Aquitaine",
+        "Partners": [],
+        "Audience": [
+          "Entreprises"
+        ],
+        "Themes": [
+          "Financement"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/region",
+        "Seats": 500
+      },
+      {
+        "id": 10,
+        "Agenda": 2,
+        "Title": "Table ronde : l’intrapreneuriat dans les laboratoires",
+        "Start": "2026-10-15T17:30",
+        "End": "2026-10-15T19:30",
+        "Category": "Table ronde",
+        "Place": "ENSEIRB-MATMECA, amphi A, Talence",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Bordeaux INP",
+        "Partners": [],
+        "Audience": [
+          "Recherche",
+          "Personnels"
+        ],
+        "Themes": [
+          "Entrepreneuriat"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/intrapreneuriat",
+        "Seats": 80
+      },
+      {
+        "id": 11,
+        "Agenda": 2,
+        "Title": "Afterwork des startups",
+        "Start": "2026-10-21T18:00",
+        "End": "2026-10-21T20:00",
+        "Category": "Afterwork",
+        "Place": "Le Hangar, Bordeaux",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Pôle universitaire d’innovation",
+        "Partners": [],
+        "Audience": [
+          "Entreprises"
+        ],
+        "Themes": [
+          "Entrepreneuriat"
+        ],
+        "Macro": null,
+        "Status": "Proposé",
+        "Registration": "",
+        "Seats": 60
+      },
+      {
+        "id": 12,
+        "Agenda": 2,
+        "Title": "Conférence sur l’espace et le spatial",
+        "Start": "2026-10-22T18:30",
+        "End": "2026-10-22T20:00",
+        "Category": "Conférence",
+        "Place": "Amphi Pierre Léon, Talence",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Université de Bordeaux",
+        "Partners": [],
+        "Audience": [
+          "Grand public"
+        ],
+        "Themes": [
+          "Spatial",
+          "Culture scientifique"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/spatial",
+        "Seats": 200
+      },
+      {
+        "id": 13,
+        "Agenda": 2,
+        "Title": "Atelier prototypage rapide",
+        "Start": "2026-10-27T09:00",
+        "End": "2026-10-27T12:00",
+        "Category": "Atelier",
+        "Place": "Fab Lab du campus, Pessac",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Bordeaux INP",
+        "Partners": [],
+        "Audience": [
+          "Étudiants"
+        ],
+        "Themes": [
+          "Industrie",
+          "Numérique"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/proto",
+        "Seats": 16
+      },
+      {
+        "id": 14,
+        "Agenda": 2,
+        "Title": "Soirée de la science ouverte",
+        "Start": "2026-10-29T18:00",
+        "End": "2026-10-29T20:30",
+        "Category": "Conférence",
+        "Place": "Bibliothèque universitaire, Talence",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Université de Bordeaux",
+        "Partners": [],
+        "Audience": [
+          "Grand public",
+          "Recherche"
+        ],
+        "Themes": [
+          "Culture scientifique"
+        ],
+        "Macro": null,
+        "Status": "Publié",
+        "Registration": "https://exemple.fr/agenda/science-ouverte",
+        "Seats": 120
+      },
+      {
+        "id": 15,
+        "Agenda": 2,
+        "Title": "Idée refusée : concours de lancer de fusées",
+        "Start": "2026-10-30T10:00",
+        "End": "2026-10-30T12:00",
+        "Category": "Atelier",
+        "Place": "Parking du campus",
+        "Person": "",
+        "Description": "",
+        "Organizer": "Collectif étudiant",
+        "Partners": [],
+        "Audience": [],
+        "Themes": [],
+        "Macro": null,
+        "Status": "Refusé",
+        "Registration": "",
+        "Seats": 10
+      }
+    ]
+  },
+  "captures": [
+    {
+      "kind": "pdf",
+      "row": 1,
+      "pages": [
+        1
+      ],
+      "expectPages": 1,
+      "width": 440
+    },
+    {
+      "kind": "pdf",
+      "row": 4,
+      "pages": [
+        1
+      ],
+      "expectPages": 1,
+      "width": 440
+    }
+  ],
+  "thumb": {
+    "capture": 1
+  }
+}

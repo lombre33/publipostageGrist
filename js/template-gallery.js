@@ -116,7 +116,8 @@ const TemplateGallery = (function () {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(String(raw.family))) throw new Error('pack : famille de tables illisible');
       family = await fetchJson(resolveUrl('families/' + raw.family + '.json', entry));
     }
-    return TemplatePack.normalize(raw, family);
+    // `tables: false` au catalogue : le modèle vient sans ses tables, il s'installe sur celles du document (js/template-pack.js, `existing`).
+    return TemplatePack.normalize(raw, family, { existing: entry.tables === false });
   }
 
   // Les badges #Variable d'un modèle « avec données » portent le nom de table du schema.py d'écriture. La table créée par useWithData() (js/main.js)
@@ -137,5 +138,12 @@ const TemplateGallery = (function () {
     return root.innerHTML;
   }
 
-  return { loadManifest, fetchHtml, fetchHeaderFooter, fetchSchema, fetchPack, stripVariableBadges, rebindVariableTable, resolveUrl };
+  // Le nom d'un modèle du catalogue dans la langue de l'interface. Le catalogue est écrit en français : en français les noms se montrent tels quels ; dans une autre langue, js/i18n.js les traduit (`gallery.name.<id du modèle>`).
+  // C'est le nom de la carte de la galerie, du modèle qu'elle crée, et de la copie que l'appel `fabriquer` de GFS range dans le document (js/gfs-fabricate.js : une seconde demande du même modèle retrouve la copie par ce nom).
+  function nameOf(entry) {
+    const key = 'gallery.name.' + entry.id;
+    return I18n.getLang() !== 'fr' && I18n.has(key) ? I18n.t(key) : entry.name;
+  }
+
+  return { loadManifest, fetchHtml, fetchHeaderFooter, fetchSchema, fetchPack, stripVariableBadges, rebindVariableTable, resolveUrl, nameOf };
 })();

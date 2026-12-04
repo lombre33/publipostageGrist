@@ -66,6 +66,7 @@
 //   GfsOpen.documentShown() -> Promise                              le document neuf d'un « Importer » ou d'un « Depuis un modèle » est à l'écran : répond à l'appel `ouvrir` qui l'attend (`{ ouvert: true }`), et rend la main une fois la réponse partie, juste avant la
 //                                                                   première écriture de sa ligne ; rend aussitôt quand aucun appel n'attend (démarrage, import du menu « + », dépôt)
 //   GfsOpen.startupDone() / startupFailed()                         la fin du démarrage : dit pourquoi le modèle s'est ouvert, lance l'import que l'ouverture demandait ; libère (ou refuse) les appels `ouvrir` qui attendaient
+//   GfsOpen.whenStarted() -> Promise<bool>                          la fin du démarrage (vrai : fini, faux : échoué) : l'appel `fabriquer` (js/gfs-fabricate.js) l'attend comme l'appel `ouvrir`
 const GfsOpen = (function () {
   // La raison de l'ouverture (contrats 5.2, point 3) -> la clé de sa phrase (js/i18n.js). Une raison que l'app ne connaît pas n'affiche rien ; « nouveau » non plus : le coin d'état d'un modèle vierge reste vide
   // (l'avertissement « modèle non enregistré » n'existe plus depuis la consigne 120 : la ligne naît au premier geste).
@@ -343,5 +344,8 @@ const GfsOpen = (function () {
     GfsLink.onClose(handleClose);
   }
 
-  return { init, startupTemplateId, startupBlankType, startupReading, startupDone, startupFailed, takeFolder, forgetFolder, documentShown };
+  // La fin du démarrage, pour qui ne passe pas par `ouvrir` (js/gfs-fabricate.js : l'appel `fabriquer` attend lui aussi que l'app soit prête) : vraie quand il est fini, fausse quand il a échoué.
+  const whenStarted = () => started;
+
+  return { init, startupTemplateId, startupBlankType, startupReading, startupDone, startupFailed, takeFolder, forgetFolder, documentShown, whenStarted };
 })();

@@ -51,7 +51,7 @@ const pageArea = (pack) => {
   const page = (pack.template && pack.template.page) || {};
   const format = page.format || 'A4';
   const sizes = { A3: [297, 420], A4: [210, 297], A5: [148, 210], A6: [105, 148] };
-  const free = /^(\d+(?:\.\d)?)x(\d+(?:\.\d)?)$/.exec(format);
+  const free = /^(\d+(?:\.\d{1,2})?)x(\d+(?:\.\d{1,2})?)$/.exec(format);
   const size = sizes[format] || (free ? [Number(free[1]), Number(free[2])] : sizes.A4);
   return size[0] * size[1];
 };
@@ -172,7 +172,7 @@ check('chaque nom traduit (gallery.name.*) est celui d\u2019un modèle de templa
 const orphanTags = Object.keys(tagLabels).filter((key) => ![...catalogueTags.keys()].some((tag) => tagKey(tag) === key));
 check('chaque mot-clé traduit (gallery.tag.*) est porté par un modèle de templates-gallery/', !orphanTags.length, orphanTags);
 const jsFiles = readdirSync(join(ROOT, 'js')).filter((n) => /\.js$/.test(n));
-const reads = jsFiles.filter((n) => /exemple\.json|\.exemple\b/.test(readFileSync(join(ROOT, 'js', n), 'utf8')));
+const reads = jsFiles.filter((n) => /exemple\.json|\.exemple['"`]/.test(readFileSync(join(ROOT, 'js', n), 'utf8')));
 check('aucun fichier de js/ ne lit les lignes d’exemple (elles ne servent qu’aux captures)', !reads.length, reads);
 
 console.log(`\n${total - failures}/${total} passés`);

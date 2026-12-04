@@ -13,10 +13,11 @@
 //   seule ; avec des modifications que l'app ne peut pas enregistrer seule la question « Enregistrer / Ne pas enregistrer / Annuler » se pose AVANT la demande d'accord (« Annuler » : rien n'est créé) ; avec
 //   l'enregistrement automatique allumé le modèle quitté est enregistré sans question ; des tables déjà là et qui conviennent : pas de demande d'accord ; des tables qui ne conviennent pas : la fenêtre des conflits,
 //   `{ ouvert: false }`, rien n'est créé ; un nom déjà pris est numéroté dès l'ouverture (« nom (2) »), jamais deux documents du même nom.
-//  LE CATALOGUE : chacun des 22 modèles de `modeles/modeles.json` s'ouvre par son `id` (le bon nom dans les deux langues, le bon type : bandeau d'email, mode grille), et chaque vignette est, pixel pour pixel, le
-//   `thumb.png` de la galerie.
+//  LE CATALOGUE : chacun des modèles de `modeles/modeles.json` s'ouvre par son `id` (le bon nom dans les deux langues, le bon type : bandeau d'email, mode grille), et chaque vignette est, pixel pour pixel, le
+//   `thumb.png` de la galerie. LES MODÈLES VENUS SANS LEURS TABLES (consigne GFS 123 : les agendas de Calendrier+, `tables: false` au catalogue alors que leur pack nomme des tables) : tant que le document n'a pas ces tables,
+//   la fenêtre « Les tables de ce modèle manquent » (un seul bouton, « Fermer »), `{ ouvert: false }`, aucune table, aucune écriture ; les tables là, le modèle s'ouvre SANS question et sans table de plus.
 // Lancé par run-headless.mjs (groupe Node "gfsModel", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-model.mjs
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, seedModels, ROOT } from './gfs-page.mjs';
 
@@ -29,6 +30,9 @@ const entryOf = id => CATALOGUE.find(entry => entry.id === id);
 const packOf = id => JSON.parse(readFileSync(join(ROOT, 'templates-gallery', id, 'pack.json'), 'utf8'));
 // Les tables que le modèle crée : celles de son `pack.json` (un identifiant, dont les colonnes sont dans la famille de la galerie, ou une table décrite en entier).
 const tablesOf = id => packOf(id).tables.map(table => (typeof table === 'string' ? table : table.id)).sort();
+// Un modèle venu SANS ses tables : `tables: false` au catalogue alors que son pack en nomme (celles d'une autre app : Calendrier+). Il n'en crée jamais ; il demande qu'elles soient déjà dans le document.
+const hasForeignTables = entry => entry.tables === false && existsSync(join(ROOT, 'templates-gallery', entry.id, 'pack.json')) && tablesOf(entry.id).length > 0;
+const FOREIGN = CATALOGUE.filter(hasForeignTables);
 // La première ligne de texte du modèle de la galerie (une ligne qui a de quoi se reconnaître) : ce que l'éditeur doit montrer une fois le modèle ouvert.
 const phraseOf = (id) => {
   const text = readFileSync(join(ROOT, 'templates-gallery', id, 'template.html'), 'utf8').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '\n');
@@ -499,7 +503,7 @@ console.log('\n== Le catalogue : chacun des modèles s’ouvre par son `id` ==')
   const o = await startWith({ ouverture: null, extensions: ['graphique', 'diapositives'] });
   const page = o.page;
   const problems = [];
-  for (const entry of CATALOGUE) {
+  for (const entry of CATALOGUE.filter(item => !hasForeignTables(item))) {
     const pending = ask(page, MODEL(entry.id), 90000);
     let steps = 0;
     // Une demande d'accord, ou la fenêtre des conflits quand des tables d'un modèle précédent n'iraient pas : on dit laquelle.
@@ -520,7 +524,49 @@ console.log('\n== Le catalogue : chacun des modèles s’ouvre par son `id` ==')
   }
   check('aucune demande n’a rencontré de conflit de tables avec un modèle ouvert avant elle', problems.length === 0, problems);
   const got = await received(page);
-  check('22 modèles ouverts l’un après l’autre : une ligne chacun dans la table des modèles (6 + 22), tous de noms différents', got.names.length === 6 + CATALOGUE.length && new Set(got.names).size === got.names.length, got.names);
+  const own = CATALOGUE.length - FOREIGN.length;
+  check(`${own} modèles ouverts l’un après l’autre : une ligne chacun dans la table des modèles (6 + ${own}), tous de noms différents`, got.names.length === 6 + own && new Set(got.names).size === got.names.length, got.names);
+  await o.context.close();
+}
+
+console.log('\n== Les modèles venus sans leurs tables (agendas de Calendrier+) : jamais de table créée ==');
+check('le catalogue compte des modèles venus sans leurs tables (les quatre agendas de Calendrier+)', FOREIGN.length >= 4 && FOREIGN.every(entry => /^agenda-/.test(entry.id)), FOREIGN.map(entry => entry.id));
+{
+  const o = await startWith({ ouverture: null });
+  const page = o.page;
+  const family = JSON.parse(readFileSync(join(ROOT, 'templates-gallery', 'families', 'calendrier.json'), 'utf8'));
+  const familyIds = family.tables.map(table => table.id).sort();
+  const ABSENT = { fr: 'Les tables de ce modèle manquent', buttons: 'Fermer' };
+  for (const entry of FOREIGN) {
+    const before = await shown(page);
+    const w0 = await received(page);
+    const pending = ask(page, MODEL(entry.id), 60000);
+    const appeared = await waitDialog(page);
+    const d = await dialogOf(page);
+    check(`« ${entry.id} » sans les tables : « ${ABSENT.fr} », avec le nom du modèle, chaque table et « Fermer », dans le panneau`, appeared && d.open && d.title === ABSENT.fr && d.inPanel && d.buttons.map(b => b.label).join('|') === ABSENT.buttons && tablesOf(entry.id).every(id => d.message.includes(id)) && d.message.includes('« ' + entry.nom.fr + ' »'), d);
+    await pressDialog(page, 'Fermer');
+    const reply = await pending;
+    const got = await received(page);
+    const seen = await shown(page);
+    check(`« ${entry.id} » sans les tables : \`{ ouvert: false }\`, aucune table créée, aucune écriture, le modèle ouvert reste`, reply.type === 'reponse' && reply.data && reply.data.ouvert === false && got.tables.length === w0.tables.length && got.models === w0.models && seen.name === before.name && (await noDialog(page)), { reply, got, seen });
+  }
+  // Les tables que Calendrier+ crée, posées dans le document (le faux Grist les crée comme il crée celles d'un pack) : chaque modèle s'ouvre, sans demande d'accord ni table de plus.
+  await page.evaluate(async (fam) => {
+    const pack = TemplatePack.normalize({ version: 1, family: 'calendrier', main: 'Calendrier_Agendas', tables: fam.tables.map(table => table.id) }, fam);
+    await grist.docApi.applyUserActions(TemplatePack.tableActions(pack, pack.tables.map(table => table.id)));
+  }, family);
+  await sleep(300);
+  check('les tables de Calendrier+ sont dans le document', same((await received(page)).tables, familyIds), (await received(page)).tables);
+  for (const entry of FOREIGN) {
+    const w0 = await received(page);
+    const pending = ask(page, MODEL(entry.id), 60000);
+    const reply = await pending;
+    const seen = await shown(page);
+    const got = await received(page);
+    check(`« ${entry.id} » avec les tables : \`{ ouvert: true }\`, aucune demande d'accord, aucune table de plus`, reply.type === 'reponse' && reply.data && reply.data.ouvert === true && (await noDialog(page)) && same(got.tables, familyIds) && got.models >= w0.models, { reply, got });
+    await expectOnScreen(page, entry.id, 'fr', `« ${entry.id} » avec les tables`, { tablesNow: familyIds });
+    check(`« ${entry.id} » avec les tables : le nom de la galerie est dans le champ (« ${entry.nom.fr} »)`, seen.name === entry.nom.fr, seen);
+  }
   await o.context.close();
 }
 

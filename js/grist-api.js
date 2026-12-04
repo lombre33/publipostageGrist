@@ -1161,13 +1161,29 @@ const GristAPI = (function () {
     // Pendant un rendu, les lignes sont construites une fois par table (readTable partage déjà la lecture) : les appelants ne font que chercher,
     // filtrer ou trier une copie (tableOrder), jamais modifier une ligne.
     const pass = _readPass;
-    if (!pass) return rowsOf(await readTable(tableId));
+    if (!pass) return restrictedRows(tableId, rowsOf(await readTable(tableId)));
     if (!pass.rows.has(tableId)) {
       const built = readTable(tableId).then(rowsOf);
       built.catch(() => { if (pass.rows.get(tableId) === built) pass.rows.delete(tableId); });
       pass.rows.set(tableId, built);
     }
-    return (await pass.rows.get(tableId)).slice();
+    return restrictedRows(tableId, (await pass.rows.get(tableId)).slice());
+  }
+  // Les lignes qu'un rendu a le droit de lire d'une table (consigne GFS 123, `fabriquer`) : Calendrier+ demande « l'agenda du mois » en donnant les événements de la période, et la boucle du modèle sur « Calendrier_Events » ne doit
+  // parcourir que ceux-là - pas tous les événements de l'agenda, qu'une lecture de la table entière donnerait. `restrictRows({ Table: [identifiants de ligne] })` borne, tant qu'elle dure, ce que `fetchTableRows` rend de ces tables
+  // (la table principale d'un rendu, lue par `fetchRowById`, n'est jamais bornée) ; elle rend de quoi la lever. Deux restrictions ouvertes à la fois se recoupent ; une table qu'aucune ne nomme est lue en entier.
+  const _rowRestrictions = new Set();
+  function restrictRows(byTable) {
+    const scope = new Map();
+    Object.keys(byTable || {}).forEach((tableId) => { scope.set(tableId, new Set(byTable[tableId])); });
+    _rowRestrictions.add(scope);
+    return () => { _rowRestrictions.delete(scope); };
+  }
+  function restrictedRows(tableId, rows) {
+    if (_rowRestrictions.size === 0) return rows;
+    let kept = rows;
+    _rowRestrictions.forEach((scope) => { const ids = scope.get(tableId); if (ids) kept = kept.filter(row => ids.has(row.id)); });
+    return kept;
   }
   // Les lignes d'une lecture colonnaire (fetchTable) : un objet par ligne, marqué brut comme celles de fetchTableRows - pour qui lit une table lui-même (js/mention.js).
   function rowsOf(data) {
@@ -1662,5 +1678,5 @@ const GristAPI = (function () {
     return { tableId: _currentTableId, record: _currentRecord, mappings: _currentMappings };
   }
 
-  return { rowsOf, init, refreshSchema, refreshColumnTypes, refreshColumnMeta, withReadPass, withSharedReadPass, getTables, getColumns, getVisibleColumns, isHelperColumn, referenceOf, getColumnType, getColumnConditionalRules, getColumnChoices, getColumnLabel, isFormulaColumn, isEmptyColumn, getColumnFormatOptions, getDocumentSettings, getAllVariables, onRecord, getCurrentRecord, getCurrentTableId, getWidgetOptions, onWidgetOptionsChange, createEchoGuard, onWidgetOptionWrite, setWidgetOption, detectTableId, findReferenceColumns, fetchRowById, fetchTableRows, detectCurrentContext, getAttachmentDownloadUrl, getAttachmentInfos, getWriteAccess, getInstanceHost, getServerOrigin, lightQuery, getSqlAccess, lightRecords, prefetchAccessToken, getCurrentUserEmail, getCurrentUserName, peekCurrentUser, hydrateAttachmentImages, getLinkRule, findLinkRule, getAllLinkRules, saveLinkRule, deleteLinkRule, getDisplayColumn, getReferenceColumn, getReferenceValues, isRawRow, resolveColumnPath, tableAtEndOf, stepOf, stepAt, stepToken, getLinkState, onLinkStateChange, getAccessLevel, onAccessLevelChange, ensureTable, setTableConsent, delegateTableConsent, isTablesDeclined, isAccessRefusal, noteRefusal, refusalPhrase, refusalKind, lastRefusal, isDocumentReadOnly, isReadOnlyAddress, createWriteQueue, createUserEmailCache, createMemoizedLoad };
+  return { rowsOf, init, refreshSchema, refreshColumnTypes, refreshColumnMeta, withReadPass, withSharedReadPass, getTables, getColumns, getVisibleColumns, isHelperColumn, referenceOf, getColumnType, getColumnConditionalRules, getColumnChoices, getColumnLabel, isFormulaColumn, isEmptyColumn, getColumnFormatOptions, getDocumentSettings, getAllVariables, onRecord, getCurrentRecord, getCurrentTableId, getWidgetOptions, onWidgetOptionsChange, createEchoGuard, onWidgetOptionWrite, setWidgetOption, detectTableId, findReferenceColumns, fetchRowById, fetchTableRows, restrictRows, detectCurrentContext, getAttachmentDownloadUrl, getAttachmentInfos, getWriteAccess, getInstanceHost, getServerOrigin, lightQuery, getSqlAccess, lightRecords, prefetchAccessToken, getCurrentUserEmail, getCurrentUserName, peekCurrentUser, hydrateAttachmentImages, getLinkRule, findLinkRule, getAllLinkRules, saveLinkRule, deleteLinkRule, getDisplayColumn, getReferenceColumn, getReferenceValues, isRawRow, resolveColumnPath, tableAtEndOf, stepOf, stepAt, stepToken, getLinkState, onLinkStateChange, getAccessLevel, onAccessLevelChange, ensureTable, setTableConsent, delegateTableConsent, isTablesDeclined, isHostDeclined, isAccessRefusal, noteRefusal, refusalPhrase, refusalKind, lastRefusal, isDocumentReadOnly, isReadOnlyAddress, createWriteQueue, createUserEmailCache, createMemoizedLoad };
 })();

@@ -196,17 +196,18 @@ async function placeChip(page, label, { lang, paragraph, before, entry, measure 
   if (measure) {
     const items = await page.evaluate(() => Array.from(document.querySelectorAll('#autocomplete-box .ac-item')).map(i => i.textContent.trim()));
     const R = ROWS[lang];
-    check(`${label} - onze lignes, « ${R.name} » juste après « ${R.email} » (« ${R.rowNumber} » ensuite), « ${R.calc} » en dernier`,
-      items.length === 11 && items.indexOf(R.name) === items.indexOf(R.email) + 1 && items.indexOf(R.email) === 3 && items[5] === R.rowNumber && items[10] === R.calc && items[0] === R.footnote, items);
+    check(`${label} - douze lignes, « ${R.name} » juste après « ${R.email} » (« ${R.rowNumber} » ensuite), « ${R.calc} » en dernier`,
+      items.length === 12 && items.indexOf(R.name) === items.indexOf(R.email) + 1 && items.indexOf(R.email) === 3 && items[5] === R.rowNumber && items[11] === R.calc && items[0] === R.footnote, items);
     await shot(page, `${lang}-liste-chips`);
     // La liste a son propre défilement (hauteur limitée à la place libre autour du curseur) : « Calcul », la dernière ligne, doit rester atteignable à la molette posée sur elle.
     const reach = async name => {
       let found = await hitByText(page, '#autocomplete-box .ac-item', name);
       let wheels = 0;
-      while (found.found && !(found.inViewport && found.onTop) && wheels < 6) {
+      while (found.found && !(found.inViewport && found.onTop) && wheels < 8) {
         const list = await hitTest(page, '#autocomplete-box .ac-items');
         await page.mouse.move(list.x, list.y);
-        await page.mouse.wheel(0, 60);
+        // La ligne est au-dessus du milieu de la liste (sortie par le haut après être allé voir « Calcul ») : la molette remonte ; en dessous, elle descend.
+        await page.mouse.wheel(0, found.y < list.y ? -60 : 60);
         await page.waitForTimeout(120);
         found = await hitByText(page, '#autocomplete-box .ac-item', name);
         wheels++;

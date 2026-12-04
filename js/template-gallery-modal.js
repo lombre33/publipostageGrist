@@ -40,10 +40,7 @@ const TemplateGalleryModal = (function () {
   // (gallery.name.<id du modèle>). Un mot-clé se montre toujours par son libellé de js/i18n.js (gallery.tag.<mot-clé sans accent>), qui prend une majuscule comme « Tous » ; sans libellé
   // (un modèle de ?dev), le nom et le mot-clé gardent leur texte du catalogue. Les modèles eux-mêmes restent en français. Ce que la personne voit (carte, recherche, aperçu, nom du
   // modèle créé) passe par ces deux fonctions ; `entry.name` et `entry.tags` restent ceux du catalogue.
-  function entryName(entry) {
-    const key = 'gallery.name.' + entry.id;
-    return I18n.getLang() !== 'fr' && I18n.has(key) ? I18n.t(key) : entry.name;
-  }
+  const entryName = entry => TemplateGallery.nameOf(entry);
 
   function tagLabel(tag) {
     const key = 'gallery.tag.' + String(tag).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -134,7 +131,7 @@ const TemplateGalleryModal = (function () {
   function renderPreviewMeta() {
     const entry = currentEntry;
     const pack = currentPack;
-    const note = pack ? [I18n.t('gallery.packTables', { tables: pack.tables.map(table => table.id).join(', ') }), pageNote(pack)].filter(Boolean).join(' ') : '';
+    const note = pack ? [I18n.t(pack.existing ? 'gallery.packExisting' : 'gallery.packTables', { tables: pack.tables.map(table => table.id).join(', ') }), pageNote(pack)].filter(Boolean).join(' ') : '';
     previewNote.textContent = note;
     previewNote.hidden = !note;
     previewShows.replaceChildren();
@@ -154,7 +151,7 @@ const TemplateGalleryModal = (function () {
     previewShows.hidden = !shows.length;
     previewUsePack.hidden = !pack;
     previewModal.classList.toggle('has-pack', !!pack);
-    if (pack) previewUsePack.textContent = I18n.t('gallery.useWithTables', { n: pack.tables.length });
+    if (pack) previewUsePack.textContent = pack.existing ? I18n.t('gallery.useWithExisting') : I18n.t('gallery.useWithTables', { n: pack.tables.length });
     // Un modèle de présentation sans l'extension « diapositives », ou dont le pack exige une extension éteinte (`requires`) : ses deux boutons restent, grisés avec leur raison, et leur clic l'explique (useEmpty, useWithPack).
     const reason = unavailableReason(pack);
     [previewUseEmpty, previewUsePack].forEach(button => {
@@ -361,6 +358,12 @@ const TemplateGalleryModal = (function () {
     return Dialogs.choose({ title: I18n.t('dialog.pack.conflictTitle'), message: conflictMessage(conflicts, entry), choices: [], cancelLabel: I18n.t('common.close') });
   }
 
+  // Un modèle qui vient sans ses tables (`pack.existing`, `tables: false` au catalogue : les agendas de Calendrier+) ne les crée jamais : les tables qui manquent au document, et qui les crée (l'app dont le modèle vient).
+  function showAbsent(tables, entry = currentEntry) {
+    const message = [I18n.t('dialog.pack.absentIntro', { name: entryName(entry), tables: tables.join(', ') }), '', I18n.t('dialog.pack.absentAdvice')].join('\n');
+    return Dialogs.choose({ title: I18n.t('dialog.pack.absentTitle'), message, choices: [], cancelLabel: I18n.t('common.close') });
+  }
+
   async function useWithPack() {
     if (!currentEntry || !currentHtml || !currentPack) return;
     const pack = currentPack;
@@ -374,6 +377,7 @@ const TemplateGalleryModal = (function () {
       host.setStatus(I18n.t('status.packReadError'), true);
       return;
     }
+    if (pack.existing && plan.create.length) { await showAbsent(plan.create); return; }
     if (plan.conflicts.length) { await showConflicts(plan.conflicts); return; }
     if (plan.create.length && !(await Dialogs.confirm({ title: I18n.t('dialog.pack.title'), message: confirmMessage(pack, plan), confirmLabel: I18n.t('common.create') }))) return;
     let result;
@@ -440,6 +444,7 @@ const TemplateGalleryModal = (function () {
         host.setStatus(I18n.t('status.packReadError'), true);
         return false;
       }
+      if (found.existing && plan.create.length) { await showAbsent(plan.create, entry); return false; }
       if (plan.conflicts.length) { await showConflicts(plan.conflicts, entry); return false; }
       if (plan.create.length && !(await Dialogs.confirm({ title: I18n.t('dialog.pack.title'), message: confirmMessage(found, plan, entry), confirmLabel: I18n.t('common.create') }))) return false;
       madeTables = plan.create.length > 0;

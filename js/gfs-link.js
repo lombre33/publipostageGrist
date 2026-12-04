@@ -62,6 +62,11 @@
 //    `importer-en-coulisse`, ou l'`ouverture` du contexte) et GFS ne l'a pas montrée depuis : il le fait en lui rendant le clavier (js/broker/session.js `show` puis `focus` : l'événement `focus` de la page) ; une ouverture ordinaire la montre aussi.
 //    `fn()` est rappelée à chaque fois que GFS la montre. Faux seule. Le contexte n'a pas de champ de visibilité : c'est tout ce que l'app peut savoir. js/schema-columns.js, le seul à s'en servir, y retient la fenêtre de mise à jour des noms.
 //    Un import en coulisse reçu avant l'inscription de js/gfs-open.js (`onEarlyQuiet`) lui est annoncé à son inscription : l'appel de GFS suit le contexte de 150 ms, le script n'est chargé que bien après.
+//  - l'appel `fabriquer` (consigne 123, contrats 5.4 point 20 : une autre app, Calendrier+, demande à celle-ci un PNG ou un PDF d'après un modèle et des lignes de Grist, sans que la personne quitte la sienne) : GFS démarre cette page CACHÉE dans un
+//    second cadre et ne lui envoie que cet appel après le contexte ; `fn(demande)` de `onFabriquer(fn)` reçoit les arguments tels que GFS les a donnés (js/gfs-fabricate.js les lit : un champ de plus ne casse rien) et rend (une promesse de)
+//    `{ fichier, nom?, modele? }`, ou rejette une erreur qui porte un `code` (`GFS_INTROUVABLE`, `GFS_ACCES`, `GFS_ECHEC`, `GFS_ANNULE`) et une phrase en clair : GFS les rend telles quelles à l'app qui demande. Un seul abonné ; les appels arrivés avant lui
+//    lui sont donnés dans l'ordre. `fabricating()` : vrai tant qu'un appel `fabriquer` reçu n'a pas de réponse ; `behind()` l'est alors aussi (aucune fenêtre ne s'ouvre : personne ne verrait cette page). La question « Créer les tables du widget ? » n'est pas posée non plus :
+//    js/gfs-fabricate.js donne l'accord d'avance le temps de l'appel (js/grist-api.js `delegateTableConsent`) - GFS pose la sienne devant le premier lot qui crée une table, et refuse par `GFS_ANNULE` quand la personne dit non. Seule, `fabricating()` rend faux.
 // Une app sait qu'elle est hébergée par `gfs=<n>` dans sa propre adresse (<n> : le contrat de GFS), pas par une question : seule, il n'y a ni écouteur ni message, `extensions()` est vide,
 // `library()` et `native()` ne rendent rien, `widgetAddress()` rend '', `opening()` rend null, `language()` rend null, `hasStorage()` rend faux, `bar()` rend null, `players()` rend [], `player()` rend faux, `settingsSaved()` rend null, `ambiance()` rend null, `role()` rend `{ owner: null }`, `correcteurs()` rend { coupes: false }, `identity()` rend null, `section()` rend null, `hideBar()` rend faux, `tell()` rend faux, `opensInNewTab()` rend faux et `deposit()` et `attach()` rejettent sans rien envoyer (et rien du kit n'est chargé). Un message n'est lu que s'il vient du cadre parent (`event.source`) et porte le contrat de GFS (le premier de ceux-là dit, par `event.origin`, l'origine que viseront les envois suivants) ; l'écouteur est un addEventListener, jamais `window.onmessage =`,
 // qui remplacerait celui du script d'API de Grist. Le reste du widget passe par js/extensions.js, js/gfs-open.js, js/person-store.js et js/gfs-bar.js, jamais par ce fichier (sauf `opensInNewTab`, que trois liens consultent, consigne 011).
@@ -125,6 +130,9 @@ const GfsLink = (function () {
   const shownListeners = new Set();
   let closeHandler = null;     // celui qui s'est inscrit pour l'appel `fermer` (onClose)
   const earlyCloses = [];      // les appels `fermer` arrivés avant lui : ils attendent son inscription
+  let fabricationHandler = null;   // celui qui s'est inscrit pour l'appel `fabriquer` (onFabriquer)
+  const earlyFabrications = [];    // les appels `fabriquer` arrivés avant lui : ils attendent son inscription
+  let fabricationsOpen = 0;        // les appels `fabriquer` reçus et pas encore répondus (consigne 123) : tant qu'il y en a un, l'app est la page cachée d'une autre app
   let known = false;          // le contexte (ou un événement) est arrivé
   let hostOrigin = null;      // l'origine de GFS, retenue au premier message valide de son cadre (consigne 086) : null tant qu'il n'a rien dit, et les envois partent alors à '*'
   const listeners = new Set();
@@ -449,6 +457,14 @@ const GfsLink = (function () {
       if (closeHandler) deliverClose(call); else earlyCloses.push(call);
       return;
     }
+    if (message.nom === 'fabriquer') {
+      // L'app est la page CACHÉE d'une autre app (contrats 5.4, point 20) : rien de ce qu'elle ouvrirait ne serait vu, comme derrière l'explorateur (consigne 117) ; la fenêtre des noms de ses tables reste fermée.
+      const call = { id, args: message.args };
+      behind = true;
+      fabricationsOpen++;
+      if (fabricationHandler) deliverFabrication(call); else earlyFabrications.push(call);
+      return;
+    }
     if (message.nom !== 'ouvrir') {
       if (id !== null) reply(id, { type: 'erreur', code: 'GFS_INCONNU', message: 'Appel inconnu : ' + String(message.nom).slice(0, 60) });
       return;
@@ -500,6 +516,33 @@ const GfsLink = (function () {
     result.then(
       closed => answer({ type: 'reponse', data: { ferme: closed === true } }),
       (e) => { console.warn('[GfsLink] fermeture demandée par GFS en échec', e); answer({ type: 'erreur', code: 'GFS_ECHEC', message: 'La fermeture a échoué' }); },
+    );
+  }
+
+  // Donne l'appel `fabriquer` à l'abonné et renvoie sa réponse à GFS : `{ fichier, nom?, modele? }` quand l'abonné rend un fichier, ou l'erreur qu'il rejette - son `code` (`GFS_...`) et sa phrase, que GFS rend telles quelles à l'app qui demande (contrats 5.4,
+  // point 20) ; un abonné qui échoue sans code donne `GFS_ECHEC`. GFS vérifie le fichier (taille, premiers octets) et pose le nom : l'app n'y ajoute rien.
+  function deliverFabrication(call) {
+    const answer = (fields) => {
+      fabricationsOpen = Math.max(0, fabricationsOpen - 1);
+      if (call.id !== null) reply(call.id, fields);
+    };
+    let result;
+    try { result = Promise.resolve(fabricationHandler(call.args)); } catch (e) { result = Promise.reject(e); }
+    result.then(
+      (made) => {
+        const given = made && typeof made === 'object' ? made : {};
+        const data = {};
+        if (typeof Blob !== 'undefined' && given.fichier instanceof Blob) data.fichier = given.fichier;
+        if (typeof given.nom === 'string' && given.nom.trim() !== '') data.nom = given.nom.slice(0, 200);
+        if (given.modele && typeof given.modele === 'object') data.modele = given.modele;
+        answer({ type: 'reponse', data });
+      },
+      (e) => {
+        const code = e && typeof e.code === 'string' && /^GFS_[A-Z_]{1,40}$/.test(e.code) ? e.code : 'GFS_ECHEC';
+        const text = String((e && e.message) || 'La fabrication a échoué').slice(0, 300);
+        if (code === 'GFS_ECHEC') console.warn('[GfsLink] fabrication demandée par une autre app en échec', e);
+        answer({ type: 'erreur', code, message: text });
+      },
     );
   }
 
@@ -634,6 +677,14 @@ const GfsLink = (function () {
     earlyCloses.splice(0).forEach(deliverClose);
   }
 
+  // Inscrit celui qui fabrique ce qu'une autre app demande (consigne 123, `fabriquer`) : `fn(demande)` rend (une promesse de) `{ fichier, nom?, modele? }`, ou rejette une erreur à `code`. Un seul abonné ; les appels arrivés avant lui lui sont donnés dans l'ordre.
+  function onFabriquer(fn) {
+    fabricationHandler = fn;
+    earlyFabrications.splice(0).forEach(deliverFabrication);
+  }
+  // Vrai tant qu'un appel `fabriquer` n'a pas sa réponse : cette page est celle que GFS fait tourner cachée pour une autre app. Faux seule.
+  function isFabricating() { return hosted && fabricationsOpen > 0; }
+
   // Ouvre, dans GFS, la fenêtre d'installation de l'extension `extension` (un clic sur une fonction grisée). Rend les extensions actives après le choix de la personne ; l'événement
   // `extensions` suit si elle en a activé une. Deux clics pendant que la fenêtre est ouverte ne posent qu'une demande.
   function install(extension) {
@@ -740,5 +791,5 @@ const GfsLink = (function () {
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, install, choosePerson, deposit, attach };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, onFabriquer, fabricating: isFabricating, install, choosePerson, deposit, attach };
 })();

@@ -206,6 +206,14 @@ const MainExport = (function () {
         run: (doc, tableId, record) => EmlExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, getEmailFields()),
         describe: result => (result && result.skipped && result.skipped.length ? I18n.t('status.emlGeneratedSkipped', { count: result.skipped.length, list: result.skipped.join(', ') }) : ''),
       },
+      // Image PNG (js/png-export.js, consigne GFS 123) : la page du document dessinée à la taille de la page, sans fond ; une page = un PNG, plusieurs pages = une archive ZIP d'images (une par page). Le rendu est celui de
+      // la Lecture (js/print-export.js : mêmes coupures de page que l'éditeur et le PDF). `describe` : la phrase de fin d'un document de plusieurs pages.
+      png: {
+        engines: ['domRaster', 'png'],
+        batch: 'pngZip', noRecord: 'alert.noRecordForExportPng', generating: 'status.pngGenerating', generated: 'status.pngGenerated', failed: 'status.pngGenerationError',
+        run: (doc, tableId, record) => PngExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData),
+        describe: result => (result && result.pages > 1 ? I18n.t('status.pngGeneratedZip', { n: result.pages }) : ''),
+      },
     };
 
     // Les réglages de « PDF protégé » pour la ligne affichée : ceux de la fenêtre tels quels, sauf pour « Un par ligne », où le mot de passe est celui de la cellule de CETTE ligne. La ligne
@@ -264,6 +272,8 @@ const MainExport = (function () {
         // Un document de plus de PrintExport.MAX_PAGES pages : l'impression navigateur le refuse (son coût croît avec le carré du nombre de pages) ; ce n'est
         // pas une panne, la phrase dit quoi choisir à la place.
         if (PrintExport.isTooLong(e)) { setStatus(I18n.t('status.printTooLong', { n: e.pages, max: PrintExport.MAX_PAGES }), true); return; }
+        // Même chose pour l'export en images (une image par page, js/png-export.js) : sa limite est la sienne.
+        if (typeof PngExport !== 'undefined' && PngExport.isTooLong(e)) { setStatus(I18n.t('status.pngTooLong', { n: e.pages, max: PngExport.MAX_PAGES }), true); return; }
         console.error(e);
         setStatus(I18n.t(spec.failed), true);
       }
@@ -275,7 +285,7 @@ const MainExport = (function () {
     function exportTypeAvailable(type) {
       const grid = GridEditor.isGridType(getCurrentTypeModele());
       return type === 'pdf' || type === 'pdfProtected' || type === 'pdfArchive' || ((type === 'docx' || type === 'md' || type === 'html' || type === 'htmlFragment') && !grid) || type === 'odf' || (type === 'xlsx' && grid)
-        || ((type === 'mdTemplate' || type === 'htmlTemplate') && !grid && getCurrentTypeModele() !== 'macro') || (type === 'pptx' && getCurrentTypeModele() === 'presentation') || (type === 'eml' && getCurrentTypeModele() === 'email');
+        || ((type === 'mdTemplate' || type === 'htmlTemplate') && !grid && getCurrentTypeModele() !== 'macro') || (type === 'pptx' && getCurrentTypeModele() === 'presentation') || (type === 'eml' && getCurrentTypeModele() === 'email') || type === 'png';
     }
     // Pourquoi une ligne du menu « Type d'export » est grisée pour le modèle ouvert (js/lock-reasons.js) : PowerPoint ne sert qu'une présentation, Excel qu'une grille, un tableau seul ne s'écrit ni en Word, ni en Markdown, ni en HTML,
     // un macro-modèle n'a pas de texte à écrire en Markdown ni en HTML (modèle).
@@ -314,6 +324,7 @@ const MainExport = (function () {
     const onExportHtml = () => exportRecordAs('html');
     const onExportHtmlFragment = () => exportRecordAs('htmlFragment');
     const onExportEml = () => exportRecordAs('eml');
+    const onExportPng = () => exportRecordAs('png');
     // « Markdown (modèle) » : le modèle ouvert tel que l'éditeur le montre, ses variables écrites {{Table.Colonne}} et le reste de ses éléments de fusion en HTML en ligne
     // (js/markdown-export.js:exportTemplate), pour que l'import le relise intact. Ni ligne, ni valeur : rien à lire dans Grist, un seul fichier nommé d'après le modèle.
     async function onExportMdTemplate() {
@@ -361,6 +372,8 @@ const MainExport = (function () {
       html: { zip: 'htmlZip' },
       htmlFragment: { zip: 'htmlFragmentZip' },
       eml: { zip: 'emlZip' },
+      // Une image par page, une archive ZIP pour toutes les lignes ; ni PDF unique ni planche.
+      png: { zip: 'pngZip' },
       // Le modèle n'est pas une ligne : un seul fichier, jamais de lot (le menu Exporter ne propose rien d'autre que le dire).
       mdTemplate: {},
       htmlTemplate: {},
@@ -378,7 +391,7 @@ const MainExport = (function () {
       const type = selectedExportType();
       const lines = selectedExportLines(type);
       if (lines !== 'one') return onExportBatch(EXPORT_BATCH_OF[type][lines]);
-      return ({ pdf: onExportPdf, pdfProtected: onExportPdfProtected, pdfArchive: onExportPdfArchive, docx: onExportDocx, odf: onExportOdf, pptx: onExportPptx, xlsx: onExportXlsx, md: onExportMd, mdTemplate: onExportMdTemplate, html: onExportHtml, htmlFragment: onExportHtmlFragment, htmlTemplate: onExportHtmlTemplate, eml: onExportEml })[type]();
+      return ({ pdf: onExportPdf, pdfProtected: onExportPdfProtected, pdfArchive: onExportPdfArchive, docx: onExportDocx, odf: onExportOdf, pptx: onExportPptx, xlsx: onExportXlsx, md: onExportMd, mdTemplate: onExportMdTemplate, html: onExportHtml, htmlFragment: onExportHtmlFragment, htmlTemplate: onExportHtmlTemplate, eml: onExportEml, png: onExportPng })[type]();
     };
 
     // Mode email (planning/feature-email-mode.md) : construit l'URL mailto: de la ligne courante et l'ouvre par un <a> synthétique plutôt que
@@ -720,6 +733,15 @@ const MainExport = (function () {
         loadLibs: () => ExportCommon.ensureJsZipLoaded(),
         renderRow: (html, tableId, row, filenameTemplate, headerFooterData, _margins, _pageOptions, _typeModele, _imageQuality, _docFields, emailFields) => EmlExport.getEmlBlobForRecord(html, tableId, row, filenameTemplate, headerFooterData, emailFields),
       },
+      // Les images PNG, une par page, dans une archive ZIP (js/png-export.js) : une ligne d'une seule page donne `nom.png`, une ligne de plusieurs pages `nom-1.png`, `nom-2.png`... (`blobs` : openBatchSink les range un à un). Les
+      // documents et les grilles : la Lecture dessine les deux.
+      pngZip: {
+        label: 'PNG', confirm: 'confirm.batchExportPng', loading: 'status.loadingExportLibs', loadError: 'status.exportLibsLoadError', progress: 'status.batchExportProgressPng',
+        noFile: 'status.exportErrorPng', done: 'status.batchExportDonePng', doneWithFailures: 'status.batchExportDoneWithFailuresPng',
+        entryExt: '.png', fileSuffix: '-export-png.zip', engines: ['domRaster', 'png'],
+        loadLibs: () => ExportCommon.ensureJsZipLoaded(),
+        renderRow: (html, tableId, row, filenameTemplate, headerFooterData) => PngExport.getPngBlobsForRecord(html, tableId, row, filenameTemplate, headerFooterData),
+      },
       xlsxSingle: {
         label: 'Excel', confirm: 'confirm.singleWorkbookExport', loading: 'status.loadingExportLibs', loadError: 'status.exportLibsLoadError', progress: 'status.batchExportProgressXlsx',
         noFile: 'status.exportErrorXlsx', done: 'status.singleWorkbookDone', doneWithFailures: 'status.singleWorkbookDoneWithFailures',
@@ -938,11 +960,19 @@ const MainExport = (function () {
       const files = [];
       return {
         add: async doc => {
-          const { blob, filename, blankPages } = await render(doc);
+          const { blob, blobs, filename, blankPages } = await render(doc);
           const base = (sanitizeFilenamePart(filename) || ('document-' + doc.row.id)) + (doc.valueName ? ' - ' + doc.valueName : '');
+          // Un export qui rend plusieurs fichiers pour une ligne (`blobs` : les images d'un document de plusieurs pages) les range sous « nom-1 », « nom-2 »... ; un seul fichier garde le nom de la ligne. Le nom de la
+          // LIGNE se rend unique d'abord (« nom (2) » pour la deuxième ligne de même nom), le rang de la page vient après : « nom (2)-1.png », jamais « nom-1 (2).png ».
+          if (blobs && blobs.length > 1) {
+            const stem = uniqueZipFilename(base, usedNames);
+            blobs.forEach((part, index) => zip.file(uniqueZipFilename(stem + '-' + String(index + 1).padStart(String(blobs.length).length, '0'), usedNames) + cfg.entryExt, part));
+            return { blankPages };
+          }
           const entry = uniqueZipFilename(base, usedNames) + cfg.entryExt;
-          zip.file(entry, blob);
-          if (cfg.shelvable) files.push({ name: entry, blob, rowId: doc.row.id });
+          const only = blobs ? blobs[0] : blob;
+          zip.file(entry, only);
+          if (cfg.shelvable) files.push({ name: entry, blob: only, rowId: doc.row.id });
           return { blankPages };
         },
         // Sans argument, l'archive entière ; avec `subset` (des éléments de `files`), l'archive de ces seuls fichiers : ce que GFS n'a pas gardé.
@@ -1233,9 +1263,49 @@ const MainExport = (function () {
       setExportDoneStatus(said.text ? (delivery.downloaded ? said.text + ' ' + usual : said.text) : usual, [said.note, note].filter(Boolean).join(' '));
     }
 
+    // Un modèle ENREGISTRÉ rendu sans être ouvert, pour une autre app (consigne GFS 123, l'appel `fabriquer` : js/gfs-fabricate.js) : le PNG ou le PDF de ses lignes, par les moteurs des exports, jamais téléchargé, rangé dans GFS ni daté.
+    // `job` : { tpl, format, tableId, rows } - `tpl` est le modèle tel que Templates.byId le rend (typeModele, contenu, headerFooter, marginsMm, nomFichierPDF, nom ; la galerie en construit un de même pour la copie qu'elle fait), `format` 'png' ou 'pdf', `tableId` la
+    // table des lignes qui font le document, `rows` ces lignes brutes, un document chacune. Rend { blob, documents, pages?, filename } (`filename` : le nom du fichier que le modèle donne à la ligne, sans terminaison ; vide pour un PDF réuni de plusieurs lignes) : le PDF de plusieurs lignes est réuni, chaque ligne sur une nouvelle page (le PDF unique du lot) ; une image ne porte qu'une page, donc plusieurs
+    // lignes ou un document de plusieurs pages lèvent une erreur dont `fabrication` dit la cause ('manyDocuments', 'manyPages' avec `pages`), comme un macro-modèle ('unsupported') ou un verrou déjà pris ('busy'). Rien ne s'ouvre ni ne s'écrit à l'écran : pas de fenêtre « Polices
+    // du document » (une police que le PDF ne sait pas écrire prend la police de repli), pas de coin d'état ; le verrou des exports est tenu tout du long, l'enregistrement automatique n'écrit pas la page pendant que celle du modèle rendu est posée.
+    const fabricationError = (cause, extra) => Object.assign(new Error('fabrication : ' + cause), { fabrication: cause }, extra);
+    async function renderStored(job) {
+      const { tpl, format, tableId, rows } = job;
+      if (!tpl || tpl.typeModele === 'macro') throw fabricationError('unsupported', { type: tpl && tpl.typeModele });
+      if (!rows.length) throw fabricationError('noRows');
+      if (format === 'png' && rows.length > 1) throw fabricationError('manyDocuments', { documents: rows.length });
+      if (exportOperationInProgress) throw fabricationError('busy');
+      exportOperationInProgress = true;
+      ExportCommon.resetUnreadImages();
+      try {
+        const several = rows.length > 1;
+        await ExportEngines.ensure(format === 'png' ? ['domRaster', 'png'] : (several ? ['pdf', 'merge'] : ['pdf']));
+        if (format === 'pdf') { await PdfExport.ensurePdfLibsLoaded(); if (several) await PdfMerge.ensureLibLoaded(); }
+        const source = templateSource(tpl, format === 'png' ? BATCH_EXPORTS.pngZip : PDF_BATCH);
+        if (format === 'png') {
+          // Un document de plus de PngExport.MAX_PAGES pages et un de plusieurs pages disent la même chose à l'app qui demande : une image ne porte qu'une page (`manyPages`, avec le nombre de pages).
+          let made;
+          try { made = await PngExport.getPngBlobsForRecord(source.html, tableId, rows[0], source.filenameTemplate, source.headerFooterData, { page: SlidesEntry.pageFor(tpl.typeModele, tpl.marginsMm) }); }
+          catch (e) { throw PngExport.isTooLong(e) ? fabricationError('manyPages', { pages: e.pages }) : e; }
+          if (made.pages > 1) throw fabricationError('manyPages', { pages: made.pages });
+          return { blob: made.blob, documents: 1, pages: made.pages, filename: made.filename || '' };
+        }
+        const joined = several ? await PdfMerge.create(tpl.nom || tableId) : null;
+        let single = null;
+        for (const row of rows) {
+          const made = await PDF_BATCH.renderRow(source.html, tableId, row, source.filenameTemplate, source.headerFooterData, source.margins, null, source.typeModele, 'native', undefined);
+          if (joined) await joined.append(made.blob); else single = made;
+        }
+        return { blob: joined ? await joined.toBlob() : single.blob, documents: rows.length, filename: single ? single.filename || '' : '' };
+      } finally {
+        exportOperationInProgress = false;
+        if (typeof PdfFontPlan !== 'undefined') PdfFontPlan.reset();
+      }
+    }
+
     const isExportRunning = () => exportOperationInProgress;
 
-    return { isExportRunning, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock };
+    return { isExportRunning, renderStored, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock };
   }
 
   return { create };

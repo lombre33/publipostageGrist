@@ -558,6 +558,11 @@ html[data-gfs-bar="top"] #v2-title-cluster { max-width: max(88px, calc(var(--gfs
 .v2-timechip-toolbar select[data-role="chip-date"] { width: 190px; }
 .v2-timechip-toolbar [data-chip-panel] { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .v2-timechip-toolbar [data-chip-panel][hidden] { display: none; }
+/* Les deux champs de la puce « Valeur d'une app » (js/app-values.js) : le nom de la valeur et le texte sans l'app, de la hauteur et du dessin des autres réglages de la barre ; le texte d'aide se lit comme celui de la recherche des smileys. */
+.v2-timechip-toolbar input[type="text"] { height: 26px; border: 1px solid var(--border, #d7dde3); border-radius: var(--radius-xs, 4px); font-size: 12px; padding: 0 6px; background: var(--surface, #fff); color: var(--text, #3a4452); }
+.v2-timechip-toolbar input[data-role="app-name"] { width: 150px; }
+.v2-timechip-toolbar input[data-role="app-fallback"] { width: 170px; }
+.v2-timechip-toolbar input[type="text"]::placeholder { color: var(--text-muted, #6b7482); opacity: 1; }
 .v2-timechip-toolbar button[data-action="chip-date-words"] { width: auto; padding: 0 8px; font-size: 12px; font-weight: 600; }
 .v2-timechip-toolbar .v2-floating-sep { align-self: stretch; width: 1px; margin: 3px 4px; background: var(--border, #d7dde3); }
 /* Barre flottante du sommaire (js/floating-toolbars.js:createTocToolbar) : « Titres H1 à H6 » et le bouton « N° de page ». Le chrome vient de `.v2-floating-toolbar` ; le bouton, qui porte un texte, remplace la largeur d'icône des boutons de la barre. */

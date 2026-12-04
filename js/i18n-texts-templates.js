@@ -370,6 +370,7 @@ const I18nTextsTemplates = {
   'exportType.html': { fr: 'HTML (fichier à déposer)', en: 'HTML (file to upload)' },
   'exportType.htmlFragment': { fr: 'HTML (contenu à coller)', en: 'HTML (content to paste)' },
   'exportType.htmlTemplate': { fr: 'HTML (modèle)', en: 'HTML (template)' },
+  'exportType.png': { fr: 'Image PNG', en: 'PNG image' },
   'toolbar.export': { fr: 'Exporter', en: 'Export' },
   'toolbar.exportLines': { fr: 'Lignes exportées', en: 'Exported rows' },
   'exportLines.one': { fr: 'Une seule ligne', en: 'A single row' },
@@ -423,6 +424,8 @@ const I18nTextsTemplates = {
   // Modèles qui s'installent avec leurs tables (js/template-pack.js) : bouton, ligne d'aperçu, fonctions montrées par le modèle.
   'gallery.useWithTables': { fr: 'Créer avec {n|sa table|ses tables}', en: 'Create with {n|its table|its tables}' },
   'gallery.packTables': { fr: 'Tables : {tables}, créées vides si elles n’existent pas encore.', en: 'Tables: {tables}, created empty if they don’t exist yet.' },
+  'gallery.useWithExisting': { fr: 'Utiliser avec les tables du document', en: 'Use with the document’s tables' },
+  'gallery.packExisting': { fr: 'Tables du document : {tables}. Ce modèle n’en crée aucune : elles sont celles de l’app dont il vient.', en: 'The document’s tables: {tables}. This template creates none: they are those of the app it comes from.' },
   'gallery.packPage': { fr: 'Page {format} {orientation}.', en: '{format} page, {orientation}.' },
   'gallery.showsLabel': { fr: 'Fonctions montrées', en: 'Features shown' },
   'gallery.captureNote': { fr: 'Aperçu avec des lignes d’exemple : les tables créées restent vides.', en: 'Preview with sample rows: the tables created stay empty.' },
@@ -487,6 +490,10 @@ const I18nTextsTemplates = {
   'gallery.name.emargement': { fr: 'Feuille d’émargement', en: 'Attendance sheet' },
   'gallery.name.emargement-grille': { fr: 'Émargement en grille (Excel)', en: 'Attendance grid (Excel)' },
   'gallery.name.proposition-commerciale': { fr: 'Présentation commerciale', en: 'Sales presentation' },
+  'gallery.name.agenda-linkedin-semaine': { fr: 'Agenda · image LinkedIn de la semaine', en: 'Calendar · LinkedIn image of the week' },
+  'gallery.name.agenda-linkedin-mois': { fr: 'Agenda · image LinkedIn du mois', en: 'Calendar · LinkedIn image of the month' },
+  'gallery.name.agenda-pdf-detaille': { fr: 'Agenda · fiche détaillée de l’événement', en: 'Calendar · detailed event sheet' },
+  'gallery.name.agenda-programme': { fr: 'Agenda · programme d’un macro-événement', en: 'Calendar · macro-event programme' },
   'gallery.tag.vente': { fr: 'Vente', en: 'Sales' },
   'gallery.tag.administratif': { fr: 'Administratif', en: 'Admin' },
   'gallery.tag.evenement': { fr: 'Événement', en: 'Event' },
@@ -494,6 +501,7 @@ const I18nTextsTemplates = {
   'gallery.tag.stock': { fr: 'Stock', en: 'Stock' },
   'gallery.tag.metier': { fr: 'Métier', en: 'Sector' },
   'gallery.tag.presentation': { fr: 'Présentation', en: 'Presentation' },
+  'gallery.tag.agenda': { fr: 'Agenda', en: 'Calendar' },
   // « Nouveau > Depuis un modèle » de GFS (js/template-gallery-modal.js : openFromGfs) : le modèle que GFS demande n'est pas dans la galerie de cette version, ou son type ne s'y ouvre pas ; rien n'est ouvert (jamais un modèle vierge à la place).
   'status.gfsModelUnknown': { fr: 'Ce modèle n’existe pas dans cette version de Publipostage+ : rien n’a été ouvert.', en: 'This template does not exist in this version of Publipostage+: nothing was opened.' },
 

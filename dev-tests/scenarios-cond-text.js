@@ -168,7 +168,7 @@
   // === Éditeur : entrée du panneau, pose du bloc ===
   cases.push({
     id: 'condtext_chips_tab_lists_the_block_entry_in_both_languages',
-    description: 'L’onglet Chips du panneau « # » propose « Texte conditionnel » (« Conditional text » en anglais), après les quatre chips existants, puis « Valeur conditionnelle » (suite condValue), « Case conditionnelle » (suite condCheckbox) et « Calcul » (« Calculation »)',
+    description: 'L’onglet Chips du panneau « # » propose « Texte conditionnel » (« Conditional text » en anglais), après les chips existants et « Valeur d’une app » (suite appValues), puis « Valeur conditionnelle » (suite condValue), « Case conditionnelle » (suite condCheckbox) et « Calcul » (« Calculation »)',
     run: async (h) => {
       await seed(h);
       await h.focusAtEnd();
@@ -188,9 +188,9 @@
         await openChipsTab(h);
         en = panelItems();
       } finally { I18n.setLang(lang); }
-      // Onze lignes : « Nom de l'utilisateur » vient juste après l'email, « N° de ligne » (js/loop-rules.js) juste après lui, « Smiley » (js/emoji-chip.js) ensuite, puis le bloc ; « Valeur conditionnelle » (js/conditional-value.js) juste après le bloc, « Case conditionnelle » puis « Calcul » ensuite.
-      const pass = fr.length === 11 && fr[6] === 'Smiley' && fr[7] === 'Texte conditionnel' && fr[8] === 'Valeur conditionnelle' && fr[9] === 'Case conditionnelle' && fr[10] === 'Calcul' && fr.slice(0, 6).join('|') === 'Note de bas de page|Date du jour|Heure actuelle|Email de l’utilisateur|Nom de l’utilisateur|N° de ligne'
-        && en.length === 11 && en[3] === 'User’s email' && en[4] === 'User’s name' && en[5] === 'Row number' && en[6] === 'Emoji' && en[7] === 'Conditional text' && en[8] === 'Conditional value' && en[9] === 'Conditional checkbox' && en[10] === 'Calculation';
+      // Douze lignes : « Nom de l'utilisateur » vient juste après l'email, « N° de ligne » (js/loop-rules.js) juste après lui, « Smiley » (js/emoji-chip.js) ensuite, « Valeur d'une app » (js/app-values.js) juste après le smiley, puis le bloc ; « Valeur conditionnelle » (js/conditional-value.js) juste après le bloc, « Case conditionnelle » puis « Calcul » ensuite.
+      const pass = fr.length === 12 && fr[6] === 'Smiley' && fr[7] === 'Valeur d’une app' && fr[8] === 'Texte conditionnel' && fr[9] === 'Valeur conditionnelle' && fr[10] === 'Case conditionnelle' && fr[11] === 'Calcul' && fr.slice(0, 6).join('|') === 'Note de bas de page|Date du jour|Heure actuelle|Email de l’utilisateur|Nom de l’utilisateur|N° de ligne'
+        && en.length === 12 && en[3] === 'User’s email' && en[4] === 'User’s name' && en[5] === 'Row number' && en[6] === 'Emoji' && en[7] === 'App value' && en[8] === 'Conditional text' && en[9] === 'Conditional value' && en[10] === 'Conditional checkbox' && en[11] === 'Calculation';
       return { pass, notes: JSON.stringify({ fr, en }) };
     },
   });

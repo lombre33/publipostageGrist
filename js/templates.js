@@ -1704,9 +1704,9 @@ const Templates = (function () {
   function save(...args) { return writes.track(() => saveRow(...args)); }
   // Un modèle NEUF écrit en coulisse (« Importer » en coulisse, consigne GFS 111 : js/main-import.js `importQuietly`) : la ligne que le premier « Enregistrer » aurait écrite, sans rien changer à ce que l'éditeur montre - le modèle neuf n'est pas le modèle courant
   // (l'enregistrement automatique n'y écrira jamais ce que l'écran contient) et le dossier qu'un « Nouveau » de GFS attend pour son premier enregistrement n'est pas pris pour lui. `fields` : { nom, contenu, typeModele, margins, headerFooter, suiviModifications, proposals } ;
-  // le nom est pris tel quel (`uniqueName` est à l'appelant), le nom du fichier PDF et les champs e-mail sont vides, comme ceux d'un document que l'on vient d'importer. Rend { id, dateModif }.
+  // le nom est pris tel quel (`uniqueName` est à l'appelant), le nom du fichier PDF (`nomFichierPDF`) est vide sauf quand l'appelant le dit (le modèle de la galerie que `fabriquer` copie, js/gfs-fabricate.js) et les champs e-mail sont vides, comme ceux d'un document que l'on vient d'importer. Rend { id, dateModif }.
   function createInBackground(fields) {
-    return writes.track(() => saveRow(null, fields.nom, fields.contenu, '', fields.headerFooter || null, fields.margins || null, fields.typeModele || 'document', null, fields.suiviModifications || null, null, null, fields.proposals == null ? null : fields.proposals, true));
+    return writes.track(() => saveRow(null, fields.nom, fields.contenu, fields.nomFichierPDF || '', fields.headerFooter || null, fields.margins || null, fields.typeModele || 'document', null, fields.suiviModifications || null, null, null, fields.proposals == null ? null : fields.proposals, true));
   }
   function saveContentTracked(...args) { return writes.track(() => saveContent(...args)); }
 

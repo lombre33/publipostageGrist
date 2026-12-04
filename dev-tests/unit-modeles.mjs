@@ -113,7 +113,9 @@ if (catalogue) {
     check(`« ${item.id} » : le type est celui de son pack (${type})`, entry.type === type, entry.type);
     const requires = pack.requires || [];
     check(`« ${item.id} » : les extensions sont celles que son pack exige (${requires.join(', ') || 'aucune'}), jamais « diapositives » (c’est celle de son type)`, JSON.stringify(entry.extensions || []) === JSON.stringify(requires) && !(entry.extensions || []).includes('diapositives') && (requires.length > 0 || !('extensions' in entry)), entry.extensions);
-    check(`« ${item.id} » : \`tables\` dit s’il vient avec ses tables (${pack.tables.length})`, entry.tables === pack.tables.length > 0, entry.tables);
+    // `tables: false` au catalogue de la galerie : le modèle vient sans ses tables (les quatre agendas de Calendrier+, dont l'app crée les tables) ; sinon `tables` dit si le pack en porte.
+    const withTables = item.tables !== false && pack.tables.length > 0;
+    check(`« ${item.id} » : \`tables\` dit s’il vient avec ses tables (${withTables ? pack.tables.length : 'aucune : celles de l’autre app'})`, entry.tables === withTables, entry.tables);
   }
 }
 

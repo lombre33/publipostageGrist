@@ -2,12 +2,12 @@
 // Chargement paresseux des moteurs d'export (js/export-engines.js) dans un VRAI navigateur, à la taille du panneau d'Antoine (700x400), chaque scénario dans une page neuve (un moteur
 // chargé le reste : deux exports dans la même page ne prouveraient rien du second). Le widget est celui d'index.html, avec le faux Grist de dev-tests/grist-stub.js et le miroir hors ligne
 // des CDN (dev-tests/load-lib.mjs) ; les exports se lancent à la vraie souris et les fichiers téléchargés sont relus (en-tête PDF, entrées d'un ZIP, feuille d'un classeur).
-//   - à l'ouverture : aucune des dix adresses des moteurs n'est demandée (PdfExport, PdfMerge, SheetLayout, DocxExport, PptxExport, PptxImport, XlsxExport, XlsxNumberFormat, MarkdownExport et HtmlExport
-//     n'existent pas) et rien ne les charge ensuite tout seul ; les dix balises inertes de index.html portent chacune leur version de cache ;
+//   - à l'ouverture : aucune des vingt-deux adresses des moteurs n'est demandée (PdfExport, PdfMerge, SheetLayout, DocxExport, PptxExport, PptxImport, XlsxExport, XlsxNumberFormat, MarkdownExport, HtmlExport,
+//     DomRaster et PngExport... n'existent pas) et rien ne les charge ensuite tout seul ; les vingt-deux balises inertes de index.html portent chacune leur version de cache ;
 //   - ExportEngines : deux demandes d'un même moteur en même temps ne le chargent qu'une fois, une de plus ne fait aucune requête, un nom inconnu est refusé, une liste de noms marche,
-//     `loadAll` charge les dix, chacun une fois ; un chargement qui échoue (réseau coupé) est repris à l'appel suivant ;
-//   - chaque export ne charge que ses moteurs, une fois, et produit son fichier : PDF, Word, Excel, Markdown et HTML (fichier à déposer, contenu à coller) d'une ligne ; ZIP de
-//     PDF, PDF unique (+ fusion), assemblage (+ fusion et feuilles), ZIP de Word, ZIP d'Excel, classeur Excel unique, ZIP de Markdown, ZIP de HTML ; l'import d'un classeur dans une grille (+ format des nombres) ;
+//     `loadAll` charge les vingt-deux, chacun une fois ; un chargement qui échoue (réseau coupé) est repris à l'appel suivant ;
+//   - chaque export ne charge que ses moteurs, une fois, et produit son fichier : PDF, Word, Excel, Markdown, HTML (fichier à déposer, contenu à coller) et image PNG d'une ligne ; ZIP de
+//     PDF, PDF unique (+ fusion), assemblage (+ fusion et feuilles), ZIP de Word, ZIP d'Excel, classeur Excel unique, ZIP de Markdown, ZIP de HTML, ZIP d'images PNG ; l'import d'un classeur dans une grille (+ format des nombres) ;
 //   - un moteur qui ne se charge pas arrête l'export avec son message, sans fichier ni fenêtre de confirmation ; réseau revenu, le même geste aboutit : une ligne et un lot.
 // Lancé par run-headless.mjs (groupe Node « lazyEngines », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-lazy-engines.mjs
 import { readFile, unlink } from 'node:fs/promises';
@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 const JSZip = require(join(ROOT, 'dev-tests', '.offline-cache', 'umd', 'jszip.min.js'));
 const ExcelJS = require(join(ROOT, 'dev-tests', '.offline-cache', 'umd', 'exceljs.min.js'));
 
-// Les vingt moteurs : leur nom dans index.html (data-engine), leur fichier, leur variable globale.
+// Les vingt-deux moteurs : leur nom dans index.html (data-engine), leur fichier, leur variable globale (le dessin d'une page en image, `domRaster`, et l'export en images, `png`, qui s'en sert).
 const ENGINES = {
   pdf: { file: 'pdf-export', global: 'PdfExport' },
   sheets: { file: 'sheet-layout', global: 'SheetLayout' },
@@ -37,6 +37,8 @@ const ENGINES = {
   odtExport: { file: 'odt-export', global: 'OdtExport' },
   odsExport: { file: 'ods-export', global: 'OdsExport' },
   odpExport: { file: 'odp-export', global: 'OdpExport' },
+  domRaster: { file: 'dom-raster', global: 'DomRaster' },
+  png: { file: 'png-export', global: 'PngExport' },
   xlsx: { file: 'xlsx-export', global: 'XlsxExport' },
   xlsxFormat: { file: 'xlsx-number-format', global: 'XlsxNumberFormat' },
   xlsxPivot: { file: 'xlsx-pivot', global: 'XlsxPivot' },
@@ -80,7 +82,7 @@ async function scenario(title, fn) {
 // Les scripts de moteur demandés, exactement ceux que le scénario attend : ni plus (rien ne charge ce qu'il n'utilise pas), ni moins, chacun une fois.
 function expectEngines(label, requests, loadedNow, expected) {
   check(`${label} : le réseau ne reçoit que ${expected.map(name => ENGINES[name].file + '.js').join(' et ')}, une seule fois chacun`, same(requests, expected), requests);
-  check(`${label} : parmi les vingt moteurs, seuls existent ${expected.map(name => ENGINES[name].global).join(', ')}`, same(loadedNow, expected), loadedNow);
+  check(`${label} : parmi les vingt-deux moteurs, seuls existent ${expected.map(name => ENGINES[name].global).join(', ')}`, same(loadedNow, expected), loadedNow);
 }
 
 const bytesOf = file => readFile(file);
@@ -107,11 +109,11 @@ const exportBatch = (page, kind, name) => saved(exportBatchOf(page, kind, `lazy-
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 await scenario('Ouverture : aucun moteur n\'est chargé', async ({ w, page, requests, loaded }) => {
   await sleep(1500);
-  check('ouverture : aucun des vingt scripts de moteur n\'est demandé au réseau', requests.length === 0, requests);
-  check('ouverture : aucun des vingt moteurs n\'existe (PdfExport, PdfMerge, PdfArchive, SheetLayout, DocxExport, PptxExport, PptxImport, DocxImport, OdtImport, OdsImport, OdpImport, OdtExport, OdsExport, OdpExport, XlsxExport, XlsxNumberFormat, XlsxPivot, MarkdownExport, HtmlExport)', (await loaded()).length === 0, await loaded());
+  check('ouverture : aucun des vingt-deux scripts de moteur n\'est demandé au réseau', requests.length === 0, requests);
+  check('ouverture : aucun des vingt-deux moteurs n\'existe (PdfExport, PdfMerge, PdfArchive, SheetLayout, DocxExport, PptxExport, PptxImport, DocxImport, OdtImport, OdsImport, OdpImport, OdtExport, OdsExport, OdpExport, DomRaster, PngExport, XlsxExport, XlsxNumberFormat, XlsxPivot, MarkdownExport, HtmlExport)', (await loaded()).length === 0, await loaded());
   check('ouverture : ExportEngines existe, avec ensure et loadAll', await page.evaluate(() => typeof ExportEngines === 'object' && typeof ExportEngines.ensure === 'function' && typeof ExportEngines.loadAll === 'function'));
   const tags = await page.evaluate(() => Array.from(document.querySelectorAll('script[type="text/x-lazy-engine"]'), tag => [tag.dataset.engine, tag.getAttribute('src')]));
-  check('index.html : vingt balises inertes, une par moteur, chacune vers son fichier et avec une version de cache (?v=)',
+  check('index.html : vingt-deux balises inertes, une par moteur, chacune vers son fichier et avec une version de cache (?v=)',
     tags.length === NAMES.length && NAMES.every(name => tags.filter(([engine, src]) => engine === name && new RegExp('^js/' + ENGINES[name].file + '\\.js\\?v=\\d+(\\.\\d+)*$').test(src)).length === 1), tags);
   check('ouverture : les boutons d\'export existent et sont prêts (le clic ne dépend d\'aucun moteur chargé)', await page.evaluate(() => ['btn-export-pdf', 'v2-export-lines-one', 'v2-export-lines-zip', 'v2-export-lines-merged'].every(id => !!document.getElementById(id))));
   check('ouverture : aucune erreur de page', w.errors.length === 0, w.errors);
@@ -132,7 +134,7 @@ await scenario('ExportEngines : une demande, deux demandes, une liste, tout', as
   check('une liste de noms charge chacun d\'eux (fusion, feuilles)', same(await loaded(), ['pdf', 'merge', 'sheets']) && same(requests, ['pdf', 'merge', 'sheets']), { loaded: await loaded(), requests });
   check('ensure() sans nom se résout sans rien charger', (await page.evaluate(() => ExportEngines.ensure().then(() => 'ok', e => e.message))) === 'ok' && requests.length === 3, requests);
   await page.evaluate(() => ExportEngines.loadAll());
-  check('loadAll charge les seize qui manquaient (PDF/A, Word, PowerPoint, import PowerPoint, dessins Windows, import Word, import OpenDocument texte, import OpenDocument tableur, import OpenDocument présentation, export OpenDocument texte, tableur et présentation, Excel, format des nombres, tableau croisé Excel, Markdown, HTML), les vingt ne sont demandés qu\'une fois chacun', same(await loaded(), NAMES) && same(requests, NAMES), { loaded: await loaded(), requests });
+  check('loadAll charge les dix-neuf qui manquaient (PDF/A, Word, PowerPoint, import PowerPoint, dessins Windows, import Word, import OpenDocument texte, import OpenDocument tableur, import OpenDocument présentation, export OpenDocument texte, tableur et présentation, dessin d\'une page en image, export en images PNG, Excel, format des nombres, tableau croisé Excel, Markdown, HTML), les vingt-deux ne sont demandés qu\'une fois chacun', same(await loaded(), NAMES) && same(requests, NAMES), { loaded: await loaded(), requests });
   await page.evaluate(() => ExportEngines.loadAll());
   check('un second loadAll ne fait aucune requête', requests.length === NAMES.length, requests);
   check('aucune erreur de page', w.errors.length === 0, w.errors);
@@ -221,6 +223,18 @@ await scenario('HTML d\'une ligne : le moteur HTML seul, pour le fichier à dép
   check('HTML d\'une ligne : aucune erreur de page', w.errors.length === 0, w.errors);
 });
 
+await scenario('PNG d\'une ligne : le dessin d\'une page et l\'export en images seuls', async ({ w, page, requests, loaded }) => {
+  await prepare(page);
+  const out = await exportSingle(page, 'png', 'png');
+  const bytes = await bytesOf(out.file);
+  // L'en-tête d'un PNG : la signature, puis le bloc IHDR (largeur et hauteur sur quatre octets chacune) : la page A4 de la Lecture, un pixel de mise en page par pixel d'image.
+  const size = bytes.length > 24 ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : [0, 0];
+  check('PNG d\'une ligne : le fichier est un .png (signature PNG, nom en .png) de la taille de la page A4 (794 x 1123 px)', startsWith(bytes, '\u0089PNG\r\n\u001a\n') && /\.png$/.test(out.suggested) && out.size > 300 && size.join('x') === '794x1123', { suggested: out.suggested, size });
+  expectEngines('PNG d\'une ligne', requests, await loaded(), ['domRaster', 'png']);
+  check('PNG d\'une ligne : aucun conteneur caché ne reste dans la page', await page.evaluate(() => !document.getElementById('pp-png-host')));
+  check('PNG d\'une ligne : aucune erreur de page', w.errors.length === 0, w.errors);
+});
+
 // ---- Un export en lot, ses moteurs ----
 const BATCHES = [
   { kind: 'pdfZip', label: 'ZIP de PDF', engines: ['pdf'], grid: false, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : l'archive porte ${ROWS} PDF`, /\.zip$/.test(out.suggested) && entries.length === ROWS && entries.every(n => /\.pdf$/.test(n)), { suggested: out.suggested, entries }); } },
@@ -235,6 +249,7 @@ const BATCHES = [
   { kind: 'mdZip', label: 'ZIP de Markdown', engines: ['md'], grid: false, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : l'archive porte ${ROWS} fichiers Markdown`, /\.zip$/.test(out.suggested) && entries.length === ROWS && entries.every(n => /\.md$/.test(n)), { suggested: out.suggested, entries }); } },
   { kind: 'htmlZip', label: 'ZIP de HTML (fichiers à déposer)', engines: ['html'], grid: false, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : l'archive porte ${ROWS} fichiers HTML`, /\.zip$/.test(out.suggested) && entries.length === ROWS && entries.every(n => /\.html$/.test(n) && !/-fragment\.html$/.test(n)), { suggested: out.suggested, entries }); } },
   { kind: 'htmlFragmentZip', label: 'ZIP de HTML (contenus à coller)', engines: ['html'], grid: false, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : l'archive porte ${ROWS} fichiers -fragment.html`, /\.zip$/.test(out.suggested) && entries.length === ROWS && entries.every(n => /-fragment\.html$/.test(n)), { suggested: out.suggested, entries }); } },
+  { kind: 'pngZip', label: 'ZIP d\'images PNG', engines: ['domRaster', 'png'], grid: false, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : l'archive porte ${ROWS} images PNG`, /-export-png\.zip$/.test(out.suggested) && entries.length === ROWS && entries.every(n => /\.png$/.test(n)), { suggested: out.suggested, entries }); } },
   { kind: 'xlsxSingle', label: 'Classeur Excel unique', engines: ['xlsx'], grid: true, verify: async (out, label) => { const entries = await zipEntries(out.file); check(`${label} : un classeur, nommé -export.xlsx`, /-export\.xlsx$/.test(out.suggested) && entries.includes('xl/worksheets/sheet1.xml'), { suggested: out.suggested, entries: entries.slice(0, 8) }); } },
 ];
 for (const batch of BATCHES) {
@@ -246,6 +261,20 @@ for (const batch of BATCHES) {
     check(`${batch.label} : aucune erreur de page`, w.errors.length === 0, w.errors);
   });
 }
+
+// Un lot d'images dont chaque document tient sur deux pages : une image par page, nommées « nom-1.png » et « nom-2.png », rangées dans l'archive (consigne 123 : un document de plusieurs pages = un ZIP d'images).
+await scenario('ZIP d\'images PNG (lot) : des documents de deux pages donnent une image par page', async ({ w, page, requests, loaded }) => {
+  await page.evaluate(() => Editor.setHTML('<p>Bonjour</p><div class="page-break-marker" contenteditable="false">Saut de page</div><p>Suite</p>'));
+  await fire(page, 'PbClients', 1);
+  const out = await exportBatch(page, 'pngZip', 'pngZipTwoPages');
+  const entries = await zipEntries(out.file);
+  // Trois lignes de même nom : « nom », « nom (2) », « nom (3) », et le rang de la page après le nom de la ligne (jamais « nom-1 (2).png »).
+  const stems = [...new Set(entries.map(name => name.replace(/-\d+\.png$/, '')))].sort();
+  check(`ZIP d'images PNG, deux pages par document : ${ROWS * 2} images, « nom-1.png » et « nom-2.png » pour chaque ligne, le nom de la ligne rendu unique avant le rang (« nom (2)-1.png »)`,
+    entries.length === ROWS * 2 && entries.every(n => /-[12]\.png$/.test(n)) && stems.length === ROWS && stems.every(stem => entries.includes(stem + '-1.png') && entries.includes(stem + '-2.png')) && !entries.some(n => /-\d \(\d+\)\.png$/.test(n)), { entries });
+  expectEngines('ZIP d\'images PNG (deux pages)', requests, await loaded(), ['domRaster', 'png']);
+  check('ZIP d\'images PNG (deux pages) : aucune erreur de page', w.errors.length === 0, w.errors);
+});
 
 // ---- Import d'un classeur Excel dans une grille : Excel et le format des nombres ----
 await scenario('Import d\'un classeur Excel : le moteur Excel et le format des nombres', async ({ w, page, requests, loaded }) => {

@@ -152,5 +152,33 @@
     "description": { "fr": "Proposition commerciale en diapositives : une présentation par contact, avec graphiques liés à vos tables.", "en": "Sales proposal as slides: one presentation per contact, with charts linked to your tables." },
     "etiquettes": [ { "fr": "Vente", "en": "Sales" }, { "fr": "Présentation", "en": "Presentation" } ],
     "vignette": "proposition-commerciale.webp", "extensions": [ "graphique" ], "tables": true
+  },
+  {
+    "id": "agenda-linkedin-semaine", "type": "document",
+    "nom": { "fr": "Agenda · image LinkedIn de la semaine", "en": "Calendar · LinkedIn image of the week" },
+    "description": { "fr": "Image carrée de 1080 × 1080 px pour LinkedIn : le nom de l’agenda et les rendez-vous publiés de la semaine (tables de Calendrier+).", "en": "Square 1080 × 1080 px LinkedIn image: the calendar’s name and the week’s published events (Calendrier+ tables)." },
+    "etiquettes": [ { "fr": "Agenda", "en": "Calendar" }, { "fr": "Événement", "en": "Event" } ],
+    "vignette": "agenda-linkedin-semaine.webp", "tables": false
+  },
+  {
+    "id": "agenda-linkedin-mois", "type": "document",
+    "nom": { "fr": "Agenda · image LinkedIn du mois", "en": "Calendar · LinkedIn image of the month" },
+    "description": { "fr": "Image de 1080 × 1350 px pour LinkedIn : tous les événements publiés du mois, en plus serré (tables de Calendrier+).", "en": "1080 × 1350 px LinkedIn image: all the month’s published events, set tighter (Calendrier+ tables)." },
+    "etiquettes": [ { "fr": "Agenda", "en": "Calendar" }, { "fr": "Événement", "en": "Event" } ],
+    "vignette": "agenda-linkedin-mois.webp", "tables": false
+  },
+  {
+    "id": "agenda-pdf-detaille", "type": "document",
+    "nom": { "fr": "Agenda · fiche détaillée de l’événement", "en": "Calendar · detailed event sheet" },
+    "description": { "fr": "Une page A4 par événement : catégorie, titre, dates, lieu, organisateur, public, description et QR code d’inscription (Calendrier+).", "en": "One A4 page per event: category, title, dates, place, organiser, audience, description and registration QR code (Calendrier+)." },
+    "etiquettes": [ { "fr": "Agenda", "en": "Calendar" }, { "fr": "Événement", "en": "Event" } ],
+    "vignette": "agenda-pdf-detaille.webp", "tables": false
+  },
+  {
+    "id": "agenda-programme", "type": "document",
+    "nom": { "fr": "Agenda · programme d’un macro-événement", "en": "Calendar · macro-event programme" },
+    "description": { "fr": "Le programme d’un macro-événement en A4 : un tableau de ses événements publiés (date, titre, lieu, catégorie), tiré de Calendrier+.", "en": "A macro-event’s programme on A4: a table of its published events (date, title, place, category), from Calendrier+." },
+    "etiquettes": [ { "fr": "Agenda", "en": "Calendar" }, { "fr": "Événement", "en": "Event" } ],
+    "vignette": "agenda-programme.webp", "tables": false
   }
 ]

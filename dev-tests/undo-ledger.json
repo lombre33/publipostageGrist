@@ -134,6 +134,8 @@
     ".v2-timechip-toolbar select[role=chip-date]": {"class": "model", "start": "dateChip", "set": {"option": 1}},
     ".v2-timechip-toolbar button[action=chip-date-part:*]": {"class": "model", "start": "dateChip"},
     ".v2-timechip-toolbar button[action=chip-date-words]": {"class": "model", "start": "dateChip"},
+    ".v2-timechip-toolbar input[role=app-name]": {"class": "covered", "cases": ["appValueChipMouse"], "note": "Le nom de la puce « Valeur d'une app » (js/app-values.js) : chaque frappe du champ écrit l'attribut de la puce dans le modèle, les frappes qui se suivent sont UN pas d'Annuler - UN Ctrl + Z rend le nom d'avant, Ctrl + Y le remet (à la vraie touche, une fois l'éditeur rendu par Échap)"},
+    ".v2-timechip-toolbar input[role=app-fallback]": {"class": "covered", "cases": ["appValueChipMouse"], "note": "Le texte sans l'app de la même puce : même chemin que le nom, UN Ctrl + Z défait sa frappe, Ctrl + Y la remet"},
     ".v2-toc-toolbar select[role=toc-from]": {"class": "model", "start": "toc", "set": {"option": 1}, "note": "la barre du sommaire (js/floating-toolbars.js:createTocToolbar) : le premier niveau de titre listé, de H1 à H6"},
     ".v2-toc-toolbar select[role=toc-to]": {"class": "model", "start": "toc", "set": {"option": 2}, "note": "le dernier niveau de titre listé : H3 au lieu de H6"},
     ".v2-toc-toolbar button[action=toc-pages]": {"class": "model", "start": "toc", "note": "le numéro de page de chaque titre, éteint (les réglages sont l'attribut `options` du sommaire)"},

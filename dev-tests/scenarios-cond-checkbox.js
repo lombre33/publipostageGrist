@@ -143,8 +143,8 @@
       const view = views()[0];
       const box = view && view.querySelector('.resolved-checkbox');
       const checks = {
-        // « Valeur conditionnelle » (js/conditional-value.js) la précède et « Calcul » (js/variable-calc.js) la suit : onze lignes depuis « Nom de l'utilisateur » (juste après l'email), « N° de ligne » (juste après lui) et « Smiley » (js/emoji-chip.js, juste après « N° de ligne »), la case conditionnelle dixième.
-        entryIsListed: items.indexOf(I18n.t('chips.conditionalCheckbox')) === 9 && items.length === 11 && items[8] === I18n.t('chips.conditionalValue') && items[10] === I18n.t('chips.calc'),
+        // « Valeur conditionnelle » (js/conditional-value.js) la précède et « Calcul » (js/variable-calc.js) la suit : douze lignes depuis « Nom de l'utilisateur » (juste après l'email), « N° de ligne » (juste après lui), « Smiley » (js/emoji-chip.js, juste après « N° de ligne ») et « Valeur d'une app » (js/app-values.js, juste après « Smiley »), la case conditionnelle onzième.
+        entryIsListed: items.indexOf(I18n.t('chips.conditionalCheckbox')) === 10 && items.length === 12 && items[9] === I18n.t('chips.conditionalValue') && items[11] === I18n.t('chips.calc'),
         picked,
         oneChipNoHash: nodes.length === 1 && ed().state.doc.textContent === 'Contrat signé ',
         defaults: nodes.length === 1 && nodes[0].node.attrs.style === 'accentPlain' && nodes[0].node.attrs.condition === null,

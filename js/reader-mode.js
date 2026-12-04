@@ -1842,15 +1842,20 @@ const ReaderMode = (function () {
     } catch (e) { /* repli ci-dessous */ }
     return { text: I18n.t(unavailableKey), isError: true };
   }
-  // Les réglages d'une puce lus sur son élément : `time` (`data-chip-time`), `date` (`data-chip-date`), `emoji` (`data-chip-emoji`) ; chacun n'a de sens que pour sa puce (smartChipValue).
-  const chipSettingsOf = chip => ({ time: chip.getAttribute('data-chip-time'), date: chip.getAttribute('data-chip-date'), emoji: chip.getAttribute('data-chip-emoji') });
+  // Les réglages d'une puce lus sur son élément : `time` (`data-chip-time`), `date` (`data-chip-date`), `emoji` (`data-chip-emoji`), `appName` (`data-chip-app`) et `appFallback` (`data-chip-fallback`) ; chacun n'a de sens que pour sa puce (smartChipValue).
+  const chipSettingsOf = chip => ({
+    time: chip.getAttribute('data-chip-time'), date: chip.getAttribute('data-chip-date'), emoji: chip.getAttribute('data-chip-emoji'),
+    appName: chip.getAttribute('data-chip-app'), appFallback: chip.getAttribute('data-chip-fallback'),
+  });
   async function smartChipValue(kind, settings) {
     // La valeur d'une puce d'après son genre (date, heure, email, nom, smiley) : { text, isError }. Partagée par le document (resolveSmartChips) et par les
     // champs texte à bulles (fieldText). `settings` : ses réglages (chipSettingsOf). `time` : l'écriture de l'heure d'une puce « Heure actuelle » (`data-chip-time`). `date` : celle de la date d'une puce
     // « Date du jour » (`data-chip-date`). `emoji` : le smiley d'une puce « Smiley » (`data-chip-emoji`, js/emoji-chip.js), écrit tel quel comme un emoji tapé ; un smiley illisible donne le smiley d'origine.
-    const { time, date, emoji } = settings || {};
+    // `appName`, `appFallback` : le nom et le texte sans l'app d'une puce « Valeur d'une app » (js/app-values.js) : la valeur que l'app qui demande ce rendu a envoyée sous ce nom, sinon le texte sans l'app (vide : rien).
+    const { time, date, emoji, appName, appFallback } = settings || {};
     if (kind === 'date') return { text: formatTodayDate(date), isError: false };
     if (kind === EmojiChip.KIND) return { text: EmojiChip.normalize(emoji), isError: false };
+    if (kind === AppValues.KIND) return { text: AppValues.textOf(appName, appFallback), isError: false };
     if (kind === 'time') return { text: formatNowTime(time), isError: false };
     if (kind === 'email') return userChipText(() => GristAPI.getCurrentUserEmail(), 'reader.emailUnavailable');
     if (kind === 'name') return userChipText(() => GristAPI.getCurrentUserName(), 'reader.nameUnavailable');

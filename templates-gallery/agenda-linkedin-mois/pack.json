@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "family": "calendrier",
+  "main": "Calendrier_Agendas",
+  "tables": [
+    "Calendrier_Agendas",
+    "Calendrier_Events"
+  ],
+  "links": [
+    {
+      "table": "Calendrier_Events",
+      "mode": "match",
+      "target": "Agenda",
+      "source": "id"
+    }
+  ],
+  "template": {
+    "type": "document",
+    "pdfName": "Agenda du mois #Calendrier_Agendas.Name",
+    "page": {
+      "format": "285.75x357.19",
+      "orientation": "portrait",
+      "margins": [
+        18,
+        18,
+        18,
+        18
+      ]
+    }
+  }
+}

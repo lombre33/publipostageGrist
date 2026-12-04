@@ -726,5 +726,114 @@
       "transitions",
       "theme"
     ]
+  },
+  {
+    "id": "agenda-linkedin-semaine",
+    "name": "Agenda · image LinkedIn de la semaine",
+    "tags": [
+      "agenda",
+      "événement"
+    ],
+    "html": "agenda-linkedin-semaine/template.html",
+    "pack": "agenda-linkedin-semaine/pack.json",
+    "tables": false,
+    "shows": [
+      "pageFormat",
+      "loop",
+      "dateFormat",
+      "linked",
+      "fileName"
+    ],
+    "preview": [
+      {
+        "src": "agenda-linkedin-semaine/capture-1.png",
+        "w": 541,
+        "h": 541
+      }
+    ],
+    "screenshot": "agenda-linkedin-semaine/thumb.png"
+  },
+  {
+    "id": "agenda-linkedin-mois",
+    "name": "Agenda · image LinkedIn du mois",
+    "tags": [
+      "agenda",
+      "événement"
+    ],
+    "html": "agenda-linkedin-mois/template.html",
+    "pack": "agenda-linkedin-mois/pack.json",
+    "tables": false,
+    "shows": [
+      "pageFormat",
+      "loop",
+      "dateFormat",
+      "linked",
+      "fileName"
+    ],
+    "preview": [
+      {
+        "src": "agenda-linkedin-mois/capture-1.png",
+        "w": 541,
+        "h": 676
+      }
+    ],
+    "screenshot": "agenda-linkedin-mois/thumb.png"
+  },
+  {
+    "id": "agenda-pdf-detaille",
+    "name": "Agenda · fiche détaillée de l’événement",
+    "tags": [
+      "agenda",
+      "événement"
+    ],
+    "html": "agenda-pdf-detaille/template.html",
+    "pack": "agenda-pdf-detaille/pack.json",
+    "tables": false,
+    "shows": [
+      "dateFormat",
+      "condition",
+      "twoColumns",
+      "qr",
+      "fileName"
+    ],
+    "preview": [
+      {
+        "src": "agenda-pdf-detaille/capture-1.png",
+        "w": 439,
+        "h": 620
+      },
+      {
+        "src": "agenda-pdf-detaille/capture-2.png",
+        "w": 439,
+        "h": 620
+      }
+    ],
+    "screenshot": "agenda-pdf-detaille/thumb.png"
+  },
+  {
+    "id": "agenda-programme",
+    "name": "Agenda · programme d’un macro-événement",
+    "tags": [
+      "agenda",
+      "événement"
+    ],
+    "html": "agenda-programme/template.html",
+    "pack": "agenda-programme/pack.json",
+    "tables": false,
+    "shows": [
+      "loop",
+      "sortFilter",
+      "dateFormat",
+      "linked",
+      "fileName"
+    ],
+    "preview": [
+      {
+        "src": "agenda-programme/capture-1.png",
+        "w": 463,
+        "h": 655
+      }
+    ],
+    "screenshot": "agenda-programme/thumb.png"
   }
 ]

@@ -144,8 +144,19 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
     await page.mouse.move(VIEW_W / 2, VIEW_H - 40, { steps: 6 });
   }
 
-  // « Créer à partir d'un modèle… », la carte du modèle, « Créer avec ses tables », puis « Créer » dans la question : le parcours d'un utilisateur.
-  async function installFromGallery(page, name) {
+  // Les tables d'un modèle qui vient SANS elles (`tables: false` au catalogue : les agendas de Calendrier+, dont l'app crée elle-même les tables) : l'autre app les a déjà créées quand la personne ouvre la galerie, ce que ce harnais fait
+  // d'avance, avec les colonnes de la famille (js/template-pack.js : les mêmes actions que « Créer avec ses tables »). `raw` : le pack.json du modèle, `family` : sa famille de tables.
+  async function createExistingTables(page, raw, family) {
+    await page.evaluate(async ({ raw, family }) => {
+      const pack = TemplatePack.normalize(raw, family);
+      await grist.docApi.applyUserActions(TemplatePack.tableActions(pack, pack.tables.map((t) => t.id)));
+    }, { raw, family });
+    await sleep(300);
+  }
+
+  // « Créer à partir d'un modèle… », la carte du modèle, « Créer avec ses tables », puis « Créer » dans la question : le parcours d'un utilisateur. `options.existing` : le modèle vient sans ses tables (`tables: false`) : son bouton
+  // est « Utiliser avec les tables du document » et aucune question ne s'ouvre (rien n'est créé).
+  async function installFromGallery(page, name, options) {
     await clickMenuRow(page, '#btn-new', '#v2-btn-new-from-template');
     await page.waitForFunction(() => document.querySelectorAll('#tpl-gallery-grid .tpl-gallery-card').length > 0, null, { timeout: 10000 });
     const card = await page.evaluate((n) => {
@@ -160,6 +171,11 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
     await page.waitForFunction(() => { const b = document.getElementById('tpl-preview-use-pack'); return b && !b.hidden && getComputedStyle(document.getElementById('template-preview-modal')).display !== 'none'; }, null, { timeout: 15000 });
     await sleep(400);
     await click(page, '#tpl-preview-use-pack', 500);
+    if (options && options.existing) {
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('template-gallery-modal')).display === 'none' && Templates.getCurrentId() != null, null, { timeout: 30000 });
+      await sleep(900);
+      return;
+    }
     const confirm = await page.evaluate(() => {
       const ov = document.getElementById('pp-dialog-modal');
       if (!ov || getComputedStyle(ov).display === 'none') return null;
@@ -292,6 +308,6 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
     work, base: BASE, viewW: VIEW_W, viewH: VIEW_H,
     launch: () => chromium.launch({ args: ['--no-sandbox', '--font-render-hinting=none'] }),
     close: () => server.close(),
-    makeImage, openWidget, rectOf, click, clickMenuRow, installFromGallery, fillRows, fire, exportPdf, chooseExportType, exportAs, setDocument, setMargins, openBlankSession,
+    makeImage, openWidget, rectOf, click, clickMenuRow, installFromGallery, createExistingTables, fillRows, fire, exportPdf, chooseExportType, exportAs, setDocument, setMargins, openBlankSession,
   };
 }

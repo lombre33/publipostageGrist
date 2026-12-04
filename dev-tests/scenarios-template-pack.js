@@ -187,6 +187,102 @@
     },
   });
 
+  // ---- les tables d'une autre app (`tables: false`) ----
+
+  cases.push({
+    id: 'pack_existing_tables_are_never_created_nor_compared_only_their_presence_is_checked',
+    description: 'Un modèle venu SANS ses tables (`tables: false` au catalogue, `pack.existing`, ceux de Calendrier+) : normalize garde le drapeau (jamais sans l’option) et range un format libre au dixième de millimètre ; plan ne compare aucune colonne (des colonnes ou des types autres : la table est gardée) et met une table absente dans `create` ; apply ne crée rien, s’arrête sur « absent » avec la liste des tables, puis pose la règle de liaison quand les tables sont là',
+    run: async () => {
+      const p = nextPrefix();
+      const ev = p + 'Evenements';
+      const inv = p + 'Invites';
+      const raw = rawPack(p);
+      raw.template.page = { format: '285.75x357.19', orientation: 'portrait', margins: [8, 8, 8, 8] };
+      const normal = TemplatePack.normalize(rawPack(p), null);
+      const pack = TemplatePack.normalize(raw, null, { existing: true });
+      const structural = ['AddTable', 'AddColumn', 'ModifyColumn', 'RemoveTable', 'RenameTable', 'RemoveColumn'];
+      const structuralFor = () => stub().getActionLog().filter(a => structural.indexOf(a[0]) !== -1 && typeof a[1] === 'string' && a[1].indexOf(p) === 0).length;
+      const out = {};
+      try {
+        out.planAbsent = TemplatePack.plan(pack, await TemplatePack.readDocumentSchema());
+        let absent = null;
+        try { await TemplatePack.apply(pack); } catch (e) { absent = e; }
+        out.absentCode = absent && absent.packCode;
+        out.absentTables = absent && absent.details && absent.details.tables;
+        out.afterAbsent = structuralFor();
+        // Le document a bien les deux tables, mais avec d'autres colonnes et un autre type : pour un modèle sans ses tables, ce n'est pas un conflit.
+        stub().setVariables(ev, { Titre: 'Text' });
+        stub().setVariables(inv, { Nom: 'Int' });
+        out.planOther = TemplatePack.plan(pack, await TemplatePack.readDocumentSchema());
+        out.planNormal = TemplatePack.plan(normal, await TemplatePack.readDocumentSchema());
+        const done = await TemplatePack.apply(pack);
+        out.created = done.created;
+        out.reused = done.reused;
+        out.linksSaved = done.linksSaved;
+        out.afterApply = structuralFor();
+      } finally { await cleanPack(p); }
+      const checks = {
+        flag: pack.existing === true && normal.existing === false,
+        format: pack.template.page.format === '285.8x357.2',
+        planAbsent: same(out.planAbsent, { create: [ev, inv], reuse: [], conflicts: [] }),
+        absent: out.absentCode === 'absent' && same(out.absentTables, [ev, inv]) && out.afterAbsent === 0,
+        planOther: same(out.planOther, { create: [], reuse: [ev, inv], conflicts: [] }),
+        normalPackStillConflicts: out.planNormal.conflicts.length === 2,
+        applied: same(out.created, []) && same(out.reused, [ev, inv]) && same(out.linksSaved, [ev]) && out.afterApply === 0,
+      };
+      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, out }) };
+    },
+  });
+
+  cases.push({
+    id: 'pack_apply_without_creating_stops_on_a_missing_table_even_for_a_pack_with_its_tables',
+    description: 'apply(pack, { create: false }) - l’appel `fabriquer` de GFS, qui ne montre rien à l’écran et ne peut donc pas poser « Créer les tables du modèle ? » : un pack AVEC ses tables s’arrête sur « absent » (la liste des tables qui manquent) et n’écrit rien, ni table ni règle de liaison ; les tables présentes (installées d’abord par la galerie) ne sont pas recréées, seule la règle de liaison manquante s’écrit ; sans l’option, le même pack crée ses tables',
+    run: async () => {
+      const p = nextPrefix();
+      const ev = p + 'Evenements';
+      const inv = p + 'Invites';
+      const pack = TemplatePack.normalize(rawPack(p), null);
+      const structural = ['AddTable', 'AddColumn', 'ModifyColumn', 'RemoveTable', 'RenameTable', 'RemoveColumn'];
+      const structuralFor = () => stub().getActionLog().filter(a => structural.indexOf(a[0]) !== -1 && typeof a[1] === 'string' && a[1].indexOf(p) === 0).length;
+      const out = {};
+      try {
+        stub().clearActionLog();
+        let absent = null;
+        try { await TemplatePack.apply(pack, { create: false }); } catch (e) { absent = e; }
+        out.absentCode = absent && absent.packCode;
+        out.absentTables = absent && absent.details && absent.details.tables;
+        out.afterAbsent = structuralFor();
+        out.noRule = noLinkFor(ev);
+        // La galerie, elle, crée les tables (la question est posée avant) ; la règle de liaison retirée, l'appel sans création la remet sans toucher aux tables.
+        const installed = await TemplatePack.apply(pack);
+        out.created = installed.created;
+        await GristAPI.deleteLinkRule(ev);
+        stub().clearActionLog();
+        const again = await TemplatePack.apply(pack, { create: false });
+        out.againCreated = again.created;
+        out.againReused = again.reused;
+        out.againLinks = again.linksSaved;
+        out.afterAgain = structuralFor();
+        // Une des deux tables retirée : l'appel sans création s'arrête de nouveau sur celle qui manque, la table qui reste n'est pas touchée.
+        await removeTables([inv]);
+        stub().clearActionLog();
+        let one = null;
+        try { await TemplatePack.apply(pack, { create: false }); } catch (e) { one = e; }
+        out.oneCode = one && one.packCode;
+        out.oneTables = one && one.details && one.details.tables;
+        out.afterOne = structuralFor();
+      } finally { await cleanPack(p); }
+      const checks = {
+        absent: out.absentCode === 'absent' && same(out.absentTables, [ev, inv]) && out.afterAbsent === 0,
+        noRuleWritten: out.noRule === true,
+        galleryCreates: same(out.created, [ev, inv]),
+        againCreatesNothing: same(out.againCreated, []) && same(out.againReused, [ev, inv]) && same(out.againLinks, [ev]) && out.afterAgain === 0,
+        oneMissing: out.oneCode === 'absent' && same(out.oneTables, [inv]) && out.afterOne === 0,
+      };
+      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, out }) };
+    },
+  });
+
   // ---- les actions ----
 
   cases.push({
