@@ -119,7 +119,8 @@ if (!window.__templatesLight) window.__templatesLight = 'off';
     // déjà `readonly=true` (script Node qui ouvre la page ainsi).
     viewer: /(?:^|[?&])readonly=true(?:&|$)/.test(location.search),
     deniedWrites: [],
-    docId: 'stub' + Math.random().toString(36).slice(2, 8),
+    // Un identifiant de document au hasard à chaque chargement ; un essai qui recharge la page (un F5) et attend de retrouver « le même document » de Grist le fixe avant le chargement (`window.__stubDocId`).
+    docId: window.__stubDocId || 'stub' + Math.random().toString(36).slice(2, 8),
   };
 
   function columnarEmpty(cols) {

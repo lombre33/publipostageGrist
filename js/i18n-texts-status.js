@@ -135,7 +135,13 @@ const I18nTextsStatus = {
   // (js/viewport-fit.js).
   'status.unsavedChanges': { fr: 'Modifications non enregistrées.', en: 'Unsaved changes.' },
   'status.autosaveConflictReloaded': { fr: 'Dernière version rechargée.', en: 'Latest version reloaded.' },
-  'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé.', en: 'Auto-save turned off.' },
+  'status.autosaveDisabled': { fr: 'Enregistrement automatique désactivé pour ce document.', en: 'Auto-save turned off for this document.' },
+  // La fenêtre du retour sur un document dont l'enregistrement automatique avait été coupé (js/autosave-cut.js, js/main-autosave.js `offerToReenable`) : la coupure ne vaut que pour la session où elle est faite.
+  'autosaveCut.title': { fr: 'Enregistrement automatique coupé', en: 'Auto-save turned off' },
+  'autosaveCut.message': { fr: 'L’enregistrement automatique était coupé la dernière fois sur « {name} ». Voulez-vous le réactiver ?', en: 'Auto-save was turned off for “{name}” last time. Do you want to turn it back on?' },
+  'autosaveCut.messageNoName': { fr: 'L’enregistrement automatique était coupé la dernière fois sur ce document. Voulez-vous le réactiver ?', en: 'Auto-save was turned off for this document last time. Do you want to turn it back on?' },
+  'autosaveCut.reenable': { fr: 'Le réactiver', en: 'Turn it back on' },
+  'autosaveCut.keepOff': { fr: 'Le laisser coupé', en: 'Keep it off' },
   'status.autosaveEnabled': { fr: 'Enregistrement automatique réactivé.', en: 'Auto-save turned back on.' },
   // Une écriture que Grist n'a pas faite (réseau coupé, Grist qui ne répond pas) : le coin d'état le dit tant que ce qui est tapé n'est écrit nulle part, jamais en silence (consigne 120 de GFS, guide des apps, règle 16).
   'status.autosaveError': { fr: 'Non enregistré : l’enregistrement automatique a échoué.', en: 'Not saved: auto-save failed.' },

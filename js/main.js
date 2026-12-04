@@ -922,16 +922,16 @@
   // L'enregistrement automatique (js/main-autosave.js), l'enregistrement manuel avec les versions, la suppression et la copie d'un modèle (js/main-save.js) et la sortie d'un modèle
   // (js/main-leave.js) : leur état partagé est `persist` ci-dessus ; créés ici, dans cet ordre (le deuxième tire du premier, le troisième des deux), après les exports (isExportRunning).
   const {
-    AUTOSAVE_ENABLED_STORAGE, AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
-    markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
+    AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
+    markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, offerToReenableIfWaiting, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
     startAutosaveLoop, syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
   } = MainAutosave.create({
-    adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
+    adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
     getPdfFilenameTemplate, getTitleNameBase: () => titleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, onSave: (...args) => onSave(...args), persist, refreshTemplateList,
     saveIsRunning: (...args) => saveIsRunning(...args), setStatus, setTitleNameBase: value => { titleNameBase = value; }, statusMsg, templateNameInput,
   });
   const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, whenSaveFinished, wireSaveMenu } = MainSave.create({
-    AUTOSAVE_ENABLED_STORAGE, followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
+    followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
     hideConflictBanner, isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, noteWriteFailed, noteWritten,
     onMacroSaved, persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument,
     syncDefaultTemplateButton, syncSaveButtonLook, templateNameInput, templateSelect, updateSaveStatus, whenAutosaveTickDone,
@@ -1009,6 +1009,7 @@
     CleanReading.onModeChange(mode);
     if (mode === 'read') Editor.exitHeaderFooterModeIfActive();
     currentMode = mode;
+    if (mode === 'edit') offerToReenableIfWaiting(); // la question « réactiver l'enregistrement automatique ? » qui attendait l'Édition (js/main-autosave.js)
     applyFormattingBarLock();
     applyCommentsPermissions();
     btnEdit.classList.toggle('active', mode === 'edit');
@@ -1411,6 +1412,7 @@
     syncSaveButtonLook();
     // Hébergé par GFS, le réglage vient de l'espace de l'app, qui arrive avec le contexte : l'aspect du bouton se remet à l'heure à ce moment-là (js/person-store.js).
     PersonStore.onLoaded(syncSaveButtonLook);
+    AutosaveCut.settleLegacy().then(syncSaveButtonLook); // l'ancien réglage global « coupé » se prend (et s'efface) dès le départ de la page, pas au premier document ouvert (js/autosave-cut.js)
     wireAccessLockGuard();
     // Grist (schéma, règles de liaison), les modèles et l'éditeur se chargent ensemble : en série, leurs aller-retour et leurs téléchargements
     // faisaient attendre 6 s le premier modèle. index.html a pu les lancer plus tôt encore (window.__earlyStart), pendant que les derniers scripts

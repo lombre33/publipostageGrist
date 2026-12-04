@@ -1221,7 +1221,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
 // js/person-store.js (PersonStore) route chaque lecture et chaque écriture - l'espace de GFS quand elle l'héberge et lui en donne un, le navigateur sinon - et ne laisse rien se perdre en route. Seuls la langue
 // (js/i18n.js : GFS la donne) et les noms de colonnes d'un document (js/schema-renames.js : `pp_schema_*`, qui suivent le document) restent au stockage du navigateur. La onzième clé, `pp_news_seen`
 // (la dernière version dont la personne a fermé la fenêtre des nouveautés, js/whats-new.js), passe par PersonStore comme les dix autres, la douzième, `pp_bubble_marks` (« Par défaut » ou « Mise en forme »
-// pour les bulles et les puces de l'éditeur, js/settings.js), la treizième, `pp_export_destination` (« Télécharger », « Ranger dans GFS » ou les deux pour les PDF exportés, js/pdf-delivery.js) la quatorzième, `pp_layer_checks` (les modèles dont la place des images en calque a déjà été relue, js/header-footer-preview.js) et la quinzième, `pp_doubles_kept` (la réponse « La garder » à la question sur deux tables pour les mêmes données, par document et par ancienne table, js/table-doubles.js).
+// pour les bulles et les puces de l'éditeur, js/settings.js), la treizième, `pp_export_destination` (« Télécharger », « Ranger dans GFS » ou les deux pour les PDF exportés, js/pdf-delivery.js) la quatorzième, `pp_layer_checks` (les modèles dont la place des images en calque a déjà été relue, js/header-footer-preview.js) la quinzième, `pp_doubles_kept` (la réponse « La garder » à la question sur deux tables pour les mêmes données, par document et par ancienne table, js/table-doubles.js) et la seizième, `pp_autosave_cut` (les documents dont l'enregistrement automatique était coupé, par document et par numéro de ligne, js/autosave-cut.js).
 {
   const store = noCommentsJs(read('js/person-store.js'));
   const link = noCommentsJs(read('js/gfs-link.js'));
@@ -1229,7 +1229,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   const editor = noCommentsJs(read('js/editor.js'));
   const panel = noCommentsJs(read('js/shortcuts-panel.js'));
   const page = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
-  const KEYS = ['pp_theme', 'pp_trigger_char', 'pp_expansion_char', 'pp_shortcuts', 'pp_shortcuts_view', 'pp_mail_client', 'pp_autosave_enabled', 'pp_sheet_assembly', 'pp_page_zoom', 'pp_pdf_protection', 'pp_news_seen', 'pp_bubble_marks', 'pp_export_destination', 'pp_layer_checks', 'pp_doubles_kept'];
+  const KEYS = ['pp_theme', 'pp_trigger_char', 'pp_expansion_char', 'pp_shortcuts', 'pp_shortcuts_view', 'pp_mail_client', 'pp_autosave_enabled', 'pp_sheet_assembly', 'pp_page_zoom', 'pp_pdf_protection', 'pp_news_seen', 'pp_bubble_marks', 'pp_export_destination', 'pp_layer_checks', 'pp_doubles_kept', 'pp_autosave_cut'];
   const ALLOWED = ['js/person-store.js', 'js/i18n.js', 'js/schema-renames.js', 'js/news-page.js'];
   const rawStorage = jsFiles.filter(rel => !ALLOWED.includes(rel) && /\b(?:localStorage|sessionStorage)\b/.test(noCommentsJs(read(rel))));
   check('stockage de chaque personne : aucun module ne touche localStorage ni sessionStorage, sauf js/person-store.js (les préférences), js/i18n.js (la langue), js/schema-renames.js (les noms de colonnes) et js/news-page.js (le thème, lu seulement : le contrôle qui suit) ; les autres lisent et écrivent par PersonStore',
@@ -1246,7 +1246,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
       touches.join(', '));
   }
   const unused = KEYS.filter(key => !jsFiles.some(rel => rel !== 'js/person-store.js' && new RegExp("'" + key + "'").test(noCommentsJs(read(rel))) && /\bPersonStore\.(?:get|set|remove)\(/.test(noCommentsJs(read(rel)))));
-  check('stockage de chaque personne : chacune des quinze clés (les dix de la consigne 024, `pp_news_seen` la fenêtre des nouveautés, `pp_bubble_marks` le choix des bulles et des puces, `pp_export_destination` la destination des PDF exportés, `pp_layer_checks` les relectures des images en calque déjà faites et `pp_doubles_kept` la réponse « La garder » aux deux tables) est lue ou écrite par PersonStore dans le module qui la nomme', unused.length === 0, unused.join(', '));
+  check('stockage de chaque personne : chacune des seize clés (les dix de la consigne 024, `pp_news_seen` la fenêtre des nouveautés, `pp_bubble_marks` le choix des bulles et des puces, `pp_export_destination` la destination des PDF exportés, `pp_layer_checks` les relectures des images en calque déjà faites, `pp_doubles_kept` la réponse « La garder » aux deux tables et `pp_autosave_cut` les documents dont l’enregistrement automatique était coupé) est lue ou écrite par PersonStore dans le module qui la nomme', unused.length === 0, unused.join(', '));
   // Les options du widget de « PDF joint à la ligne » : Grist Factory Suite ne retient que des clés déclarées dans son manifeste, toutes `pp_*` (consigne 001, règle 2) ; `setOption` refuse une clé
   // non déclarée (GFS_CLE_NON_DECLAREE) : sans préfixe, le choix de la colonne et du mode ne serait pas retenu chez elle. Les quatre clés plus anciennes des réglages de la vue (`modeleDeLaVue`,
   // `modeleSelonLigne`, `droitsAcces`, `dateDernierExport`) sont un écart connu de GFS-ETAT.md ; aucune clé nouvelle ne s'y ajoute.
