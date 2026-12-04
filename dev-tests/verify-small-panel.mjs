@@ -302,11 +302,11 @@ async function emailLayout(width, height) {
   await browser.close();
 }
 
-// === 4. Hauteur de la barre indépendante du message d'état (auto-save : "" <-> "Enregistré à HH:MM:SS.") ===
+// === 4. Hauteur de la barre indépendante du message d'état (auto-save : "" <-> "Enregistré à HH:MM:SS." <-> « Non enregistré : … » en rouge) ===
 async function statusStability(height) {
   console.log('\n=== Hauteur de la barre selon le message d\'état, 700 à 900px ===');
   const { browser, page } = await openAt(800, height);
-  const messages = ['', 'Enregistré à 12:34:56.', 'Document non enregistré : donnez-lui un nom puis cliquez sur Enregistrer pour activer l’enregistrement automatique.'];
+  const messages = ['', 'Enregistré à 12:34:56.', 'Non enregistré : Grist refuse l’écriture dans ce document (règle d’accès, lecture seule pour vous). Voyez avec son auteur ou un propriétaire de ce document Grist.']; // le plus long des messages rouges du coin d'état (consigne 120 : la phrase « Document non enregistré : donnez-lui un nom… » n'existe plus)
   const unstable = [];
   for (let w = 700; w <= 900; w += 20) {
     await page.setViewportSize({ width: w, height });

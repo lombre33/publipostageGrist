@@ -9,7 +9,7 @@
 //     l'aspect du modèle : le papier ne bouge pas, et l'hôte de l'impression (`.pp-print-host`) remet à zéro les jetons de forme et garde les couleurs de la charte.
 //  3) LES ÉVÉNEMENTS : une ambiance chasse l'autre sans rien laisser de la première ; `null` rend l'app à ses couleurs d'origine (mêmes styles calculés, sans recharger la page) ; un événement qui change l'état rappelle
 //     les abonnés une seule fois.
-//  4) LE MODE : sombre pour le système, puis `data-theme` (le choix de la personne dans Réglages) et le système repeignent les jetons de l'autre mode sans que GFS dise rien.
+//  4) LE MODE : sombre pour le système, puis `data-theme` (le choix de la personne dans Réglages), `data-grist-appearance` (le mode de Grist, consigne 119 de GFS : devant le système, derrière le choix de la personne) et le système repeignent les jetons de l'autre mode sans que GFS dise rien.
 //  5) CINQ AMBIANCES ET TROIS COULEURS LIBRES, en clair et en sombre : exactement les jetons du message, la page et la barre d'outils tiennent à 700x400, le papier est celui d'une page sans ambiance, les couleurs d'état
 //     tiennent 4,5:1 sur chaque surface.
 //  6) UN MESSAGE QUI N'EN EST PAS UN (texte, identifiant faux, aucune couleur) vaut « rien de choisi » ; une valeur dangereuse (`url(`, `;`, `}`, une couleur qui n'en est pas une) n'est jamais posée, les autres le sont.
@@ -281,6 +281,27 @@ check('le système qui passe au clair repeint les jetons du mode clair', sysLigh
 await mode.app.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 const choiceDark = await bgIs(mode.app, FIXTURES.pop.sombre['--bg']);
 check('le choix « sombre » de la personne l\'emporte sur le système (clair)', choiceDark && diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)).length === 0, diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)));
+// Le mode de Grist (consigne 119 de GFS) : GFS relaie à l'app le message `theme` de Grist, que grist-plugin-api.js écrit en `data-grist-appearance` sur <html> ; le kit l'observe comme `data-theme`. Dans l'ordre : le choix de la
+// personne, puis Grist, puis le système.
+const gristMode = value => mode.app.evaluate((v) => { if (v) document.documentElement.setAttribute('data-grist-appearance', v); else document.documentElement.removeAttribute('data-grist-appearance'); }, value);
+const isDarkNow = () => mode.app.evaluate(() => GfsAmbiance.isDark());
+await mode.app.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+await mode.page.emulateMedia({ colorScheme: 'light' });
+await bgIs(mode.app, FIXTURES.pop.clair['--bg']);
+await gristMode('dark');
+const gristDark = await bgIs(mode.app, FIXTURES.pop.sombre['--bg']);
+check('Grist sombre sur un système clair, aucun choix : les jetons du mode sombre de Pop, sans que GFS dise rien, et GfsAmbiance.isDark() le dit', gristDark && diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)).length === 0 && (await isDarkNow()) === true, diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)));
+await mode.app.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+const choiceOverGrist = await bgIs(mode.app, FIXTURES.pop.clair['--bg']);
+check('le choix « clair » de la personne passe devant Grist sombre', choiceOverGrist && diff((await stateOf(mode.app)).posed, popExpected).length === 0 && (await isDarkNow()) === false, diff((await stateOf(mode.app)).posed, popExpected));
+await mode.app.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+await mode.page.emulateMedia({ colorScheme: 'dark' });
+await gristMode('light');
+const gristLight = await bgIs(mode.app, FIXTURES.pop.clair['--bg']);
+check('Grist clair sur un système sombre, aucun choix : les jetons du mode clair de Pop, et GfsAmbiance.isDark() le dit', gristLight && diff((await stateOf(mode.app)).posed, popExpected).length === 0 && (await isDarkNow()) === false, diff((await stateOf(mode.app)).posed, popExpected));
+await gristMode(null);
+const backToSystem = await bgIs(mode.app, FIXTURES.pop.sombre['--bg']);
+check('Grist qui ne dit plus rien : le système (sombre) reprend la main', backToSystem && diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)).length === 0 && (await isDarkNow()) === true, diff((await stateOf(mode.app)).posed, expectedFor(FIXTURES.pop, true)));
 await closeOf(mode);
 
 console.log('— 5) cinq ambiances (dont « Comme Grist ») et trois couleurs libres, clair et sombre');
@@ -320,6 +341,31 @@ check('les marques de <html> suivent chaque message (l\'identifiant ; la forme s
 check('chaque ambiance tient à 700x400 : la page ne défile pas de côté, la barre d\'outils ne déborde pas plus qu\'en l\'app seule', bad.tenue.length === 0, bad.tenue);
 check('le papier (la feuille et son texte) est celui d\'une page sans ambiance, en clair comme en sombre', bad.papier.length === 0, bad.papier);
 check('les couleurs d\'état (erreur, réussite, texte discret, texte du bouton plein, lien) tiennent 4,5:1 sur chaque surface', bad.couleurs.length === 0, bad.couleurs);
+// Consigne 119 de GFS : Grist et le système n'ont pas le même mode, dans les deux sens, pour chaque ambiance (les cinq et les trois couleurs libres) : l'app suit Grist (`data-grist-appearance`) - les jetons exacts du mode de Grist,
+// les couleurs d'état à 4,5:1 sur chaque surface -, jamais le système.
+const gristBad = { jetons: [], couleurs: [], mode: [] };
+for (const id of IDS) {
+  for (const gristIsDark of [true, false]) {
+    const label = `${id} : Grist ${gristIsDark ? 'sombre' : 'clair'} sur un système ${gristIsDark ? 'clair' : 'sombre'}`;
+    await all.page.emulateMedia({ colorScheme: gristIsDark ? 'light' : 'dark' });
+    await all.app.evaluate(value => document.documentElement.setAttribute('data-grist-appearance', value), gristIsDark ? 'dark' : 'light');
+    await choose(all.page, FIXTURES[id]);
+    const want = expectedFor(FIXTURES[id], gristIsDark);
+    const arrived = await bgIs(all.app, want['--bg']);
+    const problems = diff((await stateOf(all.app)).posed, want);
+    if (!arrived || problems.length) { gristBad.jetons.push(label + ' : ' + (problems.join(' ; ') || 'pas posé')); continue; }
+    if ((await all.app.evaluate(() => GfsAmbiance.isDark())) !== gristIsDark) gristBad.mode.push(label + ' : isDark() dit le contraire');
+    const tokens = await tokensOf(all.app, [...new Set(STATE_PAIRS.flat())]);
+    for (const [fg, bg] of STATE_PAIRS) {
+      const a = parseColor(tokens[fg]), b = parseColor(tokens[bg]);
+      const ratio = a && b ? contrast(a, b) : 0;
+      if (!(ratio >= 4.5)) gristBad.couleurs.push(`${label} : ${fg} sur ${bg} ${ratio.toFixed(2)}`);
+    }
+  }
+}
+await all.app.evaluate(() => document.documentElement.removeAttribute('data-grist-appearance'));
+check(`${IDS.length} ambiances, Grist et le système d'un mode différent (dans les deux sens) : exactement les jetons du mode de Grist, et GfsAmbiance.isDark() le dit`, gristBad.jetons.length === 0 && gristBad.mode.length === 0, gristBad.jetons.concat(gristBad.mode));
+check('… et les couleurs d\'état tiennent 4,5:1 sur chaque surface dans ces mêmes cas (aucun texte sous 4,5:1)', gristBad.couleurs.length === 0, gristBad.couleurs);
 await closeOf(all);
 
 console.log('— 6) un message qui n\'en est pas un');

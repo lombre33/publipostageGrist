@@ -6,7 +6,7 @@
 //  - dans la session, le document coupé reste coupé (on y revient) ; la liste « coupé la dernière fois » est gardée par personne et se retrouve après un F5 ;
 //  - au retour d'une autre session le document n'est PAS coupé tant qu'on ne le tient pas (`hold`, pendant la question) ; réactiver l'oublie ;
 //  - un document neuf coupé reste coupé quand il reçoit son numéro (premier Enregistrer) et s'ajoute alors à la liste ; un autre document neuf est allumé ;
-//  - l'ancien réglage global (pp_autosave_enabled = 'false') vaut pour toute la session, sur tous les documents, puis est effacé ; réactiver le lève ;
+//  - l'ancien réglage global (pp_autosave_enabled = 'false') vaut pour toute la session, sur tous les documents, puis est effacé ; reposé pendant la séance (un autre onglet d'une version d'avant) il vaut de même ; réactiver le lève ;
 //  - la liste est bornée ; une liste illisible est ignorée ; sans nom de document dans Grist (docApi refusé) les numéros de ligne se suffisent.
 // Lancer : node dev-tests/unit-autosave-cut.mjs
 import { createContext, loadScript, evalIn, check, summarizeAndExit } from './unit-harness.mjs';
@@ -95,6 +95,11 @@ console.log('\n== L\'ancien réglage global ==');
   check('à la session suivante : tout est allumé', next.run('AutosaveCut.isEnabled(5, 1)') === true && next.run('AutosaveCut.isEnabled(null, 1)') === true);
   s.run('AutosaveCut.reenable(5, 1)');
   check('« réactiver » lève aussi l\'ancien réglage', s.run('AutosaveCut.isEnabled(5, 1)') === true && s.run('AutosaveCut.isEnabled(6, 2)') === true);
+  const late = makeStore(); const l = session(late); await l.ready();
+  late.data.set('pp_autosave_enabled', 'false');     // une page d'une version d'avant (un autre onglet resté ouvert) le repose pendant la séance
+  check('l\'ancien réglage reposé pendant la séance (un autre onglet d\'une version d\'avant) vaut aussi : coupé sur tous les documents', l.run('AutosaveCut.isEnabled(5, 1)') === false && l.run('AutosaveCut.isEnabled(null, 2)') === false);
+  l.run('AutosaveCut.reenable(5, 1)');
+  check('... « réactiver » l\'efface et rallume', l.run('AutosaveCut.isEnabled(5, 1)') === true && !late.data.has('pp_autosave_enabled'), [...late.data.keys()]);
   const early = makeStore({ pp_autosave_enabled: 'false' });
   const e = session(early);
   e.run('AutosaveCut.reenable(5, 1)');

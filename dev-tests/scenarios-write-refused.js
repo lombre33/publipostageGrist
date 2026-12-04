@@ -4,12 +4,13 @@
 // Ce que la suite garde :
 //   1. Le refus se DIT (le coin d'état, en rouge, avec la phrase du refus) pour l'enregistrement automatique, Enregistrer à la main et Supprimer. Avant, il se disait « Échec de
 //      l'enregistrement (automatique) » comme une panne, et Supprimer ne disait rien (le refus restait une promesse rejetée, sans message).
-//   2. Le refus n'est pas REDEMANDÉ : l'enregistrement automatique s'arrête pour le modèle refusé (avant : la même écriture refusée repartait à chaque passage, toutes les 2,5 s, avec
-//      une relecture de la table) ; un Enregistrer réussi le remet en marche. Une vraie panne (réseau, Grist qui ne répond pas) est toujours redemandée au passage suivant.
+//   2. Le refus n'est pas REDEMANDÉ sans fin : le passage de 2,5 s s'arrête pour le modèle refusé (avant : la même écriture refusée repartait à chaque passage, avec une relecture de la
+//      table) ; l'écriture est réessayée trois fois (1 s, 3 s, 8 s après le refus : consigne 120 de GFS, point f) puis l'application n'insiste plus d'elle-même, une frappe de plus relance les
+//      essais, un Enregistrer réussi remet tout en marche. Une vraie panne (réseau, Grist qui ne répond pas) est toujours redemandée au passage suivant, en plus des trois essais.
 //   3. L'app tolère les colonnes `GFS_…` que GFS pose dans la table (une colonne à formule `GFS_Auteur` que Grist remplit) : elle ne les lit ni ne les écrit, et n'écrit aucune
 //      colonne Auteur, Visibilite, Personnes ni Espace dans Publipostage_Modeles.
 // Les refus sont simulés en enveloppant grist.docApi.applyUserActions (la table des modèles refuse, avec le texte exact de Grist) ; chaque refus est compté. Les passages de
-// l'enregistrement automatique sont de vrais minuteurs (js/main.js, AUTOSAVE_INTERVAL_MS = 2500) : la suite attend de vrais passages (~40 s).
+// l'enregistrement automatique sont de vrais minuteurs (js/main.js, AUTOSAVE_INTERVAL_MS = 2500) : la suite attend de vrais passages (~90 s).
 (function () {
   const cases = [];
   const TABLE = 'Publipostage_Modeles';
@@ -70,8 +71,8 @@
   });
 
   cases.push({
-    id: 'write_refused_autosave_says_the_refusal_once_and_does_not_ask_again_until_a_save_succeeds',
-    description: "Grist refuse l'écriture du modèle ouvert : le premier passage de l'enregistrement automatique le dit dans le coin d'état (en rouge, avec la phrase du refus), les passages suivants ne redemandent pas la même écriture (aucun nouvel appel refusé en trois passages, ni après une frappe de plus), et un Enregistrer réussi rend l'enregistrement automatique (la frappe suivante repart toute seule).",
+    id: 'write_refused_autosave_says_the_refusal_retries_three_times_then_waits_for_the_next_edit_until_a_save_succeeds',
+    description: "Grist refuse l'écriture du document ouvert : le premier passage de l'enregistrement automatique le dit dans le coin d'état (en rouge, « Non enregistré », avec la phrase du refus) et ce qui est tapé n'est jamais donné pour écrit ; l'écriture est réessayée trois fois (1 s, 3 s puis 8 s après), jamais toutes les 2,5 s sans fin : passé le troisième essai, plus aucun appel refusé tant que rien n'est tapé ; une frappe de plus relance les essais ; un Enregistrer réussi rend l'enregistrement automatique (la frappe suivante repart toute seule) - consigne 120 de GFS, point f.",
     run: async (h) => {
       await ensureAutosave(h, true);
       const id = await saveTemplate(h, 'Refus automatique', '<p>Départ</p>');
@@ -83,15 +84,16 @@
         await h.typeText(' modif');
         await waitTicks(h, 1);
         const first = { calls: refusing.calls, status: statusNow() };
-        const callsAtFirst = refusing.calls;
-        await waitTicks(h, 3);
-        const later = { calls: refusing.calls, status: statusNow() };
+        await h.sleep(13000); // les trois essais (1 s, 3 s, 8 s après le premier refus) sont passés
+        const afterLadder = { calls: refusing.calls, status: statusNow() };
+        await waitTicks(h, 2); // deux passages de plus, rien d'autre : l'application n'insiste plus d'elle-même
+        const idle = { calls: refusing.calls, status: statusNow() };
         await h.typeText(' encore');
         const typed = statusNow();
-        await waitTicks(h, 2);
+        await h.sleep(1600); // la frappe relance les essais : le premier part une seconde après
         const afterTyping = { calls: refusing.calls, status: statusNow() };
         const unsaved = contenuOf(id) !== null && !contenuOf(id).includes('encore');
-        // Grist laisse de nouveau écrire : Enregistrer à la main réussit, et la frappe suivante est enregistrée toute seule.
+        // Grist laisse de nouveau écrire : Enregistrer à la main réussit (et arrête les essais), puis la frappe suivante est enregistrée toute seule.
         refusing.restore();
         await h.clickButton('btn-save');
         await h.sleep(600);
@@ -100,12 +102,13 @@
         await waitTicks(h, 1);
         const resumed = contenuOf(id);
         const pass = first.calls >= 1 && first.status.text === wanted && first.status.error
-          && later.calls === callsAtFirst && later.status.text === wanted
+          && afterLadder.calls > first.calls && afterLadder.status.text === wanted && afterLadder.status.error
+          && idle.calls === afterLadder.calls && idle.status.text === wanted
           && typed.text === wanted && typed.error
-          && afterTyping.calls === callsAtFirst && afterTyping.status.text === wanted && unsaved
+          && afterTyping.calls > idle.calls && afterTyping.status.text === wanted && unsaved
           && manual.content.includes('encore') && !manual.status.error && manual.status.text !== wanted
           && resumed.includes('reprise');
-        return { pass, notes: JSON.stringify({ wanted, first, callsAtFirst, later, typed, afterTyping, unsaved, manual, resumed, kinds: refusing.kinds }) };
+        return { pass, notes: JSON.stringify({ wanted, first, afterLadder, idle, typed, afterTyping, unsaved, manual, resumed, kinds: refusing.kinds }) };
       } finally {
         refusing.restore();
         await ensureAutosave(h, true);
@@ -178,8 +181,8 @@
   });
 
   cases.push({
-    id: 'write_refused_manual_save_says_the_refusal_and_stops_the_automatic_one',
-    description: "Enregistrer à la main, refusé par Grist (« Blocked by row update access rules »), dit la phrase du refus dans le coin d'état (en rouge) et non « Échec de l'enregistrement » ; l'enregistrement automatique ne redemande pas ensuite la même écriture (aucun nouvel appel refusé en deux passages).",
+    id: 'write_refused_manual_save_says_the_refusal_and_the_retries_stop_after_the_third',
+    description: "Enregistrer à la main, refusé par Grist (« Blocked by row update access rules »), dit la phrase du refus dans le coin d'état (en rouge, « Non enregistré ») et non « Échec de l'enregistrement » ; l'écriture est réessayée trois fois puis l'application n'insiste plus d'elle-même (aucun nouvel appel refusé en deux passages de plus), le coin d'état dit toujours que rien n'est écrit.",
     run: async (h) => {
       await ensureAutosave(h, true);
       const id = await saveTemplate(h, 'Refus à la main', '<p>Départ</p>');
@@ -192,11 +195,14 @@
         await h.clickButton('btn-save');
         await h.sleep(500);
         const manual = { calls: refusing.calls, status: statusNow() };
+        await h.sleep(14000); // les trois essais (1 s, 3 s, 8 s après le refus) sont passés
+        const afterLadder = { calls: refusing.calls, status: statusNow() };
         await waitTicks(h, 2);
         const later = { calls: refusing.calls, status: statusNow() };
         const pass = manual.calls >= 1 && manual.status.text === wanted && manual.status.error
-          && later.calls === manual.calls && later.status.text === wanted;
-        return { pass, notes: JSON.stringify({ wanted, manual, later, kinds: refusing.kinds }) };
+          && afterLadder.calls > manual.calls && afterLadder.status.text === wanted
+          && later.calls === afterLadder.calls && later.status.text === wanted && later.status.error;
+        return { pass, notes: JSON.stringify({ wanted, manual, afterLadder, later, kinds: refusing.kinds }) };
       } finally {
         refusing.restore();
         await ensureAutosave(h, true);
@@ -208,7 +214,7 @@
 
   cases.push({
     id: 'write_refused_a_real_failure_is_still_asked_again_at_the_next_pass',
-    description: "Une vraie panne (« Failed to fetch ») n'est pas un refus : l'enregistrement automatique la dit « Échec de l'enregistrement automatique » et redemande l'écriture à chaque passage ; dès que Grist répond, la frappe est enregistrée.",
+    description: "Une vraie panne (« Failed to fetch ») n'est pas un refus : l'enregistrement automatique la dit « Non enregistré : l'enregistrement automatique a échoué » et redemande l'écriture à chaque passage ; dès que Grist répond, la frappe est enregistrée.",
     run: async (h) => {
       await ensureAutosave(h, true);
       const id = await saveTemplate(h, 'Panne passagère', '<p>Départ</p>');

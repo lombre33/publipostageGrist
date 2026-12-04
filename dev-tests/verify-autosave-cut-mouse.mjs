@@ -201,6 +201,46 @@ console.log('\n== Français, clair : couper, un autre document, le retour, un F5
   await context.close();
 }
 
+console.log('\n== Un document neuf, coupé avant la première lettre ==');
+{
+  const { page, context } = await t.openPage({ hosted: false, seed: SEED, lang: 'fr', colorScheme: 'light', init: SAME_DOC });
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.click('#btn-new');
+  await sleep(500);
+  await clickAutosaveRow(page);
+  let s = await state(page);
+  const before = s.rows.length;
+  check('« Nouveau » puis la ligne du menu : coupé pour ce document neuf (coche décochée, bouton noir et blanc, « … pour ce document »), rien n’est écrit', s.current == null && s.checked === 'false' && s.blackWhite && s.status === T.fr.off && s.rows.length === before, s);
+  // La première lettre fait naître la ligne (le réglage ne coupe jamais cette naissance) ; la suite de la frappe, elle, ne part pas.
+  const box = await page.evaluate(() => { const r = document.querySelector('#editor-container .tiptap p').getBoundingClientRect(); return { x: r.left + 12, y: r.top + r.height / 2 }; });
+  await page.mouse.move(box.x - 6, box.y);
+  await page.mouse.click(box.x, box.y);
+  await page.keyboard.type('B');
+  const born = await waitFor(async () => (await state(page)).rows.length === before + 1, 4000);
+  s = await state(page);
+  const row = s.rows[s.rows.length - 1];
+  check('la première lettre fait naître la ligne malgré la coupure, avec la lettre', born && /B/.test(row.contenu), row);
+  check('le document né reste coupé : coche décochée, bouton noir et blanc, et la coupure est retenue sous SON numéro de ligne', born && s.checked === 'false' && s.blackWhite && String(s.current) === String(row.id) && new RegExp('\\|' + row.id + '"\\]$').test(s.cutKey || ''), { s: s.checked, cut: s.cutKey, current: s.current, row: row.id });
+  await page.keyboard.type('onjour la suite', { delay: 40 });
+  await sleep(3600);
+  s = await state(page);
+  const after = s.rows.find(r => r.id === row.id);
+  check('la suite de la frappe n’est pas enregistrée toute seule (coupé) : la ligne ne porte pas « onjour », le coin d’état le dit', /onjour la suite/.test(s.text) && !/onjour/.test(after.contenu) && T.fr.unsaved.test(s.status), { status: s.status, contenu: after.contenu });
+  // Le retour sur ce document, depuis un autre : la fenêtre.
+  await pickTemplate(page, 'Départ B');
+  // La frappe en attente (coupé : rien ne part tout seul) fait demander ce qu'on en fait avant de quitter ; « Enregistrer » la garde, puis le document est quitté.
+  const leaving = await dialog(page);
+  check('quitter le document coupé avec une frappe en attente : la question « Modifications non enregistrées » (la coupure ne la supprime pas)', leaving.open && leaving.title === 'Modifications non enregistrées', leaving);
+  if (leaving.open) await clickButton(page, 'Enregistrer');
+  await sleep(700);
+  if (!(await state(page)).label.startsWith('Départ B')) await pickTemplate(page, 'Départ B');
+  await pickTemplate(page, row.nom);
+  await sleep(900);
+  const d = await dialog(page);
+  check('le retour sur ce document né coupé : la fenêtre « Enregistrement automatique coupé » arrive', d.open && d.title === T.fr.title && d.inPanel, d);
+  await context.close();
+}
+
 console.log('\n== L’ancien réglage global des versions d’avant ==');
 {
   const { page, context } = await t.openPage({ hosted: false, seed: SEED, lang: 'fr', colorScheme: 'light', storage: { pp_autosave_enabled: 'false' } });

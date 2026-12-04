@@ -638,9 +638,9 @@
     return Templates.isCurrent(id);
   }
 
-  // loadTemplateIntoEditor(null) appelle resetAutosaveState(null), puis updateSaveStatus, qui affiche déjà l'avertissement « modèle non
-  // enregistré » : ne pas l'écraser après coup par un message générique, il disparaîtrait au moment où il est le plus utile, juste après « Nouveau
-  // modèle ». Sans question : onDelete l'appelle quand le modèle courant vient d'être supprimé.
+  // loadTemplateIntoEditor(null) appelle resetAutosaveState(null), puis updateSaveStatus : un document neuf n'écrit rien tant que la personne n'y a pas touché (consigne 120 de GFS : « un modèle jamais touché ne laisse
+  // rien ») ; au premier geste il devient une ligne de la table (js/main-autosave.js : birthIfNeeded), sous le nom « Sans titre » s'il n'en a pas. Ne pas écraser le coin d'état après coup par un message générique.
+  // Sans question : onDelete l'appelle quand le modèle courant vient d'être supprimé.
   // typeModele : le type d'un nouveau modèle vide (email : bandeau Objet / À / Cc / Cci et verrouillage de la barre d'outils ; grille : tableau de
   // départ, posé par GridEditor.setActive).
   function startBlankDocument(typeModele) {
@@ -815,9 +815,13 @@
     // (autosaveEpoch) du refus. L'enregistrement automatique n'écrit plus pour ce modèle, il redemanderait la même écriture toutes les 2,5 s, et ne relit la table qu'au rythme du repos ; un Enregistrer à la main
     // redemande, et un Enregistrer réussi ou un autre modèle chargé lève l'arrêt.
     autosaveRefusedEpoch: -1,
-    // La personne a refusé de créer les tables du widget au premier enregistrement du document neuf de l'écran (le numéro de modèle, autosaveEpoch, du refus) : l'enregistrement automatique ne redemande pas à chaque frappe (js/main-save.js),
-    // un Enregistrer à la main redemande.
-    creationDeclinedEpoch: -1,
+    // Un modèle qui n'est pas encore une ligne de la table (« Nouveau » de chaque type, « Depuis un modèle », « Importer ») en devient une au premier geste de la personne (consigne 120 de GFS) : `documentOpenedAt` est le
+    // moment (performance.now) où l'écran a pris ce modèle (resetAutosaveState), `birthWanted` dit qu'un geste de la personne a eu lieu depuis. Un modèle qu'elle n'a jamais touché ne laisse rien.
+    documentOpenedAt: -Infinity,
+    birthWanted: false,
+    // La dernière écriture que Grist n'a pas faite pour ce modèle : { kind: 'refused' | 'structure' | 'error' | 'declined', key } (key : le texte du coin d'état). Elle se réessaie à 1 s, 3 s puis 8 s ;
+    // le coin d'état dit « non enregistré » tant qu'elle dure et la question de sortie propose « Réessayer » (js/main-autosave.js : noteWriteFailed / noteWritten).
+    writeFailure: null,
     // Un passage de l'auto-save est en cours (autosaveTick) : celui de l'intervalle suivant ne s'empile pas derrière - sauf s'il dure depuis plus d'une
     // minute (un appel à Grist qui ne revient jamais ne doit pas arrêter l'enregistrement automatique pour de bon).
     autosaveTickPending: false,
@@ -919,28 +923,28 @@
   // (js/main-leave.js) : leur état partagé est `persist` ci-dessus ; créés ici, dans cet ordre (le deuxième tire du premier, le troisième des deux), après les exports (isExportRunning).
   const {
     AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, hideConflictBanner, isAutosaveEnabled, linkedSendFor, markAutosaveDirty,
-    markTextDirty, noteKnownState, noteSaved, offerToReenableIfWaiting, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner, startAutosaveLoop,
-    syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
+    markTextDirty, noteKnownState, noteSaved, noteWriteFailed, noteWritten, offerToReenableIfWaiting, readRemoteTemplate, resetAutosaveState, saveScreenAs, setAutosaveEnabled, showConflictBanner,
+    startAutosaveLoop, syncSaveButtonLook, updateSaveStatus, whenAutosaveTickDone, wireAutosaveConflictBanner,
   } = MainAutosave.create({
-    adoptTableName, conflictBanner, conflictReloadBtn, saveNewDocumentQuietly: (...args) => saveNewDocumentQuietly(...args), followLinkedModels, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
-    getPdfFilenameTemplate, getTitleNameBase: () => titleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, persist, refreshTemplateList, setStatus,
-    setTitleNameBase: value => { titleNameBase = value; }, statusMsg, templateNameInput,
+    adoptTableName, conflictBanner, conflictReloadBtn, followLinkedModels, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, getEmailFieldsFromInputs,
+    getPdfFilenameTemplate, getTitleNameBase: () => titleNameBase, isExportRunning, isReadOnly, loadTemplateIntoEditor, onSave: (...args) => onSave(...args), persist, refreshTemplateList,
+    saveIsRunning: (...args) => saveIsRunning(...args), setStatus, setTitleNameBase: value => { titleNameBase = value; }, statusMsg, templateNameInput,
   });
-  const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, saveNewDocumentQuietly, whenSaveFinished, wireSaveMenu } = MainSave.create({
+  const { SAVE_WATCHDOG_MS, onDelete, onSave, saveAsNewTemplate, saveIsRunning, whenSaveFinished, wireSaveMenu } = MainSave.create({
     followLinkedModels, forgetLinkedOriginUnless, forgetMacroOriginUnless, getCurrentTypeModele: () => currentTypeModele,
-    hideConflictBanner, isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, onMacroSaved,
-    persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument,
+    hideConflictBanner, isAutosaveEnabled, isReadOnly, linkedSendFor, loadTemplateIntoEditor, macroSettingsOnScreen, noteKnownState, noteSaved, noteWriteFailed, noteWritten,
+    onMacroSaved, persist, refreshTemplateList, saveScreenAs, setAutosaveEnabled, setStatus, settleTemplateName, showTemplateList, startBlankDocument,
     syncDefaultTemplateButton, syncSaveButtonLook, templateNameInput, templateSelect, updateSaveStatus, whenAutosaveTickDone,
   });
   const { askBeforeLeaving, hasEditsToConfirmBeforeLeaving, leaveForGfs, saveBeforeGfsLeaves } = MainLeave.create({
-    AUTOSAVE_TICK_WATCHDOG_MS, getCurrentTypeModele: () => currentTypeModele, isAutosaveEnabled, isReadOnly, onSave, persist, refocusEditorIfLost,
-    saveIsRunning, saveNewDocumentQuietly, templateNameInput, whenAutosaveTickDone, whenSaveFinished,
+    AUTOSAVE_TICK_WATCHDOG_MS, changedElsewhere, getCurrentTypeModele: () => currentTypeModele, isAutosaveEnabled, isReadOnly, onSave, persist, readRemoteTemplate,
+    refocusEditorIfLost, saveIsRunning, showConflictBanner, templateNameInput, whenAutosaveTickDone, whenSaveFinished,
   });
 
   // L'écriture en direct et le suivi des modifications (js/main-live.js), les diapositives (js/main-slides.js) : créés après l'autosave, l'enregistrement et la sortie d'un modèle, dont ils prennent des noms.
   const { wireEditTracking, wireLiveEditing } = MainLive.create({
     eachEmailInput, emailCciInput, emailCciToggle, emailPjInput, emailPjToggle, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, hideConflictBanner,
-    isAccessGuideShown, isAutosaveEnabled, isExportRunning, isReadOnly, markAutosaveDirty, markTextDirty, onPageLayoutChanged, onWatermarkChanged, pdfFilenameInput, persist,
+    isAccessGuideShown, isExportRunning, isReadOnly, markAutosaveDirty, markTextDirty, onPageLayoutChanged, onWatermarkChanged, pdfFilenameInput, persist,
     scheduleEmailLengthGauge, templateNameInput, updateSaveStatus, wireCciToggle,
   });
   const { keepSlide, slideToKeep, wireSlides } = MainSlides.create({
@@ -950,11 +954,13 @@
 
   // L'import d'un fichier (Excel, Markdown, PowerPoint, Word : le menu « + » et le « Nouveau > Importer » de GFS) est dans js/main-import.js ; ce qu'il tire d'ici lui est donné.
   // Un document est ouvert à l'écran, en Édition, avec du texte : un fichier Word ou Markdown déposé peut alors s'y fondre au lieu d'ouvrir un nouveau modèle (js/main-import.js:importDroppedFile).
+  // Le document que GFS demande (« Importer », « Depuis un modèle ») est à l'écran et sa ligne va s'écrire : GFS reçoit d'abord la réponse à son appel `ouvrir` (js/gfs-open.js:documentShown).
+  function documentShown() { return GfsOpen.documentShown(); }
   function canMergeDocument() {
     const editor = EditorCore.getEditor();
     return currentMode === 'edit' && currentTypeModele === 'document' && !isReadOnly() && !!editor && editor.state.doc.textContent.trim().length > 0;
   }
-  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus });
+  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus, documentShown });
 
   // Le mode que la personne a choisi en dernier (Édition ou Lecture) : une préférence de la personne (PersonStore `pp_last_mode`), relue au démarrage (startMode). Écrite par les deux boutons, jamais par
   // switchMode : la Lecture imposée (document en lecture seule, PDF à l'écran) et la Lecture épurée ne sont pas un choix, et un « Nouveau » de GFS qui s'ouvre en Édition ne l'efface pas.
@@ -1218,6 +1224,8 @@
       loadTemplateIntoEditor, saveCreated: saveAsNewTemplate, currentTemplateId: () => Templates.getCurrentId(), setStatus, hasEditsToConfirmBeforeLeaving, askBeforeLeaving, savedTemplateName,
       // `isReadOnly` : un document en lecture seule n'ouvre pas le modèle de départ que GFS demande (TemplateGalleryModal.openFromGfs).
       isReadOnly, saveWatchdogMs: SAVE_WATCHDOG_MS,
+      // `documentShown` : le modèle de départ que GFS demande est à l'écran, sa ligne va s'écrire : GFS reçoit d'abord la réponse à son appel `ouvrir` (js/gfs-open.js).
+      documentShown: () => GfsOpen.documentShown(),
     });
   }
 

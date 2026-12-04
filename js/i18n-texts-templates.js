@@ -5,12 +5,9 @@ const I18nTextsTemplates = {
   // --- Bandeau du haut : cluster modèle / actions ---
   'template.select': { fr: 'Document', en: 'Document' },
   'template.newOption': { fr: '— Nouveau document —', en: '— New document —' },
-  // Le nom que prend un document neuf que la personne n'a pas nommé quand l'enregistrement automatique le crée, dès son premier changement (js/main-save.js:untitledName) ; le crayon du titre le change.
-  'template.untitled.document': { fr: 'Document sans titre', en: 'Untitled document' },
-  'template.untitled.email': { fr: 'Email sans titre', en: 'Untitled email' },
-  'template.untitled.grid': { fr: 'Grille sans titre', en: 'Untitled grid' },
-  'template.untitled.presentation': { fr: 'Présentation sans titre', en: 'Untitled presentation' },
   'template.namePlaceholder': { fr: 'Nom du document', en: 'Document name' },
+  // Le nom d'un document neuf que la personne n'a pas nommé : sa ligne naît à son premier geste sous ce nom, numéroté quand il est pris (« Sans titre (2) », js/main-save.js `provisionalName`) ; elle le change quand elle veut (crayon, « Enregistrer sous… »).
+  'template.untitled': { fr: 'Sans titre', en: 'Untitled' },
   'template.rename.tip': { fr: 'Renommer', en: 'Rename' },
   'template.rename.aria': { fr: 'Renommer le document', en: 'Rename document' },
   'template.setDefault.tip': { fr: 'Document par défaut : s’ouvre au démarrage', en: 'Default document: opens at startup' },

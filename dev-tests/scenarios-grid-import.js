@@ -284,6 +284,22 @@
   }
   // Une grille encore active (le cas d'avant) ne se quitte pas par resetEditor() : son garde-fou refuserait le paragraphe ; « Nouveau document » la quitte comme la personne.
   async function settle(h) { if (GridEditor.isActive()) await leaveGrid(h); }
+  // Une modification qui attend d'être enregistrée, depuis la consigne 120 de GFS (03/12) : l'app écrit seule ce qui attend (la ligne naît au premier geste, l'enregistrement automatique prend le relais, quitter écrit d'abord),
+  // donc une modification ne reste « à enregistrer » que si la PERSONNE a coupé l'enregistrement automatique (son réglage) sur un document déjà écrit : la question « Enregistrer / Ne pas enregistrer / Annuler » reste alors
+  // posée à la sortie, et c'est elle que les cas ci-dessous gardent. `autosaveSwitch(true)` rend le réglage (à faire dans un `finally`).
+  const autosaveSwitch = (on) => { try { if (on) localStorage.removeItem('pp_autosave_enabled'); else localStorage.setItem('pp_autosave_enabled', 'false'); } catch (e) { /* pas de stockage : l'enregistrement automatique reste allumé */ } };
+  async function startWithPendingEdit(h) {
+    await settle(h);
+    await h.resetEditor();
+    autosaveSwitch(true);
+    Editor.setHTML('<p>Mon document</p>');
+    document.getElementById('template-name').value = 'Document de départ (essai d\'import)';
+    await h.clickButton('btn-save'); // le document existe dans Grist : sa ligne est écrite
+    await sleep(400);
+    autosaveSwitch(false); // la personne coupe l'enregistrement automatique : la modification qui suit n'est écrite par personne
+    ed().chain().focus('end').insertContent(' modifié').run(); // une vraie frappe : c'est elle qui met une modification en attente
+    await sleep(150);
+  }
   // La grille importée par le geste complet : un scénario qui veut seulement lire son résultat (il appelle `settle(h)` en sortant). `onList` : voir importThroughMenu.
   async function importAndRead(h, spec, lang, onList) {
     const bytes = await buildXlsx(spec);
@@ -622,35 +638,61 @@
 
   cases.push({
     id: 'gridImport_asks_before_leaving_unsaved_work_but_only_once_the_file_is_read',
-    description: 'Un document dont une modification attend d\'être enregistrée : la question « Enregistrer / Ne pas enregistrer / Annuler » n\'est posée qu\'APRÈS la lecture du classeur (un fichier illisible ne coûte rien) ; « Annuler » garde le document, « Ne pas enregistrer » le remplace par la grille importée.',
+    description: 'Un document dont une modification attend d\'être enregistrée (l\'enregistrement automatique est coupé par la personne : sinon l\'app l\'écrit seule, consigne 120 de GFS) : la question « Enregistrer / Ne pas enregistrer / Annuler » n\'est posée qu\'APRÈS la lecture du classeur (un fichier illisible ne coûte rien) ; « Annuler » garde le document, « Ne pas enregistrer » le remplace par la grille importée.',
+    run: async (h) => {
+      const good = await buildXlsx(INVOICE());
+      try {
+        await startWithPendingEdit(h);
+        const results = {};
+        const askedUnreadable = await withChoose(null, async () => { results.unreadable = await importThroughMenu(h, new Uint8Array([1, 2, 3])); });
+        const textAfterUnreadable = doc().textContent;
+        const askedCancel = await withChoose(null, async () => { results.cancel = await importThroughMenu(h, good); });
+        const textAfterCancel = doc().textContent;
+        const gridAfterCancel = GridEditor.isActive();
+        const askedDiscard = await withChoose('discard', async () => { results.discard = await importThroughMenu(h, good); });
+        const checks = {
+          unreadableAsksNothing: askedUnreadable.length === 0 && results.unreadable.error && textAfterUnreadable === 'Mon document modifié',
+          cancelAsksOnce: askedCancel.length === 1 && textAfterCancel === 'Mon document modifié' && !gridAfterCancel,
+          discardImports: askedDiscard.length === 1 && GridEditor.isActive() && /6 lignes, 4 colonnes/.test(rest(results.discard.status)) && cellAt(0, 0).text === 'Facture Alpha',
+        };
+        await leaveGrid(h);
+        return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, asked: [askedUnreadable.length, askedCancel.length, askedDiscard.length], status: results.discard.status }) };
+      } finally { autosaveSwitch(true); }
+    },
+  });
+
+  cases.push({
+    id: 'gridImport_with_autosave_on_the_pending_edit_is_written_first_and_the_import_asks_nothing',
+    description: 'Consigne 120 de GFS : avec l\'enregistrement automatique allumé (le réglage de départ), la modification qui attend est ÉCRITE avant que le classeur remplace le document - aucune question « Enregistrer / Ne pas enregistrer / Annuler » -, et le texte modifié est dans la table des documents, pas seulement dans la page.',
     run: async (h) => {
       const good = await buildXlsx(INVOICE());
       await settle(h);
       await h.resetEditor();
+      autosaveSwitch(true);
       Editor.setHTML('<p>Mon document</p>');
-      await sleep(150);
-      ed().chain().focus('end').insertContent(' modifié').run(); // une vraie frappe : c'est elle qui met une modification en attente
+      document.getElementById('template-name').value = 'Document écrit avant l\'import (essai)';
+      await h.clickButton('btn-save');
+      await sleep(400);
+      const id = Templates.getCurrentId();
+      ed().chain().focus('end').insertContent(' modifié avant l\'import').run();
       await sleep(150);
       const results = {};
-      const askedUnreadable = await withChoose(null, async () => { results.unreadable = await importThroughMenu(h, new Uint8Array([1, 2, 3])); });
-      const textAfterUnreadable = doc().textContent;
-      const askedCancel = await withChoose(null, async () => { results.cancel = await importThroughMenu(h, good); });
-      const textAfterCancel = doc().textContent;
-      const gridAfterCancel = GridEditor.isActive();
-      const askedDiscard = await withChoose('discard', async () => { results.discard = await importThroughMenu(h, good); });
+      const asked = await withChoose(null, async () => { results.import = await importThroughMenu(h, good); });
+      const row = Templates.getCached().find(t => String(t.id) === String(id));
       const checks = {
-        unreadableAsksNothing: askedUnreadable.length === 0 && results.unreadable.error && textAfterUnreadable === 'Mon document modifié',
-        cancelAsksOnce: askedCancel.length === 1 && textAfterCancel === 'Mon document modifié' && !gridAfterCancel,
-        discardImports: askedDiscard.length === 1 && GridEditor.isActive() && /6 lignes, 4 colonnes/.test(rest(results.discard.status)) && cellAt(0, 0).text === 'Facture Alpha',
+        noQuestion: asked.length === 0,
+        imported: GridEditor.isActive() && /6 lignes, 4 colonnes/.test(rest(results.import.status)) && cellAt(0, 0).text === 'Facture Alpha',
+        writtenFirst: !!row && /Mon document modifié avant l.import/.test(row.contenu),
+        startedAFreshRow: String(Templates.getCurrentId()) !== String(id),
       };
       await leaveGrid(h);
-      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, asked: [askedUnreadable.length, askedCancel.length, askedDiscard.length], status: results.discard.status }) };
+      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, asked: asked.length, id, current: Templates.getCurrentId(), contenu: row && String(row.contenu).slice(0, 80) }) };
     },
   });
 
   cases.push({
     id: 'gridImport_result_is_a_new_grid_document_saved_in_grist_under_the_file_name',
-    description: 'Le classeur lu est écrit dans Grist tout de suite : un NOUVEAU document de type grille, au nom du fichier (sans « .xlsx »), relu dans Grist avant que le coin d\'état le dise (« Enregistré dans Grist sous « nom » ») ; aucun document déjà là n\'est touché ; il n\'y a plus rien à enregistrer (quitter ne pose pas la question) tant qu\'on n\'a rien changé ; une modification, elle, la pose ; Enregistrer l\'écrit avec son contenu et son type.',
+    description: 'Le classeur lu est écrit dans Grist tout de suite : un NOUVEAU document de type grille, au nom du fichier (sans « .xlsx »), relu dans Grist avant que le coin d\'état le dise (« Enregistré dans Grist sous « nom » ») ; aucun document déjà là n\'est touché ; il n\'y a plus rien à enregistrer (quitter ne pose pas la question) tant qu\'on n\'a rien changé ; une modification, elle, la pose quand la personne a coupé l\'enregistrement automatique (sinon l\'app l\'écrit seule : consigne 120 de GFS) ; Enregistrer l\'écrit avec son contenu et son type.',
     run: async (h) => {
       const bytes = await buildXlsx(INVOICE());
       await h.resetEditor();
@@ -673,13 +715,18 @@
       await sleep(250);
       const cell = cellAt(0, 0);
       const reopened = GridEditor.isActive() && !!cell && cell.text === 'Facture Alpha';
-      document.getElementById('template-name').value = 'Facture importée (test d\'import)';
-      document.getElementById('template-name').dispatchEvent(new Event('input', { bubbles: true }));
-      await sleep(250);
-      const askedDirty = await withChoose(null, async () => { h.openFlyout('#v2-new-template-group'); await h.clickButton('v2-btn-new-document'); await sleep(250); });
-      const stillThere = GridEditor.isActive() && cellAt(0, 0) && cellAt(0, 0).text === 'Facture Alpha';
-      await h.clickButton('btn-save');
-      await sleep(700);
+      autosaveSwitch(false); // la personne a coupé l'enregistrement automatique : sans cela l'app écrirait seule la modification qui suit (consigne 120 de GFS) et ne poserait aucune question
+      let askedDirty;
+      let stillThere;
+      try {
+        document.getElementById('template-name').value = 'Facture importée (test d\'import)';
+        document.getElementById('template-name').dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(250);
+        askedDirty = await withChoose(null, async () => { h.openFlyout('#v2-new-template-group'); await h.clickButton('v2-btn-new-document'); await sleep(250); });
+        stillThere = GridEditor.isActive() && cellAt(0, 0) && cellAt(0, 0).text === 'Facture Alpha';
+        await h.clickButton('btn-save');
+        await sleep(700);
+      } finally { autosaveSwitch(true); }
       const saved = Templates.getCached().find(t => String(t.id) === String(state.id));
       const checks = {
         imported: out.opened && !out.error && savedLine(out.status),
@@ -877,41 +924,39 @@
     description: 'Échap, ou un clic ailleurs, referme la liste des feuilles sans rien importer : le document (même modifié et pas enregistré) reste tel quel, aucune grille, aucune question « Enregistrer / Ne pas enregistrer / Annuler », le coin d\'état redit l\'état du modèle (ni « Lecture du classeur… » ni une erreur d\'import), la liste ne laisse rien dans la page ; après Échap le focus est dans le texte du document, après un clic ailleurs il reste où la personne a cliqué.',
     run: async (h) => {
       const bytes = await buildXlsx(THREE());
-      await settle(h);
-      await h.resetEditor();
-      Editor.setHTML('<p>Mon document</p>');
+      await startWithPendingEdit(h); // une modification attend (l'enregistrement automatique est coupé par la personne) : fermer la liste ne doit pas poser la question
       await sleep(150);
-      ed().chain().focus('end').insertContent(' modifié').run(); // une modification attend : fermer la liste ne doit pas poser la question
-      await sleep(300);
-      const baseline = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
-      const htmlBefore = Editor.getHTML();
-      const probe = document.createElement('button'); // « ailleurs » : un champ où la personne vient de cliquer
-      probe.textContent = 'ailleurs';
-      document.body.appendChild(probe);
-      const results = {};
-      let asked;
       try {
-        asked = await withChoose('discard', async () => {
-          results.escape = await importThroughMenu(h, bytes, null, async () => { keyInList('Escape'); return { cancel: true }; });
-          results.escapeFocus = !!document.activeElement && !!document.activeElement.closest('.tiptap');
-          results.escapeStatus = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
-          results.outside = await importThroughMenu(h, bytes, null, async () => { probe.focus(); return { cancel: true }; });
-          results.outsideFocus = document.activeElement === probe;
-          results.outsideStatus = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
-        });
-      } finally { probe.remove(); }
-      const sameAsBaseline = st => st.text === baseline.text && st.error === baseline.error;
-      const checks = {
-        baselineSaysSomething: baseline.text !== '', // sinon « le coin d'état redit l'état » ne se distinguerait pas du coin vidé pendant la liste
-        listOpened: !!results.escape.list && !!results.outside.list,
-        noQuestion: asked.length === 0,
-        documentKept: Editor.getHTML() === htmlBefore && !GridEditor.isActive(),
-        statusRestored: sameAsBaseline(results.escapeStatus) && sameAsBaseline(results.outsideStatus),
-        leftNothing: !document.getElementById('v2-xlsx-sheet-search') && !sheetPanel(),
-        escapeFocusInText: results.escapeFocus,
-        outsideFocusKept: results.outsideFocus,
-      };
-      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, baseline, escapeStatus: results.escapeStatus, outsideStatus: results.outsideStatus, asked: asked.length }) };
+        const baseline = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
+        const htmlBefore = Editor.getHTML();
+        const probe = document.createElement('button'); // « ailleurs » : un champ où la personne vient de cliquer
+        probe.textContent = 'ailleurs';
+        document.body.appendChild(probe);
+        const results = {};
+        let asked;
+        try {
+          asked = await withChoose('discard', async () => {
+            results.escape = await importThroughMenu(h, bytes, null, async () => { keyInList('Escape'); return { cancel: true }; });
+            results.escapeFocus = !!document.activeElement && !!document.activeElement.closest('.tiptap');
+            results.escapeStatus = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
+            results.outside = await importThroughMenu(h, bytes, null, async () => { probe.focus(); return { cancel: true }; });
+            results.outsideFocus = document.activeElement === probe;
+            results.outsideStatus = { text: statusText(), error: document.getElementById('status-msg').classList.contains('error-msg') };
+          });
+        } finally { probe.remove(); }
+        const sameAsBaseline = st => st.text === baseline.text && st.error === baseline.error;
+        const checks = {
+          baselineSaysSomething: baseline.text !== '', // sinon « le coin d'état redit l'état » ne se distinguerait pas du coin vidé pendant la liste
+          listOpened: !!results.escape.list && !!results.outside.list,
+          noQuestion: asked.length === 0,
+          documentKept: Editor.getHTML() === htmlBefore && !GridEditor.isActive(),
+          statusRestored: sameAsBaseline(results.escapeStatus) && sameAsBaseline(results.outsideStatus),
+          leftNothing: !document.getElementById('v2-xlsx-sheet-search') && !sheetPanel(),
+          escapeFocusInText: results.escapeFocus,
+          outsideFocusKept: results.outsideFocus,
+        };
+        return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, baseline, escapeStatus: results.escapeStatus, outsideStatus: results.outsideStatus, asked: asked.length }) };
+      } finally { autosaveSwitch(true); }
     },
   });
 
@@ -945,29 +990,26 @@
     description: 'Un document dont une modification attend d\'être enregistrée et un classeur à plusieurs feuilles : la liste des feuilles s\'ouvre d\'abord, la question « Enregistrer / Ne pas enregistrer / Annuler » n\'est posée qu\'APRÈS le choix de la feuille ; « Annuler » garde le document, « Ne pas enregistrer » le remplace par la grille de la feuille choisie.',
     run: async (h) => {
       const bytes = await buildXlsx(THREE());
-      await settle(h);
-      await h.resetEditor();
-      Editor.setHTML('<p>Mon document</p>');
-      await sleep(150);
-      ed().chain().focus('end').insertContent(' modifié').run();
-      await sleep(150);
-      let questions = 0;
-      const results = {};
-      const answers = ['cancel', 'discard'];
-      await withChoose(() => { questions++; return answers.shift(); }, async () => {
-        results.cancel = await importThroughMenu(h, bytes, null, async () => { const out = { questionsBefore: questions }; clickSheet('Devis'); return out; });
-        results.textAfterCancel = doc().textContent;
-        results.gridAfterCancel = GridEditor.isActive();
-        results.questionsAfterCancel = questions;
-        results.discard = await importThroughMenu(h, bytes, null, async () => { const out = { questionsBefore: questions }; clickSheet('Détails des lignes'); return out; });
-      });
-      const checks = {
-        listFirst: results.cancel.seen.questionsBefore === 0 && results.discard.seen.questionsBefore === 1,
-        cancelKeeps: results.questionsAfterCancel === 1 && results.textAfterCancel === 'Mon document modifié' && results.gridAfterCancel === false,
-        discardImports: questions === 2 && GridEditor.isActive() && cellAt(0, 0).text === 'Détails' && /^Feuille « Détails des lignes » \(2 sur 3\) importée/.test(rest(results.discard.status)),
-      };
-      await settle(h);
-      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, questions, statuses: [results.cancel.status, results.discard.status] }) };
+      try {
+        await startWithPendingEdit(h); // l'enregistrement automatique est coupé par la personne : la modification attend, la question reste
+        let questions = 0;
+        const results = {};
+        const answers = ['cancel', 'discard'];
+        await withChoose(() => { questions++; return answers.shift(); }, async () => {
+          results.cancel = await importThroughMenu(h, bytes, null, async () => { const out = { questionsBefore: questions }; clickSheet('Devis'); return out; });
+          results.textAfterCancel = doc().textContent;
+          results.gridAfterCancel = GridEditor.isActive();
+          results.questionsAfterCancel = questions;
+          results.discard = await importThroughMenu(h, bytes, null, async () => { const out = { questionsBefore: questions }; clickSheet('Détails des lignes'); return out; });
+        });
+        const checks = {
+          listFirst: results.cancel.seen.questionsBefore === 0 && results.discard.seen.questionsBefore === 1,
+          cancelKeeps: results.questionsAfterCancel === 1 && results.textAfterCancel === 'Mon document modifié' && results.gridAfterCancel === false,
+          discardImports: questions === 2 && GridEditor.isActive() && cellAt(0, 0).text === 'Détails' && /^Feuille « Détails des lignes » \(2 sur 3\) importée/.test(rest(results.discard.status)),
+        };
+        await settle(h);
+        return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, questions, statuses: [results.cancel.status, results.discard.status] }) };
+      } finally { autosaveSwitch(true); }
     },
   });
 

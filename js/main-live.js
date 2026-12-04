@@ -4,7 +4,7 @@
 const MainLive = (function () {
   function create(api) {
     const {
-      eachEmailInput, emailCciInput, emailCciToggle, emailPjInput, emailPjToggle, getCurrentMode, getCurrentTypeModele, hideConflictBanner, isAccessGuideShown, isAutosaveEnabled, isExportRunning, isReadOnly,
+      eachEmailInput, emailCciInput, emailCciToggle, emailPjInput, emailPjToggle, getCurrentMode, getCurrentTypeModele, hideConflictBanner, isAccessGuideShown, isExportRunning, isReadOnly,
       markAutosaveDirty, markTextDirty, onPageLayoutChanged, onWatermarkChanged, pdfFilenameInput, persist, scheduleEmailLengthGauge, templateNameInput,
       updateSaveStatus, wireCciToggle,
     } = api;
@@ -21,9 +21,7 @@ const MainLive = (function () {
       WordCount.wire(EditorCore.getEditor()); // le compteur de mots, de signes et de pages (js/word-count.js), caché au départ
       DocumentOutline.wire(EditorCore.getEditor()); // le plan du document, à gauche du texte (js/document-outline.js), fermé au départ
       PdfFontNotice.wire(EditorCore.getEditor()); // les polices que le PDF ne peut pas écrire : le bandeau, la fenêtre de remplacement et la pastille de « Police » (js/pdf-font-notice.js)
-      // Le nom d'un document neuf (aucune ligne dans Grist), enregistrement automatique allumé : taper dans le crayon ne le fait pas créer, la frappe n'est pas encore un nom ; c'est sa validation (Entrée, clic ailleurs : js/main-rename.js,
-      // commitAndClose) qui le marque « à enregistrer », et Échap la défait sans laisser un document vide à créer. Le reste du temps, la frappe marque, comme avant.
-      if (templateNameInput) templateNameInput.addEventListener('input', () => { if (Templates.getCurrentId() == null && isAutosaveEnabled()) return; markAutosaveDirty(); });
+      if (templateNameInput) templateNameInput.addEventListener('input', markAutosaveDirty);
       if (pdfFilenameInput) pdfFilenameInput.addEventListener('input', markAutosaveDirty);
       // Annuler ou Rétablir rend une valeur à un champ (js/field-editor.js, domaine « fields ») : le crayon du nom du PDF et les boutons « + Cci » et « + PJ » en montrent l'état, comme au chargement d'un modèle.
       if (pdfFilenameInput) pdfFilenameInput.addEventListener('fieldrestored', () => { pdfFilenameInput.hidden = !pdfFilenameInput.value.trim(); });

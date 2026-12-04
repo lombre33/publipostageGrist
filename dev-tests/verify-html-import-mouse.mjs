@@ -100,7 +100,8 @@ const statusOf = async page => {
   return { ...s, whole: !s.clipped || s.tooltip === s.text };
 };
 // Les lignes de la table des documents dans Grist (le faux Grist du test) : ce que l'import y a écrit, relu.
-const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length })); });
+// Les documents écrits : sans la ligne réservée aux réglages du document (type « reglages », créée avec le tout premier document d'un fichier vide : js/templates.js `pinFormatLocale`), qui n'est le texte de personne.
+const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length, type: t.TypeModele ? t.TypeModele[i] : '' })).filter(row => row.type !== 'reglages').map(({ id, name, length }) => ({ id, name, length })); });
 // Attend que le coin d'état annonce l'enregistrement sous le nom `base` (le texte d'un import précédent ne compte pas : il ne porte pas ce nom).
 const settleSaved = async (page, base) => {
   await page.waitForFunction(b => { const t = document.getElementById('status-msg').textContent; return t.includes('« ' + b) || t.includes('“' + b); }, base, { timeout: 20000 }).catch(() => {});

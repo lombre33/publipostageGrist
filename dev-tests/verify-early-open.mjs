@@ -143,9 +143,10 @@ check('la liste arrivée, l\'appel est exécuté : « Départ C » est ouvert et
 await another.context.close();
 
 // --- 6. Au moindre doute : le démarrage est celui d'avant (la table se lit tout de suite, le document vient d'elle) ---
-async function asBefore(label, options, extra) {
+// `blank` : un document neuf que personne n'a touché n'écrit rien dans le coin d'état (consigne 120) : on attend la fin de la lecture de la table, pas une phrase.
+async function asBefore(label, options, extra, blank = false) {
   const run = await openIt(Object.assign({ slowMs: 0 }, options));
-  await isReady(run.app);
+  await (blank ? isComplete(run.app) : isReady(run.app));
   const view = await look(run.app);
   const rows = run.seen.filter(entry => /\/tables\//.test(entry.url)).length;
   check(label, view.plan === 'full' && view.complete === true && view.hasLoaded === true && view.cached === 6 && (extra ? extra(view, rows) : true), { plan: view.plan, complete: view.complete, cached: view.cached, text: view.text, rows });
@@ -165,7 +166,7 @@ await asBefore('GFS dit « document » mais la ligne désignée est une présent
 await asBefore('Grist refuse la ligne (HTTP 403) : la table entière se lit', { status: 403 }, bContent);
 await asBefore('les réglages du document ne se lisent pas (HTTP 500) : la table entière se lit', { settingsStatus: 500 }, bContent);
 await asBefore('une table sans le texte (colonnes d\'avant les noms anglais) : la table entière se lit', { rows: rowsOf({ Content: undefined }) }, bContent);
-await asBefore('aucun fichier désigné (ouverture sans fichier) : la table entière se lit', { stub: { contextDelayMs: 300, ouverture: { fichier: null, type: 'document', dossier: '', raison: 'nouveau' } } });
+await asBefore('aucun fichier désigné (ouverture sans fichier) : la table entière se lit', { stub: { contextDelayMs: 300, ouverture: { fichier: null, type: 'document', dossier: '', raison: 'nouveau' } } }, undefined, true);
 await asBefore('GFS demande un import : la table entière se lit', { stub: opening(2, 'document', 'importer') });
 await asBefore('l\'app seule, hors GFS : la table entière se lit', { hosted: false });
 const reopened = await asBefore('un rechargement qui rouvre un modèle (`#pp-open=3`) : la table entière se lit, et c\'est « Départ C » qui s\'ouvre, pas le document désigné', { hash: '#pp-open=3' }, view => /Contenu C/.test(view.text || '') && view.currentId === 3);

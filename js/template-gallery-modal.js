@@ -7,8 +7,8 @@
 // DOM passive (le HTML lu dans un conteneur .tiptap), pas une seconde instance TipTap, donc sans risque pour le document en cours d'édition.
 // Ce que la galerie demande à js/main.js lui est donné à wire : changer le modèle de l'éditeur, l'enregistrer, poser un message dans le coin d'état,
 // poser la question « Enregistrer / Abandonner / Annuler » quand une modification attend.
-// Une seconde porte, celle de GFS (consigne GFS 075, « Nouveau > Depuis un modèle ») : `openFromGfs(id)` ouvre à l'écran, NON ENREGISTRÉ, le modèle de ce catalogue que la personne a choisi dans la fenêtre de GFS
-// (js/gfs-open.js, `ouverture.modele`) ; les 22 entrées du catalogue de GFS (modeles/modeles.json) sont celles de cette galerie, aux mêmes identifiants.
+// Une seconde porte, celle de GFS (consigne GFS 075, « Nouveau > Depuis un modèle ») : `openFromGfs(id)` ouvre à l'écran le modèle de ce catalogue que la personne a choisi dans la fenêtre de GFS
+// (js/gfs-open.js, `ouverture.modele`), ÉCRIT dès l'ouverture sous le nom de la galerie (consigne GFS 120) ; les 22 entrées du catalogue de GFS (modeles/modeles.json) sont celles de cette galerie, aux mêmes identifiants.
 const TemplateGalleryModal = (function () {
   let host = null; // ce que js/main.js met à la disposition de la galerie (cf. wire)
   let galleryModal = null;
@@ -289,6 +289,7 @@ const TemplateGalleryModal = (function () {
     // créé).
     if (host.hasEditsToConfirmBeforeLeaving() && !(await host.askBeforeLeaving())) return;
     await saveEntryAsTemplate(TemplateGallery.stripVariableBadges(currentHtml), packSettings(currentPack, true));
+    if (host.currentTemplateId() == null) return; // Grist n'a pas écrit : le coin d'état dit « Non enregistré » et l'écriture se réessaie, pas de « enregistré » par-dessus
     host.setStatus(I18n.t('status.templateSavedAsNew', { name: host.savedTemplateName(entryName(currentEntry)) }));
   }
 
@@ -321,6 +322,7 @@ const TemplateGalleryModal = (function () {
       return;
     }
     await saveEntryAsTemplate(TemplateGallery.rebindVariableTable(currentHtml, schema.tableName, actualTableId), null, true);
+    if (host.currentTemplateId() == null) return; // la table est créée mais le document n'est pas écrit : le coin d'état le dit (voir plus haut)
     host.setStatus(I18n.t('status.tableCreatedSummary', { table: actualTableId, count: schema.columns.length, name: host.savedTemplateName(entryName(currentEntry)) }));
   }
 
@@ -384,6 +386,7 @@ const TemplateGalleryModal = (function () {
       return;
     }
     await saveEntryAsTemplate(currentHtml, packSettings(pack, false), result.created.length > 0);
+    if (host.currentTemplateId() == null) return; // les tables sont prêtes mais le document n'est pas écrit : le coin d'état le dit (voir plus haut)
     const name = host.savedTemplateName(entryName(currentEntry));
     const parts = [result.created.length
       ? I18n.t('status.packCreated', { name, n: result.created.length, tables: result.created.join(', ') })
@@ -394,8 +397,9 @@ const TemplateGalleryModal = (function () {
 
   // ---- « Nouveau > Depuis un modèle » de GFS (consigne GFS 075) ----
 
-  // Le modèle du catalogue que GFS désigne par son identifiant s'ouvre à l'écran, NON ENREGISTRÉ, comme un « Nouveau » vierge qui aurait déjà son texte : le texte du modèle, son type, sa page, son en-tête et son pied, le nom de la
-  // galerie déjà dans le champ du nom, et rien d'écrit dans la table des modèles avant le premier changement (l'enregistrement automatique le crée alors sous ce nom, js/main-autosave.js) ou le premier « Enregistrer ». Un modèle à pack (js/template-pack.js) vient avec ses tables :
+  // Le modèle du catalogue que GFS désigne par son identifiant s'ouvre à l'écran comme un « Nouveau » vierge qui aurait déjà son texte : le texte du modèle, son type, sa page, son en-tête et son pied, le nom de la
+  // galerie dans le champ du nom, et sa ligne ÉCRITE dans la table des modèles dès l'ouverture (consigne GFS 120 : plus aucun texte qui n'existe que dans la page ; jusqu'au 03/12 il restait non enregistré jusqu'au premier
+  // « Enregistrer »). Un modèle à pack (js/template-pack.js) vient avec ses tables :
   // la demande d'accord habituelle de « Créer avec ses tables » les liste d'abord, et rien n'est créé sans elle. Tout se contrôle AVANT le premier effet - l'identifiant, le type, la lecture du modèle et de son pack, l'extension qu'il
   // exige (une présentation demande « diapositives », un graphique « graphique » : sans elle, la fenêtre d'explication s'ouvre comme au clic de la galerie), la question « Enregistrer / Abandonner / Annuler » quand des modifications
   // attendent, les conflits de tables, l'accord - et rend faux, sans rien avoir changé, au premier refus : jamais un modèle vierge à la place. true : le modèle est à l'écran (ses tables créées avec l'accord, ou celles du document
@@ -427,6 +431,7 @@ const TemplateGalleryModal = (function () {
     if (!(await ensureExtensions(found))) return false;
     // Avant tout effet : « Annuler » ne laisse rien derrière elle (ni table ni modèle).
     if (host.hasEditsToConfirmBeforeLeaving() && !(await host.askBeforeLeaving())) return false;
+    let madeTables = false;
     if (found) {
       let plan;
       try { plan = TemplatePack.plan(found, await TemplatePack.readDocumentSchema()); }
@@ -437,6 +442,7 @@ const TemplateGalleryModal = (function () {
       }
       if (plan.conflicts.length) { await showConflicts(plan.conflicts, entry); return false; }
       if (plan.create.length && !(await Dialogs.confirm({ title: I18n.t('dialog.pack.title'), message: confirmMessage(found, plan, entry), confirmLabel: I18n.t('common.create') }))) return false;
+      madeTables = plan.create.length > 0;
       try { await TemplatePack.apply(found); }
       catch (e) {
         // Un conflit apparu entre la question et la création (une autre fenêtre a créé une table) se dit comme le premier ; les autres échecs, au coin d'état.
@@ -449,13 +455,19 @@ const TemplateGalleryModal = (function () {
     // La galerie ouverte dans l'app (ou son aperçu) ne reste pas devant le modèle qui vient d'arriver ; un aperçu en cours de lecture ne repeint plus rien.
     closeAll();
     // Un modèle sans pack n'a pas de tables : « Utiliser ce modèle », les badges en moins ; avec son pack, il garde ses variables.
+    const from = host.currentTemplateId(); // le modèle qu'on quitte : Annuler le rouvre
     host.clearTemplateSelection();
     host.loadTemplateIntoEditor(Object.assign({ id: null, contenu: found ? html.value : TemplateGallery.stripVariableBadges(html.value), headerFooter: headerFooter.value, nom: entryName(entry), nomFichierPDF: '' }, packSettings(found, !found)));
+    // Le modèle de départ est un document NEUF qui arrive avec son texte : sa ligne s'écrit à l'ouverture, sous le nom de la galerie (consigne 120 de GFS, « plus aucun texte qui n'existe que dans la page »), comme « Utiliser ce
+    // modèle » de la galerie de l'app. Une écriture que Grist refuse se dit dans le coin d'état (« Non enregistré ») et se réessaie 1 s, 3 s, 8 s après (js/main-autosave.js) ; le modèle est à l'écran dans tous les cas.
+    // GFS attend la réponse à son appel `ouvrir` avant de voir écrire le fichier neuf (il ne retient comme « le fichier ouvert » que la première ligne écrite après elle) : le modèle est à l'écran, la réponse part (`documentShown`), puis la ligne s'écrit.
+    if (host.documentShown) await host.documentShown();
+    await host.saveCreated(from, madeTables);
     return true;
   }
 
   // `options` (gardé dans `host`) : { clearTemplateSelection, loadTemplateIntoEditor, saveCreated, currentTemplateId, setStatus,
-  // hasEditsToConfirmBeforeLeaving, askBeforeLeaving, savedTemplateName, isReadOnly, saveWatchdogMs }.
+  // hasEditsToConfirmBeforeLeaving, askBeforeLeaving, savedTemplateName, isReadOnly, saveWatchdogMs, documentShown? }.
   function wire(options) {
     const openLink = document.getElementById('v2-btn-new-from-template');
     const galleryClose = document.getElementById('tpl-gallery-close');

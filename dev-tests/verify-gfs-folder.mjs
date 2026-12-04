@@ -7,7 +7,7 @@
 //  2. l'app déjà ouverte (appel `ouvrir`), un email dans « Litiges » : même résultat ; un « Nouveau » sans dossier reste à la racine, sans ligne de rangement ;
 //  3. le dossier n'est jamais gardé pour un autre document : « Nouveau » dans un dossier, abandonné pour le bouton « Nouveau » de l'app, puis enregistré : racine ;
 //  4. « Nouveau > Importer » (le document importé s'enregistre de lui-même) : rangé dans le dossier ; l'import d'après, sans dossier : racine ;
-//  5. « Nouveau > Depuis un modèle » : le modèle de la galerie, enregistré, est rangé dans le dossier ;
+//  5. « Nouveau > Depuis un modèle » : le modèle de la galerie est écrit dès l'ouverture (consigne 120) et rangé dans le dossier sans « Enregistrer » (après la réponse à GFS, js/gfs-open.js `modelFrom`) ;
 //  6. un `dossier` écrit de travers (espaces, barres en trop) est rangé normalisé ; vide, aucune ligne.
 //  7. un `dossier` qui est un chemin d'ESPACE (« Espaces/… », consigne 096 de GFS) n'est jamais écrit : au démarrage, par `ouvrir` et à l'import, le document est enregistré à la racine, sans ligne de rangement ; le dossier d'après est rangé normalement.
 // Lancé par run-headless.mjs (groupe Node "gfsFolder", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-folder.mjs
@@ -155,14 +155,11 @@ console.log('\n== 5. « Nouveau > Depuis un modèle » dans un dossier ==');
   });
   if (button) { await o.page.mouse.move(button.x - 10, button.y, { steps: 2 }); await o.page.mouse.click(button.x, button.y); }
   const reply = await pending;
-  await sleep(500);
-  check('le modèle de départ s’ouvre (tables créées avec l’accord), non enregistré : rien n’est rangé', !!button && reply.type === 'reponse' && reply.data.ouvert === true && (await currentId(o.page)) == null && (await writesOf(o.page)).prefs === 0, { button, reply });
-  const save = await center(o.page, '#btn-save');
-  await o.page.mouse.click(save.x, save.y);
   await o.page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 15000 }).catch(() => {});
   await sleep(700);
   const id = await currentId(o.page);
-  check('enregistré, il est rangé dans « Factures/2026 »', id != null && (await folderOf(o.page, id)) === 'Factures/2026' && (await prefRows(o.page)).some(r => r.model === Number(id) && r.folder === 'Factures/2026'), { id, rows: await prefRows(o.page) });
+  check('le modèle de départ s’ouvre (tables créées avec l’accord), écrit dès l’ouverture (consigne 120)', !!button && reply.type === 'reponse' && reply.data.ouvert === true && id != null, { button, reply, id });
+  check('il est rangé dans « Factures/2026 » sans « Enregistrer » : la ligne de rangement est écrite avec lui', id != null && (await folderOf(o.page, id)) === 'Factures/2026' && (await prefRows(o.page)).some(r => r.model === Number(id) && r.folder === 'Factures/2026'), { id, rows: await prefRows(o.page) });
   await o.context.close();
 }
 

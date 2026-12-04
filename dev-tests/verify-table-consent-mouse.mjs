@@ -6,7 +6,8 @@
 //  - le démarrage s'arrête sur la question « Créer les tables du widget dans ce document ? » (titre, message, « Ne pas créer » / « Créer les tables », focus sur
 //    « Créer les tables ») : entière dans le panneau, rien n'est écrit tant que la personne n'a pas répondu, le widget n'annonce pas « prêt » ;
 //  - « Ne pas créer » : le widget démarre quand même, sans modèle, aucune action n'est écrite, aucune erreur dans la console ; sans geste de la personne, la question
-//    ne revient pas (les passages de l'enregistrement automatique n'en posent aucune) ; un clic ailleurs, qui ne demande aucune table, n'en pose pas non plus ;
+//    ne revient pas (les passages de l'enregistrement automatique n'en posent aucune) ; un clic ailleurs, qui ne demande aucune table, n'en pose pas non plus ; la PREMIÈRE FRAPPE dans le
+//    document neuf la repose, une fois (consigne 120 de GFS : la ligne naît au premier caractère tapé, il lui faut les tables) : refusée, le coin d'état le dit et les frappes qui suivent n'en posent plus ;
 //  - Enregistrer (vrai clic, puis Ctrl+S) repose la question à chaque fois ; refusée (« Ne pas créer » ou Échap), le coin d'état dit « Non enregistré : les tables
 //    du widget n'ont pas été créées », rien n'est écrit, aucune erreur dans la console ;
 //  - « Créer les tables » (clic ou Entrée) : les tables sont créées, le modèle enregistré, et plus aucune question ensuite, même après d'autres Enregistrer ;
@@ -202,9 +203,9 @@ const TEXTS = {
 };
 
 // Un modèle tout neuf : du texte dans l'éditeur (vrai clavier), puis son nom (le champ du titre, ouvert par le crayon s'il est replié).
-async function writeAndName(s, name) {
-  await realClick(s, '.ProseMirror', '', 200);
-  await s.page.keyboard.type('Bonjour');
+async function writeAndName(s, name, text = 'Bonjour') {
+  await realClick(s, '.ProseMirror p', '', 200); // le premier paragraphe : le centre de la page entière est hors du panneau de 700x400, le clic n'y tomberait pas
+  await s.page.keyboard.type(text);
   const hidden = await s.page.evaluate(() => document.getElementById('template-name').hidden);
   if (hidden) await realClick(s, '#btn-rename-template', '', 250);
   await s.page.keyboard.press('End');
@@ -212,6 +213,18 @@ async function writeAndName(s, name) {
   await s.page.keyboard.type(name);
   await s.page.keyboard.press('Enter');
   await s.page.waitForTimeout(300);
+}
+
+// La première frappe d'un document neuf : sa ligne voudrait naître (consigne 120 de GFS), les tables n'existent pas, la question est reposée ; la personne la refuse (vrai clic). Rend ce que la fenêtre montrait.
+// Le CLIC dans le texte qui la précède pose déjà, comme avant la 120, la question de l'identité (la table qui garde le nom de la personne) : refusée elle aussi, la frappe est la seule à poser celle de la ligne du document.
+async function firstKeystrokeAsksAgain(s, T) {
+  await realClick(s, '.ProseMirror p', '', 700);
+  if (await modalShown(s)) await realClick(s, MODAL_BUTTONS, T.decline, 500);
+  await s.page.keyboard.type('B');
+  await untilModal(s, 10000);
+  const info = await modalInfo(s);
+  await realClick(s, MODAL_BUTTONS, T.decline, 500);
+  return info;
 }
 
 // ===================================================================================================================================================
@@ -246,9 +259,13 @@ async function scenarioFrench() {
   await s.page.waitForTimeout(800);
   check('un clic qui ne demande aucune table (la mise en forme) ne pose pas la question', !(await modalShown(s)) && (await written(s)).length === 0, await written(s));
 
-  await writeAndName(s, 'Contrat test');
+  const first = await firstKeystrokeAsksAgain(s, T);
+  check('la première frappe dans le document neuf repose la question (sa ligne voudrait naître, il lui faut les tables) : la même, entière dans le panneau', first.shown && first.title === T.title && first.focused === T.create && first.inPanel && first.allSeen, first);
+  const firstStatus = await statusText(s);
+  check('refusée : le coin d\'état dit que rien n\'est enregistré, rien n\'est écrit, aucune erreur dans la console', firstStatus === T.notSaved && (await written(s)).length === 0 && consoleErrors(s).length === 0 && s.errors.length === 0, { status: firstStatus, written: await written(s), errors: consoleErrors(s), page: s.errors });
+  await writeAndName(s, 'Contrat test', 'onjour');
   await s.page.waitForTimeout(3600);
-  check('de la frappe, un nom, et l\'enregistrement automatique qui passe : toujours aucune question (aucun modèle enregistré, rien à écrire)', !(await modalShown(s)) && (await written(s)).length === 0, { shown: await modalShown(s), written: await written(s) });
+  check('de la frappe qui suit, un nom, et l\'enregistrement automatique qui passe : plus aucune question (la personne a refusé, aucun modèle enregistré, rien à écrire)', !(await modalShown(s)) && (await written(s)).length === 0, { shown: await modalShown(s), written: await written(s) });
 
   await realClick(s, '#btn-save', '', 600);
   await untilModal(s, 10000);
@@ -324,7 +341,8 @@ async function scenarioEnglishDark() {
   await shot(s, '3-question-en-sombre');
   await realClick(s, MODAL_BUTTONS, T.decline, 300);
   await untilReady(s);
-  await writeAndName(s, 'Contract');
+  await firstKeystrokeAsksAgain(s, T); // la première frappe repose la question (consigne 120 de GFS) ; refusée
+  await writeAndName(s, 'Contract', 'onjour');
   await realClick(s, '#btn-save', '', 600);
   await untilModal(s, 10000);
   await realClick(s, MODAL_BUTTONS, T.decline, 500);

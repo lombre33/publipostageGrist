@@ -112,8 +112,7 @@ const MainRename = (function () {
       // (cf. settleTemplateName) : le suivant réécrit celui-ci.
       function restoreNameBeforeEdit() {
         templateNameInput.value = nameBeforeEdit;
-        // Un document neuf n'a rien écrit en route (aucune ligne, et la frappe ne le marquait pas : js/main-live.js) : rien à réécrire, il n'est pas à créer pour un nom abandonné.
-        if (!(Templates.getCurrentId() == null && isAutosaveEnabled())) markAutosaveDirty();
+        markAutosaveDirty();
       }
       function commitAndClose() {
         if (nameBeforeEdit !== null) { // seulement une saisie ouverte par le crayon, pas un blur parasite
@@ -126,8 +125,6 @@ const MainRename = (function () {
             if (isAutosaveEnabled()) setStatus(I18n.t('status.nameKept', { name: nameBeforeEdit }));
           } else settleTemplateName();
         }
-        // Un document neuf dont le nom vient d'être validé : c'est un changement, l'enregistrement automatique le crée sous ce nom (js/main-autosave.js, premier enregistrement). Un nom inchangé ou abandonné n'est rien.
-        if (Templates.getCurrentId() == null && isAutosaveEnabled() && nameBeforeEdit !== null && templateNameInput.value.trim() && templateNameInput.value.trim() !== nameBeforeEdit) markAutosaveDirty();
         // La liste montre le modèle avec le nouveau nom jusqu'à l'enregistrement.
         if (templateNameInput.value.trim()) showNameInList(templateNameInput.value.trim());
         // Le renommage fini laisse son repère dans l'historique d'Annuler (rien si le nom n'a pas changé : Échap, un nom vide repris).

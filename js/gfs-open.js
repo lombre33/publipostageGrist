@@ -1,11 +1,11 @@
 // Ce que l'app fait d'une ouverture que GFS (Grist Factory Suite) lui demande - consigne GFS 010 : le modèle que GFS désigne s'ouvre, et le coin d'état dit pourquoi ; consigne 014 : « Nouveau » ouvre un modèle
-// vierge du type demandé ; consigne 035 : « Nouveau > Importer » donne à l'app le fichier que GFS a fait choisir, et l'app l'importe ; consigne 075 : « Nouveau > Depuis un modèle » donne l'identifiant d'un modèle de départ, et l'app l'ouvre non enregistré. Rien d'autre n'est écrit : ni le modèle de la vue (`modeleDeLaVue`), ni le ★, ni
-// aucun réglage, ni aucune ligne de `Publipostage_Templates` pour une ouverture ordinaire (un modèle vierge naît à son premier caractère tapé ou à son premier « Enregistrer », comme avec le bouton « Nouveau » ; un fichier importé s'enregistre de lui-même) - la personne n'a pas d'« Enregistrer » à faire dans Grist.
+// vierge du type demandé ; consigne 035 : « Nouveau > Importer » donne à l'app le fichier que GFS a fait choisir, et l'app l'importe ; consigne 075 : « Nouveau > Depuis un modèle » donne l'identifiant d'un modèle de départ, et l'app l'ouvre. L'ouverture n'écrit ni le modèle de la vue (`modeleDeLaVue`), ni le ★, ni
+// aucun réglage, ni aucune ligne de `Publipostage_Templates` pour une ouverture ordinaire (consigne 120 : un « Nouveau » vierge naît au premier geste de la personne, js/main-autosave.js `birthIfNeeded`, et tant qu'elle n'y touche pas il ne laisse rien ; un fichier importé et un modèle de départ sont écrits dès l'ouverture) - la personne n'a pas d'« Enregistrer » à faire dans Grist.
 //  - Au démarrage, l'`ouverture` du contexte (GfsLink.opening) passe avant l'ordre habituel de js/main.js (la ligne, le modèle de la vue, le ★). Sans modèle qui s'ouvre - rien demandé, introuvable, ou d'un type que la
 //    garde « type inconnu » ne laisse pas ouvrir - l'ordre habituel reste, sans message d'erreur. « Nouveau » (pas de fichier, un `type`) ouvre à la place de cet ordre un modèle vierge de ce type : document, grille, email,
 //    présentation (si GFS dit l'extension « diapositives » active) ; le macro-modèle n'a rien à charger, il ouvre son écran de composition, vide, par-dessus le modèle habituel, comme son bouton. Un `type` absent, que la garde
-//    refuse, ou un document en lecture seule : l'ordre habituel. `dossier` (« Mes fichiers » de GFS : le dossier où la personne a cliqué « Nouveau », 20/11) est lu : le document y est rangé à son PREMIER enregistrement (le rangement de l'app est dans `Publipostage_TemplatePreferences`, la ligne de la personne s'écrit avec celle du document, js/templates.js `onCreated`) ;
-//    rien n'est écrit à l'ouverture, un document qu'on abandonne ne laisse rien, et le dossier ne vaut que pour ce document (js/main.js `loadTemplateIntoEditor` l'oublie). Un fichier importé, déjà enregistré, y est rangé à la fin de l'import. Un `dossier` vide ou fait d'espaces : la racine.
+//    refuse, ou un document en lecture seule : l'ordre habituel. `dossier` (« Mes fichiers » de GFS : le dossier où la personne a cliqué « Nouveau », 20/11) est lu : le document y est rangé quand sa ligne naît, à son premier geste (le rangement de l'app est dans `Publipostage_TemplatePreferences`, la ligne de la personne s'écrit avec celle du document, js/templates.js `onCreated`) ;
+//    rien n'est écrit à l'ouverture, un document que personne n'a touché ne laisse rien, et le dossier ne vaut que pour ce document (js/main.js `loadTemplateIntoEditor` l'oublie). Un fichier importé, déjà enregistré, y est rangé à la fin de l'import. Un `dossier` vide ou fait d'espaces : la racine.
 //    Une ouverture de raison `importer` porte `importation: { valeur: 'excel' | 'markdown' | 'html' | 'powerpoint' | 'word' | 'opendocument', fichier: File }` (GFS a ouvert le sélecteur de fichier lui-même, le cadre isolé de l'app n'a pas le geste de la
 //    personne, et ne donne le fichier qu'une fois) : ce n'est jamais un « Nouveau » du type, ni un modèle à ouvrir. La valeur désigne l'import du menu « + » (js/main.js `importFileFromGfs` : un classeur Excel, un
 //    Markdown, une page HTML ou son archive ZIP, un PowerPoint, un Word, un OpenDocument), qui lit le fichier reçu à la place de celui du sélecteur, avec les mêmes refus, les mêmes phrases du coin d'état et la même question « Enregistrer / Abandonner / Annuler » après une lecture
@@ -28,21 +28,26 @@
 //    « Widget prêt. » se dit, puis le PDF s'ouvre (avant les appels `ouvrir` qui attendaient) et la table entière se lit après lui. Un PDF qui ne s'ouvre pas laisse le modèle habituel (celui de la ligne, de la vue, le ★), ouvert après coup, et le coin d'état dit pourquoi ; au moindre doute
 //    (réglages illisibles...), l'ordre d'avant : le modèle habituel d'abord, puis le PDF qui le remplace.
 //    Une ouverture de raison `modele` porte `modele: { id }` (consigne 075, « Nouveau > Depuis un modèle » : la personne a choisi un modèle de départ dans la fenêtre de GFS, parmi le catalogue `modeles/modeles.json` de l'app) : c'est
-//    un modèle NON ENREGISTRÉ fait d'après la galerie de l'app (js/template-gallery-modal.js `openFromGfs`), comme un « Nouveau » vierge qui aurait déjà son texte - ni le modèle d'un fichier, ni un « Nouveau » du type, ni
-//    l'ordre habituel qui prend sa place, même quand `modele` est illisible (js/gfs-link.js ne le garde que bien formé). Rien n'est écrit dans la table des modèles avant le premier caractère tapé ou le premier « Enregistrer » ; un modèle qui vient avec ses tables
-//    ne les crée qu'après la demande d'accord habituelle de la galerie, et un refus ou « Annuler » laisse tout en place. Un `id` que la galerie ne connaît pas, un `type` que la garde « type inconnu » refuse, une présentation
+//    un document NEUF fait d'après la galerie de l'app (js/template-gallery-modal.js `openFromGfs`), comme un « Nouveau » vierge qui aurait déjà son texte, ÉCRIT dès l'ouverture sous le nom de la galerie (consigne GFS 120 :
+//    plus aucun texte qui n'existe que dans la page) - ni le modèle d'un fichier, ni un « Nouveau » du type, ni l'ordre habituel qui prend sa place, même quand `modele` est illisible (js/gfs-link.js ne le garde que bien formé).
+//    Une écriture que Grist refuse se dit dans le coin d'état et se réessaie (js/main-autosave.js) ; un modèle qui vient avec ses tables ne les crée qu'après la demande d'accord habituelle de la galerie, et un refus ou « Annuler »
+//    laisse tout en place. Un `id` que la galerie ne connaît pas, un `type` que la garde « type inconnu » refuse, une présentation
 //    sans l'extension « diapositives », un modèle illisible, une personne qui annule ou un document en lecture seule : rien n'est ouvert, jamais un modèle vierge à la place. Au démarrage, comme l'import : l'ordre habituel
 //    ouvre son modèle, « Widget prêt. » se dit, puis le modèle de départ le remplace (avant les appels `ouvrir` qui attendaient).
+//    Dans l'app DÉJÀ OUVERTE, « Importer » et « Depuis un modèle » RÉPONDENT D'ABORD et écrivent ensuite (consigne 120, rejeu du laboratoire de GFS, 03/12) : GFS ne retient comme « le fichier ouvert » - et ne range dans le dossier de la personne - que la première ligne
+//    que l'app écrit APRÈS avoir reçu la réponse à `ouvrir` ; une ligne écrite avant elle est pour lui un fichier de plus, et la page rechargée rouvrirait l'explorateur au lieu de ce document. Le document neuf est donc à l'écran, la réponse `{ ouvert: true }` part,
+//    puis sa ligne s'écrit (`documentShown`, appelé juste avant l'écriture par js/main-import.js `saveImportedDocument` et js/template-gallery-modal.js `openFromGfs`) ; l'ouverture n'est finie, et l'appel suivant ne commence, qu'après cette écriture et les comptes rendus
+//    que l'import peut poser. Au démarrage (aucun appel n'attend) rien ne change : l'ouverture voyage dans le contexte, GFS la connaît avant que l'app écrive. Le dossier du modèle de départ se range une fois sa ligne écrite (ou avec elle, si Grist l'a d'abord refusée).
 //  - L'app déjà ouverte reçoit l'appel `ouvrir` (GfsLink.onOpen) : un à la fois, après la fin du démarrage, par le chemin du sélecteur de modèles - donc avec sa question « Enregistrer / Abandonner /
 //    Annuler » quand des modifications attendent encore (voir plus bas ce que l'enregistrement automatique allumé en a déjà enregistré). Pour « Nouveau », par celui du bouton « Nouveau » du même type (js/main.js `openBlankOfType`), question comprise. GFS reçoit `{ ouvert }` : vrai quand le modèle
-//    demandé (ou importé) est ouvert à la fin (c'était déjà lui : rien ne change, rien n'est dit ; un modèle vierge : à l'écran, son avertissement « modèle non enregistré » intact ; un macro-modèle : son écran de composition est
+//    demandé (ou importé) est ouvert à la fin (c'était déjà lui : rien ne change, rien n'est dit ; un modèle vierge : à l'écran, sans phrase dans le coin d'état, et sans ligne tant que la personne n'y touche pas ; un macro-modèle : son écran de composition est
 //    ouvert), faux si la personne annule, si le modèle est introuvable ou refusé par la garde, si le type demandé est refusé, si le fichier à importer est refusé, ou si le document est en lecture seule. Pas de délai : la personne peut prendre son temps.
 //    Avant de quitter le modèle à l'écran pour celui-là (un modèle, un vierge, un import, un PDF), ce qui attend d'être enregistré l'est (consigne GFS 047, hook `saveBeforeLeaving`) : sans question quand l'enregistrement
 //    automatique est allumé, la personne ayant dit en l'allumant qu'elle veut que l'app enregistre ; la question ci-dessus ne reste que pour ce que l'app ne peut pas décider seule (js/main.js `saveBeforeGfsLeaves` :
-//    enregistrement automatique coupé, modèle sans nom, modèle changé ailleurs, écriture refusée). Un appel qui n'ouvre rien (déjà ouvert, introuvable, refusé) n'enregistre rien de plus que ne le ferait l'enregistrement automatique.
+//    enregistrement automatique coupé sur un document déjà écrit, modèle changé ailleurs, écriture que Grist refuse : un document neuf, lui, est toujours écrit). Un appel qui n'ouvre rien (déjà ouvert, introuvable, refusé) n'enregistre rien de plus que ne le ferait l'enregistrement automatique.
 //  - L'app reçoit aussi l'appel `fermer { raison }` (GfsLink.onClose, consigne 047) : GFS va détruire son cadre pour laisser la place à une autre app ou au fichier d'une autre app, et attend `{ ferme }`. L'app répond d'après
-//    l'état de ses données (js/main.js `leaveForGfs`) : rien n'attend, ou tout a été enregistré (enregistrement automatique allumé) : vrai tout de suite, sans question ; sinon sa question « Enregistrer / Abandonner / Annuler »
-//    (« Annuler » : faux, tout reste en place). Elle ne se ferme pas d'elle-même et ne répond jamais vrai avant d'avoir fini d'écrire. La réponse ne dépend ni de la raison ni du démarrage : un `fermer` reçu avant
+//    l'état de ses données (js/main.js `leaveForGfs`) : rien n'attend, ou tout a été enregistré (l'app écrit d'abord ce qui attend et attend l'écriture déjà en route, consigne 120) : vrai, sans question ; sinon sa question
+//    (« Enregistrer / Ne pas enregistrer / Annuler » quand l'app ne décide pas seule ; « Quitter sans enregistrer / Réessayer » quand Grist n'a pas écrit) : « Annuler » ou Échap : faux, tout reste en place. Elle ne se ferme pas d'elle-même et ne répond jamais vrai avant d'avoir fini d'écrire. La réponse ne dépend ni de la raison ni du démarrage : un `fermer` reçu avant
 //    l'inscription attend `init`, un autre pendant que le démarrage s'achève trouve un modèle sans rien à enregistrer.
 // Seule (adresse sans `gfs=`), GfsLink ne rend aucune ouverture et n'appelle jamais : l'ordre d'arrivée est celui d'avant. Ce fichier n'écrit ni n'écoute aucun message : tout passe par js/gfs-link.js.
 //   GfsOpen.init({ openTemplate(id) -> Promise<bool>, openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
@@ -50,7 +55,7 @@
 //                                                                                                       `openTemplate` rend vrai si le modèle est ouvert à la fin, `openBlank` si le modèle vierge de ce type l'est,
 //                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `importQuietly` l'identifiant du modèle que l'import en coulisse a enregistré (null : refusé, rien d'écrit),
 //                                                                                                       `readPdf` si le PDF (`lecture`) est lu à l'écran,
-//                                                                                                       `openModel` si le modèle de départ de ce catalogue (`modele.id`) est à l'écran, non enregistré,
+//                                                                                                       `openModel` si le modèle de départ de ce catalogue (`modele.id`) est à l'écran et sa ligne écrite,
 //                                                                                                       `say` écrit dans le coin d'état, `saveBeforeLeaving` enregistre ce qui attend avant qu'un autre fichier
 //                                                                                                       s'ouvre (sans rien poser comme question), `leave` répond à `fermer` : vrai si l'app peut laisser la place
 //   GfsOpen.startupTemplateId() -> Promise<id | null>               à attendre avant de choisir le modèle de départ
@@ -58,10 +63,12 @@
 //   GfsOpen.startupReading() -> lecture | null                      le PDF que l'ouverture du démarrage demande de lire (après GfsLink.ready), pour le préparer pendant que l'éditeur se charge
 //   GfsOpen.takeFolder() -> dossier ('' : aucun)                    le dossier que GFS a donné à la création en attente, une seule fois : js/main.js l'appelle à la naissance de la ligne du modèle (Templates.onCreated)
 //   GfsOpen.forgetFolder()                                          l'oublie : un autre document s'ouvre, le dossier ne vaut que pour celui que GFS a demandé
+//   GfsOpen.documentShown() -> Promise                              le document neuf d'un « Importer » ou d'un « Depuis un modèle » est à l'écran : répond à l'appel `ouvrir` qui l'attend (`{ ouvert: true }`), et rend la main une fois la réponse partie, juste avant la
+//                                                                   première écriture de sa ligne ; rend aussitôt quand aucun appel n'attend (démarrage, import du menu « + », dépôt)
 //   GfsOpen.startupDone() / startupFailed()                         la fin du démarrage : dit pourquoi le modèle s'est ouvert, lance l'import que l'ouverture demandait ; libère (ou refuse) les appels `ouvrir` qui attendaient
 const GfsOpen = (function () {
-  // La raison de l'ouverture (contrats 5.2, point 3) -> la clé de sa phrase (js/i18n.js). Une raison que l'app ne connaît pas n'affiche rien ; « nouveau » non plus : le coin d'état garde l'avertissement « modèle
-  // non enregistré » que pose l'ouverture d'un modèle vierge.
+  // La raison de l'ouverture (contrats 5.2, point 3) -> la clé de sa phrase (js/i18n.js). Une raison que l'app ne connaît pas n'affiche rien ; « nouveau » non plus : le coin d'état d'un modèle vierge reste vide
+  // (l'avertissement « modèle non enregistré » n'existe plus depuis la consigne 120 : la ligne naît au premier geste).
   const REASON_TEXT = new Map([['explorateur', 'status.openedFromExplorer']]);
 
   let hooks = null;
@@ -81,6 +88,24 @@ const GfsOpen = (function () {
   let settleStarted;
   // Vraie quand le démarrage est fini, fausse quand il a échoué : un appel `ouvrir` reçu avant attend cette fin.
   const started = new Promise((resolve) => { settleStarted = resolve; });
+
+  // « Répondre d'abord, écrire ensuite » : de quoi répondre `{ ouvert: true }` à l'appel `ouvrir` d'un fichier neuf (« Importer », « Depuis un modèle ») avant la fin de son ouverture ; null quand aucun appel de ce genre n'attend la réponse (ou qu'elle est partie).
+  let earlyAnswer = null;
+
+  // Le document neuf est à l'écran et sa ligne va s'écrire : la réponse à GFS part d'abord (GfsLink la poste dans les tours de promesse qui suivent, le délai de zéro la laisse partir), puis celui qui écrit continue. Aucun appel n'attend : rien ne change, rien n'attend.
+  function documentShown() {
+    const answer = earlyAnswer;
+    earlyAnswer = null;
+    if (!answer) return Promise.resolve();
+    answer(true);
+    return new Promise(resolve => setTimeout(resolve, 0));
+  }
+
+  // L'ouverture d'un fichier neuf, avec de quoi répondre avant qu'elle soit finie. Un seul appel à la fois passe ici (handleCall les met à la suite) ; ce que `work` ne dit pas avant sa fin, la réponse normale le dit.
+  async function answeringEarly(answer, work) {
+    earlyAnswer = answer;
+    try { return await work(); } finally { earlyAnswer = null; }
+  }
 
   // Une ouverture de raison `importer` (consigne 035) : GFS donne le fichier à importer. Elle n'est ni le modèle d'un fichier ni un « Nouveau » du type, même quand son importation est illisible.
   const isImport = opening => !!opening && opening.raison === 'importer';
@@ -211,25 +236,34 @@ const GfsOpen = (function () {
     return isReading(opening) && opening.lecture ? opening.lecture : null;
   }
 
-  // Le modèle de départ que cette ouverture demande : vrai quand il est à l'écran à la fin, non enregistré ; faux sans `modele` bien formé, pour un `id` inconnu de la galerie, un `type` refusé, un modèle illisible, une présentation sans
+  // Le modèle de départ que cette ouverture demande : vrai quand il est à l'écran à la fin, sa ligne écrite (consigne 120) ; faux sans `modele` bien formé, pour un `id` inconnu de la galerie, un `type` refusé, un modèle illisible, une présentation sans
   // l'extension, une personne qui annule (la question d'enregistrement ou celle des tables) ou un document en lecture seule (js/template-gallery-modal.js `openFromGfs`).
   async function modelFrom(opening) {
     const id = requestedModel(opening);
     if (id === null) return false;
     const opened = (await hooks.openModel(id)) === true;
-    if (opened) pendingFolder = folderOf(opening);   // non enregistré : le dossier attend son premier enregistrement
-    return opened;
+    if (!opened) return false;
+    // Le modèle de départ est écrit à l'ouverture (consigne 120) : son dossier se range une fois sa ligne écrite, comme celui d'un fichier importé ; la ligne que Grist a refusée n'a pas encore d'identifiant, le dossier part alors avec elle
+    // quand l'écriture se réessaie (`takeFolder`, js/main.js `Templates.onCreated`) - il ne vaut que pour ce document, un autre qui s'ouvre l'oublie (`forgetFolder`).
+    const folder = folderOf(opening);
+    const created = Templates.getCurrentId();
+    if (!folder) return true;
+    if (created != null && hooks.file) {
+      try { await hooks.file(created, folder); } catch (e) { console.warn('[GfsOpen] rangement du modèle de départ impossible', e); }
+    } else pendingFolder = folder;
+    return true;
   }
 
   // Ce qui attend d'être enregistré l'est avant de quitter le modèle à l'écran pour celui-ci (consigne 047) : js/main.js `saveBeforeGfsLeaves`, qui ne pose aucune question.
   const settle = () => hooks.saveBeforeLeaving();
 
-  async function open(opening) {
+  // `answer` : de quoi répondre à l'appel avant la fin de l'ouverture (`documentShown`), pour « Importer » et « Depuis un modèle » seulement.
+  async function open(opening, answer) {
     // En coulisse : ni `settle()` ni quoi que ce soit d'autre - le modèle ouvert n'est ni quitté, ni enregistré de plus que ne le fait l'enregistrement automatique, ni interrogé.
     if (isQuiet(opening)) return quietFrom(opening);
     if (isImport(opening)) {
       if (opening.importation) await settle();
-      return importFrom(opening);
+      return answeringEarly(answer, () => importFrom(opening));
     }
     if (isReading(opening)) {
       if (opening.lecture) await settle();
@@ -237,7 +271,7 @@ const GfsOpen = (function () {
     }
     if (isModel(opening)) {
       if (requestedModel(opening) !== null) await settle();
-      return modelFrom(opening);
+      return answeringEarly(answer, () => modelFrom(opening));
     }
     const blank = requestedBlank(opening);
     if (blank !== null) {
@@ -277,21 +311,25 @@ const GfsOpen = (function () {
     return true;
   });
 
-  // L'appel `ouvrir` : à la suite des précédents (la question d'enregistrement de l'un ne se pose pas par-dessus celle d'un autre) et après la fin du démarrage.
+  // L'appel `ouvrir` : à la suite des précédents (la question d'enregistrement de l'un ne se pose pas par-dessus celle d'un autre) et après la fin du démarrage. La réponse part à la fin de l'ouverture, ou plus tôt quand un fichier neuf est déjà à l'écran et que sa
+  // ligne va s'écrire (`documentShown`) ; l'appel suivant, lui, attend toujours la fin de l'ouverture.
   function handleCall(opening) {
     const quiet = isQuiet(opening);
     // Une fenêtre des noms déjà à l'écran dans le cadre caché retient le démarrage : l'appel ne l'attend pas (consigne 117), il ne passe pas par la file.
     if (quiet && namesWindowOpen()) { delegateTables(opening, false); return Promise.resolve(false); }
+    let answerNow;
+    const sooner = new Promise((resolve) => { answerNow = resolve; });
+    let answered = false;
     const run = queue.then(async () => {
       if (quiet) delegateTables(opening, true);
       try {
-        return await started.then(ok => (ok ? startupTask.then(() => open(opening)) : false));
+        return await started.then(ok => (ok ? startupTask.then(() => open(opening, (value) => { answered = true; answerNow(value); })) : false));
       } finally {
         if (quiet) delegateTables(opening, false);
       }
     });
-    queue = run.catch(() => {});
-    return run;
+    queue = run.catch((e) => { if (answered) console.warn('[GfsOpen] ouverture demandée par GFS en échec après sa réponse', e); });
+    return Promise.race([run, sooner]);
   }
 
   // L'appel `fermer` (consigne 047) : l'app répond d'après l'état de ses données, tout de suite - GFS n'attend pas la fin d'une ouverture qu'une question retient, et sa propre fenêtre « ne répond pas » vient au bout de 10 secondes.
@@ -305,5 +343,5 @@ const GfsOpen = (function () {
     GfsLink.onClose(handleClose);
   }
 
-  return { init, startupTemplateId, startupBlankType, startupReading, startupDone, startupFailed, takeFolder, forgetFolder };
+  return { init, startupTemplateId, startupBlankType, startupReading, startupDone, startupFailed, takeFolder, forgetFolder, documentShown };
 })();

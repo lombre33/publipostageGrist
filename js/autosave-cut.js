@@ -10,7 +10,8 @@
 //   AutosaveCut.nameOf(id)             rien ; voir js/main-autosave.js.
 //   AutosaveCut.init()                 une promesse, la même à chaque appel : la lecture du document (son adresse dans Grist) et la reprise de l'ancien réglage global (ci-dessous) sont faites quand elle se résout.
 // L'ANCIEN réglage global (`pp_autosave_enabled` = 'false', posé par les versions d'avant) vaut encore pour toute cette session, sur tous les documents, puis il est effacé : la personne qui l'avait posé retrouve l'enregistrement
-// automatique allumé à sa prochaine visite, ce que la règle d'aujourd'hui demande, et un essai qui part « coupé » le reste le temps de sa page.
+// automatique allumé à sa prochaine visite, ce que la règle d'aujourd'hui demande, et un essai qui part « coupé » le reste le temps de sa page. Cette version ne l'écrit plus ; s'il reparaît pendant la séance (un autre onglet
+// d'une version d'avant), il vaut de la même façon jusqu'à « réactiver ».
 const AutosaveCut = (function () {
   const LEGACY_KEY = 'pp_autosave_enabled';
   const LIST_KEY = 'pp_autosave_cut';
@@ -40,15 +41,14 @@ const AutosaveCut = (function () {
   const remember = id => { const entry = entryOf(id); writeList(readList().filter(item => item !== entry).concat(entry)); };
   const forget = id => { const entry = entryOf(id); writeList(readList().filter(item => item !== entry)); };
 
-  // L'ancien réglage, lu une fois que l'espace de la personne est là (chez GFS il arrive avec le contexte) : avant, une lecture directe vaut le navigateur, comme avant.
-  function legacyOff() {
-    if (legacyChecked) return legacyAll;
-    return typeof PersonStore !== 'undefined' && PersonStore.get(LEGACY_KEY) === 'false';
-  }
+  // L'ancien réglage : lu une fois que l'espace de la personne est là (chez GFS il arrive avec le contexte), repris pour la session et effacé (takeLegacy). Cette version ne l'écrit plus jamais ; une page d'une version
+  // d'avant qui le repose pendant la séance (un autre onglet resté ouvert) est suivie de même, par une lecture directe : la coupure vaut alors pour la séance, jusqu'à « réactiver » (qui l'efface).
+  const legacyKeyIsOff = () => typeof PersonStore !== 'undefined' && PersonStore.get(LEGACY_KEY) === 'false';
+  const legacyOff = () => legacyAll || legacyKeyIsOff();
   function takeLegacy() {
     if (legacyChecked || typeof PersonStore === 'undefined') return;
     legacyChecked = true;
-    legacyAll = PersonStore.get(LEGACY_KEY) === 'false';
+    legacyAll = legacyKeyIsOff();
     if (legacyAll) PersonStore.remove(LEGACY_KEY);
   }
 
@@ -93,6 +93,7 @@ const AutosaveCut = (function () {
   function reenable(id, epoch) {
     takeLegacy();                     // l'ancien réglage global, s'il est encore là, ne doit pas garder coupé ce qu'on rallume
     legacyAll = false;
+    if (legacyKeyIsOff()) PersonStore.remove(LEGACY_KEY);
     if (id == null) { if (cutNewEpoch === epoch) cutNewEpoch = null; return; }
     if (cutEntry === entryOf(id)) cutEntry = null;
     forget(id);

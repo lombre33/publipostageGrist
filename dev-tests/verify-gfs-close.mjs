@@ -8,9 +8,10 @@
 //  RIEN N'ATTEND : `{ ferme: true }` aussitôt, pour chacune des six raisons et pour une raison inconnue, sans fenêtre ni écriture.
 //  ENREGISTREMENT AUTOMATIQUE ALLUMÉ : ce qui a été tapé est enregistré AVANT la réponse (Grist lent : la réponse attend la fin de l'écriture, et le contenu écrit est déjà là quand elle arrive), sans aucune question, en une seule écriture ;
 //   un passage de l'enregistrement automatique déjà parti finit d'écrire d'abord (une seule écriture en tout) ; l'appel `ouvrir` d'un autre modèle ou d'un modèle vierge fait de même (`{ ouvert: true }`, sans question).
-//  CE QUE L'APP NE PEUT PAS DÉCIDER SEULE : la question « Enregistrer / Ne pas enregistrer / Annuler » se pose et GFS n'a pas de réponse tant que la personne n'a pas choisi - enregistrement automatique coupé, écriture refusée,
-//   modèle sans nom quand l'enregistrement automatique est coupé (pas d'« Enregistrer » à proposer ; allumé, le document neuf est créé sous « Document sans titre » dès son premier caractère, ou par `fermer` lui-même), modèle modifié ailleurs (rien n'écrase la version de l'autre) ; « Annuler » et Échap : `{ ferme: false }`, tout reste en place ; « Ne pas enregistrer » : `{ ferme: true }`
-//   sans écriture ; « Enregistrer » : l'écriture, puis `{ ferme: true }`. Un modèle neuf avec un nom est créé avant le `oui`.
+//  CE QUE L'APP NE PEUT PAS DÉCIDER SEULE : la question « Enregistrer / Ne pas enregistrer / Annuler » se pose et GFS n'a pas de réponse tant que la personne n'a pas choisi - enregistrement automatique coupé, modèle modifié
+//   ailleurs (rien n'écrase la version de l'autre) ; « Annuler » et Échap : `{ ferme: false }`, tout reste en place ; « Ne pas enregistrer » : `{ ferme: true }` sans écriture ; « Enregistrer » : l'écriture, puis `{ ferme: true }`.
+//   Une écriture que Grist REFUSE change la question (consigne 120) : « Annuler / Quitter sans enregistrer / Réessayer », qui dit que le texte n'est pas écrit ; « Réessayer » écrit, puis `{ ferme: true }`.
+//  UN DOCUMENT NEUF (consigne 120) : sa ligne naît au premier caractère tapé, sous « Sans titre », sans nom demandé ; partir n'a donc ni question ni création à faire (plus de « modèle sans nom »).
 //  UN ÉCHEC : la fenêtre qui ne s'ouvre pas, ou qui échoue, donne une erreur à GFS et jamais un `oui` ; un `fermer` envoyé au chargement est répondu.
 // Lancé par run-headless.mjs (groupe Node "gfsClose", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-close.mjs
 import { start, seedModels, ROOT } from './gfs-page.mjs';
@@ -241,7 +242,7 @@ console.log('\n== Enregistrement automatique allumé, mais l’app ne peut pas d
   let pending = askClose(page, 'app', 20000);
   await waitDialog(page);
   let d = await dialogOf(page);
-  check('écriture refusée : la question se pose (Annuler | Ne pas enregistrer | Enregistrer), GFS attend', d.open && labelsOf(d) === 'Annuler|Ne pas enregistrer|Enregistrer', d);
+  check('écriture refusée : la question se pose (Annuler | Quitter sans enregistrer | Réessayer) et dit que le texte n’est pas écrit, GFS attend', d.open && labelsOf(d) === 'Annuler|Quitter sans enregistrer|Réessayer' && /refusée/.test(d.message) && /perdu/.test(d.message), d);
   await sleep(500);
   check('... et GFS n’a pas de réponse', (await answers(page)).length === 0, await answers(page));
   await clickDialog(page, 'Annuler');
@@ -253,75 +254,35 @@ console.log('\n== Enregistrement automatique allumé, mais l’app ne peut pas d
   await o.context.close();
 }
 {
-  // Un modèle neuf, sans nom, enregistrement automatique COUPÉ : rien ne peut le créer, la question n'a pas d'« Enregistrer » (demande du 03/12 : allumé, il est enregistré dès le premier caractère, voir plus bas).
-  const o = await open({ init: FREEZE, storage: off });
+  // Un document neuf : sa ligne naît au premier caractère (consigne GFS 120), sous « Sans titre » ; partir n'a plus rien à demander ni à créer.
+  const o = await open({ init: FREEZE });
   const page = o.page;
   const blank = await askOpen(page, NEW('document'));
-  check('(préparation) le document vierge est ouvert', blank.type === 'reponse' && blank.data.ouvert === true && (await shown(page)).current == null, blank);
+  const rows = await rowCount(page);
+  check('(préparation) le document vierge est ouvert, sans ligne, et rien n’est écrit tant que personne n’y a touché', blank.type === 'reponse' && blank.data.ouvert === true && (await shown(page)).current == null && (await saves(page)) === 0, blank);
   await typeAtEnd(page, 'Texte sans nom');
-  const rows = await rowCount(page);
-  let pending = askClose(page, 'app', 20000);
-  await waitDialog(page);
-  let d = await dialogOf(page);
-  check('sans nom, enregistrement automatique coupé : la question n’a pas d’« Enregistrer » (Annuler | Ne pas enregistrer), elle dit pourquoi', d.open && labelsOf(d) === 'Annuler|Ne pas enregistrer' && /pas de nom/.test(d.message), d);
-  check('rien n’a été créé, et l’app n’a pas tenté d’enregistrer sans nom (aucun « Nom du document requis. » dans le coin d’état)', (await rowCount(page)) === rows && (await saves(page)) === 0 && (await shown(page)).status !== 'Nom du document requis.', { rows: await rowCount(page), saves: await saves(page), status: (await shown(page)).status });
-  await clickDialog(page, 'Annuler');
-  let reply = await pending;
-  check('« Annuler » : `{ ferme: false }`', reply.type === 'reponse' && reply.data.ferme === false, reply);
-  await o.context.close();
-}
-{
-  // Un modèle neuf, sans nom, enregistrement automatique ALLUMÉ : ce qui est tapé est créé sous « Document sans titre » (demande du 03/12 : enregistré dès le premier caractère), sans la moindre question qui n'offrirait que d'abandonner.
-  // Par l'enregistrement automatique, 250 ms après la frappe...
-  const o = await open({ init: FREEZE });
-  const page = o.page;
-  const blank = await askOpen(page, NEW('document'));
-  check('(préparation) le document vierge est ouvert, rien n’est créé', blank.type === 'reponse' && blank.data.ouvert === true && (await shown(page)).current == null, blank);
-  const rows = await rowCount(page);
-  await typeAtEnd(page, 'Texte sans nom');
-  await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 8000 }).catch(() => {});
-  const made = await shown(page);
-  const added = await page.evaluate(() => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.Nom.indexOf('Document sans titre'); return i < 0 ? null : { id: m.id[i], text: m.Contenu[i] }; });
-  check('sans nom, enregistrement automatique allumé : la frappe crée le document sous « Document sans titre », avec le texte', made.current != null && made.name === 'Document sans titre' && added !== null && /Texte sans nom/.test(added.text) && (await rowCount(page)) === rows + 1, { made, added, rows: await rowCount(page) });
-  const quick = await askTimed(page, 'fermer', 'app', 20000);
-  check('`fermer` : `{ ferme: true }` sans question, rien n’est créé en double', quick.reply.data && quick.reply.data.ferme === true && !(await dialogOf(page)).open && (await rowCount(page)) === rows + 1, { quick: quick.reply, rows: await rowCount(page) });
-  await o.context.close();
-}
-{
-  // ... ou par `fermer` lui-même, quand il arrive dans le même instant que la première frappe (avant les 250 ms du premier enregistrement) : le document est créé avant le `oui`.
-  const o = await open({ init: FREEZE });
-  const page = o.page;
-  const blank = await askOpen(page, NEW('document'));
-  check('(préparation) le document vierge est ouvert', blank.type === 'reponse' && blank.data.ouvert === true && (await shown(page)).current == null, blank);
-  const rows = await rowCount(page);
-  const para = await rectOf(page, '.ProseMirror p');
-  await page.mouse.click(para.r - 3, para.y);
-  const reply = await page.evaluate(() => {
-    EditorCore.getEditor().commands.insertContent('Texte tapé au dernier instant');
-    return Promise.race([window.__gfsStub.fermer('app'), new Promise(r => setTimeout(() => r({ type: 'sans-reponse' }), 20000))]);
-  });
-  const added = await page.evaluate(() => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.Nom.indexOf('Document sans titre'); return i < 0 ? null : { id: m.id[i], text: m.Contenu[i] }; });
-  check('`fermer` dans le même instant que la première frappe : le document est créé sous « Document sans titre » avant le `oui`, sans question', reply.type === 'reponse' && reply.data.ferme === true && added !== null && /Texte tapé au dernier instant/.test(added.text) && (await rowCount(page)) === rows + 1 && !(await dialogOf(page)).open, { reply, added, rows: await rowCount(page) });
-  await o.context.close();
-}
-{
-  // Le nom donné d'abord, à la vraie souris : le modèle est créé sous ce nom, le texte tapé ensuite est enregistré avant le `oui`.
-  const o = await open({ init: FREEZE });
-  const page = o.page;
-  const blank = await askOpen(page, NEW('document'));
-  check('(préparation) le document vierge est ouvert', blank.type === 'reponse' && blank.data.ouvert === true && (await shown(page)).current == null, blank);
-  const rows = await rowCount(page);
+  const born = await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 8000 }).then(() => true, () => false);
+  const now = await shown(page);
+  const row = await page.evaluate(() => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.Nom.indexOf('Sans titre'); return i < 0 ? null : { id: m.id[i], text: m.Contenu[i] }; });
+  // Le passage de l'enregistrement automatique est gelé : la ligne ne porte que ce qui était tapé quand elle est née (au moins le premier caractère) ; le reste part avec `fermer`.
+  check('le premier caractère a créé la ligne, sous « Sans titre » : une ligne de plus, qui porte déjà le début du texte, sans attendre le passage de l’enregistrement automatique (gelé ici) ni un nom', born && row !== null && /<p>T/.test(row.text) && (await rowCount(page)) === rows + 1 && now.name === 'Sans titre' && now.current === row.id, { born, row, rows: await rowCount(page), now });
+  check('aucune fenêtre ne s’est posée, aucun « Nom du document requis. » dans le coin d’état', !(await dialogOf(page)).open && now.status !== 'Nom du document requis.', now);
+  const polled = [];
+  const watcher = (async () => { for (let i = 0; i < 30; i += 1) { polled.push((await dialogOf(page)).open); await sleep(100); } })();
+  const left = await askTimed(page, 'fermer', 'app', 20000);
+  await watcher;
+  check('`fermer` : `{ ferme: true }` sans aucune question, et le texte est écrit dans la même ligne (pas une ligne de plus)', left.reply.data && left.reply.data.ferme === true && polled.every(opened => opened === false) && (await rowCount(page)) === rows + 1 && (await contentOf(page, row.id)).includes('Texte sans nom'), { left: left.reply, polled, rows: await rowCount(page) });
+  // Le nom donné ensuite, à la vraie souris : c'est la même ligne qui est renommée, jamais une seconde.
   const pencil = await rectOf(page, '#btn-rename-template');
   await page.mouse.click(pencil.x, pencil.y);
   await sleep(250);
   await page.keyboard.type('Nommé pour partir');
   await page.keyboard.press('Enter');
-  await sleep(900);
-  await typeAtEnd(page, 'Texte sans nom');
+  await sleep(300);
   await page.evaluate(() => window.__gristStub.setLatency(0));
-  const created = await askTimed(page, 'fermer', 'app', 20000);
-  const added = await page.evaluate(() => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.Nom.indexOf('Nommé pour partir'); return i < 0 ? null : { id: m.id[i], text: m.Contenu[i] }; });
-  check('avec un nom : le modèle est créé sous ce nom, le texte tapé est enregistré, puis `{ ferme: true }` sans question', created.reply.data && created.reply.data.ferme === true && added !== null && /Texte sans nom/.test(added.text) && (await rowCount(page)) === rows + 1 && !(await dialogOf(page)).open, { created: created.reply, added, rows: await rowCount(page) });
+  const renamed = await askTimed(page, 'fermer', 'app', 20000);
+  const names = await page.evaluate(() => window.__gristStub.state.rows.Publipostage_Modeles.Nom.slice());
+  check('renommé : la même ligne porte le nom (une ligne de plus que le départ, pas deux), le texte y est, et `{ ferme: true }` sans question', renamed.reply.data && renamed.reply.data.ferme === true && names.includes('Nommé pour partir') && !names.includes('Sans titre') && (await rowCount(page)) === rows + 1 && (await contentOf(page, row.id)).includes('Texte sans nom') && !(await dialogOf(page)).open, { renamed: renamed.reply, names });
   await o.context.close();
 }
 {
