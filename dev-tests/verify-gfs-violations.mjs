@@ -11,6 +11,9 @@
 //     arrive à GFS, dans la forme fermée du contrat, le nom d'hôte seul (jamais le chemin, `secret`, le jeton ni le fragment), et le code bloqué ne s'exécute pas ; `GfsLink.tell` n'envoie que `securite`.
 //  4) UN `fetch` ET UNE IMAGE sous une politique plus stricte (en-tête ajouté par l'essai : la politique de la page n'a ni `connect-src` ni `img-src`) : `connect-src` et `img-src` arrivent à GFS avec `exemple.test`
 //     seul, sans `secret` ; la même violation ne repart qu'à la 10e fois ; jamais plus de 50 violations différentes ni de 200 messages.
+//  4 ter) L'APPEL D'UNE EXTENSION DU NAVIGATEUR N'EST PAS DIT À GFS (07/12 : le toast « sa politique de sécurité a bloqué un appel (connect-src, analytics.languagetoolplus.com) » venait de l'extension LanguageTool de la personne, qui envoie
+//     ses statistiques depuis la page) : un `fetch` et une image vers analytics.languagetoolplus.com, api.languagetoolplus.com et languagetool.org sont bloqués par la politique mais ne partent pas vers GFS ; un hôte inconnu qui leur ressemble
+//     (languagetoolplus.com.<autre>, pas-languagetool.org) et tout autre hôte arrivent toujours ; `relais` et le reste du lien ne changent pas.
 //  5) CE QUE LA POLITIQUE PERMET NE LÈVE RIEN (la limite dite à GFS) : la politique de la page laisse `https:` à `connect-src` et `img-src` (le serveur de Grist de la personne, qu'elle ne peut pas nommer) : un `fetch` vers
 //     un autre site n'est pas bloqué, donc pas relayé ; avec un serveur de Grist en http (le faux Grist de l'essai), la seconde balise de politique n'est pas posée.
 //  5 bis) LA POLITIQUE SE REFERME AU SEUL SERVEUR DE GRIST (js/csp-narrow.js, 24/11) : dès que le jeton donne l'adresse du serveur (https), une seconde balise remplace `https:` par cette origine dans `img-src` et `connect-src` ;
@@ -247,6 +250,28 @@ const twelve = await probe.fetch(strict.app, HOSTS.fetch, 11);   // avec le prem
 const repeated = await blockedAfter(strict.page, 3);
 check('la même violation douze fois : GFS en reçoit deux messages seulement, à la 1re et à la 10e fois (`fois` : 1, 10)', twelve.every(o => o === 'bloque') && JSON.stringify(forHost(repeated, HOSTS.fetch).map(args => args.fois)) === JSON.stringify([1, 10]), forHost(repeated, HOSTS.fetch).map(args => args.fois));
 await closeOf(strict);
+
+console.log('— 4 ter) l\'appel d\'une extension du navigateur n\'est pas dit à GFS');
+const ext = await open({ stub: {}, before: withHeader(STRICT) });
+await settle(ext.app);
+await sleep(300);
+const EXTENSION = { fetchStats: 'analytics.languagetoolplus.com', imageApi: 'api.languagetoolplus.com', fetchOrg: 'languagetool.org', fetchSub: 'www.languagetool.org' };
+const LOOKALIKES = ['languagetoolplus.com.sonde-faux.exemple.test', 'pas-languagetool.org', 'languagetool.org.sonde-faux.exemple.test'];
+const extOutcomes = [
+  (await probe.fetch(ext.app, EXTENSION.fetchStats))[0], (await probe.fetch(ext.app, EXTENSION.fetchOrg))[0], (await probe.fetch(ext.app, EXTENSION.fetchSub))[0],
+];
+await probe.image(ext.app, EXTENSION.imageApi);
+const lookalikeOutcomes = [];
+for (const host of LOOKALIKES) lookalikeOutcomes.push((await probe.fetch(ext.app, host))[0]);
+await probe.fetch(ext.app, HOSTS.fetch);
+const extBlocked = await blockedAfter(ext.page, LOOKALIKES.length + 1);
+await sleep(300);
+const extAll = await blockedOf(ext.page);
+check('le navigateur bloque bien ces appels d\'extension (la politique fait son travail : `fetch` vers analytics.languagetoolplus.com, languagetool.org et www.languagetool.org)', extOutcomes.every(o => o === 'bloque'), extOutcomes);
+check('ils ne partent pas vers GFS : ni analytics.languagetoolplus.com, ni api.languagetoolplus.com (image), ni languagetool.org, ni un de ses sous-domaines', !extAll.some(args => !LOOKALIKES.includes(args.cible) && args.cible !== HOSTS.fetch), extAll.map(args => args.cible));
+check('un hôte inconnu qui leur ressemble est TOUJOURS dit (languagetoolplus.com.autre, pas-languagetool.org, languagetool.org.autre : la correspondance se fait sur des étiquettes entières)', lookalikeOutcomes.every(o => o === 'bloque') && LOOKALIKES.every(host => forHost(extAll, host).length === 1 && forHost(extAll, host)[0].directive === 'connect-src'), [lookalikeOutcomes, extAll.map(args => args.cible)]);
+check('un autre hôte arrive comme avant (`sonde-fetch.exemple.test`, `connect-src`, forme fermée, rien de l\'adresse) et le relais écoute toujours', forHost(extAll, HOSTS.fetch).length === 1 && extAll.every(isClosed) && !extAll.some(leaks) && (await activeOf(ext.app)) === true && (await callsOf(ext.page, 'securite')) === extAll.length + 1, [extAll.map(args => args.cible), await told(ext.page)]);
+await closeOf(ext);
 
 const flood = await open({ stub: {}, before: withHeader(STRICT) });
 await settle(flood.app);

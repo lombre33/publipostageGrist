@@ -206,7 +206,7 @@
 <!-- précharge des scripts : début (écrit par outils/precharger-scripts.mjs d'après les balises <script> ci-dessous : ne pas le modifier à la main) -->
 <!-- Sans ce bloc, les scripts se chargent un par un (la politique de sécurité de cette page est une balise <meta> : le navigateur ne lit plus la page à l'avance) : 8 s de plus à 30 ms d'aller-retour. -->
 <link rel="preload" as="script" href="js/gfs-link.js?v=0.30">
-<link rel="preload" as="script" href="js/gfs-violations.js?v=0.1">
+<link rel="preload" as="script" href="js/gfs-violations.js?v=0.2">
 <link rel="preload" as="script" href="js/person-store.js?v=0.5">
 <link rel="preload" as="script" href="js/gfs-bar.js?v=0.6">
 <link rel="preload" as="script" href="js/gfs-ambiance.js?v=0.3">
@@ -1482,7 +1482,7 @@
      s'en écarter, que l'ambiance est posée avant que les autres n'aient fini de se charger et que la marque des correcteurs est sur chaque zone de texte dès qu'elle naît. La marque blanche et les noms de la suite (js/white-label.js, consigne 122 de GFS)
      viennent juste après eux et avant tout script qui dit un nom ou signe un fichier : le kit se charge pendant que les autres scripts arrivent, js/main.js l'attend au démarrage. -->
 <script src="js/gfs-link.js?v=0.30"></script>
-<script src="js/gfs-violations.js?v=0.1"></script>
+<script src="js/gfs-violations.js?v=0.2"></script>
 <script src="js/person-store.js?v=0.5"></script>
 <script src="js/gfs-bar.js?v=0.6"></script>
 <script src="js/gfs-ambiance.js?v=0.3"></script>
