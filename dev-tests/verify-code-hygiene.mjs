@@ -374,7 +374,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   }
   check('vocabulaire : index.html ne dit plus « modèle » sur un élément des gestes de tous les jours', htmlStale.length === 0, '\n    ' + htmlStale.join('\n    '));
   // Là où une phrase de ces écrans parle du document de Grist (et non de celui du widget), elle dit « document Grist » : sans cela, « ce document » s'entend comme celui qu'on nomme et qu'on enregistre.
-  const gristDocument = ['organize.modal.intro', 'status.saveDeclined', 'organize.modal.defaultLegend', 'templateTree.default.setTip', 'templateTree.default.clearTip'].map(k => entries.find(e => e.key === k));
+  // (`organize.modal.intro` n'y est plus depuis le 08/12 : l'introduction de « Organiser mes documents », raccourcie pour tenir à côté du titre de l'explorateur, ne parle plus du document de Grist ; la légende de l'étoile, elle, le dit.)
+  const gristDocument = ['status.saveDeclined', 'organize.modal.defaultLegend', 'templateTree.default.setTip', 'templateTree.default.clearTip'].map(k => entries.find(e => e.key === k));
   check('vocabulaire : le document de Grist s\'écrit « document Grist » dans les textes de la liste, d\'« Organiser » et de l\'enregistrement (français et anglais)',
     gristDocument.every(e => !!e && /document Grist/.test(e.fr) && /Grist document/.test(e.en)), gristDocument.filter(e => !e || !/document Grist/.test(e.fr) || !/Grist document/.test(e.en)).map(e => e && e.key).join(', '));
   const headingEntry = entries.find(e => e.key === 'toolbar.newHeading');

@@ -247,9 +247,9 @@ async function run(lang, colorScheme) {
     const list = document.getElementById('template-organize-list');
     const box = document.querySelector('#template-organize-modal .pp-modal-box');
     const info = id => {
-      const row = list.querySelector('.tts-row-leaf[data-template-id="' + id + '"]');
+      const row = list.querySelector('.ls-row[data-template-id="' + id + '"]');
       if (!row) return null;
-      const reason = row.querySelector('.tts-row-reason');
+      const reason = row.querySelector('.why');
       const star = row.querySelector('.tts-star-btn');
       const rs = reason ? reason.getBoundingClientRect() : null;
       const br = box.getBoundingClientRect();
@@ -257,7 +257,7 @@ async function run(lang, colorScheme) {
       let bg = null;
       for (let node = row; node && !bg; node = node.parentElement) { const c = getComputedStyle(node).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) bg = c; }
       return {
-        unavailable: row.classList.contains('is-unavailable'), ariaDisabled: row.getAttribute('aria-disabled'), reason: reason ? reason.textContent : null,
+        unavailable: row.classList.contains('lk'), ariaDisabled: row.getAttribute('aria-disabled'), reason: reason ? reason.textContent : null,
         starDisabled: !!star && star.classList.contains('is-disabled') && star.getAttribute('aria-disabled') === 'true', reasonInside: !!rs && rs.right <= br.right + 0.5 && rs.left >= br.left,
         reasonColor: reason ? getComputedStyle(reason).color : null, bg, listWidthOk: lr.right <= br.right + 0.5,
       };
@@ -273,13 +273,13 @@ async function run(lang, colorScheme) {
     check('la raison garde un contraste d’au moins 4,5:1 dans la fenêtre', r >= 4.5, r);
   }
   // Son étoile grisée n'écrit rien ; poser le ★ d'un modèle ordinaire (« Contrat ») démarque « Fiche », jamais les lignes d'un type inconnu qui portent le drapeau.
-  await hover('#template-organize-list .tts-row-leaf[data-template-id="2"]');
-  await click('#template-organize-list .tts-row-leaf[data-template-id="2"] .tts-star-btn');
+  await hover('#template-organize-list .ls-row[data-template-id="2"]');
+  await click('#template-organize-list .ls-row[data-template-id="2"] .tts-star-btn');
   await page.waitForTimeout(300);
   const writesAfterStarP = await writesOnUnknown();
   await page.evaluate(() => window.__gristStub.clearActionLog());
-  await hover('#template-organize-list .tts-row-leaf[data-template-id="1"]');
-  await click('#template-organize-list .tts-row-leaf[data-template-id="1"] .tts-star-btn');
+  await hover('#template-organize-list .ls-row[data-template-id="1"]');
+  await click('#template-organize-list .ls-row[data-template-id="1"] .tts-star-btn');
   await page.waitForFunction(() => String(Templates.getDefaultId()) === '1', null, { timeout: 5000 }).catch(() => {});
   const log = await page.evaluate(() => window.__gristStub.getActionLog().filter(a => a[1] === 'Publipostage_Modeles' && a[0] === 'UpdateRecord').map(a => [a[2], a[3]]));
   const cacheFlags = await page.evaluate(() => Templates.getCached().filter(x => [2, 4].includes(Number(x.id))).map(x => [x.id, x.estParDefaut]));

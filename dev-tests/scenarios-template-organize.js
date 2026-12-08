@@ -1,5 +1,5 @@
 // Suite "templateOrganize" - js/template-organize-modal.js ("Organiser mes documents", créer des dossiers
-// et y ranger des modèles). Complète dev-tests/scenarios-template-tree.js plutôt que de la dupliquer :
+// et y ranger des modèles ; depuis le 08/12 la fenêtre est l'explorateur de GFS : volet des dossiers, liste à colonnes ou vignettes, fil d'Ariane, barre d'information). Complète dev-tests/scenarios-template-tree.js plutôt que de la dupliquer :
 // ici seulement ce que ce nouveau module ajoute (bouton toolbar dédié, recherche, "Déplacer vers…",
 // glisser-déposer, boutons "+", créer et supprimer un dossier vide, synchronisation bidirectionnelle avec l'arbre de la barre).
 // js/template-organizer.js et js/template-preferences.js, réutilisés tels quels par cette modale, gardent
@@ -15,14 +15,23 @@
   function modal() { return document.getElementById('template-organize-modal'); }
   function modalOpen() { return !!modal() && getComputedStyle(modal()).display !== 'none'; }
   function list() { return document.getElementById('template-organize-list'); }
-  function rowFor(id) { return list() && list().querySelector('.tts-row-leaf[data-template-id="' + id + '"]'); }
+  // La liste montre le dossier OUVERT (la racine à l'ouverture), ligne par ligne ou en vignettes : la ligne d'un document porte data-template-id, celle d'un dossier data-folder-path.
+  function rowFor(id) { return list() && list().querySelector('[data-template-id="' + id + '"]'); }
+  function labelOf(row) { const label = row && row.querySelector('.t, .tn'); return label ? label.textContent : ''; }
   function rowByName(nom) {
-    return Array.from(list().querySelectorAll('.tts-row-leaf')).find((r) => r.querySelector('.tts-row-label').textContent === nom) || null;
+    return Array.from(list().querySelectorAll('[data-template-id]')).find((r) => labelOf(r) === nom) || null;
   }
-  // Trouve une ligne dossier de la fenêtre par son libellé (le dernier segment du chemin : « Nouveau » pour « Repli/Nouveau »).
+  // Trouve une ligne dossier de la liste par son libellé (le dernier segment du chemin : « Nouveau » pour « Repli/Nouveau »).
   function folderRowByLabel(texte) {
-    return Array.from(list().querySelectorAll('.tts-row-folder')).find((r) => r.querySelector('.tts-row-label').textContent === texte) || null;
+    return Array.from(list().querySelectorAll('[data-folder-path]')).find((r) => labelOf(r) === texte) || null;
   }
+  // Le volet des dossiers : une ligne par dossier (data-path), « Tous les documents » ('') et « Épinglés » en tête.
+  function treeRowFor(path) { return document.querySelector('#template-organize-tree .tr-row[data-path="' + path + '"]'); }
+  const treeLabels = () => Array.from(document.querySelectorAll('#template-organize-tree .tr-folder .lbl')).map((l) => l.textContent);
+  const crumbsText = () => document.getElementById('template-organize-crumbs').textContent.replace(/\s+/g, ' ').trim();
+  const infoText = () => document.getElementById('template-organize-info').textContent.replace(/\s+/g, ' ').trim();
+  // Ouvre un dossier au clic dans le volet ('' : tous les documents).
+  async function openFolderInTree(h, path) { await clickEl(h, treeRowFor(path)); await h.sleep(30); }
 
   async function clickEl(h, el) {
     if (!el) throw new Error('Élément introuvable pour un clic simulé');
@@ -121,28 +130,30 @@
     },
   });
 
-  // Retour d'Antoine (2026-09-29) : dossiers et modèles doivent se distinguer par autre chose que l'icône. Même mesure du rendu que dans scenarios-template-tree.js, sur la liste
-  // de la modale (mêmes classes), plus la cible de glisser-déposer qui doit se détacher de la bande d'un dossier.
+  // Retour d'Antoine (2026-09-29) : dossiers et modèles doivent se distinguer par autre chose que l'icône. Dans l'explorateur de GFS (08/12) : le nom d'un dossier en gras, sa pastille « Dossier » en tirets, le nom d'un
+  // document en graisse normale avec la pastille pleine de son type ; la cible de glisser-déposer se détache d'une ligne ordinaire.
   cases.push({
-    id: 'organize_folder_rows_are_bold_on_a_band_and_drop_target_stands_out',
-    description: 'Dans la modale, un dossier est en gras sur une bande de fond, un modèle en graisse normale sans fond, et la cible de glisser-déposer se détache de la bande d’un dossier ordinaire',
+    id: 'organize_folder_rows_are_bold_and_dashed_and_drop_target_stands_out',
+    description: 'Dans la fenêtre, le nom d’un dossier est en gras et sa pastille « Dossier » en tirets, le nom d’un document en graisse normale avec une pastille pleine, et la cible de glisser-déposer se détache d’une ligne ordinaire',
     run: async (h) => {
       const id = await createTemplate(h, 'Organiser - Modèle rangé gras');
       await TemplatePreferences.setFolder(id, 'Organiser - Dossier gras');
+      const other = await createTemplate(h, 'Organiser - Modèle à la racine');
       TemplateOrganizeModal.open();
       await h.sleep(30);
       const folder = folderRowByLabel('Organiser - Dossier gras');
-      const leaf = rowFor(id);
-      const weight = (row) => Number(getComputedStyle(row.querySelector('.tts-row-label')).fontWeight);
+      const leaf = rowFor(other);
+      const weight = (row) => Number(getComputedStyle(row.querySelector('.t')).fontWeight);
       const bg = (row) => getComputedStyle(row).backgroundColor;
-      const bandBg = bg(folder);
+      const shadow = (row) => getComputedStyle(row).boxShadow;
+      const plainBg = bg(folder), plainShadow = shadow(folder);
       folder.classList.add('tom-drop-target');
-      const dropBg = bg(folder);
+      const dropBg = bg(folder), dropShadow = shadow(folder);
       folder.classList.remove('tom-drop-target');
-      const guide = getComputedStyle(folder.nextElementSibling, '::before');
-      const pass = weight(folder) >= 700 && weight(leaf) <= 600 && bandBg !== 'rgba(0, 0, 0, 0)' && bandBg !== bg(leaf) && dropBg !== bandBg
-        && folder.nextElementSibling.classList.contains('tts-group') && guide.width === '1px' && guide.left === '13px';
-      const notes = JSON.stringify({ weights: [weight(folder), weight(leaf)], bandBg, leafBg: bg(leaf), dropBg, guideLeft: guide.left, guideWidth: guide.width });
+      const pillStyle = (row) => getComputedStyle(row.querySelector('.pill')).borderTopStyle;
+      const pass = weight(folder) >= 700 && weight(leaf) <= 600 && pillStyle(folder) === 'dashed' && pillStyle(leaf) === 'solid'
+        && dropBg !== plainBg && dropShadow !== plainShadow && dropBg !== 'rgba(0, 0, 0, 0)';
+      const notes = JSON.stringify({ weights: [weight(folder), weight(leaf)], pills: [pillStyle(folder), pillStyle(leaf)], plainBg, dropBg, plainShadow, dropShadow });
       await TemplatePreferences.setFolder(id, '');
       TemplateOrganizeModal.close();
       return { pass, notes };
@@ -162,15 +173,17 @@
       const row = stub().state.rows[TABLE];
       const idx = row.ModeleId.map(String).lastIndexOf(String(id));
       const wroteFolder = idx !== -1 && row.Dossier[idx] === 'Factures/Clients A';
-      const folderNames = Array.from(list().querySelectorAll('.tts-row-folder .tts-row-label')).map((l) => l.textContent);
+      // Rangé DEUX niveaux (Factures > Clients A > modèle), pas seulement listé à plat quelque part : le volet montre les deux dossiers (le second un cran plus à droite), il a quitté la racine, et il est dans « Clients A » au fil d'Ariane.
+      const folderNames = treeLabels();
       const nestedUnderBoth = folderNames.includes('Factures') && folderNames.includes('Clients A');
-      // Rangé DEUX niveaux (Factures > Clients A > modèle), pas seulement listé à plat quelque part -
-      // --tts-depth est posé par makeLeafRow/makeFolderRow (même convention que js/template-tree-select.js).
+      const indent = (path) => treeRowFor(path) && treeRowFor(path).style.getPropertyValue('--d');
+      const leftRoot = !rowByName('Organiser - À ranger');
+      await openFolderInTree(h, 'Factures/Clients A');
       const leaf = rowByName('Organiser - À ranger');
-      const depth = leaf && leaf.style.getPropertyValue('--tts-depth');
+      const crumbs = crumbsText();
       TemplateOrganizeModal.close();
-      const pass = wroteFolder && nestedUnderBoth && depth === '2';
-      return { pass, notes: JSON.stringify({ wroteFolder, folderNames, depth }) };
+      const pass = wroteFolder && nestedUnderBoth && indent('Factures') === '0' && indent('Factures/Clients A') === '1' && leftRoot && !!leaf && crumbs.endsWith('FacturesClients A');
+      return { pass, notes: JSON.stringify({ wroteFolder, folderNames, depths: [indent('Factures'), indent('Factures/Clients A')], leftRoot, found: !!leaf, crumbs }) };
     },
   });
 
@@ -241,7 +254,7 @@
       searchInput.value = 'Zzz-aucun-modele-ne-correspond';
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
       await h.sleep(30);
-      const emptyMessage = list().querySelector('.tom-empty');
+      const emptyMessage = list().querySelector('.tom-empty-state');
       TemplateOrganizeModal.close();
       const pass = onlyAlpha && !!emptyMessage;
       return { pass, notes: JSON.stringify({ onlyAlpha, hasEmptyMessage: !!emptyMessage }) };
@@ -261,7 +274,7 @@
         searchInput.value = text;
         searchInput.dispatchEvent(new Event('input', { bubbles: true }));
         await h.sleep(30);
-        return { budget: !!rowByName('Organiser - Budget validé'), facture: !!rowByName('Organiser - Facture_client-2'), emptyMessage: !!list().querySelector('.tom-empty') };
+        return { budget: !!rowByName('Organiser - Budget validé'), facture: !!rowByName('Organiser - Facture_client-2'), emptyMessage: !!list().querySelector('.tom-empty-state') };
       };
       const otherOrder = await search('validé budget');
       const plain = await search('  VALIDE   budget ');
@@ -291,7 +304,7 @@
   // --- Glisser-déposer et boutons "+" (28/09, second retour d'Antoine après le premier essai) --------
   cases.push({
     id: 'organize_dragdrop_moves_template_into_existing_folder',
-    description: 'Glisser un modèle sur une ligne dossier écrit son Dossier dans Publipostage_PreferencesModeles et l’imbrique visuellement, sans passer par "Déplacer vers…"',
+    description: 'Glisser un document sur un dossier du VOLET écrit son Dossier dans Publipostage_PreferencesModeles et le range là (il quitte la liste du dossier ouvert), sans passer par "Déplacer vers…" ; déposé là où il est déjà, rien n’est écrit',
     run: async (h) => {
       await createTemplate(h, 'Glisser - Dossier créateur');
       const secondId = await createTemplate(h, 'Glisser - Modèle déplacé');
@@ -301,16 +314,51 @@
         await clickEl(h, rowByName('Glisser - Dossier créateur').querySelector('.tom-move-btn'));
       });
       const source = rowFor(secondId);
-      const target = folderRowByLabel('Cible');
-      await simulateDragDrop(h, source, target);
+      const target = treeRowFor('Glisser/Cible');
+      const before = writes();
+      await simulateDragDrop(h, source, treeRowFor(''));
+      const sameSpot = writes() === before;
+      await simulateDragDrop(h, rowFor(secondId), target);
       const rows = stub().state.rows[TABLE];
       const idx = rows.ModeleId.map(String).lastIndexOf(String(secondId));
       const wroteFolder = idx !== -1 && rows.Dossier[idx] === 'Glisser/Cible';
-      const moved = rowFor(secondId);
-      const depth = moved && moved.style.getPropertyValue('--tts-depth');
+      const leftRoot = !rowFor(secondId);
+      await openFolderInTree(h, 'Glisser/Cible');
+      const arrived = !!rowFor(secondId);
       TemplateOrganizeModal.close();
-      const pass = wroteFolder && depth === '2';
-      return { pass, notes: JSON.stringify({ wroteFolder, depth }) };
+      const pass = sameSpot && wroteFolder && leftRoot && arrived;
+      return { pass, notes: JSON.stringify({ sameSpot, wroteFolder, leftRoot, arrived }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_dragdrop_onto_a_folder_row_of_the_list_and_onto_the_crumbs_and_the_root_row',
+    description: 'Glisser un document sur une LIGNE dossier de la liste le range dans ce dossier ; sur un dossier du FIL D’ARIANE il remonte à ce niveau ; sur « Tous les documents » du volet il sort de tout dossier',
+    run: async (h) => {
+      const idA = await createTemplate(h, 'Glisser liste - Un');
+      const idB = await createTemplate(h, 'Glisser liste - Deux');
+      TemplateOrganizeModal.open();
+      await h.sleep(30);
+      await withPrompt('Glisser-Liste/Profond', async () => { await clickEl(h, rowByName('Glisser liste - Un').querySelector('.tom-move-btn')); });
+      await withPrompt('Glisser-Liste', async () => { await clickEl(h, rowByName('Glisser liste - Deux').querySelector('.tom-move-btn')); });
+      await openFolderInTree(h, '');
+      const folderOf = (id) => TemplatePreferences.getFolder(id) || '';
+      // 1. sur une ligne dossier de la liste : « Glisser-Liste » est une ligne de la racine ; le document « Un » est dans « Glisser-Liste/Profond ».
+      await openFolderInTree(h, 'Glisser-Liste');
+      await simulateDragDrop(h, rowFor(idB), folderRowByLabel('Profond'));
+      const onRow = folderOf(idB) === 'Glisser-Liste/Profond';
+      // 2. sur le fil d'Ariane : le dossier ouvert est « Glisser-Liste/Profond », le document « Un » glisse sur « Glisser-Liste ».
+      await openFolderInTree(h, 'Glisser-Liste/Profond');
+      const crumb = Array.from(document.querySelectorAll('#template-organize-crumbs button')).find((b) => b.textContent === 'Glisser-Liste');
+      await simulateDragDrop(h, rowFor(idA), crumb);
+      const onCrumb = folderOf(idA) === 'Glisser-Liste' && !rowFor(idA);
+      // 3. sur « Tous les documents » : le document « Deux » sort de tout dossier.
+      await simulateDragDrop(h, rowFor(idB), treeRowFor(''));
+      const onRoot = folderOf(idB) === '';
+      TemplateOrganizeModal.close();
+      await tidy([], [idA, idB]);
+      const pass = onRow && onCrumb && onRoot;
+      return { pass, notes: JSON.stringify({ onRow, onCrumb, onRoot }) };
     },
   });
 
@@ -318,7 +366,7 @@
   // L'ancien dossier « en attente » (une ligne à part, jamais écrite) n'existe plus : le dossier créé est une ligne ordinaire de la liste.
   cases.push({
     id: 'organize_new_root_folder_button_keeps_an_empty_folder_written_like_gfs_writes_it',
-    description: 'Le "+ Nouveau dossier" en haut de la liste garde le dossier vide : sa ligne d’état est écrite comme GFS écrit la sienne (une seule, ModeleId 0, Epingle faux, le chemin, sans Replie), le dossier est une ligne ordinaire de la liste, et la liste déroulante de la barre le montre aussi',
+    description: 'Le bouton « Nouveau dossier » en haut de la fenêtre garde le dossier vide : sa ligne d’état est écrite comme GFS écrit la sienne (une seule, ModeleId 0, Epingle faux, le chemin, sans Replie), le dossier est une ligne ordinaire de la liste, et la liste déroulante de la barre le montre aussi',
     run: async (h) => {
       await createTemplate(h, 'Racine - Pas encore rangé');
       TemplateOrganizeModal.open();
@@ -332,7 +380,7 @@
       const table = stub().state.rows[TABLE];
       const at = table.Dossier.indexOf('Nouveau dossier racine');
       const written = states.length === 1 && states[0].u === '' && states[0].m === 0 && at !== -1 && table.Epingle[at] === false && !(table.Replie && table.Replie[at]);
-      const ordinary = !!row && row.dataset.folderPath === 'Nouveau dossier racine' && row.getAttribute('aria-expanded') === 'true' && !row.classList.contains('tom-pending-folder');
+      const ordinary = !!row && row.dataset.folderPath === 'Nouveau dossier racine' && row.classList.contains('folder') && !row.classList.contains('tom-pending-folder');
       TemplateOrganizeModal.close();
       await openTreePopup(h);
       const inTree = !!treeFolder('Nouveau dossier racine');
@@ -349,13 +397,13 @@
     run: async (h) => {
       TemplateOrganizeModal.open();
       await h.sleep(30);
-      const foldersBefore = list().querySelectorAll('.tts-row-folder').length;
+      const foldersBefore = list().querySelectorAll('[data-folder-path]').length;
       const before = writes();
       await withPrompt(null, async () => {
         await clickEl(h, document.getElementById('template-organize-new-folder'));
       });
       await h.sleep(40);
-      const same = list().querySelectorAll('.tts-row-folder').length === foldersBefore && writes() === before && !list().querySelector('.tom-place-hint') && !list().querySelector('.tom-place-here-btn');
+      const same = list().querySelectorAll('[data-folder-path]').length === foldersBefore && writes() === before && !list().querySelector('.tom-place-hint') && !list().querySelector('.tom-place-here-btn');
       TemplateOrganizeModal.close();
       return { pass: same, notes: JSON.stringify({ same, foldersBefore, before, after: writes() }) };
     },
@@ -368,19 +416,19 @@
       const id = await createTemplate(h, 'Repli - Ranger ici');
       TemplateOrganizeModal.open();
       await h.sleep(30);
-      await withPrompt('Repli/Nouveau', async () => {
+      await withPrompt('Repli-Nouveau', async () => {
         await clickEl(h, document.getElementById('template-organize-new-folder'));
       });
       await h.sleep(60);
-      const hintShown = !!(folderRowByLabel('Nouveau') && folderRowByLabel('Nouveau').querySelector('.tom-place-hint'));
+      const hintShown = !!(folderRowByLabel('Repli-Nouveau') && folderRowByLabel('Repli-Nouveau').querySelector('.tom-place-hint'));
       const placeBtn = rowByName('Repli - Ranger ici').querySelector('.tom-place-here-btn');
       await clickEl(h, placeBtn);
       const rows = stub().state.rows[TABLE];
       const idx = rows.ModeleId.map(String).lastIndexOf(String(id));
-      const wroteFolder = idx !== -1 && rows.Dossier[idx] === 'Repli/Nouveau';
-      const after = folderRowByLabel('Nouveau');
+      const wroteFolder = idx !== -1 && rows.Dossier[idx] === 'Repli-Nouveau';
+      const after = folderRowByLabel('Repli-Nouveau');
       const settled = !!after && !after.querySelector('.tom-place-hint') && !after.querySelector('.tom-folder-delete-btn') && !list().querySelector('.tom-place-here-btn');
-      const stateKept = stateRows('Repli/Nouveau').length === 1;
+      const stateKept = stateRows('Repli-Nouveau').length === 1;
       await tidy([], [id]);
       const pass = hintShown && !!placeBtn && wroteFolder && settled && stateKept;
       return { pass, notes: JSON.stringify({ hintShown, hasPlaceBtn: !!placeBtn, wroteFolder, settled, stateKept }) };
@@ -389,7 +437,7 @@
 
   cases.push({
     id: 'organize_subfolder_plus_button_prefixes_parent_path_and_keeps_the_empty_subfolder',
-    description: 'Le "+" à droite d’un dossier réel préfixe automatiquement le chemin du parent - l’utilisateur ne tape que le nom du sous-dossier ; le sous-dossier vide est gardé (sa ligne d’état), sous son parent, un cran plus loin',
+    description: 'Le bouton « sous-dossier » d’une ligne dossier préfixe automatiquement le chemin du parent - l’utilisateur ne tape que le nom du sous-dossier ; le sous-dossier vide est gardé (sa ligne d’état) et la fenêtre ouvre son parent pour le montrer, choisi, avec son indication',
     run: async (h) => {
       const id = await createTemplate(h, 'Sous-dossier - Parent créateur');
       TemplateOrganizeModal.open();
@@ -397,17 +445,62 @@
       await withPrompt('Parent', async () => {
         await clickEl(h, rowByName('Sous-dossier - Parent créateur').querySelector('.tom-move-btn'));
       });
-      await withPrompt('Enfant', async () => {
-        await clickEl(h, folderRowByLabel('Parent').querySelector('.tom-add-subfolder-btn'));
-      });
+      let message = null;
+      const dialogs = TestHelpers.stubDialogs({ prompt: (options) => { message = options && options.message; return 'Enfant'; } });
+      try { await clickEl(h, folderRowByLabel('Parent').querySelector('.tom-add-subfolder-btn')); } finally { dialogs.restore(); }
       await h.sleep(60);
       const child = folderRowByLabel('Enfant');
-      const nested = !!child && child.dataset.folderPath === 'Parent/Enfant' && child.style.getPropertyValue('--tts-depth') === '1';
+      const shown = !!child && child.dataset.folderPath === 'Parent/Enfant' && child.getAttribute('aria-selected') === 'true' && !!child.querySelector('.tom-place-hint') && crumbsText().endsWith('Parent');
       const written = stateRows('Parent/Enfant').length === 1 && stateRows('Parent').length === 0;
-      const deletable = { parent: !!folderRowByLabel('Parent').querySelector('.tom-folder-delete-btn'), child: !!(child && child.querySelector('.tom-folder-delete-btn')) };
+      const deletable = { child: !!(child && child.querySelector('.tom-folder-delete-btn')) };
+      await openFolderInTree(h, '');
+      deletable.parent = !!folderRowByLabel('Parent').querySelector('.tom-folder-delete-btn');
+      const pass = shown && written && !deletable.parent && deletable.child && /Parent/.test(String(message));
       await tidy([], [id]);
-      const pass = nested && written && !deletable.parent && deletable.child;
-      return { pass, notes: JSON.stringify({ nested, written, deletable }) };
+      return { pass, notes: JSON.stringify({ shown, written, deletable, message }) };
+    },
+  });
+
+  // Un nom tapé avec une barre oblique crée aussi les dossiers au-dessus ; la fenêtre ouvre le parent du nouveau dossier (celui qu'on voit) et le volet dit où il est.
+  cases.push({
+    id: 'organize_new_folder_with_a_slash_in_its_name_opens_the_parent_that_shows_it',
+    description: '« Nouveau dossier » avec « Chemin/Neuf » : la fenêtre ouvre « Chemin » (le fil d’Ariane le dit), où « Neuf » est une ligne choisie, vide, avec son indication ; le volet montre les deux niveaux',
+    run: async (h) => {
+      TemplateOrganizeModal.open();
+      await h.sleep(30);
+      await withPrompt('Chemin-Barre/Neuf', async () => { await clickEl(h, document.getElementById('template-organize-new-folder')); });
+      await h.sleep(60);
+      const row = folderRowByLabel('Neuf');
+      const shown = !!row && row.dataset.folderPath === 'Chemin-Barre/Neuf' && row.getAttribute('aria-selected') === 'true' && crumbsText().endsWith('Chemin-Barre');
+      const tree = treeLabels();
+      const pass = shown && tree.includes('Chemin-Barre') && tree.includes('Neuf') && treeRowFor('Chemin-Barre/Neuf').getAttribute('aria-current') !== 'true' && treeRowFor('Chemin-Barre').getAttribute('aria-current') === 'true';
+      await tidy([], []);
+      return { pass, notes: JSON.stringify({ shown, tree, crumbs: crumbsText() }) };
+    },
+  });
+
+  // Dans un dossier ouvert, « Nouveau dossier » crée dedans (le préfixe du parent est posé par la fenêtre), comme dans l'explorateur de GFS.
+  cases.push({
+    id: 'organize_new_folder_button_creates_inside_the_opened_folder',
+    description: 'Dans un dossier ouvert, « Nouveau dossier » crée le dossier DANS celui-là (chemin préfixé, un seul nouveau segment tapé) ; la boîte de saisie dit dans quel dossier ; à la racine ou dans « Épinglés », il se crée à la racine',
+    run: async (h) => {
+      const id = await fileInto(h, 'Dans le dossier - Modèle', 'Ouvert-Parent');
+      TemplateOrganizeModal.open();
+      await h.sleep(30);
+      await openFolderInTree(h, 'Ouvert-Parent');
+      let message = null;
+      const dialogs = TestHelpers.stubDialogs({ prompt: (options) => { message = options && options.message; return 'Dedans'; } });
+      try { await clickEl(h, document.getElementById('template-organize-new-folder')); } finally { dialogs.restore(); }
+      await h.sleep(60);
+      const inside = stateRows('Ouvert-Parent/Dedans').length === 1 && !!folderRowByLabel('Dedans') && crumbsText().endsWith('Ouvert-Parent') && /Ouvert-Parent/.test(String(message));
+      await clickEl(h, document.querySelector('#template-organize-tree [data-view="pinned"]'));
+      await h.sleep(30);
+      await withPrompt('Racine-Épinglés', async () => { await clickEl(h, document.getElementById('template-organize-new-folder')); });
+      await h.sleep(60);
+      const atRoot = stateRows('Racine-Épinglés').length === 1 && !!folderRowByLabel('Racine-Épinglés') && crumbsText() === 'Tous les documents';
+      await tidy([], [id]);
+      const pass = inside && atRoot;
+      return { pass, notes: JSON.stringify({ inside, atRoot, message, crumbs: crumbsText() }) };
     },
   });
 
@@ -452,18 +545,18 @@
       await h.sleep(40);
       const buttons = { full: !!deleteBtnOf('Supprimer-Plein'), empty: !!deleteBtnOf('Supprimer-Vide') };
       const btn = deleteBtnOf('Supprimer-Vide');
-      const label = btn && { text: btn.textContent, aria: btn.getAttribute('aria-label'), tag: btn.tagName };
+      const label = btn && { text: btn.title, aria: btn.getAttribute('aria-label'), tag: btn.tagName, iconOnly: btn.textContent.trim() === '' && !!btn.querySelector('svg.ic') };
       await clickEl(h, btn);
       await h.sleep(150);
       const gone = !folderRowByLabel('Supprimer-Vide');
       const left = stateRows('Supprimer-Vide');
-      const modelKept = !!rowByName('Supprimer - Modèle') && !!folderRowByLabel('Supprimer-Plein');
+      const modelKept = TemplatePreferences.getFolder(id) === 'Supprimer-Plein' && !!folderRowByLabel('Supprimer-Plein');
       TemplateOrganizeModal.close();
       await openTreePopup(h);
       const goneInTree = !treeFolder('Supprimer-Vide') && !!treeFolder('Supprimer-Plein');
       await closeTree(h);
       await tidy([], [id]);
-      const pass = !buttons.full && buttons.empty && !!label && label.text === 'Supprimer' && label.tag === 'BUTTON' && /^Supprimer .*Supprimer-Vide/.test(label.aria)
+      const pass = !buttons.full && buttons.empty && !!label && label.text === 'Supprimer' && label.iconOnly && label.tag === 'BUTTON' && /^Supprimer .*Supprimer-Vide/.test(label.aria)
         && gone && left.length === 1 && left[0].u === 'autre@exemple.fr' && modelKept && goneInTree;
       return { pass, notes: JSON.stringify({ buttons, label, gone, left, modelKept, goneInTree }) };
     },
@@ -504,7 +597,7 @@
       const id = await createTemplate(h, 'Refus - Créer');
       TemplateOrganizeModal.open();
       await h.sleep(40);
-      const steps = ActionHistory.count(), folders = list().querySelectorAll('.tts-row-folder').length;
+      const steps = ActionHistory.count(), folders = list().querySelectorAll('[data-folder-path]').length;
       const api = grist.docApi, original = api.applyUserActions;
       api.applyUserActions = async (actions) => {
         if (actions.some((a) => a[0] === 'AddRecord' && a[1] === TABLE && a[3] && a[3].ModeleId === 0)) throw new Error('refus simulé');
@@ -513,7 +606,7 @@
       let result;
       try {
         await silenced(async () => { await withPrompt('Refus-Créer', async () => { await clickEl(h, document.getElementById('template-organize-new-folder')); }); await h.sleep(150); });
-        result = { folders: list().querySelectorAll('.tts-row-folder').length - folders, hint: !!list().querySelector('.tom-place-hint'), place: !!list().querySelector('.tom-place-here-btn'), states: stateRows('Refus-Créer').length, steps: ActionHistory.count() - steps };
+        result = { folders: list().querySelectorAll('[data-folder-path]').length - folders, hint: !!list().querySelector('.tom-place-hint'), place: !!list().querySelector('.tom-place-here-btn'), states: stateRows('Refus-Créer').length, steps: ActionHistory.count() - steps };
       } finally { api.applyUserActions = original; }
       await tidy([], [id]);
       const pass = result.folders === 0 && !result.hint && !result.place && result.states === 0 && result.steps === 0;
@@ -551,10 +644,14 @@
       await TemplatePreferences.loadForCurrentUser();
       TemplateOrganizeModal.open();
       await h.sleep(40);
-      const start = { parent: !!deleteBtnOf('Imbriqué-Parent'), child: !!deleteBtnOf('Enfant') };
+      const parentAtStart = !!deleteBtnOf('Imbriqué-Parent');
+      await openFolderInTree(h, 'Imbriqué-Parent');
+      const start = { parent: parentAtStart, child: !!deleteBtnOf('Enfant') };
       await clickEl(h, deleteBtnOf('Enfant'));
       await h.sleep(150);
-      const mid = { parent: !!deleteBtnOf('Imbriqué-Parent'), childRow: !!folderRowByLabel('Enfant'), childRows: stateRows('Imbriqué-Parent/Enfant').length, parentRows: stateRows('Imbriqué-Parent').length };
+      const childRow = !!folderRowByLabel('Enfant');
+      await openFolderInTree(h, '');
+      const mid = { parent: !!deleteBtnOf('Imbriqué-Parent'), childRow, childRows: stateRows('Imbriqué-Parent/Enfant').length, parentRows: stateRows('Imbriqué-Parent').length };
       await clickEl(h, deleteBtnOf('Imbriqué-Parent'));
       await h.sleep(150);
       const end = { parentRow: !!folderRowByLabel('Imbriqué-Parent'), parentRows: stateRows('Imbriqué-Parent').length };
@@ -566,7 +663,7 @@
 
   cases.push({
     id: 'organize_delete_button_is_a_real_button_that_names_its_folder_and_focus_stays_in_the_list',
-    description: 'Accessibilité : « Supprimer » est un vrai bouton atteignable au clavier, son nom accessible dit quel dossier (il commence par le texte visible) ; après la suppression le focus reste dans la liste de la fenêtre (pas sur <body>) et Échap la ferme encore',
+    description: 'Accessibilité : « Supprimer » est un vrai bouton atteignable au clavier (icône seule : son info-bulle dit « Supprimer »), son nom accessible dit quel dossier et commence par ce mot ; après la suppression le focus reste dans la liste de la fenêtre (pas sur <body>) et Échap la ferme encore',
     run: async (h) => {
       await stub().applyUserActions([gfsFolder('Clavier-Vide')]);
       await TemplatePreferences.loadForCurrentUser();
@@ -584,7 +681,7 @@
       await h.sleep(30);
       const closed = !modalOpen();
       await tidy([], []);
-      const pass = reachable && /^Supprimer/.test(name) && name.includes('Clavier-Vide') && name.includes(btn.textContent) && focusKept && closed;
+      const pass = reachable && /^Supprimer/.test(name) && name.includes('Clavier-Vide') && name.startsWith(btn.title) && focusKept && closed;
       return { pass, notes: JSON.stringify({ reachable, name, focusKept, closed }) };
     },
   });
@@ -657,7 +754,7 @@
       await clickEl(h, first);
       await h.sleep(60);
       const on = defaultBtn('Interrupteur-D1');
-      const collapsedState = { pressed: on.getAttribute('aria-pressed'), cls: on.classList.contains('is-collapsed'), tip: on.title, rows: stateRows('Interrupteur-D1'), modalRowExpanded: folderRowByLabel('Interrupteur-D1').getAttribute('aria-expanded'), modalOpen: modalOpen() };
+      const collapsedState = { pressed: on.getAttribute('aria-pressed'), cls: on.classList.contains('is-collapsed'), tip: on.title, rows: stateRows('Interrupteur-D1'), modalRowKept: !!folderRowByLabel('Interrupteur-D1'), modalTreeFolded: treeRowFor('Interrupteur-D1').getAttribute('aria-expanded') === 'false', modalOpen: modalOpen() };
       TemplateOrganizeModal.close();
       await openTreePopup(h);
       const treeCollapsed = { expanded: treeFolder('Interrupteur-D1').getAttribute('aria-expanded'), groupDisplay: getComputedStyle(treeFolder('Interrupteur-D1').nextElementSibling).display };
@@ -676,7 +773,7 @@
       const pass = initial.exists && initial.pressed === 'false' && /déplié/.test(initial.tip) && initial.rows === 0
         && collapsedState.pressed === 'true' && collapsedState.cls && /replié/.test(collapsedState.tip)
         && collapsedState.rows.length === 1 && collapsedState.rows[0].r === true && collapsedState.rows[0].u === ''
-        && collapsedState.modalRowExpanded === 'true' && collapsedState.modalOpen
+        && collapsedState.modalRowKept && !collapsedState.modalTreeFolded && collapsedState.modalOpen
         && treeCollapsed.expanded === 'false' && treeCollapsed.groupDisplay === 'none'
         && expandedState.pressed === 'false' && expandedState.rows.length === 1 && expandedState.rows[0].r === false
         && treeExpanded === 'true';
@@ -822,7 +919,7 @@
 
   cases.push({
     id: 'organize_folder_default_toggle_glyphs_differ_by_state_and_from_pin_and_caret_and_are_not_squeezed',
-    description: 'Une icône = une fonction : les deux états de l’interrupteur ont chacun un tracé propre, différent de la punaise et du caret ; glyphe rendu à 16 px, sans le padding natif du <button> qui l’écraserait',
+    description: 'Une icône = une fonction : les deux états de l’interrupteur ont chacun un tracé propre, différent de la punaise et de l’étoile ; glyphe rendu à 16 px, sans le padding natif du <button> qui l’écraserait',
     run: async (h) => {
       const id = await fileInto(h, 'Interrupteur - Tracés', 'Interrupteur-Traces');
       TemplateOrganizeModal.open();
@@ -834,9 +931,10 @@
       await clickEl(h, btnA);
       await h.sleep(60);
       const collapsedMask = maskOf(defaultBtn('Interrupteur-Traces'), '::before');
+      await openFolderInTree(h, 'Interrupteur-Traces');
       const pinMask = maskOf(rowByName('Interrupteur - Tracés').querySelector('.tts-pin-btn'), '::before');
-      const caretMask = maskOf(folderRowByLabel('Interrupteur-Traces').querySelector('.tts-folder-caret'), null);
-      const masks = [expandedMask, collapsedMask, pinMask, caretMask];
+      const starMask = maskOf(rowByName('Interrupteur - Tracés').querySelector('.tts-star-btn'), '::before');
+      const masks = [expandedMask, collapsedMask, pinMask, starMask];
       const allDefined = masks.every((m) => !!m && m !== 'none');
       const allDistinct = new Set(masks).size === masks.length;
       await tidy(['Interrupteur-Traces'], [id]);
@@ -945,8 +1043,8 @@
       await Templates.setDefault(idA);
       TemplateOrganizeModal.open();
       await h.sleep(40);
-      const order = (row) => ['.tts-row-label', '.tts-default-note', '.tts-star-btn', '.tts-pin-btn', '.tom-move-btn']
-        .map((sel) => { const e = row.querySelector(sel); return e ? Array.from(row.children).indexOf(e) : -1; });
+      const order = (row) => ['.t', '.tts-default-note', '.tts-star-btn', '.tts-pin-btn', '.tom-move-btn']
+        .map((sel) => { const e = row.querySelector(sel); return e ? Array.from(row.querySelectorAll('*')).indexOf(e) : -1; });
       const increasing = (list) => list.filter((i) => i >= 0).every((v, i, all) => i === 0 || v > all[i - 1]);
       const orderA = order(rowFor(idA)), orderB = order(rowFor(idB));
       const batches = [];
@@ -1013,96 +1111,171 @@
   });
 
   cases.push({
-    id: 'organize_row_star_keeps_the_keyboard_focus_on_the_section_it_was_pressed_in',
-    description: 'Étoile activée au clavier : après le redessin de la liste le focus revient sur CETTE étoile - et, pour un modèle épinglé qui figure dans « Épinglés » et dans « Tous les modèles », sur celle de la section où l’on était',
+    id: 'organize_row_star_keeps_the_keyboard_focus_on_its_row_after_the_redraw_in_every_view',
+    description: 'Étoile activée au clavier : après le redessin de la fenêtre le focus revient sur CETTE étoile - dans le dossier ouvert comme dans « Épinglés », où le même document se retrouve',
     run: async (h) => {
       const id = await createTemplate(h, 'Organiser étoile - Focus');
       await Templates.setDefault(null);
       await TemplatePreferences.setPinned(id, true);
       TemplateOrganizeModal.open();
       await h.sleep(40);
-      const rows = Array.from(list().querySelectorAll('.tts-row-leaf[data-template-id="' + id + '"]'));
-      const keys = rows.map((r) => starIn(r).dataset.focusKey);
-      // La seconde occurrence est celle de « Tous les modèles » (l'arbre vient après les épinglés).
-      const treeStar = starIn(rows[rows.length - 1]);
-      treeStar.focus();
-      await clickEl(h, treeStar);
+      const rows = Array.from(list().querySelectorAll('[data-template-id="' + id + '"]'));
+      const key = rows.length === 1 && starIn(rows[0]).dataset.focusKey;
+      starIn(rows[0]).focus();
+      await clickEl(h, starIn(rows[0]));
       await h.sleep(300);
-      const focusedKey = document.activeElement && document.activeElement.dataset.focusKey;
       const inList = list().contains(document.activeElement);
-      const pinnedStar = starIn(list().querySelector('.tts-row-leaf[data-template-id="' + id + '"]'));
+      const sameStar = document.activeElement === starIn(rowFor(id)) && document.activeElement.dataset.focusKey === key;
+      await clickEl(h, document.querySelector('#template-organize-tree [data-view="pinned"]'));
+      await h.sleep(30);
+      const pinnedStar = starIn(rowFor(id));
       pinnedStar.focus();
       await clickEl(h, pinnedStar);
       await h.sleep(300);
-      const focusedKey2 = document.activeElement && document.activeElement.dataset.focusKey;
+      const sameInPinned = document.activeElement === starIn(rowFor(id)) && modal().contains(document.activeElement);
       TemplateOrganizeModal.close();
       await TemplatePreferences.setPinned(id, false);
-      const pass = rows.length === 2 && keys[0] !== keys[1] && inList && focusedKey === keys[1] && focusedKey2 === keys[0] && flaggedIds().length === 0;
-      return { pass, notes: JSON.stringify({ rows: rows.length, keys, focusedKey, focusedKey2, flags: flaggedIds() }) };
+      const pass = rows.length === 1 && !!key && inList && sameStar && sameInPinned && flaggedIds().length === 0;
+      return { pass, notes: JSON.stringify({ rows: rows.length, key, inList, sameStar, sameInPinned, flags: flaggedIds() }) };
     },
   });
 
   // La légende est écrite dans la langue de la page : le cas se joue en français, puis dans une seconde page qui démarre en anglais (la copie `lang: 'en'`).
+  // Depuis le 08/12 elle est la seconde ligne de la barre d'information du bas (celle qui dit aussi ce qui est choisi), et son texte est plus court pour tenir sur 700 px.
   const legendCase = {
     id: 'organize_legend_explains_the_default_star_in_both_languages_and_clears_the_close_button',
-    description: 'En bas de la fenêtre une légende dit le rôle de l’étoile (« s’ouvre au démarrage du widget, dans tout ce document Grist. Un seul à la fois. »), avec la même icône que les lignes, dans la langue de la page ; elle reste dans la fenêtre et ne recouvre pas « Fermer »',
+    description: 'La barre du bas dit le rôle de l’étoile (« s’ouvre au démarrage, pour tout ce document Grist. Un seul à la fois. »), avec la même icône que les lignes, dans la langue de la page, avec ou sans ligne choisie ; elle reste dans la fenêtre et ne recouvre pas « Fermer »',
     run: async (h) => {
       TemplateOrganizeModal.open();
       await h.sleep(40);
-      const legend = modal().querySelector('.template-organize-legend');
+      const legendOf = () => document.querySelector('#template-organize-info .l2');
+      const legend = legendOf();
       const glyph = legend && legend.querySelector('.tts-star-glyph');
       const closeBtn = document.getElementById('template-organize-close');
       const content = modal().querySelector('.template-organize-modal-content');
       const geometry = () => {
-        const l = legend.getBoundingClientRect(), c = closeBtn.getBoundingClientRect(), box = content.getBoundingClientRect();
+        const l = legendOf().getBoundingClientRect(), c = closeBtn.getBoundingClientRect(), box = content.getBoundingClientRect();
         return { inside: l.left >= box.left - 1 && l.right <= box.right + 1 && l.bottom <= box.bottom + 1 && l.top >= box.top - 1, clear: l.right <= c.left + 1, shown: l.width > 40 && l.height > 8 };
       };
       const mask = glyph && getComputedStyle(glyph).maskImage && getComputedStyle(glyph).maskImage !== 'none' ? getComputedStyle(glyph).maskImage : (glyph && getComputedStyle(glyph).webkitMaskImage);
       const rowMask = (() => { const s = document.querySelector('#template-organize-list .tts-star-btn'); if (!s) return null; const cs = getComputedStyle(s, '::before'); return cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : cs.webkitMaskImage; })();
       const lang = I18n.getLang();
       const here = { text: legend.textContent.trim(), geo: geometry() };
+      // Une ligne choisie change la première ligne de la barre, pas la légende.
+      const firstRow = list().querySelector('[data-key]');
+      if (firstRow) { await clickEl(h, firstRow); await h.sleep(30); }
+      const chosen = { text: legendOf().textContent.trim(), geo: geometry() };
       TemplateOrganizeModal.close();
       const ok = (x) => x.geo.inside && x.geo.clear && x.geo.shown;
       const wording = lang === 'en'
-        ? /when the widget starts/.test(here.text) && /whole Grist document/.test(here.text)
-        : /démarrage du widget/.test(here.text) && /tout ce document Grist/.test(here.text) && /Un seul/.test(here.text);
+        ? /at startup/.test(here.text) && /whole Grist document/.test(here.text)
+        : /au démarrage/.test(here.text) && /tout ce document Grist/.test(here.text) && /Un seul/.test(here.text);
       const pass = !!legend && !!glyph && !!mask && mask !== 'none' && (!rowMask || mask === rowMask)
-        && here.text === I18n.t('organize.modal.defaultLegend') && wording && ok(here);
-      return { pass, notes: JSON.stringify({ lang, here, hasMask: !!mask, sameAsRows: !rowMask || mask === rowMask }) };
+        && here.text === I18n.t('organize.modal.defaultLegend') && chosen.text === here.text && wording && ok(here) && ok(chosen);
+      return { pass, notes: JSON.stringify({ lang, here, chosen, hasMask: !!mask, sameAsRows: !rowMask || mask === rowMask }) };
     },
   };
   cases.push(legendCase);
   cases.push(Object.assign({}, legendCase, {
     id: 'organize_legend_explains_the_default_star_in_english_on_a_page_that_starts_in_english',
     lang: 'en',
-    description: 'Page qui démarre en anglais : la légende de l’étoile dit « when the widget starts », « whole Grist document », avec la même icône que les lignes, et ne recouvre pas « Fermer »',
+    description: 'Page qui démarre en anglais : la légende de l’étoile dit « at startup », « whole Grist document », avec la même icône que les lignes, et ne recouvre pas « Fermer »',
   }));
 
-  // Demande d'Antoine du 21/10 (« dans la drop down de choix des modèles, coloré l'icone comme dans gfs ») : la couleur de la sorte ne vaut que dans la liste déroulante (css/template-tree-select.css). Les lignes
-  // de cette fenêtre en sont la même brique (rowShell), mais il ne l'a pas demandée ici : l'icône d'un document y garde la couleur du texte, comme avant.
+  // Demande d'Antoine du 21/10 (« dans la drop down de choix des modèles, coloré l'icone comme dans gfs »), reprise le 08/12 pour « Organiser mes documents » (« avec leur couleur et icône comme GFS ») : la fenêtre est
+  // l'explorateur de GFS, l'icône ET la pastille d'un document prennent la couleur de sa sorte (jetons de css/style.css : --t-doc, --t-grid, --t-slides, --t-email avec leur encre, leur fond et leur trait) ; le mot de
+  // la sorte est dans la pastille (la couleur ne dit jamais seule) ; un dossier, un type grisé, restent neutres. Les couleurs attendues sont écrites ici et non lues dans la feuille.
   cases.push({
-    id: 'organize_kind_icons_stay_monochrome_while_the_dropdown_colours_them',
-    description: 'Dans « Organiser mes documents », l’icône d’un document garde la couleur du texte de sa ligne, alors que la même ligne est bleue dans la liste déroulante (la couleur de la sorte ne vaut que dans la liste)',
+    id: 'organize_kind_icons_and_pills_take_the_colour_gfs_gives_them_and_greyed_rows_have_none',
+    description: 'Dans « Organiser mes documents », l’icône et la pastille d’un document bleu, d’un e-mail violet, d’un macro-modèle neutre aux trois feuilles bleue, verte et orange prennent leur couleur (clair et sombre), la pastille dit le mot de la sorte ; le dossier reste neutre, une ligne grisée n’a aucune couleur ; la liste déroulante garde la sienne',
     run: async (h) => {
-      const id = await createTemplate(h, 'Organiser - Icône sans couleur');
-      await openTreePopup(h);
-      const colourOf = el => getComputedStyle(el).color;
-      const inList = colourOf(popup().querySelector('.tts-row-leaf[data-template-id="' + id + '"] .tts-icon'));
-      const swatch = document.createElement('span');
-      swatch.style.color = 'var(--t-doc)';
-      document.body.appendChild(swatch);
-      const documentBlue = colourOf(swatch);
-      swatch.remove();
-      popup().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const WANT = {
+        light: { document: 'rgb(47, 111, 237)', documentInk: 'rgb(37, 88, 196)', documentSoft: 'rgb(232, 240, 254)', email: 'rgb(122, 63, 196)', emailInk: 'rgb(114, 67, 165)', emailSoft: 'rgb(243, 237, 254)', sheets: ['rgb(47, 111, 237)', 'rgb(46, 125, 50)', 'rgb(199, 96, 10)'] },
+        dark: { document: 'rgb(91, 145, 245)', documentInk: 'rgb(116, 163, 247)', documentSoft: 'rgb(36, 50, 75)', email: 'rgb(183, 148, 246)', emailInk: 'rgb(200, 165, 251)', emailSoft: 'rgb(49, 39, 65)', sheets: ['rgb(91, 145, 245)', 'rgb(108, 197, 122)', 'rgb(240, 147, 62)'] },
+      };
+      const html = document.documentElement;
+      const previousTheme = html.getAttribute('data-theme');
+      const colourOf = (el) => getComputedStyle(el).color;
+      const idDoc = await createTemplate(h, 'Organiser - Icône document');
+      const idMail = await createTemplate(h, 'Organiser - Icône email', 'email');
+      const folderId = await createTemplate(h, 'Organiser - Dans un dossier');
+      await TemplatePreferences.setFolder(folderId, 'Organiser-Couleurs');
       TemplateOrganizeModal.open();
-      await h.sleep(30);
+      await h.sleep(40);
+      const seen = {};
+      const probes = [];
+      // Les sortes qu'un faux Grist neuf ne porte pas (grille, présentation) : une ligne posée dans la liste le temps de la mesure, avec l'attribut que la fenêtre leur donne.
+      const probe = (fam) => { const row = document.createElement('div'); row.className = 'ls-row'; row.dataset.fam = fam; row.innerHTML = '<div class="nm"><span class="ic-probe"></span></div><div class="ty"><span class="pill">x</span></div>'; list().appendChild(row); probes.push(row); return row; };
+      const grid = probe('grid'), slides = probe('slides'), macro = probe('macro');
+      try {
+        for (const theme of ['light', 'dark']) {
+          html.setAttribute('data-theme', theme);
+          const doc = rowFor(idDoc), mail = rowFor(idMail), folder = folderRowByLabel('Organiser-Couleurs');
+          const pill = (row) => { const cs = getComputedStyle(row.querySelector('.pill')); return { ink: cs.color, soft: cs.backgroundColor, line: cs.borderTopColor }; };
+          seen[theme] = {
+            docIcon: colourOf(doc.querySelector('.nm .ic')), docPill: pill(doc), docWord: doc.querySelector('.pill').textContent,
+            mailIcon: colourOf(mail.querySelector('.nm .ic')), mailPill: pill(mail), mailWord: mail.querySelector('.pill').textContent,
+            folderIcon: colourOf(folder.querySelector('.nm .ic')), folderPillSoft: getComputedStyle(folder.querySelector('.pill')).backgroundColor,
+            folderKept: !folder.dataset.fam,
+            gridInk: pill(grid).ink, slidesInk: pill(slides).ink,
+            macroSheets: ['--mc-1', '--mc-2', '--mc-3'].map((v) => { const sw = document.createElement('span'); sw.style.color = getComputedStyle(macro).getPropertyValue(v).trim(); document.body.appendChild(sw); const c = getComputedStyle(sw).color; sw.remove(); return c; }),
+            macroPillSoft: pill(macro).soft,
+          };
+        }
+      } finally {
+        html.setAttribute('data-theme', 'light');
+        probes.forEach((row) => row.remove());
+        if (previousTheme === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', previousTheme);
+      }
+      const dropdownBlue = await (async () => {
+        TemplateOrganizeModal.close();
+        await openTreePopup(h);
+        const c = colourOf(popup().querySelector('.tts-row-leaf[data-template-id="' + idDoc + '"] .tts-icon'));
+        popup().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return c;
+      })();
+      const tokens = { light: { grid: 'rgb(31, 106, 36)', slides: 'rgb(154, 74, 5)' }, dark: { grid: 'rgb(143, 214, 148)', slides: 'rgb(255, 176, 107)' } };
+      const right = (theme) => {
+        const x = seen[theme], w = WANT[theme];
+        return x.docIcon === w.document && x.docPill.ink === w.documentInk && x.docPill.soft === w.documentSoft && x.docWord === I18n.t('organize.modal.kind.document')
+          && x.mailIcon === w.email && x.mailPill.ink === w.emailInk && x.mailPill.soft === w.emailSoft && x.mailWord === I18n.t('organize.modal.kind.email')
+          && x.folderKept && x.folderIcon !== w.document && x.folderIcon !== w.email && x.gridInk === tokens[theme].grid && x.slidesInk === tokens[theme].slides
+          && x.macroSheets.join() === w.sheets.join();
+      };
+      await TemplatePreferences.setFolder(folderId, '');
+      await tidy([], [idDoc, idMail, folderId]);
+      const pass = right('light') && right('dark') && dropdownBlue === WANT.light.document;
+      return { pass, notes: JSON.stringify({ seen, dropdownBlue }) };
+    },
+  });
+
+  // Une ligne d'un type que le widget n'ouvre pas : grisée, jamais retirée, sans couleur, avec sa raison, un cadenas et ses gestes de rangement ; elle ne devient jamais le document par défaut.
+  cases.push({
+    id: 'organize_a_row_of_a_type_the_widget_cannot_open_is_greyed_with_its_reason_and_keeps_its_arrangement_gestures',
+    description: 'Un document d’un type que le widget ne sait pas ouvrir reste dans la liste, grisé : sans couleur de sorte, avec un cadenas et sa raison à côté du nom (et dans l’info-bulle de la ligne), l’étoile grisée, l’épingle et « Déplacer vers… » présents ; la présentation d’une extension éteinte garde son icône',
+    run: async (h) => {
+      const id = await createTemplate(h, 'Organiser - Type inconnu');
+      const stored = Templates.byId(id);
+      const savedType = stored.typeModele;
+      stored.typeModele = 'type-futur';
+      TemplateOrganizeModal.refresh();
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
       const row = rowFor(id);
-      const icon = row && row.querySelector('.tts-icon');
-      const inWindow = icon && colourOf(icon);
-      const kept = !!icon && inWindow === colourOf(row);
+      const seen = row && {
+        grey: row.classList.contains('lk') && row.getAttribute('aria-disabled') === 'true' && !row.dataset.fam,
+        reason: row.querySelector('.why') && row.querySelector('.why').textContent, lock: !!row.querySelector('.nm .lk-ic'), title: row.title,
+        pill: row.querySelector('.pill').textContent, pillSoft: getComputedStyle(row.querySelector('.pill')).backgroundColor, rowSoft: getComputedStyle(row).backgroundColor,
+        star: starIn(row).classList.contains('is-disabled'), pin: !!row.querySelector('.tts-pin-btn'), move: !!row.querySelector('.tom-move-btn'),
+      };
+      const mutedColour = (() => { const sw = document.createElement('span'); sw.style.color = 'var(--text-muted)'; document.body.appendChild(sw); const c = getComputedStyle(sw).color; sw.remove(); return c; })();
+      const nameMuted = row && getComputedStyle(row.querySelector('.t')).color === mutedColour;
+      stored.typeModele = savedType;
       TemplateOrganizeModal.close();
-      const pass = kept && inList === documentBlue && inList !== inWindow;
-      return { pass, notes: JSON.stringify({ inList, documentBlue, inWindow, rowColour: row && colourOf(row), kept }) };
+      await tidy([], [id]);
+      const pass = !!seen && seen.grey && seen.reason === Templates.unavailableText('type-futur') && seen.reason.length > 0 && seen.lock && seen.title === seen.reason
+        && seen.pill === I18n.t('organize.modal.kind.other') && seen.pillSoft !== 'rgb(232, 240, 254)' && seen.star && seen.pin && seen.move && nameMuted;
+      return { pass, notes: JSON.stringify({ seen, nameMuted }) };
     },
   });
 
@@ -1122,8 +1295,8 @@
       await h.sleep(150);
       const empty = folderRowByLabel('Organiser-Vide');
       const seen = {
-        row: !!empty && empty.getAttribute('aria-expanded') === 'true',
-        noModelInside: !!empty && empty.nextElementSibling.querySelectorAll('.tts-row').length === 0,
+        row: !!empty && empty.classList.contains('folder'),
+        noModelInside: !!empty && !!empty.querySelector('.tom-folder-delete-btn') && treeRowFor('Organiser-Vide').querySelector('.cnt').textContent === '0',
         hasSwitch: !!defaultBtn('Organiser-Vide') && !!empty.querySelector('.tom-add-subfolder-btn'),
         proposed: TemplatePreferences.listFolders().includes('Organiser-Vide'),
         widgetWrote: stub().countActions('AddRecord', TABLE) + stub().countActions('UpdateRecord', TABLE) - writesBefore,
@@ -1146,14 +1319,237 @@
       await TemplateArrangement.moveTo(id, 'Organiser-Vide');
       TemplateOrganizeModal.refresh();
       await h.sleep(30);
-      const filled = folderRowByLabel('Organiser-Vide');
-      const moved = { inside: !!filled && !!filled.nextElementSibling.querySelector('.tts-row-leaf[data-template-id="' + id + '"]'), folder: TemplatePreferences.getFolder(id), stateRows: stateRows('Organiser-Vide').length };
+      await openFolderInTree(h, 'Organiser-Vide');
+      const moved = { inside: !!rowFor(id), folder: TemplatePreferences.getFolder(id), stateRows: stateRows('Organiser-Vide').length };
       await tidy(['Organiser-Vide'], [id]);
       const pass = seen.row && seen.noModelInside && seen.hasSwitch && seen.proposed && seen.widgetWrote === 0
         && duringSearch === 'caché' && afterSearch
         && rowsAfterSwitch.length === 1 && rowsAfterSwitch[0].r === true
         && moved.inside && moved.folder === 'Organiser-Vide' && moved.stateRows === 1;
       return { pass, notes: JSON.stringify({ seen, duringSearch, afterSearch, rowsAfterSwitch, moved }) };
+    },
+  });
+
+  // --- L'explorateur de GFS (08/12, demande d'Antoine : « reprendre l'UI et l'UX de celle de GFS, même servie seule ») : volet des dossiers, fil d'Ariane, liste triable, vignettes, barre d'information. ---
+  const rowsOf = () => Array.from(list().querySelectorAll('[data-key]'));
+  const namesOf = () => rowsOf().map(labelOf);
+  const search = async (h, text) => { const input = document.getElementById('template-organize-search'); input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); await h.sleep(40); };
+  const key = (target, k, extra) => target.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {})));
+
+  cases.push({
+    id: 'organize_explorer_opens_on_all_documents_and_a_tree_click_a_double_click_and_the_crumbs_navigate',
+    description: 'La fenêtre s’ouvre sur « Tous les documents » (la racine) ; un clic sur un dossier du volet montre son contenu (le fil d’Ariane le dit, le volet le marque), un double clic sur une ligne dossier l’ouvre, un clic sur le fil d’Ariane et Retour arrière remontent ; chaque dossier du volet dit combien de documents il contient',
+    run: async (h) => {
+      const id = await fileInto(h, 'Navigation - Un', 'Nav-Parent/Nav-Enfant');
+      const idRoot = await createTemplate(h, 'Navigation - À la racine');
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const opening = { crumbs: crumbsText(), current: treeRowFor('').getAttribute('aria-current') === 'true', rootHas: !!rowByName('Navigation - À la racine') && !!folderRowByLabel('Nav-Parent') && !rowByName('Navigation - Un') };
+      const counts = { parent: treeRowFor('Nav-Parent').querySelector('.cnt').textContent, child: treeRowFor('Nav-Parent/Nav-Enfant').querySelector('.cnt').textContent };
+      await openFolderInTree(h, 'Nav-Parent');
+      const inParent = { crumbs: crumbsText(), current: treeRowFor('Nav-Parent').getAttribute('aria-current') === 'true', rootNotCurrent: treeRowFor('').getAttribute('aria-current') !== 'true', onlyChild: namesOf().join() === 'Nav-Enfant' };
+      await clickEl(h, folderRowByLabel('Nav-Enfant'));
+      const stillHere = crumbsText().endsWith('Nav-Parent') && folderRowByLabel('Nav-Enfant').getAttribute('aria-selected') === 'true';
+      folderRowByLabel('Nav-Enfant').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      await h.sleep(40);
+      const inChild = { crumbs: crumbsText(), has: !!rowFor(id) };
+      key(rowFor(id), 'Backspace');
+      await h.sleep(40);
+      const afterBackspace = crumbsText().endsWith('Nav-Parent') && !!folderRowByLabel('Nav-Enfant');
+      await clickEl(h, document.querySelector('#template-organize-crumbs button'));
+      await h.sleep(40);
+      const atRoot = crumbsText() === 'Tous les documents' && !!rowFor(idRoot);
+      TemplateOrganizeModal.close();
+      await tidy([], [id, idRoot]);
+      const pass = opening.crumbs === 'Tous les documents' && opening.current && opening.rootHas && counts.parent === '1' && counts.child === '1'
+        && inParent.crumbs.endsWith('Nav-Parent') && inParent.crumbs.startsWith('Tous les documents') && inParent.current && inParent.rootNotCurrent && inParent.onlyChild
+        && stillHere && inChild.crumbs.endsWith('Nav-Enfant') && inChild.has && afterBackspace && atRoot;
+      return { pass, notes: JSON.stringify({ opening, counts, inParent, stillHere, inChild, afterBackspace, atRoot }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_list_sorts_by_each_column_and_folders_stay_first',
+    description: 'Les trois titres de colonne trient la liste (Nom croissant puis décroissant, Type, Modifié le plus récent d’abord) en le disant (aria-sort) ; les dossiers restent en tête, triés par nom',
+    run: async (h) => {
+      const idA = await createTemplate(h, 'Tri - Alpha');
+      const idZ = await createTemplate(h, 'Tri - Zèbre', 'email');
+      const idM = await createTemplate(h, 'Tri - Milieu');
+      await stub().applyUserActions([['AddRecord', TABLE, null, { Utilisateur: '', ModeleId: 0, Epingle: false, Dossier: 'Tri-Dossier' }]]);
+      await TemplatePreferences.loadForCurrentUser();
+      const dates = { [idA]: 1000, [idM]: 3000, [idZ]: 2000 };
+      Object.entries(dates).forEach(([id, d]) => { Templates.byId(id).dateModif = d; });
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const mine = () => namesOf().filter((n) => n.startsWith('Tri'));
+      const header = (k) => list().querySelector('.ls-head .hd[data-sort="' + k + '"]');
+      const sortState = () => ['nom', 'type', 'mod'].map((k) => header(k).getAttribute('aria-sort') || '-').join();
+      const byName = { order: mine(), state: sortState() };
+      await clickEl(h, header('nom')); await h.sleep(40);
+      const byNameDesc = { order: mine(), state: sortState() };
+      await clickEl(h, header('type')); await h.sleep(40);
+      const byType = { order: mine(), state: sortState() };
+      await clickEl(h, header('mod')); await h.sleep(40);
+      const byDate = { order: mine(), state: sortState() };
+      const foldersFirst = rowsOf().findIndex((r) => r.dataset.templateId) > rowsOf().findIndex((r) => r.dataset.folderPath === 'Tri-Dossier') && rowsOf()[0].dataset.folderPath !== undefined;
+      await clickEl(h, header('mod')); await h.sleep(40);
+      const byDateAsc = { order: mine() };
+      TemplateOrganizeModal.close();
+      await tidy([], [idA, idZ, idM]);
+      const pass = byName.order.join() === 'Tri-Dossier,Tri - Alpha,Tri - Milieu,Tri - Zèbre' && byName.state === 'ascending,-,-'
+        && byNameDesc.order.join() === 'Tri-Dossier,Tri - Zèbre,Tri - Milieu,Tri - Alpha' && byNameDesc.state === 'descending,-,-'
+        && byType.order.join() === 'Tri-Dossier,Tri - Alpha,Tri - Milieu,Tri - Zèbre' && byType.state === '-,ascending,-'
+        && byDate.order.join() === 'Tri-Dossier,Tri - Milieu,Tri - Zèbre,Tri - Alpha' && byDate.state === '-,-,descending'
+        && foldersFirst && byDateAsc.order.join() === 'Tri-Dossier,Tri - Alpha,Tri - Zèbre,Tri - Milieu';
+      return { pass, notes: JSON.stringify({ byName, byNameDesc, byType, byDate, foldersFirst, byDateAsc }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_tiles_view_shows_the_same_documents_with_the_same_gestures',
+    description: 'Le bouton « Vignettes » montre les mêmes dossiers et documents en vignettes (nom, mot de la sorte, couleur), avec l’étoile, l’épingle, « Déplacer vers… » et le glisser-déposer ; « Liste » revient ; le choix est dit (aria-pressed) et tient quand on ouvre un dossier',
+    run: async (h) => {
+      const id = await createTemplate(h, 'Vignettes - Document');
+      const idIn = await fileInto(h, 'Vignettes - Rangé', 'Vignettes-Dossier');
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const tilesBtn = document.getElementById('template-organize-display-tiles'), listBtn = document.getElementById('template-organize-display-list');
+      await clickEl(h, tilesBtn);
+      const tile = rowFor(id);
+      const seen = {
+        grid: !!list().querySelector('.th-grid'), noHead: !list().querySelector('.ls-head'), pressed: [tilesBtn.getAttribute('aria-pressed'), listBtn.getAttribute('aria-pressed')].join(),
+        tile: !!tile && tile.classList.contains('th') && labelOf(tile) === 'Vignettes - Document' && tile.querySelector('.tt').textContent.includes(I18n.t('organize.modal.kind.document')),
+        gestures: !!tile && !!tile.querySelector('.tts-star-btn') && !!tile.querySelector('.tts-pin-btn') && !!tile.querySelector('.tom-move-btn'),
+        folderTile: !!folderRowByLabel('Vignettes-Dossier') && folderRowByLabel('Vignettes-Dossier').classList.contains('th'),
+      };
+      await simulateDragDrop(h, tile, folderRowByLabel('Vignettes-Dossier'));
+      const dropped = TemplatePreferences.getFolder(id) === 'Vignettes-Dossier';
+      await openFolderInTree(h, 'Vignettes-Dossier');
+      const keptInFolder = !!list().querySelector('.th-grid') && !!rowFor(id) && !!rowFor(idIn);
+      await clickEl(h, listBtn);
+      const back = { rows: !!list().querySelector('.ls-head') && !list().querySelector('.th-grid'), pressed: [tilesBtn.getAttribute('aria-pressed'), listBtn.getAttribute('aria-pressed')].join() };
+      TemplateOrganizeModal.close();
+      await tidy([], [id, idIn]);
+      const pass = seen.grid && seen.noHead && seen.pressed === 'true,false' && seen.tile && seen.gestures && seen.folderTile && dropped && keptInFolder && back.rows && back.pressed === 'false,true';
+      return { pass, notes: JSON.stringify({ seen, dropped, keptInFolder, back }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_search_lists_matches_flat_from_every_folder_naming_the_folder_and_leaves_with_the_tree',
+    description: 'Une recherche liste à plat les documents dont le nom correspond, dans tous les dossiers (le dossier de chacun est dit à côté du nom, le fil d’Ariane dit « Résultats », la barre du bas compte les résultats) ; un clic sur un dossier du volet efface la recherche',
+    run: async (h) => {
+      const idIn = await fileInto(h, 'Recherche plate - Rangé', 'Plate-Dossier/Plate-Sous');
+      const idOut = await createTemplate(h, 'Recherche plate - Racine');
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      await search(h, 'recherche plate');
+      const flat = { names: namesOf().sort().join(), hint: rowFor(idIn).querySelector('.hint') && rowFor(idIn).querySelector('.hint').textContent, rootHint: !rowFor(idOut).querySelector('.hint'), crumbs: crumbsText(), info: infoText().includes(I18n.t('organize.modal.resultsCount', { n: 2 })), noFolderRow: !list().querySelector('[data-folder-path]') };
+      await clickEl(h, treeRowFor('Plate-Dossier'));
+      await h.sleep(40);
+      const left = { input: document.getElementById('template-organize-search').value, crumbs: crumbsText().endsWith('Plate-Dossier'), folderRow: !!folderRowByLabel('Plate-Sous') };
+      TemplateOrganizeModal.close();
+      await tidy([], [idIn, idOut]);
+      const pass = flat.names === 'Recherche plate - Racine,Recherche plate - Rangé' && flat.hint === 'Plate-Dossier/Plate-Sous' && flat.rootHint && flat.crumbs.endsWith(I18n.t('organize.modal.results')) && flat.info && flat.noFolderRow
+        && left.input === '' && left.crumbs && left.folderRow;
+      return { pass, notes: JSON.stringify({ flat, left }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_pinned_row_of_the_tree_lists_the_pinned_documents_flat_with_their_folder',
+    description: 'L’entrée « Épinglés » du volet compte et liste à plat les documents épinglés de tous les dossiers (le dossier dit à côté du nom) ; épingler ou retirer l’épingle depuis cette liste la met à jour, et elle dit quand il n’y en a aucun',
+    run: async (h) => {
+      const idIn = await fileInto(h, 'Épinglés - Rangé', 'Epingles-Dossier');
+      const idOut = await createTemplate(h, 'Épinglés - Racine');
+      await TemplatePreferences.setPinned(idIn, true);
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const pinnedRow = document.querySelector('#template-organize-tree [data-view="pinned"]');
+      const count = pinnedRow.querySelector('.cnt').textContent;
+      await clickEl(h, pinnedRow);
+      const view = { names: namesOf().filter((n) => n.startsWith('Épinglés')).join(), hint: rowFor(idIn).querySelector('.hint').textContent, crumbs: crumbsText(), current: document.querySelector('#template-organize-tree [data-view="pinned"]').getAttribute('aria-current') === 'true' };
+      await clickEl(h, rowFor(idIn).querySelector('.tts-pin-btn'));
+      await h.sleep(60);
+      const unpinned = { gone: !rowFor(idIn), count: document.querySelector('#template-organize-tree [data-view="pinned"] .cnt').textContent };
+      const emptyOrOthers = namesOf().filter((n) => n.startsWith('Épinglés')).length === 0;
+      TemplateOrganizeModal.close();
+      await tidy([], [idIn, idOut]);
+      const pass = Number(count) >= 1 && view.names === 'Épinglés - Rangé' && view.hint === 'Epingles-Dossier' && view.crumbs === I18n.t('templateTree.pinnedSection') && view.current && unpinned.gone && Number(unpinned.count) === Number(count) - 1 && emptyOrOthers;
+      return { pass, notes: JSON.stringify({ count, view, unpinned }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_info_bar_tells_what_is_chosen_and_keeps_the_default_star_legend',
+    description: 'La barre du bas dit ce qui est choisi (nom, mot de la sorte, date de modification, dossier ; pour un dossier combien de documents, ou « Dossier vide ») et, sans ligne choisie, le nombre de documents ; la légende de l’étoile reste dessous ; Fermer ne bouge pas',
+    run: async (h) => {
+      const id = await fileInto(h, 'Barre - Document', 'Barre-Dossier');
+      await stub().applyUserActions([['AddRecord', TABLE, null, { Utilisateur: '', ModeleId: 0, Epingle: false, Dossier: 'Barre-Vide' }]]);
+      await TemplatePreferences.loadForCurrentUser();
+      Templates.byId(id).dateModif = Math.floor(new Date(2026, 8, 21, 14, 13).getTime() / 1000);
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const closeBefore = document.getElementById('template-organize-close').getBoundingClientRect().left;
+      const none = infoText();
+      await clickEl(h, folderRowByLabel('Barre-Vide'));
+      const emptyFolder = infoText();
+      await clickEl(h, folderRowByLabel('Barre-Dossier'));
+      const folder = infoText();
+      await openFolderInTree(h, 'Barre-Dossier');
+      await clickEl(h, rowFor(id));
+      const model = infoText();
+      const closeAfter = document.getElementById('template-organize-close').getBoundingClientRect().left;
+      const legend = document.querySelector('#template-organize-info .l2').textContent.trim() === I18n.t('organize.modal.defaultLegend');
+      TemplateOrganizeModal.close();
+      await tidy([], [id]);
+      const pass = /\d+ documents?/.test(none) && emptyFolder.includes('Barre-Vide') && emptyFolder.includes(I18n.t('organize.modal.info.emptyFolder'))
+        && folder.includes('Barre-Dossier') && folder.includes('1 document') && model.includes('Barre - Document') && model.includes(I18n.t('organize.modal.kind.document'))
+        && model.includes(I18n.t('organize.modal.info.in', { folder: 'Barre-Dossier' })) && /2026/.test(model) && legend && Math.abs(closeBefore - closeAfter) < 1;
+      return { pass, notes: JSON.stringify({ none, emptyFolder, folder, model, legend }) };
+    },
+  });
+
+  cases.push({
+    id: 'organize_keyboard_one_tab_stop_per_zone_arrows_move_and_choose_enter_opens_a_folder',
+    description: 'Au clavier : un seul arrêt de Tab par zone (la ligne qui tient le focus avec ses boutons), flèches haut et bas de ligne en ligne (la ligne est choisie), Début et Fin, Entrée ouvre un dossier ; dans le volet, flèches, droite et gauche déplient et replient',
+    run: async (h) => {
+      const idIn = await fileInto(h, 'Clavier - Rangé', 'Clavier-Dossier/Clavier-Sous');
+      TemplateOrganizeModal.open();
+      await h.sleep(40);
+      const tabbable = Array.from(list().querySelectorAll('[tabindex="0"]'));
+      const rows = rowsOf();
+      const stops = { rows: rows.filter((r) => r.tabIndex === 0).length, buttonsOnOtherRows: rows.filter((r) => r.tabIndex !== 0).some((r) => Array.from(r.querySelectorAll('button')).some((b) => b.tabIndex >= 0)), treeStops: Array.from(document.querySelectorAll('#template-organize-tree .tr-row')).filter((r) => r.tabIndex === 0).length };
+      rows[0].focus();
+      key(rows[0], 'ArrowDown');
+      await h.sleep(20);
+      const second = rowsOf()[1];
+      const moved = document.activeElement === second && second.getAttribute('aria-selected') === 'true' && second.tabIndex === 0 && rowsOf()[0].tabIndex === -1;
+      key(second, 'End');
+      const last = rowsOf()[rowsOf().length - 1];
+      const end = document.activeElement === last;
+      key(last, 'Home');
+      const home = document.activeElement === rowsOf()[0];
+      const folderRow = folderRowByLabel('Clavier-Dossier');
+      folderRow.focus();
+      key(folderRow, 'Enter');
+      await h.sleep(40);
+      const entered = crumbsText().endsWith('Clavier-Dossier') && !!folderRowByLabel('Clavier-Sous');
+      // Le volet : « Clavier-Dossier » a un sous-dossier, la flèche gauche le replie dans le volet, la droite le déplie.
+      const parentRow = treeRowFor('Clavier-Dossier');
+      parentRow.focus();
+      key(parentRow, 'ArrowLeft');
+      await h.sleep(30);
+      const folded = !treeRowFor('Clavier-Dossier/Clavier-Sous') && treeRowFor('Clavier-Dossier').getAttribute('aria-expanded') === 'false';
+      key(treeRowFor('Clavier-Dossier'), 'ArrowRight');
+      await h.sleep(30);
+      const unfolded = !!treeRowFor('Clavier-Dossier/Clavier-Sous');
+      key(treeRowFor('Clavier-Dossier'), 'ArrowDown');
+      const down = document.activeElement === treeRowFor('Clavier-Dossier/Clavier-Sous');
+      TemplateOrganizeModal.close();
+      await tidy([], [idIn]);
+      const pass = tabbable.length > 0 && stops.rows === 1 && !stops.buttonsOnOtherRows && stops.treeStops === 1 && moved && end && home && entered && folded && unfolded && down;
+      return { pass, notes: JSON.stringify({ stops, moved, end, home, entered, folded, unfolded, down }) };
     },
   });
 

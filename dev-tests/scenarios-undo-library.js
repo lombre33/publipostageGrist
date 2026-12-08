@@ -1130,8 +1130,10 @@ window.EditorTestSuites.undoLibrary = (function () {
   const popup = () => document.querySelector('.tts-popup');
   const popupOpen = () => !!popup() && popup().classList.contains('is-open');
   const windowList = () => byId('template-organize-list');
-  const windowRow = id => windowList().querySelector('.tts-row-leaf[data-template-id="' + id + '"]');
-  const windowFolder = label => Array.from(windowList().querySelectorAll('.tts-row-folder')).find(row => row.querySelector('.tts-row-label').textContent === label) || null;
+  // La fenêtre montre le dossier OUVERT (la racine à l'ouverture) : la ligne d'un document porte data-template-id, celle d'un dossier data-folder-path.
+  const windowRow = id => windowList().querySelector('[data-template-id="' + id + '"]');
+  const windowFolder = label => Array.from(windowList().querySelectorAll('[data-folder-path]')).find(row => row.querySelector('.t').textContent === label) || null;
+  const windowTreeRow = path => document.querySelector('#template-organize-tree .tr-row[data-path="' + path + '"]');
   // Les noms que la section « Épinglés » de la liste montre, et les dossiers qu'elle montre (leur nom, ouvert ou replié) ; `pattern` ne garde que ceux du cas (les modèles et les dossiers des cas d'avant restent dans la liste).
   function pinnedShown(pattern) {
     const names = [];
@@ -1167,6 +1169,8 @@ window.EditorTestSuites.undoLibrary = (function () {
   }
   // « Déplacer vers… » d'une ligne, le dossier tapé dans la saisie (null : la saisie annulée).
   async function windowMove(h, id, path) {
+    // La fenêtre s'ouvre sur la racine : un document déjà rangé dans un dossier se trouve en ouvrant ce dossier dans le volet.
+    if (!windowRow(id)) await press(h, windowTreeRow(TemplatePreferences.getFolder(id) || ''));
     const dialogs = h.stubDialogs({ prompt: path });
     try { await press(h, windowRow(id).querySelector('.tom-move-btn')); await h.sleep(300); } finally { dialogs.restore(); }
   }

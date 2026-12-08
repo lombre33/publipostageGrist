@@ -82,6 +82,16 @@
     try { return fn(host.firstElementChild); } finally { host.remove(); }
   }
 
+  // Idem dans « Organiser mes documents » : ses règles vivent sous #template-organize-modal (elles ne sortent jamais de la fenêtre), le cadre est donc l'hôte. Fermée, la fenêtre n'a pas de rendu, mais les
+  // couleurs calculées existent quand même.
+  function withModalProbe(markup, fn) {
+    const content = document.querySelector('#template-organize-modal .template-organize-modal-content');
+    const host = document.createElement('div');
+    host.innerHTML = markup;
+    content.appendChild(host);
+    try { return fn(host); } finally { host.remove(); }
+  }
+
   cases.push({
     id: 'contrast_faint_text_reaches_4_5_on_its_background_in_light_and_dark',
     description: 'Texte discret (onglets inactifs des Réglages, introductions des fenêtres) : 4,5:1 au moins sur son fond, en clair et en sombre',
@@ -90,7 +100,7 @@
         const tab = Array.from(document.querySelectorAll('.settings-tab')).find(t => !t.classList.contains('active'));
         return {
           'onglet inactif des Réglages': round2(textRatio(tab)),
-          'introduction de Organiser mes documents': round2(textRatio(document.querySelector('.template-organize-intro'))),
+          'introduction de Organiser mes documents': round2(textRatio(document.querySelector('.tom-intro'))),
           'introduction du macro-modèle': round2(textRatio(document.querySelector('.macro-editor-intro'))),
         };
       });
@@ -1030,8 +1040,9 @@
     id: 'contrast_default_star_note_icon_and_legend_reach_4_5_and_3_to_1_in_light_and_dark',
     description: 'Mention « au démarrage » et légende de « Organiser mes documents » : 4,5:1 au moins sur leur fond ; icône de l’étoile (au repos, modèle par défaut avec sa pastille, ligne ouverte, ligne survolée) et icône de la légende : 3:1 au moins ; en clair et en sombre',
     run: async () => {
-      const legend = document.querySelector('.template-organize-legend');
-      const legendGlyph = document.querySelector('.template-organize-legend .tts-star-glyph');
+      // La légende est la seconde ligne de la barre d'information du bas de la fenêtre (rendue à l'ouverture) : une barre fabriquée, avec le texte réel.
+      const footMarkup = '<div class="tom-foot"><div class="tom-info"><div class="inf"><div class="l2"><span class="tts-star-glyph"></span><span class="lt">' + I18n.t('organize.modal.defaultLegend') + '</span></div></div></div></div>';
+      let legend, legendGlyph;
       const star = (cls) => '<button class="tts-star-btn' + cls + '"></button>';
       const line = (attrs, inner) => '<div class="tts-popup is-open" style="position:static;"><div class="tts-row tts-row-leaf" ' + attrs + '><span class="tts-row-label">Bail</span>' + inner + '</div></div>';
       const note = '<span class="tts-default-note">au démarrage</span>';
@@ -1040,21 +1051,74 @@
       const iconRatio = (el, behind) => { const bg = backgroundOf(behind || el); return ratio(over(parseColor(getComputedStyle(el).color), bg), bg); };
       const textIn = (markup, sel) => withProbe(markup, (host) => round2(textRatio(host.querySelector(sel))));
       const iconIn = (markup, sel) => withProbe(markup, (host) => round2(iconRatio(host.querySelector(sel))));
+      const legendRatios = () => withModalProbe(footMarkup, (host) => ({ text: round2(textRatio(host.querySelector('.lt'))), icon: round2(iconRatio(host.querySelector('.tts-star-glyph'), host.querySelector('.tom-foot'))) }));
       const texts = inBothThemes(() => ({
         'mention sur une ligne': textIn(line('', note + star(' is-default')), '.tts-default-note'),
         'mention sur la ligne ouverte': textIn(line('aria-selected="true"', note + star(' is-default')), '.tts-default-note'),
         'mention sur une ligne survolée': textIn(line(hover, note + star(' is-default')), '.tts-default-note'),
-        'légende de Organiser mes documents': round2(textRatio(legend)),
+        'légende de Organiser mes documents': legendRatios().text,
       }));
       const icons = inBothThemes(() => ({
         'étoile au repos': iconIn(line('', star('')), '.tts-star-btn'),
         'étoile au repos sur une ligne survolée': iconIn(line(hover, star('')), '.tts-star-btn'),
         'étoile du modèle par défaut': iconIn(line('', note + star(' is-default')), '.tts-star-btn'),
         'étoile du modèle par défaut sur la ligne ouverte': iconIn(line('aria-selected="true"', note + star(' is-default')), '.tts-star-btn'),
-        'icône de la légende': round2(iconRatio(legendGlyph, legend)),
+        'icône de la légende': legendRatios().icon,
       }));
       const bad = failing(texts, 4.5).concat(failing(icons, 3));
-      return { pass: bad.length === 0 && !!legend && !!legendGlyph, notes: JSON.stringify({ bad, texts, icons }) };
+      legend = true; legendGlyph = true;
+      return { pass: bad.length === 0, notes: JSON.stringify({ bad, texts, icons }) };
+    },
+  });
+
+  // « Organiser mes documents » au style de l'explorateur de GFS (08/12) : pastille de chaque sorte (encre sur fond de pastille, 4,5:1), texte discret des colonnes, des indications et du volet sur chacun de ses fonds (liste, ligne
+  // survolée, ligne choisie, volet, barre du bas), bouton plein « Nouveau dossier », icône de la sorte (3:1, WCAG 1.4.11). Les lignes sont fabriquées sous #template-organize-modal (survol et ligne choisie ne se forcent pas
+  // dans le navigateur) : le fond d'une ligne survolée ou choisie est posé en style, celui que posent les règles de la fenêtre.
+  cases.push({
+    id: 'contrast_organize_explorer_pills_columns_hints_and_icons_reach_4_5_and_3_in_light_and_dark',
+    description: 'Dans « Organiser mes documents » : la pastille de chaque sorte (document, grille, présentation, e-mail, macro-modèle, dossier, grisée) 4,5:1 ; dates, indications, raison grisée, titres de colonnes, fil d’Ariane, compteurs du volet, barre du bas et vignettes 4,5:1 sur chacun de leurs fonds ; bouton plein « Nouveau dossier » 4,5:1 ; icône de chaque sorte 3:1 sur la liste, une ligne survolée et une ligne choisie ; en clair et en sombre',
+    run: async () => {
+      const sunken = 'style="background:var(--surface-sunken)"', chosen = 'style="background:var(--accent-soft)"';
+      const row = (fam, attrs, inner) => '<div class="ls-row' + (fam === 'folder' ? ' folder' : '') + '" ' + (fam && fam !== 'folder' ? 'data-fam="' + fam + '" ' : '') + (attrs || '') + '>' + inner + '</div>';
+      const pillRow = (fam, attrs) => row(fam, attrs, '<div class="nm"><svg class="ic"></svg><span class="t">Bail</span></div><div class="ty"><span class="pill">Document</span></div>');
+      const textRow = (attrs, cls) => row(null, attrs, '<div class="nm"><svg class="ic"></svg><span class="t">Bail</span><span class="hint">Dossier/Sous</span><span class="why">Demande l’extension Diapositives</span><span class="tom-place-hint">Vide : glissez un document ici</span></div><div class="ty"><span class="pill">Autre</span></div><div class="md">Auj. 07:59</div>').replace('class="ls-row"', 'class="ls-row' + (cls || '') + '"');
+      const textOf = (host, sel) => round2(textRatio(host.querySelector(sel)));
+      const iconRatio = (icon, behind) => { const bg = backgroundOf(behind); return round2(ratio(over(parseColor(getComputedStyle(icon).color), bg), bg)); };
+      const texts = inBothThemes(() => {
+        const out = {};
+        for (const fam of ['doc', 'grid', 'slides', 'email', 'macro', 'folder', null]) {
+          out['pastille ' + (fam || 'grisée')] = withModalProbe(pillRow(fam), (host) => textOf(host, '.pill'));
+          out['pastille ' + (fam || 'grisée') + ' sur la ligne choisie'] = withModalProbe(pillRow(fam, 'aria-selected="true"'), (host) => textOf(host, '.pill'));
+        }
+        for (const [name, attrs] of [['liste', ''], ['ligne survolée', sunken], ['ligne choisie', chosen]]) {
+          for (const sel of ['.md', '.hint', '.why', '.tom-place-hint', '.ty']) out[sel + ' sur ' + name] = withModalProbe(textRow(attrs), (host) => textOf(host, sel));
+          out['nom grisé sur ' + name] = withModalProbe(textRow(attrs, ' lk'), (host) => textOf(host, '.t'));
+        }
+        out['titre de colonne'] = withModalProbe('<div class="ls-head"><button class="hd">Nom</button><button class="hd" aria-sort="ascending">Type</button></div>', (host) => Math.min(textOf(host, '.hd'), textOf(host, '.hd[aria-sort]')));
+        out['fil d’Ariane : ancêtre'] = withModalProbe('<div class="tom-head"><nav class="crumbs"><button>Factures</button></nav></div>', (host) => textOf(host, 'button'));
+        out['fil d’Ariane : ici'] = withModalProbe('<div class="tom-head"><nav class="crumbs"><span class="here">Factures</span></nav></div>', (host) => textOf(host, '.here'));
+        out['volet : nom'] = withModalProbe('<div class="ex-tree"><button class="tr-row"><span class="lbl">Factures</span><span class="cnt">3</span></button></div>', (host) => Math.min(textOf(host, '.lbl'), textOf(host, '.cnt')));
+        out['volet : ligne courante'] = withModalProbe('<div class="ex-tree"><button class="tr-row" aria-current="true"><span class="lbl">Factures</span><span class="cnt">3</span></button></div>', (host) => Math.min(textOf(host, '.lbl'), textOf(host, '.cnt')));
+        out['barre du bas : première ligne'] = withModalProbe('<div class="tom-foot"><div class="tom-info"><div class="inf"><div class="l1"><b>Bail</b><span class="mu">Document · Modifié le 21 sept. 2026</span></div></div></div></div>', (host) => Math.min(textOf(host, 'b'), textOf(host, '.mu')));
+        for (const [name, attrs] of [['vignette', ''], ['vignette choisie', 'aria-selected="true"']]) {
+          out[name + ' : nom, sorte, date'] = withModalProbe('<div class="th-grid"><div class="th" data-fam="doc" ' + attrs + '><div class="th-pv"></div><div class="tn">Bail</div><div class="tt"><span>Document</span></div><div class="tw">Auj. 07:59</div></div></div>', (host) => Math.min(textOf(host, '.tn'), textOf(host, '.tt'), textOf(host, '.tw')));
+        }
+        out['bouton plein Nouveau dossier'] = withModalProbe('<div class="tom-nav-row"><button class="btn primary">Nouveau dossier</button></div>', (host) => textOf(host, '.btn'));
+        out['bouton Fermer'] = withModalProbe('<div class="tom-foot"><button class="btn">Fermer</button></div>', (host) => textOf(host, '.btn'));
+        out['champ de recherche : texte et invite'] = withModalProbe('<div class="inp-search"><input value="a" placeholder="Rechercher"></div>', (host) => { const input = host.querySelector('input'); const bg = backgroundOf(input); const place = getComputedStyle(input, '::placeholder'); return Math.min(round2(ratio(over(parseColor(getComputedStyle(input).color), bg), bg)), round2(ratio(over(parseColor(place.color), bg), bg))); });
+        return out;
+      });
+      const icons = inBothThemes(() => {
+        const out = {};
+        for (const fam of ['doc', 'grid', 'slides', 'email']) {
+          for (const [name, attrs] of [['liste', ''], ['ligne survolée', sunken], ['ligne choisie', chosen]]) {
+            out['icône ' + fam + ' sur ' + name] = withModalProbe(row(fam, attrs, '<div class="nm"><svg class="ic"></svg></div>'), (host) => iconRatio(host.querySelector('.ic'), host.firstElementChild));
+          }
+        }
+        return out;
+      });
+      const bad = failing(texts, 4.5).concat(failing(icons, 3));
+      return { pass: bad.length === 0, notes: JSON.stringify({ bad, texts, icons }) };
     },
   });
 

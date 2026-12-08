@@ -150,9 +150,10 @@ const pinnedNames = (page) => page.evaluate(() => {
   while (n && !n.classList.contains('tts-section-label')) { if (n.classList.contains('tts-row-leaf')) out.push(n.querySelector('.tts-row-label').textContent.replace(' ★', '')); n = n.nextElementSibling; }
   return out;
 });
-const organizeFolders = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#template-organize-list .tts-row-folder')).map(r => ({
-  f: r.querySelector('.tts-row-label').textContent, hasSwitch: !!r.querySelector('.tom-folder-default-btn'), exp: r.getAttribute('aria-expanded'),
-  children: r.nextElementSibling && r.nextElementSibling.classList.contains('tts-group') ? r.nextElementSibling.querySelectorAll(':scope > .tts-row, :scope > .tts-group').length : -1 })));
+const organizeFolders = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#template-organize-list [data-folder-path]')).map(r => ({
+  f: r.querySelector('.t').textContent, hasSwitch: !!r.querySelector('.tom-folder-default-btn'),
+  // Ce que le dossier contient : le compteur de sa ligne dans le volet (documents, sous-dossiers compris).
+  children: Number((document.querySelector('#template-organize-tree .tr-row[data-path="' + CSS.escape(r.dataset.folderPath) + '"] .cnt') || {}).textContent) })));
 const widgetWrites = (page) => page.evaluate((t) => window.__gristStub.countActions('AddRecord', t) + window.__gristStub.countActions('UpdateRecord', t) + window.__gristStub.countActions('BulkUpdateRecord', t), TABLE);
 const shot = async (page, name) => { if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, name + '.png') }); };
 const inViewport = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), vh: innerHeight, vw: innerWidth, overflowX: document.documentElement.scrollWidth - innerWidth }; }, sel);
@@ -232,14 +233,14 @@ async function playScheme(scheme) {
   // (d) Créer, supprimer, défaire, rétablir un dossier vide, à la vraie souris et au vrai clavier.
   const NAME = 'Brouillons';
   const stateRowsOf = (name) => page.evaluate(([t, n]) => { const r = window.__gristStub.state.rows[t]; return r.id.map((id, i) => ({ id, u: r.Utilisateur[i], m: r.ModeleId[i], d: r.Dossier[i] })).filter(x => x.m === 0 && x.d === n); }, [TABLE, name]);
-  const folderRowIn = (path) => page.evaluate((n) => { const row = document.querySelector('#template-organize-list .tts-row-folder[data-folder-path="' + CSS.escape(n) + '"]'); if (!row) return null; const lab = row.querySelector('.tts-row-label'); return { del: !!row.querySelector('.tom-folder-delete-btn'), hint: !!row.querySelector('.tom-place-hint'), nameCut: !!lab && (() => { const rg = document.createRange(); rg.selectNodeContents(lab); return rg.getBoundingClientRect().width > lab.getBoundingClientRect().width + 0.05; })(), name: lab ? lab.textContent : '' }; }, NAME);
+  const folderRowIn = (path) => page.evaluate((n) => { const row = document.querySelector('#template-organize-list [data-folder-path][data-folder-path="' + CSS.escape(n) + '"]'); if (!row) return null; const lab = row.querySelector('.t'); return { del: !!row.querySelector('.tom-folder-delete-btn'), hint: !!row.querySelector('.tom-place-hint'), nameCut: !!lab && (() => { const rg = document.createRange(); rg.selectNodeContents(lab); return rg.getBoundingClientRect().width > lab.getBoundingClientRect().width + 0.05; })(), name: lab ? lab.textContent : '' }; }, NAME);
   const statusText = () => page.evaluate(() => (document.getElementById('status-msg') || {}).textContent || '');
   const delGeo = () => page.evaluate((n) => {
-    const row = document.querySelector('#template-organize-list .tts-row-folder[data-folder-path="' + CSS.escape(n) + '"]');
+    const row = document.querySelector('#template-organize-list [data-folder-path][data-folder-path="' + CSS.escape(n) + '"]');
     const b = row && row.querySelector('.tom-folder-delete-btn'); if (!b) return null;
     const r = b.getBoundingClientRect(), l = document.getElementById('template-organize-list').getBoundingClientRect(), rr = row.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.round(r.width), h: Math.round(r.height), inList: r.top >= l.top - 1 && r.bottom <= l.bottom + 1 && r.left >= 0 && r.right <= innerWidth, top: hit === b, rowLeft: rr.left + 40, label: b.textContent.trim(), rowFits: rr.right <= l.right + 1 };
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.round(r.width), h: Math.round(r.height), inList: r.top >= l.top - 1 && r.bottom <= l.bottom + 1 && r.left >= 0 && r.right <= innerWidth, top: hit === b || b.contains(hit), rowLeft: rr.left + 40, label: b.title, rowFits: rr.right <= l.right + 1 };
   }, NAME);
   // Le bouton « Organiser » est dans l'en-tête de la liste déroulante : on ouvre la liste au vrai clic (si elle ne l'est pas), puis la fenêtre.
   const openOrganize = async () => {

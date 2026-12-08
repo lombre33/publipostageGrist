@@ -82,7 +82,9 @@ const TEMPLATES = `
     const add = (id, nom, html, def) => { m.id.push(id); m.Nom.push(nom); m.Contenu.push(html); m.NomFichierPDF.push(''); m.HeaderFooter.push(''); m.DateModif.push(1790000000); m.Margins.push(''); m.EstParDefaut.push(def); };
     add(1, 'Bail habitation', '<p>a</p>', false); add(2, 'Contrat de vente', '<p>b</p>', true); add(3, 'Avenant loyer', '<p>c</p>', false);
     add(4, 'Mise en demeure', '<p>d</p>', false); add(5, 'Quittance', '<p>e</p>', false); add(6, 'Sans dossier', '<p>f</p>', false);
-    stub.state.nextRowId.Publipostage_Modeles = 7;
+    // Neuf documents à la racine de plus : la fenêtre montre le dossier ouvert (la racine), et sa liste doit défiler à 700x400 pour que le défilement gardé au redessin se prouve.
+    for (let i = 7; i <= 15; i++) add(i, 'Zz Modèle ' + (i - 6), '<p>z</p>', false);
+    stub.state.nextRowId.Publipostage_Modeles = 16;
 `;
 
 async function openPage(extraSeed) {
@@ -117,16 +119,16 @@ const center = (page, sel, txt) => page.evaluate(([s, t]) => {
   const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 }, [sel, txt]);
 const folderBtn = (page, label) => page.evaluate((t) => {
-  const row = Array.from(document.querySelectorAll('#template-organize-list .tts-row-folder')).find(e => e.querySelector('.tts-row-label').textContent === t);
+  const row = Array.from(document.querySelectorAll('#template-organize-list [data-folder-path]')).find(e => e.querySelector('.t').textContent === t);
   const b = row && row.querySelector('.tom-folder-default-btn'); if (!b) return null; b.scrollIntoView({ block: 'nearest' });
   const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, label);
 const stateOf = (page, label) => page.evaluate((t) => {
-  const row = Array.from(document.querySelectorAll('#template-organize-list .tts-row-folder')).find(e => e.querySelector('.tts-row-label').textContent === t);
+  const row = Array.from(document.querySelectorAll('#template-organize-list [data-folder-path]')).find(e => e.querySelector('.t').textContent === t);
   if (!row) return null; const b = row.querySelector('.tom-folder-default-btn');
   b.scrollIntoView({ block: 'nearest' }); // la liste défile maintenant à 700x400 : la personne amène d'abord la ligne dans la partie visible
   const before = getComputedStyle(b, '::before'); const r = b.getBoundingClientRect();
-  return { pressed: b.getAttribute('aria-pressed'), cls: b.className, title: b.title, rowExpanded: row.getAttribute('aria-expanded'),
+  return { pressed: b.getAttribute('aria-pressed'), cls: b.className, title: b.title, rowKept: !!row.isConnected, crumbs: document.getElementById('template-organize-crumbs').textContent,
     top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b, w: Math.round(r.width), h: Math.round(r.height), glyph: before.width + 'x' + before.height, mask: before.maskImage.length > 20 };
 }, label);
 const prefRows = (page) => page.evaluate(() => {
@@ -155,7 +157,7 @@ const overflowBefore = await page.evaluate(() => document.documentElement.scroll
 await page.evaluate(() => TemplateOrganizeModal.open());
 await page.waitForTimeout(300);
 let st = await stateOf(page, 'Litiges');
-check('modale : chaque dossier porte l’interrupteur, glyphe 16x16 avec masque, au premier plan, 20x20', !!st && st.top && st.w === 20 && st.h === 20 && st.glyph === '16px x 16px'.replace(' x ', 'x') && st.mask, st);
+check('modale : chaque dossier porte l’interrupteur, glyphe 16x16 avec masque, au premier plan, 24x24', !!st && st.top && st.w === 24 && st.h === 24 && st.glyph === '16px x 16px'.replace(' x ', 'x') && st.mask, st);
 check('modale : par défaut « déplié » (non pressé), info-bulle « s’ouvre déplié »', st.pressed === 'false' && /déplié/.test(st.title) && !st.cls.includes('is-collapsed'), st);
 await page.evaluate(() => { const l = document.getElementById('template-organize-list'); l.scrollTop = Math.min(30, l.scrollHeight - l.clientHeight); });
 let p = await folderBtn(page, 'Litiges');
@@ -166,7 +168,7 @@ const afterClick = await page.evaluate(() => ({ top: document.getElementById('te
 check('vrai clic : le focus reste sur l’interrupteur cliqué et la liste garde son défilement (le redessin ne les perd plus)', afterClick.key === 'folder-default:Litiges' && afterClick.inModal && afterClick.top === top0 && top0 > 0, { top0, afterClick });
 st = await stateOf(page, 'Litiges');
 check('vrai clic : l’interrupteur passe à « replié » (pressé, accent, info-bulle inversée)', st.pressed === 'true' && st.cls.includes('is-collapsed') && /replié/.test(st.title), st);
-check('vrai clic : la ligne dossier de la modale ne se replie pas (stopPropagation), modale ouverte', st.rowExpanded === 'true' && await page.evaluate(() => getComputedStyle(document.getElementById('template-organize-modal')).display !== 'none'), st);
+check('vrai clic : la fenêtre n’ouvre pas le dossier (stopPropagation) : même emplacement, même ligne, modale ouverte', st.rowKept && st.crumbs === 'Tous les documents' && await page.evaluate(() => getComputedStyle(document.getElementById('template-organize-modal')).display !== 'none'), st);
 let rows = await prefRows(page);
 const lit = rows.filter(r => r.m === 0 && r.d === 'Litiges');
 check('Grist : une ligne d’état (ModeleId 0, Dossier « Litiges », Replie vrai), rien pour les autres dossiers', lit.length === 1 && lit[0].r === true && rows.filter(r => r.m === 0).length === 1, rows.filter(r => r.m === 0));
@@ -218,7 +220,7 @@ const nb = await center(page, '#template-organize-new-folder');
 await page.mouse.click(nb.x, nb.y); await page.waitForTimeout(250);
 // Le nom se tape dans la fenêtre de saisie du widget (js/dialogs.js), puis Entrée.
 await page.keyboard.type('Archives'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
-const ARCH_BTN = '#template-organize-list .tts-row-folder[data-folder-path="Archives"] .tom-folder-default-btn';
+const ARCH_BTN = '#template-organize-list [data-folder-path][data-folder-path="Archives"] .tom-folder-default-btn';
 const pendBtn = await page.evaluate((sel) => { const b = document.querySelector(sel); if (!b) return null; const r = b.getBoundingClientRect(); const l = document.getElementById('template-organize-list').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, inList: r.top >= l.top - 1 && r.bottom <= l.bottom + 1 && r.bottom <= innerHeight, top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b }; }, ARCH_BTN);
 check('700x400 : le dossier tout juste créé est ramené en vue dans la liste, sans agrandir la fenêtre', !!pendBtn && pendBtn.inList, pendBtn);
 check('dossier vide : il porte lui aussi l’interrupteur, au premier plan', !!pendBtn && pendBtn.top, pendBtn);
@@ -232,7 +234,7 @@ rows = await prefRows(page);
 check('dossier vide : le clic bascule l’interrupteur en réglant la ligne d’état qui existe déjà (Replie vrai, aucune ligne ajoutée)', pendState.pressed === 'true' && rows.length === nBefore && rows.filter(r => r.m === 0 && r.d === 'Archives' && r.r === true).length === 1, { pendState, rows: rows.filter(r => r.m === 0) });
 // « Ranger ici » sur « Sans dossier » (vrai clic)
 const place = await page.evaluate(() => {
-  const r = Array.from(document.querySelectorAll('#template-organize-list .tts-row-leaf')).find(e => e.querySelector('.tts-row-label').textContent === 'Sans dossier');
+  const r = Array.from(document.querySelectorAll('#template-organize-list [data-template-id]')).find(e => e.querySelector('.t').textContent === 'Sans dossier');
   r.scrollIntoView({ block: 'nearest' }); const b = r.querySelector('.tom-place-here-btn').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, rx: r.getBoundingClientRect().left + 40 };
 });
 await page.mouse.move(place.rx, place.y); await page.mouse.click(place.x, place.y); await page.waitForTimeout(400);

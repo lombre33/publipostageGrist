@@ -220,4 +220,26 @@ function view(templates, prefs, folders) {
   check('arbre absent ou vide : null, sans lever', findIn(undefined, 'Vide') === null && findIn([], 'Vide') === null);
 }
 
+// 12. Fenêtre « Organiser mes documents » au style de l'explorateur de GFS : elle montre UN dossier à la fois (volet des dossiers, fil d'Ariane), les résultats d'une recherche et les favoris à plat. Quatre fonctions pures
+// de la vue lui donnent ce qu'il lui faut : `childrenOf` (le contenu d'un dossier), `countModels` (le « 3 documents » d'un dossier, sous-dossiers compris), `flatModels` (tous les modèles à plat, avec leur dossier) et `crumbParts`
+// (le fil d'Ariane d'un chemin).
+{
+  const templates = [{ id: 1, nom: 'Facture', typeModele: 'document' }, { id: 2, nom: 'Suivi', typeModele: 'grille' }, { id: 3, nom: 'Relance', typeModele: 'email' }, { id: 4, nom: 'Rapport' }];
+  const prefs = { 1: { dossier: 'Factures/Clients' }, 2: { dossier: 'Factures' }, 3: { dossier: 'Courriers' } };
+  const v = view(templates, prefs, ['Vide']);
+  const call = (expr, tree) => { ctx.__TREE = tree; try { return evalIn(ctx, expr); } catch (e) { return 'ERREUR : ' + e.message; } };
+  const names = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => n.nom) : nodes);
+  check('childrenOf racine : dossiers d’abord, puis modèles, comme l’arbre', JSON.stringify(names(call('TemplateOrganizer.childrenOf(__TREE, "")', v.tree))) === JSON.stringify(['Courriers', 'Factures', 'Vide', 'Rapport']), JSON.stringify(names(call('TemplateOrganizer.childrenOf(__TREE, "")', v.tree))));
+  check('childrenOf d’un dossier : ses sous-dossiers puis ses modèles', JSON.stringify(names(call('TemplateOrganizer.childrenOf(__TREE, "Factures")', v.tree))) === JSON.stringify(['Clients', 'Suivi']));
+  check('childrenOf d’un dossier vide ou inconnu : liste vide, sans lever', JSON.stringify(call('TemplateOrganizer.childrenOf(__TREE, "Vide")', v.tree)) === '[]' && JSON.stringify(call('TemplateOrganizer.childrenOf(__TREE, "Nulle part")', v.tree)) === '[]' && JSON.stringify(call('TemplateOrganizer.childrenOf(undefined, "")', undefined)) === '[]');
+  check('countModels : sous-dossiers compris, un dossier vide compte zéro', call('TemplateOrganizer.countModels(TemplateOrganizer.childrenOf(__TREE, "Factures"))', v.tree) === 2 && call('TemplateOrganizer.countModels(TemplateOrganizer.childrenOf(__TREE, "Vide"))', v.tree) === 0 && call('TemplateOrganizer.countModels(__TREE)', v.tree) === 4);
+  const flat = call('TemplateOrganizer.flatModels(__TREE)', v.tree);
+  const flatDesc = Array.isArray(flat) ? flat.map((m) => m.nom + '@' + m.dossier + ':' + m.typeModele).sort() : flat;
+  check('flatModels : tous les modèles, avec le chemin de leur dossier (vide à la racine) et leur type', JSON.stringify(flatDesc) === JSON.stringify(['Facture@Factures/Clients:document', 'Rapport@:document', 'Relance@Courriers:email', 'Suivi@Factures:grille']), JSON.stringify(flatDesc));
+  check('flatModels : arbre absent ou vide, liste vide', JSON.stringify(call('TemplateOrganizer.flatModels(__TREE)', undefined)) === '[]' && JSON.stringify(call('TemplateOrganizer.flatModels(__TREE)', [])) === '[]');
+  const parts = call('TemplateOrganizer.crumbParts(" Factures / Clients / 2024 ")', v.tree);
+  check('crumbParts : un maillon par dossier, avec son chemin cumulé', JSON.stringify(parts) === JSON.stringify([{ nom: 'Factures', chemin: 'Factures' }, { nom: 'Clients', chemin: 'Factures/Clients' }, { nom: '2024', chemin: 'Factures/Clients/2024' }]), JSON.stringify(parts));
+  check('crumbParts : chemin vide ou absent, aucun maillon', JSON.stringify(call('TemplateOrganizer.crumbParts("")', v.tree)) === '[]' && JSON.stringify(call('TemplateOrganizer.crumbParts(null)', v.tree)) === '[]');
+}
+
 summarizeAndExit();

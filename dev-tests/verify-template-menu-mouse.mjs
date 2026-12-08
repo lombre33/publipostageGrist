@@ -313,7 +313,7 @@ const starSeed = `
 `;
 const flagged = (page) => page.evaluate(() => { const m = window.__gristStub.state.rows.Publipostage_Modeles; return m.id.filter((_, i) => m.EstParDefaut[i]); });
 const listStar = (id) => `.tts-popup .tts-row-leaf[data-template-id="${id}"] .tts-star-btn`;
-const winStar = (id) => `#template-organize-list .tts-row-leaf[data-template-id="${id}"] .tts-star-btn`;
+const winStar = (id) => `#template-organize-list [data-template-id][data-template-id="${id}"] .tts-star-btn`;
 const showRow = (page, sel) => page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'nearest' }), sel);
 // Ce que la liste et la barre montrent après un geste.
 const nowShown = (page) => page.evaluate(() => ({
@@ -393,35 +393,35 @@ for (const theme of ['light', 'dark']) {
   await realClick(page, '#btn-organize-templates', 500);
   const win = await page.evaluate(() => {
     const m = document.querySelector('.template-organize-modal-content'), mr = m.getBoundingClientRect();
-    const legend = document.querySelector('.template-organize-legend'), lr = legend.getBoundingClientRect();
+    const legend = document.querySelector('#template-organize-info .l2'), lr = legend.getBoundingClientRect();
     const close = document.getElementById('template-organize-close'), cr = close.getBoundingClientRect();
     const hit = document.elementFromPoint(cr.left + cr.width / 2, cr.top + cr.height / 2);
     const list = document.getElementById('template-organize-list');
-    const leaves = Array.from(list.querySelectorAll('.tts-row-leaf'));
+    const leaves = Array.from(list.querySelectorAll('[data-template-id]'));
     const glyph = legend.querySelector('.tts-star-glyph'), gr = glyph.getBoundingClientRect();
     return {
       top: Math.round(mr.top), bottom: Math.round(mr.bottom), vh: innerHeight, legendText: legend.textContent.trim(),
-      legendLines: Math.round(lr.height / parseFloat(getComputedStyle(legend).lineHeight)), legendInside: lr.left >= mr.left && lr.right <= mr.right && lr.bottom <= mr.bottom + 1, legendClear: lr.right <= cr.left + 1,
+      legendLines: Math.round(lr.height / 19), legendFull: (() => { const t = legend.querySelector('.lt'); return t.scrollWidth <= t.clientWidth + 1; })(), legendInside: lr.left >= mr.left && lr.right <= mr.right && lr.bottom <= mr.bottom + 1, legendClear: lr.right <= cr.left + 1,
       closeOnTop: hit === close || close.contains(hit), listH: Math.round(list.clientHeight), listOverflowX: list.scrollWidth - list.clientWidth,
-      leaves: leaves.length, stars: leaves.filter((r) => r.querySelector('.tts-star-btn')).length, minLabel: Math.min(...leaves.map((r) => Math.round(r.querySelector('.tts-row-label').getBoundingClientRect().width))),
+      leaves: leaves.length, stars: leaves.filter((r) => r.querySelector('.tts-star-btn')).length, minLabel: Math.min(...leaves.map((r) => Math.round(r.querySelector('.t').getBoundingClientRect().width))),
       glyph: [Math.round(gr.width), Math.round(gr.height)], noted: leaves.filter((r) => r.querySelector('.tts-default-note')).map((r) => r.dataset.templateId),
     };
   });
   check(`${T} : la fenêtre Organiser (avec sa légende) tient dans 700x400 et « Fermer » reste au premier plan`, win.top >= 0 && win.bottom <= win.vh && win.closeOnTop, win);
-  check(`${T} : ... la légende dit le rôle de l’étoile, tient dans la fenêtre sur trois lignes au plus et ne recouvre pas « Fermer »`, win.legendText === 'Document par défaut : il s’ouvre au démarrage du widget, dans tout ce document Grist. Un seul à la fois.' && win.legendLines <= 3 && win.legendInside && win.legendClear && win.glyph[0] >= 10, win);
-  check(`${T} : ... chaque modèle a son étoile (aucune ligne sans), le nom garde de la place et la liste ne déborde pas, assez haute pour défiler`, win.leaves >= 9 && win.stars === win.leaves && win.minLabel >= 40 && win.listOverflowX <= 1 && win.listH >= 90, win);
+  check(`${T} : ... la légende dit le rôle de l’étoile, tient sur une ligne, en entier (aucun mot coupé), dans la fenêtre, et ne recouvre pas « Fermer »`, win.legendText === 'Document par défaut : s’ouvre au démarrage, pour tout ce document Grist. Un seul à la fois.' && win.legendLines <= 1 && win.legendFull && win.legendInside && win.legendClear && win.glyph[0] >= 10, win);
+  check(`${T} : ... chaque modèle du dossier ouvert a son étoile (aucune ligne sans), le nom garde de la place et la liste ne déborde pas, assez haute pour défiler`, win.leaves >= 6 && win.stars === win.leaves && win.minLabel >= 40 && win.listOverflowX <= 1 && win.listH >= 90, win);
   check(`${T} : ... seule la ligne du modèle par défaut dit « au démarrage »`, JSON.stringify(win.noted) === '["2"]', win.noted);
   await page.screenshot({ path: SHOTS + `/etoile-organiser-${theme}.png` });
 
-  const rowWin = await rectOf(page, `#template-organize-list .tts-row-leaf[data-template-id="3"]`);
+  const rowWin = await rectOf(page, `#template-organize-list [data-template-id][data-template-id="3"]`);
   await page.mouse.move(rowWin.l + 24, rowWin.y, { steps: 3 }); await page.waitForTimeout(150);
   const starWin = await rectOf(page, winStar(3));
   check(`${T} : dans Organiser, l’étoile d’une ligne apparaît au survol, au premier plan`, starWin.onTop && starWin.w >= 16 && starWin.h >= 16, starWin);
   await realClick(page, winStar(3), 450);
   const afterWin = await page.evaluate(() => ({
     open: getComputedStyle(document.getElementById('template-organize-modal')).display !== 'none',
-    noted: Array.from(document.querySelectorAll('#template-organize-list .tts-default-note')).map((n) => n.closest('.tts-row').dataset.templateId),
-    pressed: Array.from(document.querySelectorAll('#template-organize-list .tts-star-btn[aria-pressed="true"]')).map((n) => n.closest('.tts-row').dataset.templateId),
+    noted: Array.from(document.querySelectorAll('#template-organize-list .tts-default-note')).map((n) => n.closest('[data-template-id]').dataset.templateId),
+    pressed: Array.from(document.querySelectorAll('#template-organize-list .tts-star-btn[aria-pressed="true"]')).map((n) => n.closest('[data-template-id]').dataset.templateId),
     toolbarStar: document.getElementById('btn-set-default-template').classList.contains('is-default'), trigger: document.querySelector('.tts-trigger-label').textContent,
   }));
   check(`${T} : un vrai clic sur une étoile d’Organiser déplace le modèle par défaut (Grist : un seul), la fenêtre reste ouverte, la mention suit`, JSON.stringify(await flagged(page)) === '[3]' && afterWin.open && JSON.stringify(afterWin.noted) === '["3"]' && JSON.stringify(afterWin.pressed) === '["3"]', { flags: await flagged(page), afterWin });
@@ -435,7 +435,7 @@ for (const theme of ['light', 'dark']) {
   check(`${T} : au clavier, l’étoile d’une ligne d’Organiser s’atteint par Tab, avec son anneau de focus, et se montre`, ringWin.active && ringWin.visible && ringWin.outline === '2px' && ringWin.opacity === '1', ringWin);
   await page.keyboard.press('Enter'); await page.waitForTimeout(450);
   const kb = await page.evaluate(() => ({ key: document.activeElement && document.activeElement.dataset.focusKey, inList: document.getElementById('template-organize-list').contains(document.activeElement) }));
-  check(`${T} : ... Entrée la pose (un seul modèle marqué) et le focus reste sur cette étoile après le redessin`, JSON.stringify(await flagged(page)) === '[4]' && kb.inList && kb.key === 'default:all:4', { flags: await flagged(page), kb });
+  check(`${T} : ... Entrée la pose (un seul modèle marqué) et le focus reste sur cette étoile après le redessin`, JSON.stringify(await flagged(page)) === '[4]' && kb.inList && kb.key === 'default:4', { flags: await flagged(page), kb });
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check(`${T} : Échap ferme la fenêtre`, !(await modalShown(page)));
 
@@ -447,11 +447,11 @@ for (const theme of ['light', 'dark']) {
     check('anglais : la ligne du modèle par défaut dit « at startup » et l’info-bulle de l’étoile dit son rôle', enList.note === 'at startup' && /when the widget starts/.test(enList.title) && /whole Grist document/.test(enList.title), enList);
     await realClick(pageEn, '#btn-organize-templates', 500);
     const enWin = await pageEn.evaluate(() => {
-      const m = document.querySelector('.template-organize-modal-content').getBoundingClientRect(), legend = document.querySelector('.template-organize-legend'), lr = legend.getBoundingClientRect();
+      const m = document.querySelector('.template-organize-modal-content').getBoundingClientRect(), legend = document.querySelector('#template-organize-info .l2'), lr = legend.getBoundingClientRect();
       const cr = document.getElementById('template-organize-close').getBoundingClientRect();
-      return { text: legend.textContent.trim(), lines: Math.round(lr.height / parseFloat(getComputedStyle(legend).lineHeight)), inside: lr.left >= m.left && lr.right <= m.right && lr.bottom <= m.bottom + 1, clear: lr.right <= cr.left + 1, fits: m.top >= 0 && m.bottom <= innerHeight };
+      return { text: legend.textContent.trim(), lines: Math.round(lr.height / 19), full: (() => { const t = legend.querySelector('.lt'); return t.scrollWidth <= t.clientWidth + 1; })(), inside: lr.left >= m.left && lr.right <= m.right && lr.bottom <= m.bottom + 1, clear: lr.right <= cr.left + 1, fits: m.top >= 0 && m.bottom <= innerHeight };
     });
-    check('anglais : la légende d’Organiser est en anglais, tient dans la fenêtre sur trois lignes au plus et ne recouvre pas « Close »', /when the widget starts/.test(enWin.text) && /whole Grist document/.test(enWin.text) && enWin.lines <= 3 && enWin.inside && enWin.clear && enWin.fits, enWin);
+    check('anglais : la légende d’Organiser est en anglais, tient sur une ligne, en entier, dans la fenêtre et ne recouvre pas « Close »', /at startup/.test(enWin.text) && /whole Grist document/.test(enWin.text) && enWin.lines <= 1 && enWin.full && enWin.inside && enWin.clear && enWin.fits, enWin);
     await pageEn.screenshot({ path: SHOTS + '/etoile-organiser-en.png' });
     await pageEn.context().close();
   }
