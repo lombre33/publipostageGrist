@@ -102,6 +102,11 @@ const I18nTextsTemplates = {
   'organize.modal.defaultLegend': { fr: 'Document par défaut : s’ouvre au démarrage, pour tout ce document Grist. Un seul à la fois.', en: 'Default document: opens at startup, for this whole Grist document. Only one at a time.' },
   'organize.modal.searchPlaceholder': { fr: 'Rechercher un document…', en: 'Search for a document…' },
   'organize.modal.noMatch': { fr: 'Aucun document ne correspond à cette recherche.', en: 'No document matches this search.' },
+  // Plusieurs documents à la fois (Ctrl+clic, Maj+clic ; js/template-organize-modal.js) : la rangée du choix, sous la recherche.
+  'organize.modal.choice.count': { fr: '{n} {n|document choisi|documents choisis}', en: '{n} {n|document|documents} chosen' },
+  'organize.modal.choice.pin': { fr: 'Épingler', en: 'Pin' },
+  'organize.modal.choice.unpin': { fr: 'Désépingler', en: 'Unpin' },
+  'organize.modal.choice.clear': { fr: 'Vider le choix', en: 'Clear the choice' },
   'organize.modal.moveButton': { fr: 'Déplacer vers…', en: 'Move to…' },
   'organize.modal.moveHint': { fr: 'Dossier (existant ou nouveau). Dossiers existants : {folders}. Laisser vide pour aucun dossier.', en: 'Folder (existing or new). Existing folders: {folders}. Leave empty for no folder.' },
   'organize.modal.moveHintEmpty': { fr: 'Dossier (nouveau nom). Laisser vide pour aucun dossier.', en: 'Folder (new name). Leave empty for no folder.' },

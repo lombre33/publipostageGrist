@@ -4,6 +4,8 @@
 // collaborative » (js/main-toolbar.js). Les modifications viennent de Editor.getSuggestionEntries (js/track-changes-list.js), les commentaires de Comments.listThreads (js/comments-list.js) ; le volet ne
 // change jamais le document par lui-même, seuls ses boutons résolvent une modification ou un commentaire. Il choisit aussi l'affichage du texte suivi (VIEWS : toutes les marques, marques simples, sans
 // marque, original) : les trois derniers ne servent qu'à relire, le texte n'y est plus modifiable. Façade : TrackChangesPane.
+// Plusieurs modifications à la fois : Ctrl+clic (⌘+clic) sur une ligne l'ajoute au choix ou l'en retire, Maj+clic choisit de la dernière atteinte à celle-ci (Ctrl+Espace et Maj+Espace au clavier) ; une rangée « Accepter » et
+// « Refuser » apparaît sous la liste et résout tout le choix en UNE transaction (un seul Annuler). Un clic simple, Échap, « Vider le choix » et la fermeture du volet vident le choix.
 // Styles : css/track-changes-pane.css (le volet) et css/track-changes.css (les affichages, par l'attribut data-track-view de l'éditeur). Hébergé par GFS, le volet cède ce que la barre de GFS en recouvre
 // (GfsBar.bite, comme la bande des diapositives et le volet « Importer » de extensions/diapositives) : la largeur de la barre à droite, la hauteur d'une barre en haut ou en bas qui passe devant lui, et le texte lui laisse la même place.
 const TrackChangesPane = (function () {
@@ -22,6 +24,7 @@ const TrackChangesPane = (function () {
   const state = {
     open: false, tab: 'changes', entries: [], people: [], filter: null, view: 'all', current: -1, shown: PAGE_SIZE,
     threads: [], threadFilter: 'open', threadColors: new Map(), threadCurrent: -1, threadShown: PAGE_SIZE,
+    chosen: new Set(), chosenAt: '',   // les modifications choisies ensemble (leur numéro), et d'où part un Maj+clic : la dernière ajoutée au choix
   };
   let editor = null;
   let pane = null;
@@ -135,6 +138,8 @@ const TrackChangesPane = (function () {
     item.dataset.id = entry.id;
     const go = Dom.button('pp-trackpane-go');
     if (index === state.current) { item.classList.add('is-current'); go.setAttribute('aria-current', 'true'); }
+    const chosen = state.chosen.has(entry.id);
+    item.classList.toggle('is-chosen', chosen);
     const head = el('span', 'pp-trackpane-head');
     const person = el('span', 'pp-trackpane-person');
     const dot = el('span', 'pp-trackpane-dot' + (entry.color ? '' : ' is-unknown'));
@@ -142,11 +147,37 @@ const TrackChangesPane = (function () {
     dot.setAttribute('aria-hidden', 'true');
     person.append(dot, el('span', 'pp-trackpane-who', whoOf(entry)));
     head.append(person, el('span', 'pp-trackpane-when', whenOf(entry)));
+    // La coche dit « choisie » sans la couleur seule (le lecteur d'écran lit le mot caché).
+    const mark = el('span', 'pp-trackpane-check');
+    mark.append(el('span', 'pp-trackpane-check-glyph', '✓'), el('span', 'pp-trackpane-sr', t('trackList.choice.row')));
+    mark.hidden = !chosen;
+    person.prepend(mark);
     go.append(head, el('span', 'pp-trackpane-what', whatOf(entry)), ...extractNodes(entry));
     const threads = threadsOfEntry(entry);
     renderEntryComments(go, threads);
     if (entry.author && entry.author.name && entry.author.email) go.title = entry.author.name + ' (' + entry.author.email + ')';
-    go.addEventListener('click', () => goTo(entry));
+    // Ctrl+clic et Maj+clic choisissent sans aller au passage ; un clic simple vide le choix et va au passage.
+    go.addEventListener('click', (event) => {
+      const how = Dom.choiceGesture(event);
+      if (how) { chooseEntry(entry, how); return; }
+      clearChoice();
+      goTo(entry);
+    });
+    // Sans souris : Ctrl+Espace ajoute ou retire la ligne, Maj+Espace choisit jusqu'à elle. Le bouton ne se déclenche pas en plus (Chrome s'arrête au keydown, Firefox clique à l'arrivée de keyup).
+    let swallowed = false;
+    go.addEventListener('keydown', (event) => {
+      if (event.key !== ' ' || event.altKey || event.repeat) return;
+      const how = event.shiftKey ? 'range' : ((event.ctrlKey || event.metaKey) ? 'toggle' : null);
+      if (!how) return;
+      event.preventDefault();
+      swallowed = true;
+      chooseEntry(entry, how);
+    });
+    go.addEventListener('keyup', (event) => {
+      if (event.key !== ' ' || !swallowed) return;
+      event.preventDefault();
+      swallowed = false;
+    });
     const actions = el('span', 'pp-trackpane-actions has-comment');
     const accept = iconButton('acceptAll', 'pp-trackpane-accept', t('trackList.accept', { what: whatOf(entry) }));
     const reject = iconButton('rejectAll', 'pp-trackpane-reject', t('trackList.reject', { what: whatOf(entry) }));
@@ -223,18 +254,20 @@ const TrackChangesPane = (function () {
   function renderChanges() {
     const shown = visibleEntries();
     const total = shown.length;
+    pruneChoice(shown);
     renderNav(total, state.current);
     renderView();
     renderFilter();
     const focused = pane.contains(document.activeElement) && document.activeElement.closest('.pp-trackpane-item');
     const focusedId = focused ? focused.dataset.id : null;
     refs.list.replaceChildren();
-    if (!total) { renderEmpty(); refs.more.hidden = true; return; }
+    if (!total) { renderEmpty(); refs.more.hidden = true; syncChoice(); return; }
     refs.empty.hidden = true;
     refs.list.hidden = false;
     shown.slice(0, state.shown).forEach((entry, index) => refs.list.append(renderItem(entry, index)));
     refs.more.hidden = total <= state.shown;
     refs.more.textContent = t('trackList.more', { n: total - state.shown });
+    syncChoice();
     if (focusedId !== null) {
       const again = Array.from(refs.list.children).find(item => item.dataset.id === focusedId);
       if (again) again.querySelector('.pp-trackpane-go').focus();
@@ -426,6 +459,74 @@ const TrackChangesPane = (function () {
     render();
   }
 
+  // ---- Le choix de plusieurs modifications ----
+  // Ne garde au choix que ce que la liste montre encore (une modification résolue ailleurs, une autre personne choisie).
+  function pruneChoice(shown) {
+    if (!state.chosen.size && !state.chosenAt) return;
+    const ids = new Set(shown.map(entry => entry.id));
+    Array.from(state.chosen).forEach((id) => { if (!ids.has(id)) state.chosen.delete(id); });
+    if (!ids.has(state.chosenAt)) state.chosenAt = state.chosen.size ? Array.from(state.chosen).pop() : '';
+  }
+  // Redessine ce qui dit le choix sans refaire la liste : la teinte et la coche des lignes, « N choisies », les deux boutons.
+  function syncChoice() {
+    if (!refs) return;
+    Array.from(refs.list.children).forEach((item) => {
+      const on = state.chosen.has(item.dataset.id);
+      item.classList.toggle('is-chosen', on);
+      const mark = item.querySelector('.pp-trackpane-check');
+      if (mark) mark.hidden = !on;
+    });
+    const n = state.chosen.size;
+    refs.choice.hidden = !n;
+    if (!n) return;
+    refs.choiceCount.textContent = t('trackList.choice.count', { n });
+    refs.choiceCount.title = t('trackList.choice.countFull', { n });
+    const accept = t('trackList.choice.acceptAria', { n });
+    const reject = t('trackList.choice.rejectAria', { n });
+    refs.choiceAccept.setAttribute('aria-label', accept);
+    refs.choiceAccept.title = accept;
+    refs.choiceReject.setAttribute('aria-label', reject);
+    refs.choiceReject.title = reject;
+  }
+  function clearChoice() {
+    if (!state.chosen.size && !state.chosenAt) return;
+    state.chosen = new Set();
+    state.chosenAt = '';
+    syncChoice();
+  }
+  // `how` : 'toggle' (Ctrl+clic : la modification entre ou sort du choix) ou 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci, dans l'ordre de la liste ; sans dernière, de celle où est le curseur).
+  function chooseEntry(entry, how) {
+    const rows = visibleEntries().slice(0, state.shown);
+    if (how === 'range') {
+      const at = rows.findIndex(other => other.id === entry.id);
+      let from = rows.findIndex(other => other.id === state.chosenAt);
+      if (from < 0) from = state.current >= 0 ? state.current : at;
+      if (at >= 0) {
+        const [low, high] = from <= at ? [from, at] : [at, from];
+        state.chosen = new Set(rows.slice(low, high + 1).map(other => other.id));
+        if (!state.chosenAt || rows.findIndex(other => other.id === state.chosenAt) < 0) state.chosenAt = rows[from].id;
+        syncChoice();
+        return;
+      }
+    }
+    if (state.chosen.has(entry.id)) state.chosen.delete(entry.id); else state.chosen.add(entry.id);
+    state.chosenAt = entry.id;
+    syncChoice();
+  }
+  // Accepte ou refuse tout le choix, en une transaction : un seul Annuler. Le focus va à la ligne qui prend la place de la première choisie.
+  function resolveChosen(accept) {
+    const picked = visibleEntries().filter(entry => state.chosen.has(entry.id));
+    if (!picked.length) { clearChoice(); return; }
+    const first = visibleEntries().findIndex(entry => state.chosen.has(entry.id));
+    const ok = Editor.resolveSuggestionEntries(picked, accept);
+    clearChoice();
+    if (!ok) return;
+    refresh();
+    const items = refs.list.children;
+    const next = items[Math.min(first, items.length - 1)];
+    if (next) next.querySelector('.pp-trackpane-go').focus(); else refs.close.focus();
+  }
+
   function goTo(entry) {
     Editor.revealSuggestion(entry);
     refresh();
@@ -537,7 +638,21 @@ const TrackChangesPane = (function () {
     rejectPerson.addEventListener('click', () => resolveShown(false));
     bulk.append(acceptPerson, rejectPerson);
     bulk.hidden = true;
-    panels.changes.append(viewRow, filterRow, list, empty, more, bulk);
+    // La rangée du choix, entre la liste et « Accepter (3) / Refuser (3) » de la personne : « 3 choisies », Accepter, Refuser, ×.
+    const choice = el('div', 'pp-trackpane-choice');
+    choice.hidden = true;
+    const choiceCount = el('span', 'pp-trackpane-choice-count');
+    choiceCount.setAttribute('role', 'status');
+    const choiceAccept = Dom.button('pp-trackpane-choice-btn', t('trackList.choice.accept'));
+    const choiceReject = Dom.button('pp-trackpane-choice-btn', t('trackList.choice.reject'));
+    choiceAccept.addEventListener('click', () => resolveChosen(true));
+    choiceReject.addEventListener('click', () => resolveChosen(false));
+    const choiceClear = Dom.button('pp-trackpane-choice-clear', '×');
+    choiceClear.setAttribute('aria-label', t('trackList.choice.clear'));
+    choiceClear.title = t('trackList.choice.clear');
+    choiceClear.addEventListener('click', () => { clearChoice(); const current = refs.list.querySelector('.pp-trackpane-go'); if (current) current.focus(); });
+    choice.append(choiceCount, choiceAccept, choiceReject, choiceClear);
+    panels.changes.append(viewRow, filterRow, list, empty, more, choice, bulk);
     // L'onglet « Commentaires » : le rappel de l'affichage en lecture seule, le choix Ouverts / Résolus / Tous, la liste.
     const threadNote = el('p', 'pp-trackpane-viewnote pp-trackpane-threadnote');
     threadNote.hidden = true;
@@ -560,11 +675,16 @@ const TrackChangesPane = (function () {
     panels.comments.append(threadNote, threadFilterRow, threadList, threadEmpty, threadMore);
     pane.append(header, panels.changes, panels.comments);
     pane.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); closePane(); }
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      // Un choix en cours : Échap le vide d'abord, le volet reste ouvert ; un second Échap ferme.
+      if (state.chosen.size && !onComments()) { clearChoice(); return; }
+      closePane();
     });
     document.body.append(pane);
     refs = {
       header, tabs, panels, close, prev, next, count, viewRow, view, viewNote, filterRow, filter, list, empty, more, bulk, acceptPerson, rejectPerson,
+      choice, choiceCount, choiceAccept, choiceReject, choiceClear,
       threadNote, threadFilterRow, threadFilter, threadList, threadEmpty, threadMore,
     };
   }
@@ -609,6 +729,8 @@ const TrackChangesPane = (function () {
   function closePane(options) {
     if (!state.open) return;
     state.open = false;
+    state.chosen = new Set();
+    state.chosenAt = '';
     clearTimeout(timer);
     timer = 0;
     if (stopBar) { stopBar(); stopBar = null; }

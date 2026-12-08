@@ -16,6 +16,10 @@
 //    Cochée, la diapositive importée reste liée à la sienne (js/slide-links.js) : avant de la copier, le volet relit la source et y pose le repère de la diapositive (écrit tout de
 //    suite dans sa ligne), puis le collage pose le sien ici, dans le même pas d'annulation. Une diapositive déjà liée ici arrive en copie, et le coin d'état le dit. Grisée avec sa
 //    raison pendant le suivi des modifications et l'écriture en direct : l'import est alors une copie.
+//  - PLUSIEURS À LA FOIS (demande du 08/12, « Ctrl+clic et Maj+clic partout ») : Ctrl+clic (⌘ sur Mac) ajoute une miniature au choix ou l'en retire, Maj+clic choisit de la dernière atteinte à celle-ci,
+//    Maj+↑ ↓ étend, Ctrl+Espace ajoute celle du clavier, Ctrl+A prend tout le fichier ; Échap vide le choix (puis ferme le volet). Un clic simple garde son sens : il n'importe que cette diapositive (et vide le choix).
+//    La rangée « N choisies · Importer · × » sous l'indication (ou Entrée) pose le choix, dans l'ordre de la source, après la diapositive du curseur : sans lien, en UN collage (un Ctrl+Z défait tout) ; liées, en
+//    texte, en bloc ou en pages, une à une par les mêmes gestes qu'un clic, chacune avec son pas d'annulation (le coin d'état compte celles qui sont arrivées). Pas de choix pendant « Modifier la diapo ».
 //  - L'extension éteinte par GFS, volet ouvert : ses miniatures restent, grisées, l'indication dit pourquoi et leur clic explique (SlidesEntry.explainOff), comme les gestes de la bande.
 //  - « EN TEXTE » (demande du 22/10, carte « En texte, dans les deux sens ») : le même volet s'ouvre aussi depuis un DOCUMENT, par la ligne « Diapositive d'une présentation… » du menu « Lien et blocs
 //    de contenu » (SlidesEntry.openTextImport). Toutes les présentations du document sont des sources ; leurs miniatures gardent la page de leur présentation (celle du document n'est pas la
@@ -50,6 +54,7 @@ const SlideImport = (function () {
   const KEEP_ID = 'pp-slide-import-keep';
   const FORMAT_ID = 'pp-slide-import-format';
   const LAYERED = 'img.editor-image[data-layer="front"], img.editor-image[data-layer="behind"]';
+  const BREAK_HTML = '<div class="page-break-marker" contenteditable="false"></div>';   // le saut qui sépare deux diapositives collées d'un coup (le même que celui de page-slides.js)
 
   let zoomEl = null;               // le zoom au survol, créé au premier survol, posé dans <body> (la liste coupe ce qui la dépasse)
   let zoomTimer = 0;
@@ -79,6 +84,9 @@ const SlideImport = (function () {
   let source = null;               // ce qui en est lu : { id, contenu, doc, slides, kind, marks } (`slides` : les blocs de premier niveau de chacune, dans le document inerte `doc` ; `kind` : 'slides' pour une présentation, 'pages'
                                    // pour un document ; `marks` : le sens que porte le saut de page qui ouvre chaque page, ou null)
   let rows = [];                   // une rangée par diapositive de la source : { item, thumb, page, drawn, near }
+  let chosen = new Set();          // les miniatures choisies ensemble (rangs dans la source) : Ctrl+clic, Maj+clic, Maj+↑ ↓, Ctrl+A ; vide : un clic importe la diapositive seule
+  let chosenAt = -1;               // d'où part un Maj+clic ou un Maj+↑ ↓ : la dernière miniature ajoutée au choix (-1 : celle que Tab atteint)
+  let many = null;                 // la rangée du choix : { row, count, go, clear }
   let active = 0;                  // la miniature que Tab atteint
   let sizedFor = '';               // la page à laquelle les miniatures sont taillées (geometryKey())
   let said = null;                 // l'indication écrite et le grisé de la liste, pour ne les écrire que quand ils changent : la bande les redemande à chaque transaction
@@ -203,10 +211,26 @@ const SlideImport = (function () {
     hint = el('p', 'pp-slide-import-hint');
     hint.id = HINT_ID;
     hint.hidden = true;
+    // Le choix de plusieurs miniatures : combien, « Importer » et « Vider le choix » ; la rangée n'est là que tant qu'il y a un choix.
+    const manyRow = el('div', 'pp-slide-import-many');
+    manyRow.hidden = true;
+    const manyCount = el('span', 'pp-slide-import-many-count');
+    manyCount.setAttribute('role', 'status');
+    const manyGo = Dom.button('pp-slide-import-many-go', I18n.t('slides.import.many.go'));
+    manyGo.addEventListener('click', () => { importChosen(); });
+    const manyClear = Dom.button('pp-slide-import-many-clear');
+    Dom.setMarkup(manyClear, Icons.svg('closeFind'));
+    hideIcon(manyClear);
+    manyClear.title = I18n.t('slides.import.many.clear');
+    manyClear.setAttribute('aria-label', I18n.t('slides.import.many.clear'));
+    manyClear.addEventListener('click', () => { clearChoice(); });
+    manyRow.append(manyCount, manyGo, manyClear);
+    many = { row: manyRow, count: manyCount, go: manyGo, clear: manyClear };
     list = el('div', 'pp-slide-import-list');
     list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-multiselectable', 'true');
     list.setAttribute('aria-describedby', HINT_ID);
-    panel.append(head, field, empty, kind.row, keep.row, format.row, hint, list);
+    panel.append(head, field, empty, kind.row, keep.row, format.row, hint, many.row, list);
     document.body.appendChild(panel);
     // La liste avec recherche ; sans elle (une erreur), le <select> natif reste et sert de même.
     try { SearchSelect.attachTemplates(select); } catch (e) { console.warn('[SlideImport] liste avec recherche indisponible, liste native gardée', e); }
@@ -484,6 +508,9 @@ const SlideImport = (function () {
     rows.forEach((r) => { if (nearObserver) nearObserver.unobserve(r.item); r.item.remove(); });
     rows = [];
     active = 0;
+    chosen = new Set();
+    chosenAt = -1;
+    if (many) many.row.hidden = true;
   }
   function size(r, g) {
     r.thumb.style.height = Math.round(g.height * g.scale) + 'px';
@@ -660,9 +687,52 @@ const SlideImport = (function () {
     active = Math.max(0, Math.min(index, rows.length - 1));
     rows.forEach((r, i) => {
       r.item.tabIndex = i === active ? 0 : -1;
-      r.item.setAttribute('aria-selected', i === active ? 'true' : 'false');
+      // Avec un choix, « sélectionnée » veut dire « choisie » ; sans, c'est celle que Tab atteint, comme avant.
+      r.item.setAttribute('aria-selected', (chosen.size ? chosen.has(i) : i === active) ? 'true' : 'false');
     });
     if (focus) rows[active].item.focus();
+  }
+
+  // Le choix de plusieurs miniatures (Ctrl+clic, Maj+clic, Maj+↑ ↓, Ctrl+Espace, Ctrl+A)
+  // Pas de choix pendant « Modifier la diapo » (un clic y remplace une seule diapositive) ni sans miniatures.
+  const canChoose = () => !editing && !!source && rows.length > 0 && !isOff();
+  const rangeOf = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, k) => Math.min(from, to) + k);
+  // Redessine ce qui dit le choix : le cadre des miniatures choisies, « N choisies » et les deux boutons.
+  function syncChoice() {
+    rows.forEach((r, i) => r.item.classList.toggle('pp-slide-chosen', chosen.has(i)));
+    setActive(active, false);
+    if (!many) return;
+    many.row.hidden = !chosen.size;
+    if (chosen.size) many.count.textContent = I18n.t(inPages() ? 'slides.page.many.count' : 'slides.import.many.count', { n: chosen.size });
+  }
+  function clearChoice() {
+    if (!chosen.size && chosenAt < 0) return;
+    chosen = new Set();
+    chosenAt = -1;
+    syncChoice();
+  }
+  // `how` : 'toggle' (Ctrl+clic : celle-ci entre ou sort du choix) ou 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci).
+  function chooseAt(index, how) {
+    if (!canChoose() || index < 0 || index >= rows.length) return;
+    hideZoom();
+    if (how === 'range') {
+      const from = chosenAt >= 0 ? chosenAt : active;
+      chosen = new Set(rangeOf(from, index));
+      chosenAt = from;
+    } else {
+      chosen = new Set(chosen);
+      if (chosen.has(index)) chosen.delete(index); else chosen.add(index);
+      chosenAt = index;
+    }
+    active = index;
+    syncChoice();
+    if (list.contains(document.activeElement)) rows[index].item.focus();
+  }
+  function chooseAll() {
+    if (!canChoose()) return;
+    chosen = new Set(rangeOf(0, rows.length - 1));
+    chosenAt = 0;
+    syncChoice();
   }
 
   // Importer
@@ -959,6 +1029,42 @@ const SlideImport = (function () {
       linking = false;
     }
   }
+  // Le choix (Ctrl+clic, Maj+clic, Ctrl+A) arrive d'un coup, dans l'ordre de la source, après la diapositive du curseur, la dernière arrivée prenant le curseur. Sans lien, une présentation vers une
+  // présentation : UN collage de toutes (un Ctrl+Z les défait ensemble, comme le Ctrl+V de plusieurs diapositives copiées). Autrement (liées, en texte, en bloc, en pages) : une à une, par le geste
+  // d'un clic, que la suivante attend (`linking`) ; un import qui n'a rien changé au document (une vide, un refus dit sur la ligne d'état) ne compte pas, et la file s'arrête quand la source ou le
+  // volet ont changé sous elle.
+  const idle = () => new Promise((resolve) => { const tick = () => (linking ? setTimeout(tick, 30) : resolve()); tick(); });
+  async function importChosen() {
+    if (!source || !chosen.size) return;
+    if (linking) { SlidesEntry.status(I18n.t('slides.pending.wait')); return; }
+    if (isOff()) { SlidesEntry.explainOff(); return; }
+    const wanted = Array.from(chosen).filter(i => source.slides[i]).sort((p, q) => p - q);
+    if (!wanted.length) return;
+    const id = source.id;
+    const total = source.slides.length;
+    const name = nameOf(Templates.byId(id));
+    const pages = inPages();
+    const keyDone = pages ? 'slides.page.many.done' : 'slides.import.many.done';
+    hideZoom();
+    clearChoice();
+    if (!inText() && !pages && !(keepLinked && !SlideLinks.blockedReason())) {
+      const html = wanted.map((i) => { const markup = cleanCopy(i).innerHTML; return markup.trim() ? markup : '<p></p>'; }).join(BREAK_HTML);
+      if (!SlideStrip.importAfterCurrent(html, null, 'last')) return;
+      SlidesEntry.status(I18n.t(keyDone, { n: wanted.length, name }));
+      setActive(wanted[wanted.length - 1], list.contains(document.activeElement));
+      return;
+    }
+    let done = 0;
+    for (const index of wanted) {
+      if (!open || !source || String(source.id) !== String(id) || source.slides.length !== total) break;
+      const before = EditorCore.getEditor() && EditorCore.getEditor().state.doc;
+      importSlide(index);
+      await idle();
+      const editor = EditorCore.getEditor();
+      if (editor && editor.state.doc !== before) done += 1;
+    }
+    if (open && source && String(source.id) === String(id)) SlidesEntry.status(I18n.t(done === wanted.length ? keyDone : 'slides.import.many.partial', { n: done, total: wanted.length, name }), done === 0);
+  }
   // Ctrl+Z et Ctrl+Y dans le volet défont et refont dans le document (un import, un geste), sans y emmener le clavier.
   function undoRedo(which) {
     const editor = EditorCore.getEditor();
@@ -1028,6 +1134,10 @@ const SlideImport = (function () {
       const index = indexOf(event.target);
       if (index < 0 || event.detail > 1) return;
       hideZoom();
+      // Ctrl+clic et Maj+clic choisissent sans importer ; un clic simple importe cette diapositive seule et vide le choix.
+      const how = Dom.choiceGesture(event);
+      if (how && canChoose()) { chooseAt(index, how); return; }
+      clearChoice();
       importSlide(index);
     });
     list.addEventListener('keydown', onListKey);
@@ -1038,20 +1148,30 @@ const SlideImport = (function () {
     const key = event.key;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && /^[zy]$/i.test(key)) { event.preventDefault(); undoRedo(key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return; }
+    // Ctrl+A : tout le fichier est choisi ; Ctrl+Espace : celle du clavier entre dans le choix ou en sort.
+    if (mod && !event.shiftKey && !event.altKey && /^a$/i.test(key) && canChoose()) { event.preventDefault(); chooseAll(); return; }
+    if (mod && !event.shiftKey && !event.altKey && key === ' ' && canChoose()) { event.preventDefault(); if (!event.repeat) chooseAt(index, 'toggle'); return; }
     if (mod || event.altKey) return;
     if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
       event.preventDefault();
-      setActive(key === 'Home' ? 0 : key === 'End' ? rows.length - 1 : index + (key === 'ArrowUp' ? -1 : 1), true);
+      const next = Math.max(0, Math.min(key === 'Home' ? 0 : key === 'End' ? rows.length - 1 : index + (key === 'ArrowUp' ? -1 : 1), rows.length - 1));
+      // Maj : le choix s'étend de la dernière atteinte sans Maj jusqu'à celle-ci.
+      if (event.shiftKey && canChoose()) { if (!chosen.size) chosenAt = index; chooseAt(next, 'range'); return; }
+      setActive(next, true);
     } else if (key === 'Enter' || key === ' ') {
-      // Une touche tenue enfoncée n'importe qu'une fois.
+      // Une touche tenue enfoncée n'importe qu'une fois. Avec un choix, Entrée importe tout le choix (la rangée du volet le dit) ; Espace importe toujours la miniature seule.
       event.preventDefault();
-      if (!event.repeat) { hideZoom(); importSlide(index); }
+      if (event.repeat) return;
+      hideZoom();
+      if (key === 'Enter' && chosen.size) importChosen(); else { clearChoice(); importSlide(index); }
     }
   }
   // Échap ferme le volet ; la liste avec recherche ouverte se ferme d'abord seule (elle arrête son Échap).
   function onPanelKey(event) {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
+    // Un choix en cours : Échap le vide d'abord, un second Échap ferme le volet.
+    if (chosen.size) { clearChoice(); return; }
     closePanel(true);
   }
 

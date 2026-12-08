@@ -15,6 +15,9 @@
 // Chaque ligne de document porte aussi l'étoile du document par défaut du document Grist (TemplateTreeSelect.defaultMarks, la même brique que la liste déroulante) :
 // ce réglage-là n'est pas personnel, c'est celui de tout le document, et la barre du bas le dit à côté du rangement personnel.
 // Les gestes de rangement (épingle, dossier, dossier replié par défaut, dossier vide créé ou supprimé) s'écrivent par js/template-arrangement.js, qui les pose aussi dans l'historique d'Annuler / Rétablir.
+// Plusieurs documents à la fois (demande du 08/12, « Ctrl+clic et Maj+clic partout ») : Ctrl+clic (⌘+clic) sur une ligne ou une vignette l'ajoute au choix ou l'en retire (la ligne choisie d'abord en fait partie), Maj+clic choisit de la dernière
+// atteinte à celle-ci dans l'ordre de la liste ; au clavier, Ctrl+Espace, Maj+Espace, Maj+↑↓ et Ctrl+A. À partir de deux documents, la barre du bas devient la rangée du choix (« N choisis », « Épingler », « Déplacer vers… », « Vider le
+// choix ») ; glisser l'un d'eux emporte tout le choix sur un dossier. Chaque geste est UN pas d'Annuler (TemplateArrangement.pinMany, moveMany). Un clic simple, un autre dossier, une recherche, la fermeture vident le choix.
 // Où l'on est (état local, jamais écrit) : `place` = « Épinglés » ou un dossier (la racine : tous les documents) ; une recherche en cours montre à plat les documents dont le nom correspond, dans tous les dossiers.
 const TemplateOrganizeModal = (function () {
   const { el, button } = Dom;
@@ -23,6 +26,8 @@ const TemplateOrganizeModal = (function () {
   let placeTarget = null; // le dossier vide tout juste créé : « Ranger ici » y range un document (null : aucun) ; local, jamais écrit
   let place = { view: 'folder', path: '' }; // view : 'folder' (path '' = la racine) ou 'pinned'
   let sel = null;         // la ligne choisie : 'm:<id>' (document) ou 'f:<chemin>' (dossier de la liste)
+  let chosen = new Set(); // les documents choisis ensemble (leur numéro), à partir de deux : Ctrl+clic, Maj+clic ; `sel` en est le dernier touché
+  let chosenAt = '';      // d'où part un Maj+clic : la ligne ('m:<id>') du dernier document ajouté au choix
   let activeKey = null;   // la ligne qui tient le focus roulant (un seul arrêt de Tab dans la liste)
   let sort = { key: 'nom', dir: 1 };
   let display = 'list';   // 'list' ou 'tiles'
@@ -130,6 +135,17 @@ const TemplateOrganizeModal = (function () {
     entries = sorted(entries);
     ctx = { tree: view.tree, pinned: view.pinned, entries, byKey: new Map(entries.map((e) => [e.key, e])) };
     if (sel && !ctx.byKey.has(sel)) sel = null;
+    pruneChoice();
+  }
+  // Le choix ne garde que les documents que la liste montre encore (un autre dossier, une recherche) ; il n'a de sens qu'à partir de deux.
+  function pruneChoice() {
+    if (chosenAt && !ctx.byKey.has(chosenAt)) chosenAt = '';
+    if (!chosen.size) return;
+    chosen = new Set(Array.from(chosen).filter((id) => ctx.byKey.has('m:' + id)));
+    if (chosen.size < 2) {
+      if (chosen.size === 1) sel = 'm:' + Array.from(chosen)[0];
+      chosen = new Set();
+    }
   }
 
   // ---------------------------------------------------------------- les gestes
@@ -142,6 +158,7 @@ const TemplateOrganizeModal = (function () {
   // Ouvre un dossier de la liste, du volet ou du fil d'Ariane : la recherche s'efface (on a choisi où aller), les dossiers parents se déplient dans le volet.
   function openFolder(path) {
     clearSearch();
+    clearChoice(true);
     place = { view: 'folder', path: path || '' };
     sel = null;
     activeKey = null;
@@ -151,6 +168,7 @@ const TemplateOrganizeModal = (function () {
   }
   function goPinned() {
     clearSearch();
+    clearChoice(true);
     place = { view: 'pinned', path: '' };
     sel = null;
     activeKey = null;
@@ -200,10 +218,12 @@ const TemplateOrganizeModal = (function () {
     redraw();
   }
 
-  async function dropOnFolder(id, path) {
-    if ((TemplatePreferences.getFolder(id) || '') === (path || '')) return; // déjà là : rien à écrire, rien à défaire
+  // `ids` : un numéro ou une liste (le choix tout entier glissé sur un dossier : UN pas d'Annuler).
+  async function dropOnFolder(ids, path) {
+    const todo = [].concat(ids).filter((id) => (TemplatePreferences.getFolder(id) || '') !== (path || '')); // déjà là : rien à écrire, rien à défaire
+    if (!todo.length) return;
     try {
-      await TemplateArrangement.moveTo(id, path);
+      if (todo.length > 1) { await TemplateArrangement.moveMany(todo, path); clearChoice(true); } else await TemplateArrangement.moveTo(todo[0], path);
       redraw();
     } catch (e) {
       console.error('[template-organize-modal] échec du glisser-déposer', e);
@@ -281,8 +301,8 @@ const TemplateOrganizeModal = (function () {
     target.addEventListener('drop', (e) => {
       e.preventDefault();
       target.classList.remove('tom-drop-target');
-      const id = e.dataTransfer.getData('text/plain');
-      if (id) dropOnFolder(id, path);
+      const raw = e.dataTransfer.getData('text/plain');
+      if (raw) dropOnFolder(raw.split(',').filter(Boolean), path);
     });
   }
 
@@ -291,7 +311,8 @@ const TemplateOrganizeModal = (function () {
   function makeDraggable(row, entry) {
     row.draggable = true;
     row.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', String(entry.id));
+      // Une ligne du choix emporte tout le choix ; une ligne qui n'y est pas part seule.
+      e.dataTransfer.setData('text/plain', chosen.has(entry.id) && chosen.size > 1 ? Array.from(chosen).join(',') : String(entry.id));
       e.dataTransfer.effectAllowed = 'move';
       row.classList.add('tom-dragging');
     });
@@ -341,25 +362,121 @@ const TemplateOrganizeModal = (function () {
   }
 
   // La ligne (ou la vignette) est choisie : sa couleur de sélection, et la barre du bas en dit plus. Rien n'est redessiné (un double clic ne doit pas perdre sa cible).
+  const isPicked = (key) => key === sel || (key.startsWith('m:') && chosen.has(Number(key.slice(2))));
+  function paintSelection() {
+    list.querySelectorAll('[data-key]').forEach((node) => {
+      node.setAttribute('aria-selected', String(isPicked(node.dataset.key)));
+      node.classList.toggle('tom-chosen', node.dataset.key.startsWith('m:') && chosen.has(Number(node.dataset.key.slice(2))));
+    });
+  }
   function setSel(key) {
     sel = key;
     activeKey = key;
-    list.querySelectorAll('[data-key]').forEach((node) => node.setAttribute('aria-selected', String(node.dataset.key === key)));
+    paintSelection();
     applyRoving();
     renderInfo();
+  }
+
+  // ---- Le choix de plusieurs documents
+  // Vide le choix ; `quiet` : sans rien redessiner (l'appelant le fait).
+  function clearChoice(quiet) {
+    if (!chosen.size && !chosenAt) return;
+    chosen = new Set();
+    chosenAt = '';
+    if (quiet) return;
+    paintSelection();
+    renderInfo();
+  }
+  // `how` : 'toggle' (Ctrl+clic : le document entre ou sort du choix, la ligne déjà choisie en fait partie) ou 'range' (Maj+clic : le choix devient de la dernière ligne atteinte à celle-ci, dans l'ordre de la liste).
+  function chooseEntry(entry, how) {
+    if (entry.type !== 'model') { clearChoice(true); setSel(entry.key); return; }
+    const models = ctx.entries.filter((e) => e.type === 'model');
+    const anchor = chosenAt || (sel && sel.startsWith('m:') ? sel : '');
+    if (how === 'range') {
+      const from = models.findIndex((e) => e.key === anchor);
+      const at = models.findIndex((e) => e.key === entry.key);
+      if (from >= 0 && at >= 0) {
+        chosen = new Set(models.slice(Math.min(from, at), Math.max(from, at) + 1).map((e) => e.id));
+        chosenAt = anchor;
+        if (chosen.size < 2) { chosen = new Set(); chosenAt = ''; }
+        setSel(entry.key);
+        return;
+      }
+    }
+    const next = new Set(chosen);
+    if (!next.size && sel && sel.startsWith('m:')) next.add(Number(sel.slice(2)));
+    if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id);
+    chosen = next.size > 1 ? next : new Set();
+    chosenAt = entry.key;
+    // Un seul document : c'est la ligne choisie, comme au clic simple.
+    setSel(next.size === 1 ? 'm:' + Array.from(next)[0] : entry.key);
+  }
+  async function pinChosen() {
+    const ids = Array.from(chosen);
+    const unpin = ids.every((id) => TemplatePreferences.isPinned(id));
+    try {
+      await TemplateArrangement.pinMany(ids, !unpin);
+    } catch (e) {
+      console.error('[template-organize-modal] échec de l’épinglage du choix', e);
+    }
+    clearChoice(true);
+    redraw();
+  }
+  async function moveChosen() {
+    const ids = Array.from(chosen);
+    const folders = TemplatePreferences.listFolders();
+    const hint = folders.length
+      ? I18n.t('organize.modal.moveHint', { folders: folders.join(', ') })
+      : I18n.t('organize.modal.moveHintEmpty');
+    const shared = new Set(ids.map((id) => TemplatePreferences.getFolder(id) || ''));
+    const value = await Dialogs.prompt({ title: I18n.t('dialog.moveFolder.title'), message: hint, value: shared.size === 1 ? Array.from(shared)[0] : '', confirmLabel: I18n.t('common.move') });
+    if (value === null) return;  // Annulé : rien à écrire (une chaîne vide, elle, vide le dossier).
+    try {
+      await TemplateArrangement.moveMany(ids, value);
+    } catch (e) {
+      console.error('[template-organize-modal] échec du déplacement du choix', e);
+    }
+    clearChoice(true);
+    redraw();
+  }
+  // La rangée du choix : prend la place de la barre du bas tant que deux documents au moins sont choisis.
+  function choiceBar() {
+    const ids = Array.from(chosen);
+    const allPinned = ids.every((id) => TemplatePreferences.isPinned(id));
+    const row = el('div', 'tom-choice-bar');
+    const count = el('span', 'tom-choice-count', I18n.t('organize.modal.choice.count', { n: ids.length }));
+    count.setAttribute('role', 'status');
+    const pin = button('tom-choice-btn', I18n.t(allPinned ? 'organize.modal.choice.unpin' : 'organize.modal.choice.pin'));
+    pin.dataset.unpin = allPinned ? 'true' : 'false';
+    pin.addEventListener('click', () => { pinChosen(); });
+    const move = button('tom-choice-btn', I18n.t('organize.modal.moveButton'));
+    move.addEventListener('click', () => { moveChosen(); });
+    const clear = button('tom-choice-clear', '×');
+    clear.title = I18n.t('organize.modal.choice.clear');
+    clear.setAttribute('aria-label', I18n.t('organize.modal.choice.clear'));
+    clear.addEventListener('click', () => { clearChoice(); const row0 = list.querySelector('[data-key][aria-selected="true"]') || list.querySelector('[data-key]'); if (row0) row0.focus(); });
+    row.append(count, pin, move, clear);
+    return row;
   }
 
   function decorate(node, entry) {
     node.dataset.key = entry.key;
     node.dataset.focusKey = 'row:' + entry.key;
-    node.setAttribute('aria-selected', String(sel === entry.key));
+    node.setAttribute('aria-selected', String(isPicked(entry.key)));
+    node.classList.toggle('tom-chosen', entry.type === 'model' && chosen.has(entry.id));
     if (entry.type === 'folder') node.dataset.folderPath = entry.chemin;
     else {
       node.dataset.templateId = String(entry.id);
       if (entry.fam) node.dataset.fam = entry.fam;
       if (entry.reason) { node.classList.add('lk'); node.setAttribute('aria-disabled', 'true'); node.title = entry.reason; }
     }
-    node.addEventListener('click', () => setSel(entry.key));
+    // Ctrl+clic et Maj+clic (sur la ligne, pas sur ses boutons) choisissent plusieurs documents ; un clic simple vide le choix et choisit la ligne.
+    node.addEventListener('click', (e) => {
+      const how = entry.type === 'model' ? Dom.choiceGesture(e) : null;
+      if (how && !e.target.closest('button, input, a')) { chooseEntry(entry, how); return; }
+      if (!e.target.closest('button')) clearChoice(true);
+      setSel(entry.key);
+    });
     if (entry.type === 'folder') {
       node.addEventListener('dblclick', () => openFolder(entry.chemin));
       acceptDrops(node, entry.chemin);
@@ -455,6 +572,7 @@ const TemplateOrganizeModal = (function () {
     list.textContent = '';
     list.setAttribute('role', display === 'list' ? 'grid' : 'listbox');
     list.setAttribute('aria-label', I18n.t('organize.modal.listAria'));
+    list.setAttribute('aria-multiselectable', 'true');
     if (!ctx.entries.length) {
       const key = isSearching() ? 'organize.modal.noMatch' : (place.view === 'pinned' ? 'organize.modal.noPinned' : (place.path ? 'organize.modal.emptyFolder' : 'templateTree.empty'));
       list.appendChild(el('div', 'tom-empty-state', I18n.t(key)));
@@ -547,6 +665,7 @@ const TemplateOrganizeModal = (function () {
   // ---------------------------------------------------------------- le dessin : barre d'information
   function renderInfo() {
     info.textContent = '';
+    if (chosen.size > 1) { info.appendChild(choiceBar()); return; }
     const entry = sel ? ctx.byKey.get(sel) : null;
     const box = el('div', 'inf');
     if (entry && entry.fam) box.dataset.fam = entry.fam;
@@ -635,12 +754,32 @@ const TemplateOrganizeModal = (function () {
     } else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = rows.length - 1;
     else if (e.key === 'Enter' && row.classList.contains('folder')) { e.preventDefault(); openFolder(row.dataset.folderPath); return; }
-    else if (e.key === ' ' && target === row) { e.preventDefault(); setSel(row.dataset.key); return; }
+    else if (e.key === ' ' && target === row) {
+      e.preventDefault();
+      // Ctrl+Espace ajoute ou retire la ligne du choix, Maj+Espace choisit jusqu'à elle ; Espace seul la choisit comme un clic.
+      const how = Dom.choiceGesture(e);
+      const entry = ctx.byKey.get(row.dataset.key);
+      if (how && entry) chooseEntry(entry, how); else { clearChoice(true); setSel(row.dataset.key); }
+      return;
+    }
+    else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && target === row) {
+      // Ctrl+A : tous les documents que la liste montre.
+      e.preventDefault();
+      const models = ctx.entries.filter((entry) => entry.type === 'model');
+      if (models.length < 2) return;
+      chosen = new Set(models.map((entry) => entry.id));
+      chosenAt = models[0].key;
+      setSel(row.dataset.key);
+      return;
+    }
     else if (e.key === 'Backspace' && place.view === 'folder' && place.path && !isSearching() && !(target instanceof HTMLInputElement)) { e.preventDefault(); openFolder(parentOf(place.path)); return; }
     else return;
     e.preventDefault();
     if (next < 0 || !rows[next]) return;
-    setSel(rows[next].dataset.key);
+    const nextEntry = ctx.byKey.get(rows[next].dataset.key);
+    // Maj + flèche prolonge le choix d'une ligne ; une flèche seule le vide et se déplace.
+    if (e.shiftKey && nextEntry && nextEntry.type === 'model' && (sel && sel.startsWith('m:'))) chooseEntry(nextEntry, 'range');
+    else { clearChoice(true); setSel(rows[next].dataset.key); }
     rows[next].focus();
     rows[next].scrollIntoView({ block: 'nearest' });
   }
@@ -677,6 +816,7 @@ const TemplateOrganizeModal = (function () {
     place = { view: 'folder', path: '' };
     sel = null;
     activeKey = null;
+    clearChoice(true);
     render();
     list.scrollTop = 0;
     // GFS range aussi dans la table du rangement : la liste s'ouvre sur ce qu'on sait, puis se redessine seulement si la relecture a trouvé du neuf.
@@ -686,6 +826,7 @@ const TemplateOrganizeModal = (function () {
 
   function close() {
     if (modal) modal.style.display = 'none';
+    clearChoice(true);
     // Le dossier vide créé reste (sa ligne est écrite) ; seul le bouton « Ranger ici » qui le visait s'efface.
     placeTarget = null;
   }
@@ -721,7 +862,7 @@ const TemplateOrganizeModal = (function () {
     newFolderBtn.addEventListener('click', () => addFolder(folderToCreateIn()));
     listBtn.addEventListener('click', () => setDisplay('list'));
     tilesBtn.addEventListener('click', () => setDisplay('tiles'));
-    searchInput.addEventListener('input', () => { searchTerm = searchInput.value || ''; render(); });
+    searchInput.addEventListener('input', () => { searchTerm = searchInput.value || ''; clearChoice(true); render(); });
     list.addEventListener('keydown', onListKey);
     tree.addEventListener('keydown', onTreeKey);
     list.addEventListener('focusin', (e) => {

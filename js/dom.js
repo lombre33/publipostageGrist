@@ -80,5 +80,13 @@ const Dom = (function () {
     target.replaceChildren(inertTemplate(html).content);
   }
 
-  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup };
+  // Ce qu'un clic demande à une liste dont on peut choisir plusieurs éléments (demande du 08/12 : Ctrl+clic et Maj+clic partout où ils servent) : 'range' (Maj : de la dernière choisie à celle-ci),
+  // 'toggle' (Ctrl, ou ⌘ sur Mac : ajoute celle-ci au choix ou l'en retire), null (un clic simple, ou Ctrl avec Alt : AltGr). Maj l'emporte quand les deux touches sont tenues, comme dans la bande des diapositives.
+  function choiceGesture(event) {
+    if (!event) return null;
+    if (event.shiftKey) return 'range';
+    return (event.ctrlKey || event.metaKey) && !event.altKey ? 'toggle' : null;
+  }
+
+  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup, choiceGesture };
 })();
