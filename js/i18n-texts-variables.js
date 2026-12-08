@@ -415,8 +415,8 @@ const I18nTextsVariables = {
   // « Le titre et ce qui le suit » (js/loop-sections.js) : le titre qui porte la bulle et les blocs qui le suivent, jusqu'au prochain titre de même niveau ou plus haut, ou la marque « Fin de la section ».
   'varLoop.repeat.section': { fr: 'Le titre et ce qui le suit', en: 'The heading and what follows it' },
   'varLoop.repeat.sectionNote': {
-    fr: 'Le titre et tout ce qui est écrit dessous sont répétés pour chaque ligne, jusqu’au prochain titre de même niveau ou plus haut. Pour en sortir et écrire une conclusion après tous les points : Entrée sur une ligne vide tout en bas de la zone, ou la marque « Fin de la section » (palette de commandes, Alt+/).',
-    en: 'The heading and everything written under it are repeated for each row, up to the next heading of the same level or higher. To leave it and write a conclusion after all the items: Enter on an empty line at the very bottom of the zone, or the “End of the repeated section” marker (command palette, Alt+/).',
+    fr: 'Le titre et tout ce qui est écrit dessous sont répétés pour chaque ligne, jusqu’au prochain titre de même niveau ou plus haut. Pour en sortir et écrire une conclusion après tous les points : Entrée sur une ligne vide à la fin de la zone, ou la marque « Fin de la section » (palette de commandes, Alt+/).',
+    en: 'The heading and everything written under it are repeated for each row, up to the next heading of the same level or higher. To leave it and write a conclusion after all the items: Enter on an empty line at the end of the zone, or the “End of the repeated section” marker (command palette, Alt+/).',
   },
   // « Dérouler » (js/variable-loop.js:unroll) : une section par ligne, chacune épinglée sur SA ligne (js/loop-pinned.js) - le texte dessous est à soi, différent pour chacune.
   'varLoop.unroll': { fr: 'Dérouler', en: 'Unroll' },

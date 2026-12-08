@@ -11,6 +11,8 @@
 //  - la SORTIE (retour du 08/12 : « impossible de sortir de la zone, Entrée l'agrandit ») : une section qui n'a ni titre suivant ni marque va jusqu'à la fin de son parent, et chaque Entrée
 //    posait donc un bloc de plus DANS la zone. Entrée sur la ligne vide qui la termine fait comme dans une liste : la ligne vide devient la marque « Fin de la section » et le curseur passe sur une
 //    ligne libre dessous (`exitAt`). Cette ligne vide porte, dans l'éditeur seulement, un rappel écrit en gris (`pp-loop-section-exit`, attribut `data-exit-hint`).
+//    Retour du 08/12 après « Dérouler » : la sortie vaut aussi pour une section que le titre suivant ferme (le dernier point suivi d'une annexe, un point suivi d'un autre) - sans elle, on ne peut
+//    pas écrire entre le dernier point et la suite. Le rappel de celle-ci ne s'écrit que sous le curseur.
 const LoopSections = (function () {
   const LOOP_NODES = ['varBadge', 'editorImage'];
   const END_NODE = 'loopEnd';
@@ -81,29 +83,39 @@ const LoopSections = (function () {
     return zones.reverse();
   }
 
-  // La section que ferait la sortie depuis l'enfant de rang `index` de `parent` : la plus proche (la dernière à partir) parmi celles dont il est le dernier bloc, qui vont jusqu'à la fin du parent
-  // sans marque ni titre pour les fermer, quand cet enfant est un paragraphe vide. Null sinon - une ligne vide au milieu d'une section, ou sous un titre qui la ferme déjà, reste une ligne vide.
+  // La section que ferait la sortie depuis l'enfant de rang `index` de `parent` : la plus proche (la dernière à partir) parmi celles dont il est le dernier bloc, sans marque pour les fermer - qu'elles aillent
+  // jusqu'à la fin du parent ou que le titre suivant les ferme (le dernier point d'un déroulé, suivi d'une annexe ; un point suivi d'un autre) -, quand cet enfant est un paragraphe vide. Null sinon - une ligne
+  // vide au milieu d'une section, ou sous une marque qui la ferme déjà, reste une ligne vide.
   function exitRange(parent, index) {
     const child = parent.child(index);
     if (child.type.name !== 'paragraph' || child.content.size) return null;
     let found = null;
     rangesOf(parent).forEach(range => {
-      if (range.marker === -1 && range.end === parent.childCount && range.end - 1 === index && range.start < index) found = range;
+      if (range.marker === -1 && range.end - 1 === index && range.start < index) found = range;
     });
     return found;
   }
 
-  // Entrée sur la ligne vide qui termine une section ouverte : la ligne devient la marque « Fin de la section », une ligne libre la suit et reçoit le curseur. Vrai si la touche est prise.
-  function exitAt(state, dispatch) {
+  // La ligne vide où le curseur attend la sortie : { container, index, $from } (le paragraphe vide qui termine une section, exitRange), null ailleurs.
+  function exitLineAt(state) {
     const { selection, schema } = state;
-    if (!selection.empty || !schema.nodes[END_NODE] || !LoopMarks.hasSections()) return false;
+    if (!selection.empty || !schema.nodes[END_NODE]) return null;
     const { $from } = selection;
-    if ($from.depth < 1 || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return false;
+    if ($from.depth < 1 || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return null;
     const container = $from.node($from.depth - 1);
-    if (!exitRange(container, $from.index($from.depth - 1))) return false;
+    const index = $from.index($from.depth - 1);
+    return exitRange(container, index) ? { container, index, $from } : null;
+  }
+
+  // Entrée sur la ligne vide qui termine une section : la ligne devient la marque « Fin de la section », une ligne libre la suit et reçoit le curseur. Vrai si la touche est prise.
+  function exitAt(state, dispatch) {
+    if (!LoopMarks.hasSections()) return false;
+    const line = exitLineAt(state);
+    if (!line) return false;
     if (dispatch) {
-      const marker = schema.nodes[END_NODE].create();
-      const tr = state.tr.replaceWith($from.before(), $from.after(), [marker, schema.nodes.paragraph.create()]);
+      const { $from } = line;
+      const marker = state.schema.nodes[END_NODE].create();
+      const tr = state.tr.replaceWith($from.before(), $from.after(), [marker, state.schema.nodes.paragraph.create()]);
       tr.setSelection(EditorCore.getTextSelectionClass().create(tr.doc, $from.before() + marker.nodeSize + 1));
       dispatch(tr.scrollIntoView());
     }
@@ -225,7 +237,8 @@ const LoopSections = (function () {
     const pinned = pinnedIn(doc);
     const lost = new Set();
     pinned.forEach(entry => { const status = LoopPinned.statusOf(entry.loop, entry.enclosing); if (status.known && status.lost) lost.add(entry.pos); });
-    // Le rappel de la sortie : sur la ligne vide qui termine la section ouverte (exitRange), une fois par ligne même si plusieurs sections s'y terminent.
+    // Le rappel de la sortie : sur la ligne vide qui termine la section ouverte jusqu'au bout du document (exitRange), une fois par ligne même si plusieurs sections s'y terminent. Celle d'une section que le titre suivant ferme
+    // ne s'écrit que sous le curseur (le plugin) : des lignes vides au bout de chaque point n'afficheraient pas un rappel chacune.
     const hinted = new Set();
     eachSection(doc, (range, ctx) => {
       const { parent, positions, children } = ctx;
@@ -237,7 +250,7 @@ const LoopSections = (function () {
         const attrs = {};
         if (i === range.end - 1) {
           classes.push(CLASS + '-last');
-          if (!hinted.has(positions[i]) && exitRange(parent, i)) { hinted.add(positions[i]); classes.push(CLASS + '-exit'); attrs['data-exit-hint'] = I18n.t('loopEnd.exitHint'); }
+          if (i === parent.childCount - 1 && !hinted.has(positions[i]) && exitRange(parent, i)) { hinted.add(positions[i]); classes.push(CLASS + '-exit'); attrs['data-exit-hint'] = I18n.t('loopEnd.exitHint'); }
         }
         attrs.class = classes.join(' ');
         found.push(Decoration.node(positions[i], positions[i] + children[i].nodeSize, attrs));
@@ -264,7 +277,10 @@ const LoopSections = (function () {
             decorations: state => {
               if (!LoopMarks.hasSections()) return DecorationSet.empty;
               if (cached.doc !== state.doc) cached = { doc: state.doc, set: decorate(state.doc, Decoration, DecorationSet) };
-              return cached.set;
+              const line = exitLineAt(state);
+              if (!line || line.index === line.container.childCount - 1) return cached.set;
+              const attrs = { class: CLASS + '-exit', 'data-exit-hint': I18n.t('loopEnd.exitHint') };
+              return cached.set.add(state.doc, [Decoration.node(line.$from.before(), line.$from.after(), attrs)]);
             },
           },
           // La première section du document s'annonce pendant que le document se pose (LoopMarks.needSections) : les décorations calculées avant elle étaient vides, elles se relisent

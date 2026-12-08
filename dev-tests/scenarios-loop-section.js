@@ -482,13 +482,13 @@
 
   cases.push({
     id: 'loop_section_enter_keeps_its_normal_meaning_elsewhere',
-    description: 'Entrée ne sort de la zone que sur la ligne vide qui la termine : une ligne vide au milieu de la section, une ligne vide d’une section déjà fermée par un titre ou par une marque, une ligne qui porte du texte, un document sans section gardent le sens normal de la touche (une ligne de plus)',
+    description: 'Entrée ne sort de la zone que sur la ligne vide qui la termine (qu’elle aille jusqu’au bout ou que le titre suivant la ferme) : une ligne vide au milieu de la section, une ligne vide d’une section déjà fermée par une marque, une ligne qui porte du texte, un document sans section gardent le sens normal de la touche (une ligne de plus)',
     run: async (h) => {
       const out = {};
       const titled = `<h2>${badge('LsPoints', 'Titre', SECTION)}</h2>`;
       const cases2 = {
         middle: [`${titled}<p></p><p>Décision :</p>`, 1, ['heading', 'paragraph', 'paragraph', 'paragraph:Décision :']],
-        closedByTitle: [`${titled}<p>Texte</p><p></p><h1>Annexes</h1>`, 2, ['heading', 'paragraph:Texte', 'paragraph', 'paragraph', 'heading:Annexes', 'paragraph']],
+        closedByTitle: [`${titled}<p>Texte</p><p></p><h1>Annexes</h1>`, 2, ['heading', 'paragraph:Texte', 'loopEnd', 'paragraph', 'heading:Annexes', 'paragraph']],
         closedByMarker: [`${titled}<p>Texte</p>${END}<p></p>`, 3, ['heading', 'paragraph:Texte', 'loopEnd', 'paragraph', 'paragraph']],
         withText: [`${titled}<p>Texte</p>`, 1, null],
         noSection: ['<h2>Titre</h2><p>Texte</p><p></p>', 2, ['heading:Titre', 'paragraph:Texte', 'paragraph', 'paragraph']],
@@ -506,6 +506,82 @@
         const ok = expected ? same(names, expected) : (!names.includes('loopEnd') && names.length === 3);
         if (!ok) pass = false;
       }
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  // Le déroulé tel que la personne le vit (retour d'Antoine du 08/12, après « Dérouler ») : elle écrit sous le dernier point, Entrée pour une ligne de plus, Entrée encore pour sortir de la zone.
+  function endOfLast(ed) {
+    let pos = 0;
+    ed.state.doc.forEach((node, offset) => { pos = offset + node.nodeSize - 1; });
+    ed.commands.focus();
+    ed.commands.setTextSelection(pos);
+  }
+  async function unrolled(h, tail) {
+    const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p>` + (tail || ''));
+    let bubble = 0;
+    ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge' && !bubble) bubble = pos; });
+    ed.view.dispatch(LoopSections.unrollTransaction(ed.state, bubble, LoopRules.normalizeLoop(SECTION), [1, 2, 5]));
+    await settle(h, 200);
+    return ed;
+  }
+
+  cases.push({
+    id: 'loop_section_unrolled_last_section_is_left_with_two_enters_at_its_end',
+    description: 'Après « Dérouler » sur une section qui allait jusqu’au bout du document : Entrée au bout du texte du dernier point ajoute une ligne, Entrée encore sur cette ligne vide sort de la zone (marque « Fin de la section » puis une ligne libre qui n’est plus dans aucune section)',
+    run: async (h) => {
+      const ed = await unrolled(h);
+      const out = { start: nodeNames(ed) };
+      endOfLast(ed);
+      out.first = pressEnter(ed) === true;
+      if (!out.first) ed.commands.splitBlock();
+      await h.sleep(650);
+      out.afterFirst = nodeNames(ed);
+      out.second = pressEnter(ed) === true;
+      await h.sleep(200);
+      out.afterSecond = nodeNames(ed);
+      const pass = out.second && same(out.afterSecond.slice(-3), ['paragraph:Décision :', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unrolled_points_can_be_left_with_enter_even_when_a_title_follows',
+    description: 'Après « Dérouler », le dernier point suivi d’un titre (une annexe) et un point suivi d’un autre se quittent comme le reste : Entrée sur la ligne vide qui termine leur section met la marque « Fin de la section » et laisse une ligne libre dessous, avant le titre suivant ; le rappel gris n’est écrit que sous le curseur',
+    run: async (h) => {
+      const ed = await unrolled(h, '<h1>Annexes</h1><p>Texte des annexes.</p>');
+      const out = { start: nodeNames(ed) };
+      const hints = () => Array.from(document.querySelectorAll('.tiptap [data-exit-hint]')).length;
+      // La dernière ligne du dernier point : une ligne vide posée au bout de son texte (la touche Entrée de base), avant « Annexes ».
+      let lastPoint = -1;
+      ed.state.doc.forEach((node, offset, i) => { if (node.type.name === 'paragraph' && node.textContent === 'Décision :') lastPoint = i; });
+      endOfLast(ed);
+      caretIn(ed, lastPoint);
+      ed.commands.setTextSelection(ed.state.selection.from + 'Décision :'.length);
+      pressEnter(ed);
+      await h.sleep(650);
+      out.withLine = nodeNames(ed);
+      out.hintsAway = (() => { caretIn(ed, 0); return hints(); })();
+      await h.sleep(60);
+      out.hintsAway = hints();
+      caretIn(ed, lastPoint + 1);
+      await h.sleep(60);
+      out.hintsHere = hints();
+      out.taken = pressEnter(ed) === true;
+      await h.sleep(650);
+      out.afterExit = nodeNames(ed);
+      // Un point du milieu : la ligne vide au bout du premier point.
+      const middle = await unrolled(h, '');
+      caretIn(middle, 1);
+      middle.commands.setTextSelection(middle.state.selection.from + 'Décision :'.length);
+      pressEnter(middle);
+      await h.sleep(650);
+      pressEnter(middle);
+      await h.sleep(200);
+      out.middle = nodeNames(middle);
+      const tail = ['paragraph:Décision :', 'loopEnd', 'paragraph', 'heading:Annexes', 'paragraph:Texte des annexes.'];
+      const pass = out.taken && same(out.afterExit.slice(-5), tail) && out.hintsAway === 0 && out.hintsHere === 1
+        && same(out.middle.slice(0, 4), ['heading', 'paragraph:Décision :', 'loopEnd', 'paragraph']) && out.middle[4] === 'heading';
       return { pass, notes: JSON.stringify(out) };
     },
   });

@@ -410,6 +410,19 @@ async function run(theme) {
   const gone = await page.evaluate(() => !document.querySelector('.tiptap .pp-loop-pin-new'));
   const readBack = await readSections(page);
   check(`${label} - la section de la ligne ajoutée revient à sa place avec une ligne vide, la bande disparaît`, gone && JSON.stringify(restored) === JSON.stringify(['h2 section first', 'p section last', 'h2 section first', 'p section last', 'h2 section first', 'p section last']) && readBack[readBack.length - 2] === 'h2 Crédits de formation' && readBack[readBack.length - 1] === 'p ', { gone, restored, readBack });
+  // 8) Sortir du déroulé au clavier : un vrai clic dans la dernière ligne (vide), Entrée : la zone est quittée (marque + ligne libre), on écrit dehors et la Lecture n'en répète rien.
+  const lastLine = await page.evaluate(() => { const list = document.querySelectorAll('.tiptap > p'); const p = list[list.length - 1]; const r = p.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, hint: p.getAttribute('data-exit-hint') }; });
+  await realClick(page, lastLine);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Fait à Paris.');
+  await page.waitForTimeout(300);
+  const outside = await blocksOf(page);
+  const readOutside = await readSections(page);
+  await shot(page, `${theme}-10-sortie-du-deroule`);
+  check(`${label} - Entrée sur la dernière ligne vide d'un déroulé en sort : la marque « Fin de la section » puis une ligne libre où l'on écrit`, !!lastLine.hint && outside.length === 7 && outside[outside.length - 2] === 'fin -' && /^p/.test(outside[outside.length - 1]) && !/section/.test(outside[outside.length - 1]), { lastLine, outside });
+  check(`${label} - ce qui est écrit après la sortie n'est écrit qu'une fois à la Lecture, après le dernier point`, readOutside.filter(line => line === 'p Fait à Paris.').length === 1 && readOutside[readOutside.length - 1] === 'p Fait à Paris.', readOutside);
   await context.close();
 }
 
