@@ -17,12 +17,13 @@
 /* La SECTION répétée (« Le titre et ce qui le suit », js/loop-sections.js) : le titre et chaque bloc de la section portent une classe posée par une décoration (rien n'est écrit dans le texte) -
    teinte de la zone répétée, et un trait de 3 px dans la marge de gauche, un de plus par niveau d'emboîtement (un titre 2 dans la section d'un titre 1). Le titre prend l'onglet des autres zones,
    et le haut de la section un liseré qui la ferme visuellement avec le dernier bloc. */
-.tiptap .pp-loop-section { background-color: #f5f9ff; box-shadow: inset 3px 0 0 #b7cdf2; }
-.tiptap .pp-loop-section-d2 { box-shadow: inset 3px 0 0 #b7cdf2, inset 6px 0 0 #f5f9ff, inset 9px 0 0 #b7cdf2; }
-.tiptap .pp-loop-section-d3 { box-shadow: inset 3px 0 0 #b7cdf2, inset 6px 0 0 #f5f9ff, inset 9px 0 0 #b7cdf2, inset 12px 0 0 #f5f9ff, inset 15px 0 0 #b7cdf2; }
-.tiptap .pp-loop-section-first { border-top-left-radius: 2px; border-top-right-radius: 2px; box-shadow: inset 3px 0 0 #b7cdf2, inset 0 1px 0 #b7cdf2; }
-.tiptap .pp-loop-section-first.pp-loop-section-d2 { box-shadow: inset 3px 0 0 #b7cdf2, inset 6px 0 0 #f5f9ff, inset 9px 0 0 #b7cdf2, inset 0 1px 0 #b7cdf2; }
-.tiptap .pp-loop-section-first.pp-loop-section-d3 { box-shadow: inset 3px 0 0 #b7cdf2, inset 6px 0 0 #f5f9ff, inset 9px 0 0 #b7cdf2, inset 12px 0 0 #f5f9ff, inset 15px 0 0 #b7cdf2, inset 0 1px 0 #b7cdf2; }
+/* Les deux couleurs de la section sont des variables : une section épinglée dont la ligne n'existe plus (`-lost`, js/loop-pinned.js) les prend rouges, sans refaire chaque combinaison de niveaux. */
+.tiptap .pp-loop-section { --pp-loop-tint: #f5f9ff; --pp-loop-edge: #b7cdf2; background-color: var(--pp-loop-tint); box-shadow: inset 3px 0 0 var(--pp-loop-edge); }
+.tiptap .pp-loop-section-d2 { box-shadow: inset 3px 0 0 var(--pp-loop-edge), inset 6px 0 0 var(--pp-loop-tint), inset 9px 0 0 var(--pp-loop-edge); }
+.tiptap .pp-loop-section-d3 { box-shadow: inset 3px 0 0 var(--pp-loop-edge), inset 6px 0 0 var(--pp-loop-tint), inset 9px 0 0 var(--pp-loop-edge), inset 12px 0 0 var(--pp-loop-tint), inset 15px 0 0 var(--pp-loop-edge); }
+.tiptap .pp-loop-section-first { border-top-left-radius: 2px; border-top-right-radius: 2px; box-shadow: inset 3px 0 0 var(--pp-loop-edge), inset 0 1px 0 var(--pp-loop-edge); }
+.tiptap .pp-loop-section-first.pp-loop-section-d2 { box-shadow: inset 3px 0 0 var(--pp-loop-edge), inset 6px 0 0 var(--pp-loop-tint), inset 9px 0 0 var(--pp-loop-edge), inset 0 1px 0 var(--pp-loop-edge); }
+.tiptap .pp-loop-section-first.pp-loop-section-d3 { box-shadow: inset 3px 0 0 var(--pp-loop-edge), inset 6px 0 0 var(--pp-loop-tint), inset 9px 0 0 var(--pp-loop-edge), inset 12px 0 0 var(--pp-loop-tint), inset 15px 0 0 var(--pp-loop-edge), inset 0 1px 0 var(--pp-loop-edge); }
 .tiptap .pp-loop-section-last { border-bottom-left-radius: 2px; border-bottom-right-radius: 2px; }
 /* Onglet : ligne de tableau, dans la marge à gauche de la première cellule, centré sur la ligne. */
 .tiptap :where(tr:has(> td :is(.var-badge, .editor-image-view)[data-loop-repeat="row"], > th :is(.var-badge, .editor-image-view)[data-loop-repeat="row"])) > :where(td, th):first-child::before,
@@ -37,11 +38,33 @@
 /* Paragraphe et élément de liste : flottant « suspendu » dans la marge (marge gauche négative compensée à droite, largeur extérieure nulle : le
    texte ne bouge pas). Le titre prend ::after, son ::before étant la numérotation des titres (css/editor-v2.css). Élément de liste : à gauche de
    sa puce. */
-.tiptap p:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::before,
+.tiptap p:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::before { float: left; margin: 0 10px 0 -30px; }
+/* Le titre : l'onglet est POSÉ dans la marge (position absolue, comme celui d'une ligne de tableau) et non flottant. Un titre qui finit par une bulle porte un <br> de fin (ProseMirror) : le flottant,
+   placé après lui, tombait sur la ligne SUIVANTE, devant le premier bloc sous le titre (vu le 08/12 sur une capture). */
+.tiptap :where(h1, h2, h3, h4, h5, h6):has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"]),
+.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first { position: relative; }
 .tiptap :where(h1, h2, h3, h4, h5, h6):has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::after,
-.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first::after { float: left; margin: 0 10px 0 -30px; }
+.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first::after { position: absolute; left: -30px; top: 50%; margin-top: -10px; }
+/* La sortie d'une section ouverte (js/loop-sections.js:exitAt) : le rappel gris de la ligne vide qui la termine - même technique que le texte indicatif du document vide (css/editor-v2.css) : flottant
+   de hauteur nulle, le curseur reste au début de la ligne. */
+.tiptap p.pp-loop-section-exit::before { content: attr(data-exit-hint); float: left; height: 0; pointer-events: none; color: var(--paper-text-faint, #667085); }
 .tiptap :where(ul:not([data-type="taskList"]), ol) > li:has(> p :is(.var-badge, .editor-image-view)[data-loop-repeat="item"])::before { float: left; margin: 0 calc(1.4em + 6px) 0 calc(-1.4em - 26px); }
 /* Mode classique (sans aperçu A4) : pas de marge de page, l'onglet serait coupé - un peu de place à gauche, seulement si le document a une zone
    répétée, et le cadre défilant d'un tableau répété s'étend dans cette place. */
 #editor-container:not(.a4-preview) .tiptap:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="row"], :is(.var-badge, .editor-image-view)[data-loop-repeat="item"], :is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"], :is(.var-badge, .editor-image-view)[data-loop-repeat="section"]) { padding-left: 22px; }
 #editor-container:not(.a4-preview) .tiptap .tableWrapper:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="row"]) { padding-left: 32px; margin-left: -32px; }
+
+/* Les sections ÉPINGLÉES (js/loop-pinned.js) : ROUGE quand leur ligne n'existe plus (le texte reste, la Lecture ne l'écrit pas), le nom de la ligne à droite de la bulle du titre, la bande AMBRE sous la
+   dernière section d'une famille quand une ligne n'a pas sa section. Posés par des décorations : rien n'est écrit dans le texte. */
+.tiptap .pp-loop-section-lost { --pp-loop-tint: #fdf0f0; --pp-loop-edge: #e3a3a3; }
+.tiptap .pp-loop-pin-name { display: inline-block; max-width: 45%; margin-left: 8px; padding: 0 7px; border: 1px solid #b7cdf2; border-radius: 4px; background: #eaf2ff; color: #2c4a7c; font: 400 11px/18px var(--font-ui, system-ui, sans-serif); letter-spacing: 0; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.tiptap .pp-loop-pin-name.is-lost { border-color: #e3a3a3; background: #fdecec; color: #9b1c1c; }
+.tiptap .pp-loop-pin-new { margin: 6px 0 10px; padding: 6px 10px; border: 1px solid #e3b866; border-left-width: 3px; border-radius: 4px; background: #fff3d6; color: #7a4a00; font: 400 12px/1.4 var(--font-ui, system-ui, sans-serif); user-select: none; }
+.tiptap .pp-loop-pin-new-title { font-weight: 600; }
+.tiptap .pp-loop-pin-new-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.tiptap .pp-loop-pin-new-name { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
+.tiptap .pp-loop-pin-new-more { margin-top: 4px; }
+.tiptap .pp-loop-pin-new-add { min-height: 24px; padding: 1px 10px; border: 1px solid #b07a1d; border-radius: 4px; background: #fff; color: #7a4a00; font: inherit; cursor: pointer; }
+.tiptap .pp-loop-pin-new-add:hover { background: #fff8e6; }
+.tiptap .pp-loop-pin-new-add:focus-visible { outline: 2px solid #7a4a00; outline-offset: 1px; }
+.tiptap .pp-loop-pin-new-all { margin-top: 6px; }

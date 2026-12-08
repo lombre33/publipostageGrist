@@ -325,4 +325,15 @@ check('la colonne qui rattache les sous-lignes à leur point est celle que la bo
 check('une boucle de sous-lignes de la même table lit la ligne de la zone qui l\'entoure (scopeFor) et trouve sa source quand le point est la table de sa portée',
   same(plain(rules.scopeFor({ within: 'Points' }, { Points: { id: 4 } }, 'Instances', { id: 1 })), { tableId: 'Points', record: { id: 4 } }) && rules.sourceError({ within: 'Points', table: 'Points', by: 'Parent' }, 'Points') === null);
 
+// Une section épinglée sur une ligne (« Dérouler » : une section par point, chacune liée à SON point).
+const pinnedSection = { repeat: 'section', table: 'Points', empty: 'text', emptyText: 'Aucun point', row: 7 };
+check('une section épinglée garde l\'identifiant de sa ligne, sans texte « Si aucune ligne » : sans sa ligne elle ne s\'écrit pas',
+  same(plain(rules.normalizeLoop(pinnedSection)).row, 7) && rules.normalizeLoop(pinnedSection).empty === 'hide' && rules.normalizeLoop(pinnedSection).emptyText === '');
+check('l\'épingle n\'existe que pour une section, et que si c\'est un identifiant de ligne : une autre zone, un texte ou zéro l\'écartent',
+  rules.normalizeLoop({ repeat: 'paragraph', table: 'Points', row: 7 }).row === undefined && rules.normalizeLoop({ repeat: 'section', table: 'Points', row: '7' }).row === undefined
+  && rules.normalizeLoop({ repeat: 'section', table: 'Points', row: 0 }).row === undefined && rules.normalizeLoop({ repeat: 'section', table: 'Points' }).row === undefined);
+check('unpinned rend la boucle de toutes les lignes que la section parcourait : la même sans épingle, sans toucher à la boucle d\'origine',
+  (() => { const loop = rules.normalizeLoop(pinnedSection); const free = rules.unpinned(loop); return free.row === undefined && free.table === 'Points' && free.repeat === 'section' && loop.row === 7; })()
+  && rules.unpinned(null) === null);
+
 summarizeAndExit();

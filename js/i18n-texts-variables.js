@@ -415,9 +415,31 @@ const I18nTextsVariables = {
   // « Le titre et ce qui le suit » (js/loop-sections.js) : le titre qui porte la bulle et les blocs qui le suivent, jusqu'au prochain titre de même niveau ou plus haut, ou la marque « Fin de la section ».
   'varLoop.repeat.section': { fr: 'Le titre et ce qui le suit', en: 'The heading and what follows it' },
   'varLoop.repeat.sectionNote': {
-    fr: 'Le titre et tout ce qui est écrit dessous sont répétés pour chaque ligne, jusqu’au prochain titre de même niveau ou plus haut. Pour arrêter la section plus tôt (une conclusion, après tous les points), placez la marque « Fin de la section » : palette de commandes, Alt+/.',
-    en: 'The heading and everything written under it are repeated for each row, up to the next heading of the same level or higher. To end the section earlier (a conclusion, after all the items), place the “End of the repeated section” marker: command palette, Alt+/.',
+    fr: 'Le titre et tout ce qui est écrit dessous sont répétés pour chaque ligne, jusqu’au prochain titre de même niveau ou plus haut. Pour en sortir et écrire une conclusion après tous les points : Entrée sur une ligne vide à la fin de la zone, ou la marque « Fin de la section » (palette de commandes, Alt+/).',
+    en: 'The heading and everything written under it are repeated for each row, up to the next heading of the same level or higher. To leave it and write a conclusion after all the items: Enter on an empty line at the end of the zone, or the “End of the repeated section” marker (command palette, Alt+/).',
   },
+  // « Dérouler » (js/variable-loop.js:unroll) : une section par ligne, chacune épinglée sur SA ligne (js/loop-pinned.js) - le texte dessous est à soi, différent pour chacune.
+  'varLoop.unroll': { fr: 'Dérouler', en: 'Unroll' },
+  'varLoop.unroll.title': { fr: 'Remplace cette section par une section par ligne, chacune à écrire comme vous voulez', en: 'Replaces this section with one section per row, each written as you like' },
+  'varLoop.unroll.note': {
+    fr: '« Dérouler » fait apparaître une vraie section par ligne, liée à SA ligne : le titre vient de Grist, le texte dessous est à vous, différent pour chacune. Une ligne ajoutée dans Grist est signalée en ambre, une ligne supprimée en rouge.',
+    en: '“Unroll” makes one real section per row appear, each linked to ITS row: the heading comes from Grist, the text under it is yours, different for each one. A row added in Grist is flagged in amber, a row removed in red.',
+  },
+  'varLoop.unroll.none': { fr: 'Aucune ligne à dérouler pour la ligne sélectionnée dans Grist.', en: 'No rows to unroll for the row selected in Grist.' },
+  'varLoop.unroll.noSource': { fr: 'La boucle ne trouve aucune ligne à parcourir depuis cette page.', en: 'The loop finds no rows to go over from this page.' },
+  'varLoop.unroll.needsPin': { fr: 'Ce titre est dans la section d’un autre titre qui n’est pas déroulée : déroulez d’abord le titre du dessus.', en: 'This heading is inside the section of another heading that is not unrolled: unroll the heading above first.' },
+  'varLoop.unroll.needsHeading': { fr: 'Le titre n’est plus à sa place : fermez la fenêtre et recommencez.', en: 'The heading is no longer in place: close the window and start again.' },
+  'varLoop.repeat.pinnedNote': {
+    fr: 'Cette section est celle d’une seule ligne (n° {row} de « {table} ») : le titre vient de Grist, le texte dessous n’est qu’à elle.',
+    en: 'This section belongs to a single row (#{row} of “{table}”): the heading comes from Grist, the text under it is only its own.',
+  },
+  // Les repères d'une section épinglée dans l'éditeur (js/loop-pinned.js) : la ligne n'existe plus (rouge), des lignes sans section (ambre).
+  'loopPin.lost': { fr: 'ligne absente de Grist', en: 'row not in Grist' },
+  'loopPin.newTitle': { fr: '{count} {count|ligne de Grist n’a pas encore sa section|lignes de Grist n’ont pas encore leur section}.', en: '{count} {count|row from Grist has|rows from Grist have} no section yet.' },
+  'loopPin.add': { fr: 'Ajouter sa section', en: 'Add its section' },
+  'loopPin.addAll': { fr: 'Ajouter les {count} sections', en: 'Add the {count} sections' },
+  'loopPin.more': { fr: '… et {count} autres.', en: '… and {count} more.' },
+  'loopPin.unnamed': { fr: 'Ligne n° {id}', en: 'Row #{id}' },
   'varLoop.separator': { fr: 'Séparateur', en: 'Separator' },
   'varLoop.lastSeparator': { fr: 'Avant la dernière valeur', en: 'Before the last value' },
   'varLoop.lastSeparatorDefault': { fr: ' et ', en: ' and ' },

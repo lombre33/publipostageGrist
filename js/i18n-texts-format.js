@@ -278,6 +278,8 @@ const I18nTextsFormat = {
   // « Fin de la section » (js/editor-nodes.js : createLoopEndNode) : la marque qui arrête la section répétée par un titre en boucle. Le repère de l'éditeur seul se traduit ; le HTML enregistré
   // garde « Fin de la section ». La commande se lance depuis la palette (Alt+/) et Réglages > Raccourcis.
   'loopEnd.marker': { fr: 'Fin de la section', en: 'End of section' },
+  // Rappel gris dans la ligne vide qui termine une section répétée ouverte (js/loop-sections.js:exitAt) : Entrée en sort.
+  'loopEnd.exitHint': { fr: 'Entrée : sortir de la zone', en: 'Enter: leave the zone' },
   'insert.loopEnd.tip': { fr: 'Fin de la section répétée', en: 'End of the repeated section' },
   'insert.toc.tip': { fr: 'Insérer un sommaire', en: 'Insert a table of contents' },
   'insert.toc.aria': { fr: 'Insérer un sommaire (généré à partir des titres)', en: 'Insert a table of contents (generated from headings)' },

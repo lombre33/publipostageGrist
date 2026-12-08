@@ -4,7 +4,9 @@
 // dev-tests/scenarios-loop-section.js vérifie la logique DANS la page ; ici, ce que seuls une vraie souris et un vrai clavier prouvent : un clic sur la bulle d'un titre puis sur l'icône
 // Boucle ouvre la fenêtre, « Le titre et ce qui le suit » se choisit au clic (sa note entière dans la fenêtre), Enregistrer pose le repère de la section dans l'éditeur (teinte et trait de
 // marge sur le titre et les blocs qui le suivent, pas sur ceux d'après le titre suivant), Alt+/ puis « fin section » + Entrée pose la marque « Fin de la section » sous le curseur et le
-// repère s'arrête avant elle, la Lecture écrit un titre par point avec son texte et sans la marque.
+// repère s'arrête avant elle, la Lecture écrit un titre par point avec son texte et sans la marque ; l'onglet de la marge est à la hauteur du titre (retour d'Antoine du 08/12 : il tombait sur la
+// ligne d'après) ; « Dérouler » (une section par ligne, chacune épinglée sur la sienne, le texte dessous à soi) au vrai clic, les noms des lignes à droite des bulles, la bande ambre « Ajouter sa section » quand
+// une ligne n'a pas la sienne ; Entrée sur la ligne vide qui termine une section ouverte en SORT (même retour : « impossible de sortir de la zone »), et la ligne libre n'est plus dans la zone.
 // Lancé par run-headless.mjs (groupe Node "loopSectionMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-loop-section-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -273,6 +275,9 @@ async function run(theme) {
     JSON.stringify(marked) === JSON.stringify(['h2 section first', 'p section', 'p section', 'p section last', 'h1 -', 'p -']), marked);
   const tint = await page.evaluate(() => { const h = document.querySelector('.tiptap h2'); const p = document.querySelector('.tiptap p'); const hs = getComputedStyle(h); const ps = getComputedStyle(p); return { head: hs.backgroundColor, body: ps.backgroundColor, bar: ps.boxShadow, tab: getComputedStyle(h, '::after').content }; });
   check(`${label} - la teinte de la zone répétée et le trait de marge sont posés, le titre a l'onglet`, tint.head === 'rgb(245, 249, 255)' && tint.body === 'rgb(245, 249, 255)' && /inset/.test(tint.bar) && tint.tab === '""', tint);
+  // L'onglet est posé dans la marge, à la hauteur du titre : un titre qui finit par une bulle porte un <br> de fin, derrière lequel un flottant tombait sur la ligne suivante.
+  const tab = await page.evaluate(() => { const h = document.querySelector('.tiptap h2'); const a = getComputedStyle(h, '::after'); return { position: a.position, top: parseFloat(a.top), margin: parseFloat(a.marginTop), height: h.getBoundingClientRect().height }; });
+  check(`${label} - l'onglet du titre est dans la marge, à la hauteur du titre et pas sur la ligne d'après`, tab.position === 'absolute' && tab.top + tab.margin >= 0 && tab.top + tab.margin + 20 <= tab.height + 0.5, tab);
 
   // 4) Le curseur au bout de « Décision : » (vrai clic), Alt+/ puis « fin section » + Entrée : la marque est posée, la section s'arrête avant elle.
   const decision = await page.evaluate(() => {
@@ -315,6 +320,109 @@ async function run(theme) {
     'p Prochaine réunion le 3 décembre.', 'h1 Annexes', 'p Texte des annexes.',
   ];
   check(`${label} - la Lecture écrit un titre par point avec son texte, sans la marque, et le texte de fin une seule fois`, JSON.stringify(read) === JSON.stringify(expected), read);
+
+  // 6) Sortir de la zone au vrai clavier : un titre répété suivi d'une ligne vide, rien d'autre (la capture d'Antoine). Le rappel gris est dans la ligne vide ; un vrai clic dedans puis Entrée la
+  //    transforme en marque « Fin de la section » et le curseur passe sur une ligne libre dessous, hors de la zone ; ce qu'on y écrit n'est écrit qu'une fois, après tous les points.
+  await page.evaluate(() => {
+    const loop = document.querySelector('.tiptap h2 .var-badge').getAttribute('data-loop').replace(/"/g, '&quot;');
+    Editor.setHTML('<h2><span class="var-badge" data-table="MsPoints" data-column="Titre" data-key="MsPoints.Titre" data-loop="' + loop + '" data-loop-repeat="section"></span></h2><p></p>');
+  });
+  await page.waitForTimeout(500);
+  await park(page);
+  const openBlocks = await blocksOf(page);
+  const hint = await page.evaluate(() => { const p = document.querySelectorAll('.tiptap > p')[0]; return { text: getComputedStyle(p, '::before').content, shown: p.classList.contains('pp-loop-section-exit') }; });
+  await shot(page, `${theme}-5-zone-ouverte`);
+  check(`${label} - le titre répété suivi d'une ligne vide : la zone va jusqu'au bout et la ligne vide dit comment en sortir`, JSON.stringify(openBlocks) === JSON.stringify(['h2 section first', 'p section last']) && hint.shown && /Entrée : sortir de la zone/.test(hint.text), { openBlocks, hint });
+  const emptyLine = await page.evaluate(() => { const r = document.querySelector('.tiptap > p').getBoundingClientRect(); return { x: r.left + 120, y: r.top + r.height / 2 }; });
+  await realClick(page, emptyLine);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(350);
+  const left = await blocksOf(page);
+  await shot(page, `${theme}-6-zone-quittee`);
+  const caretOut = await page.evaluate(() => { const sel = EditorCore.getEditor().state.selection; return { empty: sel.empty, parent: sel.$from.parent.type.name, size: sel.$from.parent.content.size, index: sel.$from.index(0) }; });
+  check(`${label} - Entrée sur la ligne vide ferme la zone : la marque « Fin de la section » prend la place de la ligne vide, une ligne libre la suit`, JSON.stringify(left) === JSON.stringify(['h2 section first last', 'fin -', 'p -']), left);
+  check(`${label} - le curseur est sur la ligne libre, sous la marque`, caretOut.empty && caretOut.parent === 'paragraph' && caretOut.size === 0 && caretOut.index === 2, caretOut);
+  await page.keyboard.type('Merci à tous');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Bonne journée');
+  await page.waitForTimeout(250);
+  const typed = await blocksOf(page);
+  check(`${label} - ce qu'on écrit après est hors de la zone, Entrée n'y ajoute plus de ligne dans la zone`, JSON.stringify(typed) === JSON.stringify(['h2 section first last', 'fin -', 'p -', 'p -']), typed);
+  const readOut = await readSections(page);
+  check(`${label} - la Lecture écrit un titre par point puis le texte de fin une seule fois`, JSON.stringify(readOut) === JSON.stringify(['h2 Approbation du compte rendu', 'h2 Budget 2027', 'h2 Crédits de formation', 'p Merci à tous', 'p Bonne journée']), readOut);
+
+  // 7) Dérouler à la vraie souris : un titre avec sa bulle et une ligne de texte, sans boucle. Un clic sur la bulle, l'icône Boucle, « Le titre et ce qui le suit », puis « Dérouler » : une section par ligne,
+  //    chacune avec le nom de sa ligne ; on écrit un texte différent sous chacune (vrai clavier) et la Lecture les garde ; une section retirée est annoncée en ambre, « Ajouter sa section » la remet.
+  await page.evaluate(() => {
+    Editor.setHTML('<h2><span class="var-badge" data-table="MsPoints" data-column="Titre" data-key="MsPoints.Titre"></span></h2><p>Décision :</p>');
+  });
+  await page.waitForTimeout(500);
+  await park(page);
+  await realClick(page, await hitTest(page, '.tiptap h2 .var-badge'));
+  await page.waitForTimeout(300);
+  await realClick(page, await hitTest(page, '.v2-varfmt-toolbar.visible button[data-action="var-loop"]'));
+  await page.waitForTimeout(500);
+  const noUnrollYet = await page.evaluate(() => { const b = document.querySelector('#var-loop-modal .var-loop-unroll'); return !b || b.hidden || !b.getClientRects().length; });
+  await realClick(page, await hitTest(page, '#var-loop-modal .var-loop-seg button[data-repeat="section"]'));
+  await page.waitForTimeout(250);
+  check(`${label} - « Dérouler » n'est pas offert tant que le titre ne répète pas sa section, il l'est ensuite`, noUnrollYet && !!(await wheelIntoView(page, '#var-loop-modal .var-loop-unroll-btn')), noUnrollYet);
+  const unrollBtn = await hitTest(page, '#var-loop-modal .var-loop-unroll-btn');
+  await shot(page, `${theme}-7-fenetre-derouler`);
+  check(`${label} - le bouton « Dérouler » est entièrement dans le panneau et au premier plan`, unrollBtn.found && unrollBtn.inViewport && unrollBtn.onTop, unrollBtn);
+  await realClick(page, unrollBtn);
+  await page.waitForTimeout(1300);
+  await park(page);
+  const closedAfter = !(await windowShown(page));
+  const unrolled = await blocksOf(page);
+  const pins = await page.evaluate(() => Array.from(document.querySelectorAll('.tiptap .pp-loop-pin-name')).map(e => e.textContent));
+  await shot(page, `${theme}-8-deroule`);
+  check(`${label} - « Dérouler » ferme la fenêtre et pose une section par ligne : trois titres, chacun avec son texte`, closedAfter && JSON.stringify(unrolled) === JSON.stringify(['h2 section first', 'p section last', 'h2 section first', 'p section last', 'h2 section first', 'p section last']), { closedAfter, unrolled });
+  check(`${label} - chaque titre dit sa ligne à droite de la bulle`, JSON.stringify(pins) === JSON.stringify(['Approbation du compte rendu', 'Budget 2027', 'Crédits de formation']), pins);
+  // Un texte différent sous la deuxième section : un vrai clic au bout de sa ligne, puis la frappe.
+  const second = await page.evaluate(() => { const p = document.querySelectorAll('.tiptap > p')[1]; const r = p.getBoundingClientRect(); return { x: r.left + 100, y: r.top + r.height / 2 }; });
+  await realClick(page, second);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' budget adopté');
+  await page.waitForTimeout(250);
+  const readOwn = await readSections(page);
+  check(`${label} - le texte écrit sous la deuxième section n'est que dans celle-ci à la Lecture`, JSON.stringify(readOwn) === JSON.stringify(['h2 Approbation du compte rendu', 'p Décision :', 'h2 Budget 2027', 'p Décision : budget adopté', 'h2 Crédits de formation', 'p Décision :']), readOwn);
+  // La troisième section retirée : la bande ambre dit qu'une ligne n'a pas la sienne ; « Ajouter sa section » (vrai clic) la remet, sans le texte des autres.
+  await page.evaluate(() => {
+    const ed = EditorCore.getEditor();
+    const doc = ed.state.doc;
+    let from = 0;
+    for (let i = 0; i < doc.childCount - 2; i++) from += doc.child(i).nodeSize;
+    ed.view.dispatch(ed.state.tr.delete(from, doc.content.size));
+  });
+  await page.waitForTimeout(1500);
+  await park(page);
+  const amber = await page.evaluate(() => { const b = document.querySelector('.tiptap .pp-loop-pin-new'); return b ? { text: b.textContent, inViewport: b.getBoundingClientRect().right <= innerWidth + 0.5 && b.getBoundingClientRect().left >= 0 } : null; });
+  await shot(page, `${theme}-9-bande-ambre`);
+  check(`${label} - une ligne sans section est annoncée en ambre, avec son nom, dans le panneau`, !!amber && /1 ligne de Grist n’a pas encore sa section/.test(amber.text) && /Crédits de formation/.test(amber.text) && amber.inViewport, amber);
+  const addBtn = await hitTest(page, '.tiptap .pp-loop-pin-new-add');
+  check(`${label} - « Ajouter sa section » est dans le panneau et au premier plan`, addBtn.found && addBtn.inViewport && addBtn.onTop, addBtn);
+  await realClick(page, addBtn);
+  await page.waitForTimeout(1300);
+  await park(page);
+  const restored = await blocksOf(page);
+  const gone = await page.evaluate(() => !document.querySelector('.tiptap .pp-loop-pin-new'));
+  const readBack = await readSections(page);
+  check(`${label} - la section de la ligne ajoutée revient à sa place avec une ligne vide, la bande disparaît`, gone && JSON.stringify(restored) === JSON.stringify(['h2 section first', 'p section last', 'h2 section first', 'p section last', 'h2 section first', 'p section last']) && readBack[readBack.length - 2] === 'h2 Crédits de formation' && readBack[readBack.length - 1] === 'p ', { gone, restored, readBack });
+  // 8) Sortir du déroulé au clavier : un vrai clic dans la dernière ligne (vide), Entrée : la zone est quittée (marque + ligne libre), on écrit dehors et la Lecture n'en répète rien.
+  const lastLine = await page.evaluate(() => { const list = document.querySelectorAll('.tiptap > p'); const p = list[list.length - 1]; const r = p.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, hint: p.getAttribute('data-exit-hint') }; });
+  await realClick(page, lastLine);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Fait à Paris.');
+  await page.waitForTimeout(300);
+  const outside = await blocksOf(page);
+  const readOutside = await readSections(page);
+  await shot(page, `${theme}-10-sortie-du-deroule`);
+  check(`${label} - Entrée sur la dernière ligne vide d'un déroulé en sort : la marque « Fin de la section » puis une ligne libre où l'on écrit`, !!lastLine.hint && outside.length === 7 && outside[outside.length - 2] === 'fin -' && /^p/.test(outside[outside.length - 1]) && !/section/.test(outside[outside.length - 1]), { lastLine, outside });
+  check(`${label} - ce qui est écrit après la sortie n'est écrit qu'une fois à la Lecture, après le dernier point`, readOutside.filter(line => line === 'p Fait à Paris.').length === 1 && readOutside[readOutside.length - 1] === 'p Fait à Paris.', readOutside);
   await context.close();
 }
 

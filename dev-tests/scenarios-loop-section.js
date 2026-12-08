@@ -59,6 +59,7 @@
     return Array.from(box.children).map(el => el.tagName.toLowerCase() + ' ' + el.textContent.trim());
   }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const editorHtml = () => Editor.getHTML();
 
   cases.push({
     id: 'loop_section_repeats_the_heading_and_the_text_under_it_for_each_row',
@@ -430,6 +431,313 @@
       const pass = out.ranBubble && out.ranWord
         && same(out.afterBubble, ['heading', 'loopEnd', 'paragraph:Décision aujourd’hui'])
         && same(out.afterWord, ['heading', 'loopEnd', 'paragraph:Décision aujourd’hui', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  // --- La sortie de la zone (retour d'Antoine du 08/12 : « impossible de sortir de la zone, Entrée l'agrandit ») ---
+  // Entrée telle que ProseMirror la reçoit : les extensions d'abord (la sortie), puis la touche de base si aucune ne la prend.
+  function pressEnter(ed) {
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+    return ed.view.someProp('handleKeyDown', f => f(ed.view, ev));
+  }
+  const nodeNames = ed => { const list = []; ed.state.doc.forEach(node => list.push(node.type.name + (node.textContent ? ':' + node.textContent : ''))); return list; };
+  // Curseur dans le paragraphe de rang `index` du document (vide ou non, à son début).
+  function caretIn(ed, index) {
+    let pos = 0;
+    ed.state.doc.forEach((node, offset, i) => { if (i === index) pos = offset + 1; });
+    ed.commands.focus();
+    ed.commands.setTextSelection(pos);
+  }
+  async function openDoc(h, html) {
+    await seed(h);
+    Editor.setHTML(html);
+    await h.sleep(250);
+    document.querySelector('.tiptap').focus();
+    return EditorCore.getEditor();
+  }
+
+  cases.push({
+    id: 'loop_section_enter_on_the_empty_last_line_leaves_the_zone',
+    description: 'Une section sans titre ni marque derrière elle va jusqu’au bout : Entrée sur la ligne vide qui la termine la ferme (la ligne devient la marque « Fin de la section ») et le curseur passe sur une ligne libre dessous ; la ligne vide porte un rappel écrit, et la ligne libre n’est plus dans la zone',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre', SECTION)}</h2><p>Décision :</p><p></p>`);
+      const out = {};
+      const rows = () => Array.from(document.querySelector('.tiptap').children).filter(el => !el.classList.contains('ProseMirror-trailingBreak'));
+      const last = rows()[2];
+      out.hint = last.classList.contains('pp-loop-section-exit') ? last.getAttribute('data-exit-hint') : null;
+      caretIn(ed, 2);
+      out.taken = pressEnter(ed) === true;
+      await h.sleep(200);
+      out.names = nodeNames(ed);
+      const sel = ed.state.selection;
+      out.caret = { empty: sel.empty, parent: sel.$from.parent.type.name, index: sel.$from.index(0), size: sel.$from.parent.content.size };
+      const after = rows();
+      out.free = !after[after.length - 1].classList.contains('pp-loop-section');
+      out.zone = after.filter(el => el.classList.contains('pp-loop-section')).length;
+      const pass = !!out.hint && out.taken && same(out.names, ['heading', 'paragraph:Décision :', 'loopEnd', 'paragraph']) && out.caret.parent === 'paragraph' && out.caret.index === 3 && out.caret.size === 0 && out.free && out.zone === 2;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_enter_keeps_its_normal_meaning_elsewhere',
+    description: 'Entrée ne sort de la zone que sur la ligne vide qui la termine (qu’elle aille jusqu’au bout ou que le titre suivant la ferme) : une ligne vide au milieu de la section, une ligne vide d’une section déjà fermée par une marque, une ligne qui porte du texte, un document sans section gardent le sens normal de la touche (une ligne de plus)',
+    run: async (h) => {
+      const out = {};
+      const titled = `<h2>${badge('LsPoints', 'Titre', SECTION)}</h2>`;
+      const cases2 = {
+        middle: [`${titled}<p></p><p>Décision :</p>`, 1, ['heading', 'paragraph', 'paragraph', 'paragraph:Décision :']],
+        closedByTitle: [`${titled}<p>Texte</p><p></p><h1>Annexes</h1>`, 2, ['heading', 'paragraph:Texte', 'loopEnd', 'paragraph', 'heading:Annexes', 'paragraph']],
+        closedByMarker: [`${titled}<p>Texte</p>${END}<p></p>`, 3, ['heading', 'paragraph:Texte', 'loopEnd', 'paragraph', 'paragraph']],
+        withText: [`${titled}<p>Texte</p>`, 1, null],
+        noSection: ['<h2>Titre</h2><p>Texte</p><p></p>', 2, ['heading:Titre', 'paragraph:Texte', 'paragraph', 'paragraph']],
+      };
+      let pass = true;
+      for (const name of Object.keys(cases2)) {
+        const [html, index, expected] = cases2[name];
+        const ed = await openDoc(h, html);
+        caretIn(ed, index);
+        if (name === 'withText') ed.commands.setTextSelection(ed.state.selection.from + 5);
+        pressEnter(ed);
+        await h.sleep(120);
+        const names = nodeNames(ed);
+        out[name] = names;
+        const ok = expected ? same(names, expected) : (!names.includes('loopEnd') && names.length === 3);
+        if (!ok) pass = false;
+      }
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  // Le déroulé tel que la personne le vit (retour d'Antoine du 08/12, après « Dérouler ») : elle écrit sous le dernier point, Entrée pour une ligne de plus, Entrée encore pour sortir de la zone.
+  function endOfLast(ed) {
+    let pos = 0;
+    ed.state.doc.forEach((node, offset) => { pos = offset + node.nodeSize - 1; });
+    ed.commands.focus();
+    ed.commands.setTextSelection(pos);
+  }
+  async function unrolled(h, tail) {
+    const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p>` + (tail || ''));
+    let bubble = 0;
+    ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge' && !bubble) bubble = pos; });
+    ed.view.dispatch(LoopSections.unrollTransaction(ed.state, bubble, LoopRules.normalizeLoop(SECTION), [1, 2, 5]));
+    await settle(h, 200);
+    return ed;
+  }
+
+  cases.push({
+    id: 'loop_section_unrolled_last_section_is_left_with_two_enters_at_its_end',
+    description: 'Après « Dérouler » sur une section qui allait jusqu’au bout du document : Entrée au bout du texte du dernier point ajoute une ligne, Entrée encore sur cette ligne vide sort de la zone (marque « Fin de la section » puis une ligne libre qui n’est plus dans aucune section)',
+    run: async (h) => {
+      const ed = await unrolled(h);
+      const out = { start: nodeNames(ed) };
+      endOfLast(ed);
+      out.first = pressEnter(ed) === true;
+      if (!out.first) ed.commands.splitBlock();
+      await h.sleep(650);
+      out.afterFirst = nodeNames(ed);
+      out.second = pressEnter(ed) === true;
+      await h.sleep(200);
+      out.afterSecond = nodeNames(ed);
+      const pass = out.second && same(out.afterSecond.slice(-3), ['paragraph:Décision :', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unrolled_points_can_be_left_with_enter_even_when_a_title_follows',
+    description: 'Après « Dérouler », le dernier point suivi d’un titre (une annexe) et un point suivi d’un autre se quittent comme le reste : Entrée sur la ligne vide qui termine leur section met la marque « Fin de la section » et laisse une ligne libre dessous, avant le titre suivant ; le rappel gris n’est écrit que sous le curseur',
+    run: async (h) => {
+      const ed = await unrolled(h, '<h1>Annexes</h1><p>Texte des annexes.</p>');
+      const out = { start: nodeNames(ed) };
+      const hints = () => Array.from(document.querySelectorAll('.tiptap [data-exit-hint]')).length;
+      // La dernière ligne du dernier point : une ligne vide posée au bout de son texte (la touche Entrée de base), avant « Annexes ».
+      let lastPoint = -1;
+      ed.state.doc.forEach((node, offset, i) => { if (node.type.name === 'paragraph' && node.textContent === 'Décision :') lastPoint = i; });
+      endOfLast(ed);
+      caretIn(ed, lastPoint);
+      ed.commands.setTextSelection(ed.state.selection.from + 'Décision :'.length);
+      pressEnter(ed);
+      await h.sleep(650);
+      out.withLine = nodeNames(ed);
+      out.hintsAway = (() => { caretIn(ed, 0); return hints(); })();
+      await h.sleep(60);
+      out.hintsAway = hints();
+      caretIn(ed, lastPoint + 1);
+      await h.sleep(60);
+      out.hintsHere = hints();
+      out.taken = pressEnter(ed) === true;
+      await h.sleep(650);
+      out.afterExit = nodeNames(ed);
+      // Un point du milieu : la ligne vide au bout du premier point.
+      const middle = await unrolled(h, '');
+      caretIn(middle, 1);
+      middle.commands.setTextSelection(middle.state.selection.from + 'Décision :'.length);
+      pressEnter(middle);
+      await h.sleep(650);
+      pressEnter(middle);
+      await h.sleep(200);
+      out.middle = nodeNames(middle);
+      const tail = ['paragraph:Décision :', 'loopEnd', 'paragraph', 'heading:Annexes', 'paragraph:Texte des annexes.'];
+      const pass = out.taken && same(out.afterExit.slice(-5), tail) && out.hintsAway === 0 && out.hintsHere === 1
+        && same(out.middle.slice(0, 4), ['heading', 'paragraph:Décision :', 'loopEnd', 'paragraph']) && out.middle[4] === 'heading';
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_exit_closes_the_nearest_section_first_and_undoes_in_one_step',
+    description: 'Deux sections ouvertes jusqu’au bout (un titre 2 dans celle d’un titre 1) : le premier Entrée ferme la plus proche, le second celle du titre 1 ; Annuler rend la ligne vide en un seul pas',
+    run: async (h) => {
+      const sub = badge('LsPoints', 'Titre', SUB_SECTION);
+      const ed = await openDoc(h, `<h1>${badge('LsPoints', 'Titre', SECTION)}</h1><h2>${sub}</h2><p></p>`);
+      const out = {};
+      caretIn(ed, 2);
+      pressEnter(ed);
+      await h.sleep(150);
+      out.first = nodeNames(ed);
+      // Plus de 500 ms entre les deux touches : l'historique regroupe sinon les deux pas en un (prosemirror-history, newGroupDelay).
+      await h.sleep(650);
+      pressEnter(ed);
+      await h.sleep(150);
+      out.second = nodeNames(ed);
+      await h.sleep(650);
+      ed.commands.undo();
+      await h.sleep(150);
+      out.undone = nodeNames(ed);
+      const pass = same(out.first, ['heading', 'heading', 'loopEnd', 'paragraph']) && same(out.second, ['heading', 'heading', 'loopEnd', 'loopEnd', 'paragraph']) && same(out.undone, ['heading', 'heading', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  // --- « Dérouler » : une section par ligne, chacune épinglée sur SA ligne (étape 2 ; retour d'Antoine du 08/12 : écrire un texte différent sous chaque point) ---
+  const pin = (loop, row) => Object.assign({}, loop, { row });
+  const rowNumberChip = () => EditorNodes.smartChipHtml({ kind: 'rowNumber' });
+  const sectionOf = (row, text, extra) => `<h2>${badge('LsPoints', 'Titre', pin(SECTION, row))}</h2><p>${extra || ''}${text}</p>`;
+  const pinnedLoops = ed => { const list = []; ed.state.doc.descendants(node => { if (node.type.name === 'varBadge' && node.attrs.loop && node.attrs.loop.row) list.push(node.attrs.loop.row); return true; }); return list; };
+  const settle = async (h, ms) => { await h.sleep(ms || 700); };
+
+  cases.push({
+    id: 'loop_section_pinned_writes_only_its_row_with_its_own_text',
+    description: 'Une section épinglée sur une ligne n’écrit que cette ligne, avec le texte tapé sous elle (différent pour chacune) ; une ligne que la boucle ne retient plus (supprimée, filtrée, d’une autre instance) n’est pas écrite ; la puce « N° de ligne » donne le rang de la ligne dans la liste, pas 1 ; une ligne sans section n’est pas écrite',
+    run: async (h) => {
+      await seed(h);
+      const html = sectionOf(2, 'Le budget est voté.', rowNumberChip() + ' - ') + sectionOf(1, 'Compte rendu approuvé.', rowNumberChip() + ' - ') + sectionOf(5, 'Date du prochain comité : mars.', rowNumberChip() + ' - ')
+        + sectionOf(3, 'Texte d’une ligne filtrée') + sectionOf(6, 'Texte d’une autre instance') + sectionOf(99, 'Texte d’une ligne supprimée');
+      const got = blocks(await read(html));
+      const expected = ['h2 Budget 2027', 'p 2 - Le budget est voté.', 'h2 Approbation du compte rendu', 'p 1 - Compte rendu approuvé.', 'h2 Questions diverses', 'p 3 - Date du prochain comité : mars.'];
+      const other = blocks(await read(html, { id: 2, Nom: 'Conseil du 3 décembre' }));
+      return { pass: same(got, expected) && same(other, ['h2 Point du conseil', 'p Texte d’une autre instance']), notes: JSON.stringify({ got, other }) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unroll_makes_one_section_per_row_keeping_the_text_and_undoes_in_one_step',
+    description: 'Dérouler : le titre et le texte de la section sont remplacés par une section par ligne retenue (dans l’ordre de la boucle), chacune épinglée sur sa ligne, le texte déjà écrit repris dans chacune, ce qui suit la section intact ; un seul pas d’Annuler rend le modèle',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p><h1>Annexes</h1><p>Texte des annexes.</p>`);
+      const out = {};
+      let bubble = 0;
+      ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge' && !bubble) bubble = pos; });
+      const tr = LoopSections.unrollTransaction(ed.state, bubble, LoopRules.normalizeLoop(SECTION), [1, 2, 5]);
+      out.made = !!tr;
+      ed.view.dispatch(tr);
+      await settle(h, 150);
+      out.names = nodeNames(ed);
+      out.rows = pinnedLoops(ed);
+      out.read = blocks(await read(editorHtml()));
+      out.caretIn = ed.state.selection.$from.parent.type.name;
+      await h.sleep(650);
+      ed.commands.undo();
+      await settle(h, 150);
+      out.undone = nodeNames(ed);
+      out.rowsAfterUndo = pinnedLoops(ed);
+      const pass = out.made && same(out.names, ['heading', 'paragraph:Décision :', 'heading', 'paragraph:Décision :', 'heading', 'paragraph:Décision :', 'heading:Annexes', 'paragraph:Texte des annexes.'])
+        && same(out.rows, [1, 2, 5])
+        && same(out.read, ['h2 Approbation du compte rendu', 'p Décision :', 'h2 Budget 2027', 'p Décision :', 'h2 Questions diverses', 'p Décision :', 'h1 Annexes', 'p Texte des annexes.'])
+        && same(out.undone, ['heading', 'paragraph:Décision :', 'heading:Annexes', 'paragraph:Texte des annexes.']) && out.rowsAfterUndo.length === 0;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unroll_window_button_unrolls_and_pinned_window_says_it_is_one_row',
+    description: 'Fenêtre Boucle : « Dérouler » n’apparaît que sur « Le titre et ce qui le suit » ; un clic déroule une section par ligne et ferme la fenêtre ; la fenêtre d’une section épinglée dit qu’elle est celle d’une seule ligne et n’offre plus « Dérouler » ; un sous-titre dans une section non déroulée dit de dérouler d’abord le titre du dessus',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p>`);
+      const out = {};
+      const bubbleAt = nth => { const list = []; ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge') list.push(pos); }); return list[nth || 0]; };
+      const box = () => document.getElementById('var-loop-modal');
+      const shown = sel => { const e = box().querySelector(sel); return !!e && !e.hidden && !!e.getClientRects().length; };
+      VariableLoop.openAt(ed, bubbleAt(0));
+      await h.sleep(300);
+      out.inlineShows = shown('.var-loop-unroll-btn');
+      box().querySelector('.var-loop-seg button[data-repeat="section"]').click();
+      await h.sleep(200);
+      out.sectionShows = shown('.var-loop-unroll-btn');
+      out.label = box().querySelector('.var-loop-unroll-btn').textContent;
+      box().querySelector('.var-loop-unroll-btn').click();
+      await h.sleep(900);
+      out.rows = pinnedLoops(ed);
+      out.closed = getComputedStyle(box()).display === 'none';
+      // La fenêtre d'une section épinglée.
+      VariableLoop.openAt(ed, bubbleAt(1));
+      await h.sleep(300);
+      out.pinnedNote = box().querySelector('.var-loop-row-note').textContent;
+      out.pinnedUnroll = shown('.var-loop-unroll-btn');
+      box().querySelector('.var-modal-actions button:nth-last-child(2)').click();
+      await h.sleep(200);
+      // Un sous-titre dans une section NON déroulée.
+      Editor.setHTML(`<h1>${badge('LsPoints', 'Titre', SECTION)}</h1><h2>${badge('LsPoints', 'Titre')}</h2><p>Compte rendu :</p>`);
+      await h.sleep(300);
+      VariableLoop.openAt(ed, bubbleAt(1));
+      await h.sleep(300);
+      const choices = Array.from(box().querySelectorAll('.var-loop-seg button')).map(b => b.dataset.repeat);
+      if (choices.indexOf('section') !== -1) box().querySelector('.var-loop-seg button[data-repeat="section"]').click();
+      await h.sleep(200);
+      const before = nodeNames(ed).length;
+      if (shown('.var-loop-unroll-btn')) box().querySelector('.var-loop-unroll-btn').click();
+      await h.sleep(500);
+      out.nestedMsg = box().querySelector('.var-loop-unroll .var-loop-row-note').textContent;
+      out.nestedUnchanged = nodeNames(ed).length === before;
+      const pass = !out.inlineShows && out.sectionShows && out.label === 'Dérouler' && same(out.rows, [1, 2, 3, 4, 5]) && out.closed
+        && /celle d’une seule ligne \(n° 2 de « LsPoints »\)/.test(out.pinnedNote) && !out.pinnedUnroll
+        && /déroulez d’abord le titre du dessus/.test(out.nestedMsg) && out.nestedUnchanged;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_pinned_editor_marks_the_row_name_the_lost_row_and_offers_the_missing_section',
+    description: 'Dans l’éditeur, une section épinglée dit sa ligne à droite de la bulle ; une ligne que la boucle ne retient plus rougit (le texte reste) ; une ligne qui n’a pas sa section est annoncée en ambre sous la dernière section, et « Ajouter sa section » pose un titre épinglé et une ligne vide à la bonne place, en un seul pas d’Annuler',
+    run: async (h) => {
+      const ed = await openDoc(h, sectionOf(1, 'Texte A') + sectionOf(2, 'Texte B') + sectionOf(99, 'Texte perdu') + '<h1>Annexes</h1><p>Fin.</p>');
+      const out = {};
+      LoopPinned.schedule(true);
+      await settle(h, 1000);
+      const dom = () => document.querySelector('.tiptap');
+      out.names = Array.from(dom().querySelectorAll('.pp-loop-pin-name')).map(e => (e.classList.contains('is-lost') ? '!' : '') + e.textContent);
+      out.lostBlocks = Array.from(dom().children).filter(e => e.classList.contains('pp-loop-section-lost')).map(e => e.textContent.slice(0, 12));
+      const bar = dom().querySelector('.pp-loop-pin-new');
+      out.bar = bar ? bar.textContent : null;
+      const tintOk = (() => { const lost = dom().querySelector('.pp-loop-section-lost'); const normal = dom().querySelector('.pp-loop-section:not(.pp-loop-section-lost)'); return lost && normal && getComputedStyle(lost).backgroundColor !== getComputedStyle(normal).backgroundColor; })();
+      out.tint = !!tintOk;
+      // Ajouter sa section : la ligne 5 (Questions diverses) vient derrière celle de la ligne 2.
+      const add = dom().querySelector('.pp-loop-pin-new-add');
+      if (add) add.click();
+      await settle(h, 1000);
+      out.rows = pinnedLoops(ed);
+      out.barGone = !dom().querySelector('.pp-loop-pin-new');
+      out.after = nodeNames(ed);
+      await h.sleep(650);
+      ed.commands.undo();
+      await settle(h, 300);
+      out.rowsUndone = pinnedLoops(ed);
+      const pass = same(out.names, ['Approbation du compte rendu', 'Budget 2027', '!ligne absente de Grist']) && out.lostBlocks.length === 2 && out.lostBlocks[1] === 'Texte perdu'
+        && !!out.bar && /1 ligne de Grist n’a pas encore sa section/.test(out.bar) && /Questions diverses/.test(out.bar) && out.tint
+        && same(out.rows, [1, 2, 5, 99]) && out.barGone && same(out.after.slice(0, 8), ['heading', 'paragraph:Texte A', 'heading', 'paragraph:Texte B', 'heading', 'paragraph', 'heading', 'paragraph:Texte perdu'])
+        && same(out.rowsUndone, [1, 2, 99]);
       return { pass, notes: JSON.stringify(out) };
     },
   });

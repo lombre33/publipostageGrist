@@ -7,16 +7,16 @@
   const editor = () => EditorCore.getEditor();
 
   // Type (m = marque, n = nœud, e = extension) et nom, dans l'ordre que TipTap leur donne (priorité, puis rang). Une liste ouverte doit voir ↑, ↓ et Tab avant
-  // prosemirror-tables : varBadgeSuggestion (« # »), textExpansion (« § »), mentionSuggestion (« @ »), emailPlainText (js/email-plain-text.js) et gridEditor sont de priorité 1000 (« # » dans une case : verify-grid-hash-mouse.mjs).
+  // prosemirror-tables : varBadgeSuggestion (« # »), textExpansion (« § »), mentionSuggestion (« @ »), emailPlainText (js/email-plain-text.js) et gridEditor sont de priorité 1000 ; loopSections (la sortie d'une section répétée, Entrée) de priorité 500 juste derrière, avant la touche Entrée de base (« # » dans une case : verify-grid-hash-mouse.mjs).
   const EXTENSIONS = words(`
-    m:link n:paragraph e:calcBadgeKeys e:emojiChipKeys e:appValueKeys e:varBadgeSuggestion e:textExpansion e:mentionSuggestion e:emailPlainText e:gridEditor m:insertion m:deletion e:listItemBranchingDeleteKeymap m:textStyle e:taskItemBranchingDeleteKeymap e:editable
+    m:link n:paragraph e:calcBadgeKeys e:emojiChipKeys e:appValueKeys e:varBadgeSuggestion e:textExpansion e:mentionSuggestion e:emailPlainText e:gridEditor e:loopSections m:insertion m:deletion e:listItemBranchingDeleteKeymap m:textStyle e:taskItemBranchingDeleteKeymap e:editable
     e:clipboardTextSerializer e:commands e:focusEvents e:keymap e:tabindex e:drop e:paste e:delete e:textDirection e:starterKit m:bold n:blockquote
     n:bulletList m:code n:codeBlock e:dropCursor e:gapCursor n:hardBreak n:heading e:undoRedo n:horizontalRule m:italic n:listItem e:listKeymap
     n:orderedList m:strike n:text m:underline e:trailingNode n:doc e:textAlign e:fontFamily e:fontSize e:textColor e:highlightColor m:superscript m:subscript
     e:bulletStyle e:orderedListStyle n:taskList n:taskItem e:taskListStyle e:listKind e:placeholder n:varBadge n:calcBadge n:pageNumberBadge n:smartChip n:tabStop n:mention n:footnoteRef n:crossRef e:inlineMarksCarrier
     m:commentMark m:modification e:suggestChangesBridge e:gridEnter e:conditionalValueKeys e:floatingImageKeys e:behindImageClickThrough
     e:frenchTypography e:linkShortcut e:findReplace n:table n:tableRow n:tableHeader n:tableCell n:twoColumnsColumn n:twoColumnsZone n:callout
-    n:conditionalText n:conditionalCheckbox n:conditionalValue e:caption e:keepNext e:bottomAnchor e:ppTextDirection e:paragraphFormat e:blockAnimation e:characterFormat e:bulletFormat e:typingStyle e:listMarkers e:headingStyles e:anchors e:conditionPick e:crossRefSync n:editorImage n:pageBreak n:loopEnd e:loopSections e:pageSections n:headingNumberingConfig n:toc
+    n:conditionalText n:conditionalCheckbox n:conditionalValue e:caption e:keepNext e:bottomAnchor e:ppTextDirection e:paragraphFormat e:blockAnimation e:characterFormat e:bulletFormat e:typingStyle e:listMarkers e:headingStyles e:anchors e:conditionPick e:crossRefSync n:editorImage n:pageBreak n:loopEnd e:pageSections n:headingNumberingConfig n:toc
     n:slideLink e:slideLinks e:slideCopies e:pageCopies e:slideText n:freeFrame n:freeLine e:freeFrameBehaviour n:slideProps e:slidePropsGuard e:slideThemeDecor e:tabNavigation e:clearHistory e:historyMarkers e:linkedTable e:pivotRows e:headerFooterEscape e:tabIndent
   `);
   const NODES = words(`
@@ -27,7 +27,7 @@
   const MARKS = words('link insertion deletion textStyle bold code italic strike underline superscript subscript commentMark modification');
   // Les plugins qui portent un nom, dans l'ordre de l'état de l'éditeur (les autres s'appellent `plugin$`, `plugin$1`...).
   const NAMED_PLUGINS = words(`
-    gridEditor$ emailPlainText$ mentionSuggestion$ textExpansionSuggestion$ suggestion$ autolink$ handleClickLink$ handlePasteLink$ pivotRows$ linkedTable$ historyKeepsLinks$ slideThemeDecor$ slideProps$ freeFrameViews$ freeFrameFlow$ ppFrameMulti$ frameSleep$ freeFrame$ slideText$ pageCopies$ slideCopies$ slideLinks$ pageSections$ loopSections$ crossRefs$ conditionPick$ anchors$ headingStyles$ listMarkers$ typingStyle$ bottomAnchorMark$ captionPlaceholder$ conditionalTextAfter$ tableColumnResizing$ selectingCells$
+    gridEditor$ emailPlainText$ mentionSuggestion$ textExpansionSuggestion$ suggestion$ autolink$ handleClickLink$ handlePasteLink$ loopSections$ pivotRows$ linkedTable$ historyKeepsLinks$ slideThemeDecor$ slideProps$ freeFrameViews$ freeFrameFlow$ ppFrameMulti$ frameSleep$ freeFrame$ slideText$ pageCopies$ slideCopies$ slideLinks$ pageSections$ crossRefs$ conditionPick$ anchors$ headingStyles$ listMarkers$ typingStyle$ bottomAnchorMark$ captionPlaceholder$ conditionalTextAfter$ tableColumnResizing$ selectingCells$
     ppFindReplace$ linkExitAfterPaste$ behindImageClickThrough$ floatingImageKeep$ conditionalValueInput$ @handlewithcare/prosemirror-suggest-changes$
     tiptap__placeholder$ trailingNode$ history$ codeBlockVSCodeHandler$ textDirection$ tiptapPaste$ tiptapDrop$ tabindex$ clearDocument$ focusEvents$
     clipboardTextSerializer$ editable$ tabIndent$ headerFooterEscape$
