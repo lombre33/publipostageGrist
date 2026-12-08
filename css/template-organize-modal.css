@@ -1,91 +1,210 @@
-/* Habillage de #template-organize-modal (js/template-organize-modal.js). Voile, cadre et trois zones viennent de la base commune des fenêtres
-   (css/modal-base.css, js/modal-base.js). Les lignes de la liste réutilisent telles quelles .tts-row, .tts-icon, .tts-pin-btn, .tts-folder-caret,
-   .tts-section-label et .tts-group de css/template-tree-select.css ; seul ce qui est nouveau (recherche, « Déplacer vers… », indice de dossier des
-   épinglés) a sa règle ici. */
+/* Habillage de #template-organize-modal (js/template-organize-modal.js) : « Organiser mes documents » reprend l'explorateur de Grist Factory Suite (css/explorer.css de GFS, demande du 08/12 : « l'UI et l'UX de
+   celle de GFS même servie seule, tu n'affiches que les fichiers que tu gères »). Même cadre (titre et bascule liste / vignettes, fil d'Ariane, recherche, « Nouveau dossier »), même volet des dossiers à gauche, même liste à colonnes
+   (Nom, Type, Modifié) aux pastilles de couleur par type, mêmes vignettes, même barre d'information en bas : seuls les types que le widget gère (document, grille, e-mail, macro-modèle, et la présentation grisée sans son extension)
+   y figurent. Les noms de classes sont ceux de GFS (`.ls-row`, `.tr-row`, `.pill`, `.th`, `.rb`, `.inf`…), tous sous `#template-organize-modal` : aucune règle n'atteint le reste du widget. Aucune couleur écrite en dur : les jetons
+   de css/style.css (`--t-doc`, `--t-doc-ink`, `--t-doc-soft`, `--t-doc-line`, idem grille, présentation et e-mail), chacun avec le repli de la charte quand l'ambiance de GFS (css/gfs-ambiance.css) ne les redit pas ; la mise en page de GFS
+   (`--gap`, `--divider`, `--ex-bg`) n'est jamais lue : la fenêtre tient dans 700x400. Voile, cadre et zones viennent de la base commune des fenêtres (css/modal-base.css, js/modal-base.js). */
 
-/* Polices, tailles, marges et bouton de fermeture alignés sur les fenêtres de gabarit proche (#macro-editor-modal, #template-gallery-modal,
-   css/toolbar-v2.css) : sans cela, tout hériterait des défauts du navigateur. */
-/* Tient dans la fenêtre quelle que soit sa hauteur : le cadre est plafonné à la hauteur du panneau moins 12 px de chaque côté (css/modal-base.css) ;
-   titre, explication et recherche forment l'en-tête fixe, « Fermer » reste en bas, et seule la liste rétrécit et défile (zone de contenu). Écarts :
-   10 px entre les blocs de l'en-tête et avant la liste, 24 px avant « Fermer ». */
-.template-organize-modal-content { --pp-modal-title-gap: 10px; --pp-modal-actions-gap: 24px; }
-.template-organize-modal-content .pp-modal-header { display: flex; flex-direction: column; gap: 10px; }
-.template-organize-modal-content .pp-modal-header h3 { margin-bottom: 12px; }
+/* La feuille des symboles (js/explorer-icons.js) : dans la page, sans place ni dessin. */
+.pp-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-.template-organize-intro { margin: 0; font-size: 11.5px; color: var(--text-faint); line-height: 1.4; }
-/* Légende de l'étoile (le modèle par défaut du document) : à gauche de « Fermer », dans la barre du bas, donc sans prendre de hauteur à la liste dans un
-   panneau de 400 px. Même corps et même couleur que l'explication du haut ; elle dit ce que l'intro ne dit pas : cette étoile n'est pas personnelle. */
-.template-organize-legend { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--text-faint); }
-/* Le tracé de l'étoile des lignes (.tts-star-glyph, css/template-tree-select.css), pas le caractère ★ : la légende montre l'icône qu'elle explique. */
-.template-organize-legend .tts-star-glyph { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; color: var(--accent); }
+/* Le cadre : large (960 px, plafonné à la largeur du panneau moins 12 px de chaque côté) et de hauteur fixe, plafonnée à celle du panneau : le volet et la liste prennent la place qui reste entre l'en-tête et la barre du bas, et seule la liste
+   défile. Les trois zones de la base (`.pp-modal-header`, `.pp-modal-body`, `.pp-modal-actions`) gardent leur rôle ; leurs marges sont celles de l'explorateur. */
+#template-organize-modal .template-organize-modal-content { height: min(560px, calc(100% - 2 * var(--pp-modal-gap))); overflow: hidden; --pp-modal-title-gap: 0px; --pp-modal-actions-gap: 0px; font-size: 13px; line-height: 1.35; }
+#template-organize-modal .ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#template-organize-modal button, #template-organize-modal input { font: inherit; color: inherit; }
+#template-organize-modal button { cursor: pointer; }
+#template-organize-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.template-organize-search { display: flex; gap: 6px; }
-.template-organize-search input { flex: 1; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-input, var(--radius-sm)); padding: 0 10px; font-family: var(--font-ui); font-size: 12.5px; background: var(--surface); color: var(--text); }
+/* ---------- l'en-tête : titre et bascule, puis fil d'Ariane, recherche et « Nouveau dossier » ---------- */
+#template-organize-modal .tom-head { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 8px; background: var(--surface); border-bottom: 1px solid var(--border-strong); }
+#template-organize-modal .tom-title-row, #template-organize-modal .tom-nav-row { display: flex; align-items: center; gap: 8px; }
+#template-organize-modal .tom-head h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-head, var(--font-ui)); font-size: 15px; font-weight: var(--fw-head, 700); letter-spacing: var(--ls-head, normal); text-transform: var(--tt-head, none); }
+/* Le mot sur le caractère personnel du rangement : à droite du titre, sur une ligne (son texte entier est dans l'info-bulle quand la place manque). */
+#template-organize-modal .tom-intro { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+#template-organize-modal .tom-tb { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 5px; border: 1px solid transparent; border-radius: var(--radius-btn, var(--radius-sm)); background: transparent; color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+#template-organize-modal .tom-tb:hover { background: var(--surface-sunken); }
+#template-organize-modal .tom-tb.on { background: var(--accent-soft); border-color: var(--accent-soft-border); color: var(--accent-ink); }
+#template-organize-modal .tom-group { display: inline-flex; flex: none; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); overflow: hidden; }
+#template-organize-modal .tom-group .tom-tb { border: 0; border-radius: 0; }
+#template-organize-modal .tom-group .tom-tb + .tom-tb { border-left: 1px solid var(--border); }
+#template-organize-modal .tom-group .tom-tb:focus-visible { outline-offset: -2px; }
 
-.tom-new-folder-btn { flex: none; height: 30px; padding: 0 10px; font-family: var(--font-ui); font-weight: 600; font-size: 12.5px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap; }
-.tom-new-folder-btn:hover { background: var(--surface-sunken); }
+#template-organize-modal .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 1px; overflow: hidden; white-space: nowrap; }
+#template-organize-modal .crumbs button { border: 0; background: transparent; padding: 3px 6px; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+#template-organize-modal .crumbs button:hover { background: var(--surface-sunken); color: var(--text); }
+#template-organize-modal .crumbs .here { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; font-size: 12.5px; font-weight: 700; color: var(--text); }
+#template-organize-modal .crumbs .sp { display: inline-flex; color: var(--text-muted); }
+#template-organize-modal .crumbs .ic { width: 12px; height: 12px; }
+#template-organize-modal .crumbs .here .ic { width: 14px; height: 14px; }
+#template-organize-modal .inp-search { position: relative; flex: none; width: 212px; }
+#template-organize-modal .inp-search input { width: 100%; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-input, var(--radius-sm)); padding: 0 8px 0 28px; font-size: 12.5px; background: var(--surface); color: var(--text); }
+#template-organize-modal .inp-search input::placeholder { color: var(--text-muted); opacity: 1; }
+#template-organize-modal .inp-search .ic { position: absolute; left: 8px; top: 8px; width: 14px; height: 14px; color: var(--text-muted); pointer-events: none; }
+#template-organize-modal .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); }
+#template-organize-modal .btn .ic { width: 14px; height: 14px; }
+#template-organize-modal .btn:hover { background: var(--surface-sunken); }
+#template-organize-modal .btn.primary { background: var(--fill, var(--accent-solid)); border-color: var(--fill-line, var(--accent-solid)); color: var(--on-accent); }
+#template-organize-modal .btn.primary:hover { background: var(--fill-hover, var(--accent-solid-hover)); }
 
-.template-organize-list { max-height: 360px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
-/* Deux classes : la zone de contenu de la base (`.pp-modal-body`, css/modal-base.css, chargée après ce fichier) pose `min-height: 0` et `padding:
-   0 20px`, qu'une seule classe ne battrait pas. */
-.template-organize-modal-content .template-organize-list { min-height: 72px; margin: 0 20px; padding: 4px; }
+/* ---------- le volet des dossiers ---------- */
+#template-organize-modal .tom-body { flex: 1 1 auto; min-height: 0; display: flex; padding: 0; overflow: hidden; }
+#template-organize-modal .ex-tree { flex: none; width: 180px; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; background: var(--surface-sunken); border-right: 1px solid var(--border-strong); }
+#template-organize-modal .tr-pin { position: sticky; top: 0; z-index: 2; padding-top: 6px; background: var(--surface-sunken); }
+#template-organize-modal .tr-sep { border: 0; border-top: 1px solid var(--border-strong); margin: 5px 4px; }
+#template-organize-modal .tr-row { display: flex; align-items: center; gap: 5px; width: 100%; height: 26px; padding: 0 6px 0 calc(2px + var(--d, 0) * 13px); border: 0; border-radius: var(--radius-sm); background: transparent; font-size: 12.5px; font-weight: 500; text-align: left; color: var(--text); }
+#template-organize-modal .tr-row:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
+#template-organize-modal .tr-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-soft-border); color: var(--accent-ink); font-weight: 700; }
+#template-organize-modal .tr-row .ic { width: 14px; height: 14px; color: var(--text-muted); }
+#template-organize-modal .tr-row[aria-current="true"] .ic { color: var(--accent-ink); }
+#template-organize-modal .ic.fld { fill: var(--accent-soft-border); color: var(--accent-ink); }
+#template-organize-modal .tr-row .car-slot { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
+#template-organize-modal .tr-row .car-slot .ic { width: 11px; height: 11px; transition: transform .12s; }
+#template-organize-modal .tr-row .car-slot .ic.open { transform: rotate(90deg); }
+#template-organize-modal .tr-row .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#template-organize-modal .tr-row .cnt { font-size: 11px; color: var(--text-muted); }
+#template-organize-modal .tr-row[aria-current="true"] .cnt { color: var(--accent-ink); }
 
-.template-organize-modal-content .modal-actions button { flex: none; font-family: var(--font-ui); font-weight: 600; font-size: 13px; height: 30px; padding: 0 12px; border-radius: var(--radius-btn, var(--radius-sm)); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); cursor: pointer; }
-.template-organize-modal-content .modal-actions button:hover { background: var(--surface-sunken); }
-
-/* Ces lignes ne sélectionnent rien au clic (contrairement à .tts-popup) : seul un dossier réagit (dépliage), d'où l'absence du curseur « pointer »
-   hérité de .tts-row, fausse affordance. « grab » : les lignes sont draggable (js/template-organize-modal.js:makeLeafRow). */
-#template-organize-list .tts-row-leaf { cursor: grab; }
-
-.tom-folder-hint { flex: none; font-size: 11px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
-
-.tom-move-btn { flex: none; border: none; background: transparent; color: var(--text-faint); font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 6px; border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; opacity: 0; }
-.tts-row:hover .tom-move-btn, .tts-row:focus-within .tom-move-btn { opacity: 1; }
-@media not (hover: hover) {
-  /* Sur tactile, ce bouton reste visible plutôt que de dépendre d'un :hover qui ne se déclenchera jamais. */
-  .tom-move-btn { opacity: 1; }
+/* ---------- la liste ---------- */
+#template-organize-modal .tom-main { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+#template-organize-modal .tom-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#template-organize-modal .tom-scroll:focus-visible { outline-offset: -2px; }
+/* Nom, type, modifié, gestes. Largeurs de GFS pour le type (« Presentation », 101 px) et la date (« Today 07:59 ») ; les gestes d'une ligne (étoile, épingle, déplacer ; réglage de repli, sous-dossier, suppression) tiennent dans 80 px. */
+#template-organize-modal .ls-head, #template-organize-modal .ls-row { display: grid; grid-template-columns: minmax(0, 1fr) 102px 74px 80px; align-items: center; column-gap: 8px; padding: 0 8px; }
+#template-organize-modal .ls-head { position: sticky; top: 0; z-index: 2; height: 26px; background: var(--surface-sunken); border-bottom: 1px solid var(--border-strong); }
+#template-organize-modal .ls-head .hd { white-space: nowrap; justify-self: start; border: 0; background: transparent; padding: 2px 4px; margin-left: -4px; border-radius: 5px; font-family: var(--font-ui); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+#template-organize-modal .ls-head .hd:hover { color: var(--text); background: var(--surface); }
+#template-organize-modal .ls-head .hd[aria-sort] { color: var(--text); }
+#template-organize-modal .ls-head .hd[aria-sort="ascending"]::after { content: " \2191"; }
+#template-organize-modal .ls-head .hd[aria-sort="descending"]::after { content: " \2193"; }
+#template-organize-modal .ls-row { height: 28px; font-size: 12.5px; outline-offset: -2px; scroll-margin-top: 28px; border-bottom: 1px solid var(--border); }
+#template-organize-modal .ls-row, #template-organize-modal .th, #template-organize-modal .tr-row { user-select: none; -webkit-user-select: none; }
+#template-organize-modal .ls-row:hover { background: var(--surface-sunken); }
+#template-organize-modal .ls-row[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+#template-organize-modal .ls-row .nm { display: flex; align-items: center; gap: 7px; min-width: 0; }
+#template-organize-modal .ls-row .nm .ic { width: 15px; height: 15px; color: var(--text); }
+#template-organize-modal .ls-row.folder .nm .ic { color: var(--accent-ink); }
+#template-organize-modal .ls-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#template-organize-modal .ls-row.folder .t { font-weight: 700; }
+#template-organize-modal .ls-row .hint { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+/* La raison d'un document grisé (extension absente, type d'une version plus récente) : à côté du nom, qui garde sa place d'abord ; son texte entier est au survol de la ligne. */
+#template-organize-modal .ls-row .why { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+/* Le mot « au démarrage » d'un document par défaut (l'état se lit sans survol ni couleur) et l'invite d'un dossier tout juste créé : au bleu de la sélection, comme le mot « affiché » de GFS. */
+#template-organize-modal .ls-row .now, #template-organize-modal .tts-default-note { flex: none; font-size: 11px; font-weight: 600; color: var(--accent-ink); }
+#template-organize-modal .ls-row .tom-place-hint { flex: 1 1 0px; min-width: 0; font-size: 11px; font-weight: 400; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#template-organize-modal .ls-row .ty, #template-organize-modal .ls-row .md { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#template-organize-modal .ls-row .ty { overflow: visible; }
+#template-organize-modal .pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 10px); background: var(--surface); font-size: 11px; font-weight: 600; line-height: 17px; color: var(--text-muted); }
+#template-organize-modal .ls-row.folder .pill { border-style: dashed; }
+#template-organize-modal .ls-row[aria-selected="true"] .pill { border-color: var(--accent-soft-border); background: var(--surface); }
+#template-organize-modal .ls-row .acts { display: flex; justify-content: flex-end; gap: 2px; }
+#template-organize-modal .rb { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); opacity: 0; }
+#template-organize-modal .rb .ic { width: 14px; height: 14px; }
+#template-organize-modal .rb:hover { background: var(--surface); color: var(--text); }
+#template-organize-modal .rb:focus-visible { outline-offset: -2px; }
+/* Un geste d'une ligne se montre au survol, au focus et sur la ligne choisie ; un état qui reste allumé (épingle, étoile, dossier replié par défaut) se lit toujours ; au toucher tout se montre. */
+#template-organize-modal .ls-row:hover .rb, #template-organize-modal .ls-row:focus-within .rb, #template-organize-modal .ls-row[aria-selected="true"] .rb,
+#template-organize-modal .th:hover .rb, #template-organize-modal .th:focus-within .rb, #template-organize-modal .th[aria-selected="true"] .rb { opacity: 1; }
+#template-organize-modal .rb.tts-pin-btn.is-pinned, #template-organize-modal .rb.tts-star-btn.is-default, #template-organize-modal .rb.tom-folder-default-btn.is-collapsed { opacity: 1; }
+#template-organize-modal .rb.tts-star-btn.is-disabled { opacity: 0; }
+#template-organize-modal .ls-row:hover .rb.tts-star-btn.is-disabled, #template-organize-modal .ls-row:focus-within .rb.tts-star-btn.is-disabled, #template-organize-modal .ls-row[aria-selected="true"] .rb.tts-star-btn.is-disabled,
+#template-organize-modal .th:hover .rb.tts-star-btn.is-disabled, #template-organize-modal .th:focus-within .rb.tts-star-btn.is-disabled, #template-organize-modal .th[aria-selected="true"] .rb.tts-star-btn.is-disabled,
+#template-organize-modal .rb.tts-star-btn.is-default.is-disabled { opacity: .45; }
+@media (hover: none) {
+  #template-organize-modal .rb { opacity: 1; }
+  #template-organize-modal .rb.tts-star-btn.is-disabled { opacity: .45; }
 }
-.tom-move-btn:hover { background: var(--surface-sunken); color: var(--text); }
+/* L'épingle et l'étoile gardent leur tracé en masque (css/template-tree-select.css : `.tts-pin-btn::before`, `.tts-star-btn::before`, le même que la liste déroulante) ; ici seul leur gabarit est celui d'un geste de GFS. */
+#template-organize-modal .rb.tts-pin-btn, #template-organize-modal .rb.tts-star-btn { width: 24px; height: 24px; border-radius: 6px; }
+#template-organize-modal .rb.tts-pin-btn.is-pinned { color: var(--accent); }
+#template-organize-modal .rb.tts-star-btn.is-default { color: var(--accent); background: var(--accent-soft); }
+#template-organize-modal .ls-row[aria-selected="true"] .rb.tts-star-btn.is-default { background: var(--surface); }
+#template-organize-modal .tts-pin-btn::before, #template-organize-modal .tts-star-btn::before { width: 15px; height: 15px; }
+.tom-empty-state { padding: 22px 16px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
 
-.tom-empty { padding: 16px 8px; text-align: center; font-size: 12.5px; color: var(--text-faint); }
+/* Une ligne grisée (type que le widget n'ouvre pas) : cadenas, texte atténué (le jeton tient 4,5:1), jamais retirée ; elle garde sa pastille, sans couleur. */
+#template-organize-modal .ls-row.lk .t, #template-organize-modal .ls-row.lk .nm .ic, #template-organize-modal .ls-row.lk .ty, #template-organize-modal .th.lk .tn { color: var(--text-muted); }
+#template-organize-modal .ls-row.lk .nm .ic { opacity: .8; }
+#template-organize-modal .th.lk .th-pv { opacity: .75; }
 
-/* Glisser-déposer et boutons « + » : voir l'en-tête de js/template-organize-modal.js. */
-.tom-dragging { opacity: 0.4; }
-/* accent-soft (pas surface-sunken) : les lignes dossier ont elles-mêmes un fond surface-sunken, la cible du glisser-déposer doit s'en détacher. */
-.tom-drop-target { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; }
+/* ---------- la couleur par type : l'icône et la pastille (jamais la couleur seule : le mot du type est dans la pastille) ---------- */
+#template-organize-modal [data-fam="doc"] { --tc: var(--t-doc); --tc-ink: var(--t-doc-ink); --tc-soft: var(--t-doc-soft); --tc-line: var(--t-doc-line); }
+#template-organize-modal [data-fam="grid"] { --tc: var(--t-grid); --tc-ink: var(--t-grid-ink); --tc-soft: var(--t-grid-soft); --tc-line: var(--t-grid-line); }
+#template-organize-modal [data-fam="slides"] { --tc: var(--t-slides); --tc-ink: var(--t-slides-ink); --tc-soft: var(--t-slides-soft); --tc-line: var(--t-slides-line); }
+#template-organize-modal [data-fam="email"] { --tc: var(--t-email); --tc-ink: var(--t-email-ink); --tc-soft: var(--t-email-soft); --tc-line: var(--t-email-line); }
+/* Le macro-modèle n'a pas de couleur à lui (décision du 24/11) : pastille et texte neutres, et son icône peint ses trois feuilles du bleu du document, du vert de la grille et de l'orange de la présentation ; une ligne grisée
+   n'a pas `data-fam`, donc pas de variables : trait d'une seule couleur. Les trois feuilles lisent ces variables (`stroke: var(--mc-N, currentColor)`, écrit sur leur tracé dans js/explorer-icons.js). */
+#template-organize-modal [data-fam="macro"] { --tc: var(--text-muted); --tc-ink: var(--text-muted); --tc-soft: var(--surface); --tc-line: var(--border-strong); --mc-1: var(--t-doc); --mc-2: var(--t-grid); --mc-3: var(--t-slides); }
+#template-organize-modal .th[data-fam="macro"] .th-pv { background: var(--surface-sunken); border-color: var(--border-strong); }
+#template-organize-modal .ls-row[data-fam] .nm .ic { color: var(--tc); }
+#template-organize-modal .ls-row[data-fam] .pill { border-color: var(--tc-line); background: var(--tc-soft); color: var(--tc-ink); }
+#template-organize-modal .ls-row[data-fam][aria-selected="true"] .pill { background: var(--tc-soft); }
+#template-organize-modal .th[data-fam] .th-pv { background: var(--tc-soft); border-color: var(--tc-line); }
+#template-organize-modal .th[data-fam] .tt { color: var(--tc-ink); }
+#template-organize-modal .th[data-fam] .tt .ic, #template-organize-modal .th[data-fam] .th-pv .ic { color: var(--tc); }
+#template-organize-modal .inf[data-fam] .l1 > .ic:first-child { color: var(--tc); }
 
-.tom-add-subfolder-btn { flex: none; border: none; background: transparent; color: var(--text-faint); font: inherit; font-size: 13px; font-weight: 700; line-height: 1; padding: 3px 7px; border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; opacity: 0; }
-.tts-row-folder:hover .tom-add-subfolder-btn, .tts-row-folder:focus-within .tom-add-subfolder-btn { opacity: 1; }
-@media not (hover: hover) {
-  .tom-add-subfolder-btn { opacity: 1; }
+/* ---------- les vignettes ---------- */
+#template-organize-modal .th-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; padding: 8px; }
+#template-organize-modal .th { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--surface); text-align: left; position: relative; min-width: 0; }
+#template-organize-modal .th[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+#template-organize-modal .th-pv { aspect-ratio: 16 / 10; border-radius: 5px; background: var(--surface-sunken); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--accent-ink); }
+#template-organize-modal .th-pv .ic { width: 34px; height: 34px; stroke-width: 1.4; }
+#template-organize-modal .th.folder .th-pv .ic { fill: var(--accent-soft-border); color: var(--accent-ink); }
+#template-organize-modal .th .tn { font-size: 12px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+#template-organize-modal .th .tt { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-muted); }
+#template-organize-modal .th .tt .ic { width: 12px; height: 12px; }
+#template-organize-modal .th .tw { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* Les gestes d'une vignette : en haut à droite de l'aperçu, sur un fond qui les détache de lui. */
+#template-organize-modal .th .acts { position: absolute; top: 9px; right: 9px; display: flex; gap: 2px; padding: 1px; border-radius: 7px; }
+#template-organize-modal .th:hover .acts, #template-organize-modal .th:focus-within .acts, #template-organize-modal .th[aria-selected="true"] .acts { background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+#template-organize-modal .th .tom-place-here-btn { align-self: flex-start; }
+
+/* ---------- la barre d'information et le pied ---------- */
+#template-organize-modal .tom-foot { display: flex; align-items: center; gap: 8px; padding: 7px 16px 9px; border-top: 1px solid var(--border-strong); background: var(--surface-sunken); border-radius: 0 0 var(--radius-lg, 8px) var(--radius-lg, 8px); }
+#template-organize-modal .tom-info { flex: 1; min-width: 0; display: flex; align-items: center; height: 40px; font-size: 12px; }
+#template-organize-modal .inf { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+#template-organize-modal .inf .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; height: 19px; }
+#template-organize-modal .inf .l1 b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#template-organize-modal .inf .l1 .mu { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#template-organize-modal .inf .l1 .ic { width: 14px; height: 14px; color: var(--text-muted); }
+#template-organize-modal .inf .l2 { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; height: 19px; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text-muted); }
+#template-organize-modal .inf .l2 .tts-star-glyph { flex: none; width: 13px; height: 13px; color: var(--accent); }
+#template-organize-modal .inf .l2 .lt { overflow: hidden; text-overflow: ellipsis; }
+#template-organize-modal .tom-foot > .btn { flex: none; }
+
+/* ---------- glisser-déposer : la ligne tenue s'efface un peu ; le dossier qui l'accueillerait (volet, liste, fil d'Ariane) prend le bleu de la sélection, cerné d'un trait plein ---------- */
+#template-organize-modal .tom-dragging { opacity: .5; }
+#template-organize-modal .tom-drop-target { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ---------- les gestes propres à « Organiser » : ranger ici, dossier replié par défaut, sous-dossier, suppression ---------- */
+#template-organize-modal .tom-place-here-btn { flex: none; border: 1px solid var(--accent); background: transparent; color: var(--accent-ink); font: inherit; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; }
+#template-organize-modal .tom-place-here-btn:hover { background: var(--accent); color: var(--on-accent); }
+/* Interrupteur « ce dossier s'ouvre déplié ou replié dans la liste déroulante » : deux tracés qui montrent l'état (déplié : contenu sous l'en-tête ; replié : en-tête seul et trois points, accent). Ni la punaise, ni l'étoile, ni un
+   chevron (une icône = une fonction). Il se lit toujours quand le dossier est replié par défaut (état allumé) ; au repos déplié, comme les autres gestes, il vient au survol. */
+#template-organize-modal .tom-folder-default-btn::before { content: ""; display: inline-block; width: 16px; height: 16px; background-color: currentColor; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
+#template-organize-modal .tom-folder-default-btn.is-collapsed { color: var(--accent); }
+#template-organize-modal .tom-folder-default-btn::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M6.5 9v8'/%3E%3Cpath d='M10.5 12h9.5M10.5 17h9.5'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M6.5 9v8'/%3E%3Cpath d='M10.5 12h9.5M10.5 17h9.5'/%3E%3C/svg%3E"); }
+#template-organize-modal .tom-folder-default-btn.is-collapsed::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M8 13h.01M12 13h.01M16 13h.01' stroke-width='3'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M8 13h.01M12 13h.01M16 13h.01' stroke-width='3'/%3E%3C/svg%3E"); }
+
+/* ---------- liste réduite sous 600 px : la colonne « Modifié » cède sa place (la date reste dans la barre du bas quand on choisit une ligne), comme celle de GFS ---------- */
+@media (max-width: 599px) {
+  #template-organize-modal .ls-head, #template-organize-modal .ls-row { grid-template-columns: minmax(0, 1fr) 102px 80px; }
+  #template-organize-modal .ls-head .hd[data-sort="mod"], #template-organize-modal .ls-row .md { display: none; }
+  #template-organize-modal .ex-tree { width: 132px; }
 }
-.tom-add-subfolder-btn:hover { background: var(--surface); color: var(--text); }
-
-.tom-place-here-btn { flex: none; border: 1px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 6px; border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; }
-.tom-place-here-btn:hover { background: var(--accent); color: var(--surface); }
-
-/* L'indication du dossier tout juste créé, resté vide : elle ne prend que la place qui reste à droite de son nom (base de 0 : elle ne pèse pas dans le calcul du
-   rétrécissement, donc le nom n'est jamais raccourci d'un demi-pixel, ce qui suffit à lui faire perdre deux lettres sous des points de suspension). */
-.tom-place-hint { flex: 1 1 0px; min-width: 0; font-size: 11px; font-weight: 400; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tom-row-has-hint .tts-row-label { flex: 0 1 auto; }
-
-/* « Supprimer » : seulement sur un dossier vide ; discret comme « Déplacer vers… » (visible au survol et au focus de la ligne, toujours sur tactile). */
-.tom-folder-delete-btn { flex: none; border: none; background: transparent; color: var(--text-faint); font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 6px; border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; opacity: 0; }
-.tts-row-folder:hover .tom-folder-delete-btn, .tts-row-folder:focus-within .tom-folder-delete-btn { opacity: 1; }
-@media not (hover: hover) {
-  .tom-folder-delete-btn { opacity: 1; }
+/* ---------- étroit (sous 520 px) : le volet se replie en une rangée (« Favoris » et « Moi »), il reste le fil d'Ariane pour descendre et remonter ---------- */
+@media (max-width: 519px) {
+  #template-organize-modal .tom-head { padding: 8px 10px 6px; }
+  #template-organize-modal .tom-title-row { flex-wrap: wrap; }
+  #template-organize-modal .tom-intro { order: 3; flex: 1 1 100%; white-space: normal; }
+  #template-organize-modal .tom-nav-row { flex-wrap: wrap; }
+  #template-organize-modal .crumbs { flex: 1 1 100%; }
+  #template-organize-modal .inp-search { flex: 1; width: auto; min-width: 120px; }
+  #template-organize-modal .tom-body { flex-direction: column; }
+  #template-organize-modal .ex-tree { width: auto; flex: none; display: flex; padding: 4px 8px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--border-strong); }
+  #template-organize-modal .ex-tree .tr-folder, #template-organize-modal .tr-sep { display: none; }
+  #template-organize-modal .tr-pin { position: static; display: flex; gap: 6px; padding: 0; background: transparent; }
+  #template-organize-modal .tr-pin .tr-row { width: auto; }
+  #template-organize-modal .tom-foot { padding: 6px 10px 8px; }
 }
-.tom-folder-delete-btn:hover { background: var(--surface); color: var(--text); }
-
-/* Interrupteur « ce dossier s'ouvre déplié ou replié dans la liste déroulante » : une icône par ligne dossier, deux tracés qui
-   montrent l'état (déplié : contenu sous l'en-tête ; replié : en-tête seul et trois points, accent). Ni la punaise, ni l'étoile, ni un chevron.
-   Toujours visible, contrairement à l'épingle : c'est un état à lire d'un coup d'œil. padding: 0 : le padding natif d'un <button> écrase sinon le
-   glyphe (même piège que .tts-pin-btn). */
-.tom-folder-default-btn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; flex: none; border: none; background: transparent; border-radius: var(--radius-btn, var(--radius-sm)); color: var(--text-faint); cursor: pointer; }
-.tom-folder-default-btn.is-collapsed { color: var(--accent); }
-@media (hover: hover) and (pointer: fine) {
-  .tom-folder-default-btn:hover { background: var(--surface); }
-}
-.tom-folder-default-btn::before { content: ""; display: inline-block; width: 16px; height: 16px; background-color: currentColor; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
-.tom-folder-default-btn::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M6.5 9v8'/%3E%3Cpath d='M10.5 12h9.5M10.5 17h9.5'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M6.5 9v8'/%3E%3Cpath d='M10.5 12h9.5M10.5 17h9.5'/%3E%3C/svg%3E"); }
-.tom-folder-default-btn.is-collapsed::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M8 13h.01M12 13h.01M16 13h.01' stroke-width='3'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16'/%3E%3Cpath d='M8 13h.01M12 13h.01M16 13h.01' stroke-width='3'/%3E%3C/svg%3E"); }

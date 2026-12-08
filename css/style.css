@@ -67,10 +67,16 @@
   --t-doc: #2f6fed;
   --t-grid: #2e7d32;
   --t-slides: #c7600a;
+  /* Le texte, le fond doux et le trait de la pastille de type de « Organiser mes documents » (css/template-organize-modal.css), les valeurs de l'explorateur de GFS : le texte de la pastille prend -ink (4,5:1 au moins sur -soft),
+     jamais l'accent seul. L'icône garde --t-doc, --t-grid, --t-slides, --t-email ci-dessus. */
+  --t-doc-ink: #2558c4; --t-doc-soft: #e8f0fe; --t-doc-line: #c7dbfd;
+  --t-grid-ink: #1f6a24; --t-grid-soft: #e7f4e8; --t-grid-line: #bfe0c2;
+  --t-slides-ink: #9a4a05; --t-slides-soft: #fff0e0; --t-slides-line: #f6cc9d;
   /* L'e-mail (demande du 24/11, « Mail aussi prendre l'une des couleurs non utilisées ») : le violet, la seule teinte que rien d'autre ne porte (le rouge est ce qui est cassé, l'ambre ce
      qui est sans lien, le vert la grille, le bleu l'accent). Une valeur de cette app, pas encore celle de l'explorateur de GFS (à lui dire). 4,5:1 au moins (et non 3:1) sur --surface, --surface-sunken et --accent-soft :
      clair 5,49 à 6,30, sombre 5,25 à 6,35. Le macro-modèle n'a pas de jeton à lui : ses trois feuilles prennent --t-doc, --t-grid et --t-slides (css/template-tree-select.css). */
   --t-email: #7a3fc4;
+  --t-email-ink: #7243a5; --t-email-soft: #f3edfe; --t-email-line: #decef8;
   --radius-sm: 7px;
   --shadow-float: 0 14px 32px -8px rgba(9,16,35,.35), 0 2px 8px rgba(9,16,35,.12);
   --shadow-card: 0 1px 2px rgba(20,28,46,.05);
@@ -148,6 +154,10 @@
   --t-grid: #6cc57a;
   --t-slides: #f0933e;
   --t-email: #b794f6;
+  --t-doc-ink: #74a3f7; --t-doc-soft: #24324b; --t-doc-line: #35507d;
+  --t-grid-ink: #8fd694; --t-grid-soft: #16301a; --t-grid-line: #2c5a31;
+  --t-slides-ink: #ffb06b; --t-slides-soft: #3a2412; --t-slides-line: #6b4420;
+  --t-email-ink: #c8a5fb; --t-email-soft: #312741; --t-email-line: #574473;
   --shadow-float: 0 14px 32px -8px rgba(0,0,0,.65), 0 2px 8px rgba(0,0,0,.45);
   --shadow-card: 0 1px 2px rgba(0,0,0,.45);
   --pp-page-gutter: #10141b;
@@ -187,6 +197,10 @@
     --t-grid: #6cc57a;
     --t-slides: #f0933e;
     --t-email: #b794f6;
+    --t-doc-ink: #74a3f7; --t-doc-soft: #24324b; --t-doc-line: #35507d;
+    --t-grid-ink: #8fd694; --t-grid-soft: #16301a; --t-grid-line: #2c5a31;
+    --t-slides-ink: #ffb06b; --t-slides-soft: #3a2412; --t-slides-line: #6b4420;
+    --t-email-ink: #c8a5fb; --t-email-soft: #312741; --t-email-line: #574473;
     --shadow-float: 0 14px 32px -8px rgba(0,0,0,.65), 0 2px 8px rgba(0,0,0,.45);
     --shadow-card: 0 1px 2px rgba(0,0,0,.45);
     --pp-page-gutter: #10141b;

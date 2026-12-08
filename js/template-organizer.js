@@ -72,5 +72,37 @@ const TemplateOrganizer = (function () {
     return null;
   }
 
-  return { buildView, splitPath, findFolder };
+  // Les nœuds qu'un dossier contient, dossiers d'abord puis modèles (l'ordre de buildView) : ceux de la racine pour `path` vide, une liste vide pour un chemin que l'arbre ne montre pas.
+  function childrenOf(tree, path) {
+    if (!path) return tree || [];
+    const folder = findFolder(tree, path);
+    return folder ? folder.enfants : [];
+  }
+
+  // Le nombre de modèles que ces nœuds portent, sous-dossiers compris (un dossier vide en compte zéro).
+  function countModels(nodes) {
+    return (nodes || []).reduce((total, node) => total + (node.type === 'modele' ? 1 : countModels(node.enfants)), 0);
+  }
+
+  // Tous les modèles de l'arbre à plat, chacun avec le chemin de son dossier ('' à la racine) : { id, nom, typeModele, dossier }. Les résultats d'une recherche et la vue « Favoris » de la fenêtre « Organiser »
+  // les listent ainsi, sans dossiers.
+  function flatModels(tree, folder) {
+    const out = [];
+    (tree || []).forEach((node) => {
+      if (node.type === 'modele') out.push({ id: node.id, nom: node.nom, typeModele: node.typeModele, dossier: folder || '' });
+      else out.push(...flatModels(node.enfants, node.chemin));
+    });
+    return out;
+  }
+
+  // Le fil d'Ariane d'un chemin : « A/B/C » donne [{ nom: 'A', chemin: 'A' }, { nom: 'B', chemin: 'A/B' }, { nom: 'C', chemin: 'A/B/C' }] ; chemin vide, liste vide.
+  function crumbParts(path) {
+    const parts = [];
+    splitPath(path).forEach((segment) => {
+      parts.push({ nom: segment, chemin: parts.length ? parts[parts.length - 1].chemin + '/' + segment : segment });
+    });
+    return parts;
+  }
+
+  return { buildView, splitPath, findFolder, childrenOf, countModels, flatModels, crumbParts };
 })();

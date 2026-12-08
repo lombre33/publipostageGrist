@@ -1023,7 +1023,7 @@ async function runSites(theme) {
   await openOrganize();
   const organizeOpen = () => page.evaluate(() => document.getElementById('template-organize-modal').style.display !== 'none');
   // Les dossiers de la liste (une ligne par dossier, chemin complet) : « Nouveau dossier » écrit un vrai dossier vide (sa ligne d'état), qui reste là avec son bouton « Supprimer ».
-  const folderRows = () => page.evaluate(() => Array.from(document.querySelectorAll('#template-organize-list .tts-row-folder')).map(e => ({ path: e.dataset.folderPath, del: !!e.querySelector('.tom-folder-delete-btn') })));
+  const folderRows = () => page.evaluate(() => Array.from(document.querySelectorAll('#template-organize-list [data-folder-path]')).map(e => ({ path: e.dataset.folderPath, del: !!e.querySelector('.tom-folder-delete-btn') })));
   const stateFolders = () => page.evaluate(() => TemplatePreferences.listStateFolders());
   await realClick('#template-organize-new-folder', 300);
   s = await state();
@@ -1045,20 +1045,33 @@ async function runSites(theme) {
   check(`${T}, sous-dossier : le bouton « + » d’un dossier est atteignable dans la fenêtre`, !!(await centerOf(plusSel)) && (await centerOf(plusSel)).onTop);
   await realClick(plusSel, 300);
   s = await state();
-  expectDialog(`${T}, sous-dossier : la même fenêtre « Nouveau dossier »`, s, { title: 'Nouveau dossier', label: 'Nom du nouveau dossier', message: null, value: '', buttons: ['Annuler', 'Créer'], focus: 'input' });
+  expectDialog(`${T}, sous-dossier : la même fenêtre « Nouveau dossier », qui dit dans quel dossier il se crée`, s, { title: 'Nouveau dossier', label: 'Nom du nouveau dossier', message: `Dans « Archives ${T} »`, value: '', buttons: ['Annuler', 'Créer'], focus: 'input' });
   await page.keyboard.type('Sous');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(350);
-  check(`${T}, sous-dossier : Entrée crée le sous-dossier sous son parent, qui n'est plus vide (plus de bouton « Supprimer »)`,
-    (await folderRows()).some(r => r.path === `Archives ${T}/Sous` && r.del) && (await folderRows()).some(r => r.path === `Archives ${T}` && !r.del), await folderRows());
+  // La liste s'ouvre dans le dossier parent (le sous-dossier y est), la fenêtre de l'explorateur montre un dossier à la fois : on remonte à la racine par le fil d'Ariane pour voir le parent.
+  const subRows = await folderRows();
+  await realClick('#template-organize-crumbs button', 300);
+  const rootRows = await folderRows();
+  check(`${T}, sous-dossier : Entrée crée le sous-dossier sous son parent (la liste s'ouvre dedans), qui n'est plus vide (plus de bouton « Supprimer »)`,
+    subRows.some(r => r.path === `Archives ${T}/Sous` && r.del) && rootRows.some(r => r.path === `Archives ${T}` && !r.del), { subRows, rootRows });
   // « Supprimer » (clic réel) : le sous-dossier d'abord, puis le dossier devenu vide ; plus aucune ligne d'état, la liste de « Déplacer vers… » est vide comme avant.
+  await realClick(`#template-organize-tree [data-path="Archives ${T}"]`, 300);
   await realClick(`#template-organize-list [data-folder-path="Archives ${T}/Sous"] .tom-folder-delete-btn`, 300);
+  await realClick('#template-organize-crumbs button', 300);
   check(`${T}, supprimer un dossier vide : le sous-dossier part sans question, son parent redevient vide et porte « Supprimer »`,
-    !(await folderRows()).some(r => r.path === `Archives ${T}/Sous`) && (await folderRows()).some(r => r.path === `Archives ${T}` && r.del), await folderRows());
+    !(await stateFolders()).includes(`Archives ${T}/Sous`) && (await folderRows()).some(r => r.path === `Archives ${T}` && r.del), { rows: await folderRows(), state: await stateFolders() });
   await realClick(`#template-organize-list [data-folder-path="Archives ${T}"] .tom-folder-delete-btn`, 300);
   check(`${T}, supprimer un dossier vide : le dossier part, plus aucune ligne d'état`, !(await folderRows()).some(r => r.path.startsWith(`Archives ${T}`)) && !(await stateFolders()).length && await organizeOpen(), { rows: await folderRows(), state: await stateFolders() });
   // Déplacer vers…
-  const moveSel = `#template-organize-list .tts-row-leaf .tom-move-btn`;
+  // Le modèle est dans un dossier : l'explorateur ne montre qu'un dossier à la fois, on l'ouvre par sa ligne de l'arbre avant de viser son bouton « Déplacer vers… ».
+  const moveSel = `#template-organize-list [data-template-id="${tplId}"] .tom-move-btn`;
+  const showModel = async () => {
+    if (await page.evaluate(id => !!document.querySelector('#template-organize-list [data-template-id="' + id + '"]'), tplId)) return;
+    const where = await page.evaluate(id => TemplatePreferences.getFolder(id) || '', tplId);
+    await realClick(`#template-organize-tree [data-path="${where.replace(/"/g, '\\"')}"]`, 300);
+  };
+  await showModel();
   await realClick(moveSel, 300);
   s = await state();
   expectDialog(`${T}, déplacer vers un dossier : le message donne les dossiers existants, le champ porte le dossier actuel`, s,
@@ -1068,11 +1081,13 @@ async function runSites(theme) {
   await page.waitForTimeout(250);
   const folderOf = () => page.evaluate(id => TemplatePreferences.getFolder(id), tplId);
   check(`${T}, déplacer vers un dossier : Échap ne change rien`, (await folderOf()) === `Litiges ${T}` && await organizeOpen(), await folderOf());
+  await showModel();
   await realClick(moveSel, 300);
   await page.keyboard.type(`Contrats ${T}`);
   await click(OK);
   await page.waitForTimeout(600);
   check(`${T}, déplacer vers un dossier : « Déplacer » (clic réel) range le modèle dans le dossier tapé`, (await folderOf()) === `Contrats ${T}`, await folderOf());
+  await showModel();
   await realClick(moveSel, 300);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Delete');
@@ -1194,7 +1209,7 @@ async function runEnglish() {
   expectDialog(`${T}, nouveau dossier : « New folder », « Create »`, s, { title: 'New folder', label: 'New folder name', message: null, value: '', buttons: ['Cancel', 'Create'], focus: 'input' });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
-  await realClick('#template-organize-list .tts-row-leaf .tom-move-btn', 300);
+  await realClick('#template-organize-list [data-template-id] .tom-move-btn', 300);
   s = await state();
   // Plus aucun dossier à ce stade (le modèle a été sorti du sien plus haut) : c'est le message des « aucun dossier existant ».
   expectDialog(`${T}, déplacer vers un dossier : « Move to a folder », le message est en anglais`, s,

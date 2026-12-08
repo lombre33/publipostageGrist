@@ -314,7 +314,7 @@ const WINDOWS = [
   },
   {
     // « Organiser » est dans l'en-tête de la liste des modèles (depuis le 2026-10-01) : on ouvre la liste au vrai clic, puis le bouton ; le focus revient au déclencheur de la liste.
-    key: 'organize', label: 'Organiser mes documents', id: '#template-organize-modal', width: 480, backSelector: '.tts-trigger', scrolls: true,
+    key: 'organize', label: 'Organiser mes documents', id: '#template-organize-modal', width: 'large', backSelector: '.tts-trigger', scrolls: true,
     fixed: ['#template-organize-modal h3', '#template-organize-search', '#template-organize-new-folder', '#template-organize-close'],
     open: async () => { await realClick('.tts-trigger', 250); await realClick('#btn-organize-templates', 0); },
   },
@@ -555,8 +555,8 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
-// Trois largeurs pour les sept fenêtres (elles en avaient six : 380, 400, 420, 480, 520, 960), en clair comme en sombre, et le voile change avec le thème.
-const bySize = { 400: ['linkRules', 'linkConfig'], 480: ['settings', 'macro', 'organize'], large: ['gallery', 'preview'] };
+// Trois largeurs pour les sept fenêtres (« Organiser mes documents » est passée en grande le 08/12 : elle reprend l'explorateur de GFS) (elles en avaient six : 380, 400, 420, 480, 520, 960), en clair comme en sombre, et le voile change avec le thème.
+const bySize = { 400: ['linkRules', 'linkConfig'], 480: ['settings', 'macro'], large: ['gallery', 'preview', 'organize'] };
 for (const [size, keys] of Object.entries(bySize)) {
   const seenWidths = Array.from(new Set(['light', 'dark'].flatMap(theme => keys.map(k => widths[`${theme}/${k}`]))));
   check(`les fenêtres de largeur ${size} (${keys.join(', ')}) ont toutes la même largeur, en clair comme en sombre`, seenWidths.length === 1, seenWidths);

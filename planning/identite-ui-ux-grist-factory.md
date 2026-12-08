@@ -49,7 +49,7 @@ fonctionnelle. Deux couleurs sémantiques s'y ajoutent, jamais décoratives, pui
   utilisées », version B de la carte), l'icône d'un macro-modèle porte trois feuilles bleue, verte et orange (les trois sortes qu'il assemble : `--t-doc`, `--t-grid`, `--t-slides`) et celle d'un
   e-mail est violette (`--t-email`, la seule teinte que rien d'autre ne porte : le rouge est ce qui est cassé, l'ambre ce qui est sans lien, le vert la grille, le bleu l'accent). Elle ne vaut que
   dans la liste déroulante des modèles et sur son déclencheur (§3, « Icône de la sorte de modèle ») : partout ailleurs - barre d'outils, menus,
-  fenêtres, « Organiser mes modèles » - l'éditeur reste monochrome. La couleur s'ajoute à la forme de l'icône sans la remplacer et ne dit jamais un état : le vert de la grille n'est pas celui
+  fenêtres - l'éditeur reste monochrome ; seule « Organiser mes documents » en prend aussi les couleurs, parce qu'elle reprend l'explorateur de GFS (§3). La couleur s'ajoute à la forme de l'icône sans la remplacer et ne dit jamais un état : le vert de la grille n'est pas celui
   d'« enregistré » ou d'« actif ».
 
 Palette exacte de Publipostage+ (`css/style.css`, jetons de `:root`, thèmes clair et sombre) :
@@ -685,7 +685,9 @@ va dans le même sens que la cohérence visuelle demandée par Antoine.
   Un niveau d'accès inconnu, ou que le widget ne connaît pas, ne fait jamais apparaître la carte.
 - Sélecteur de modèle en arbre (dossiers) : le `<select>` natif reste en place, masqué, source de la valeur. Punaise =
   favori personnel, étoile = modèle par défaut (jamais un modèle Email) ; chaque dossier s'ouvre replié ou déplié selon le
-  choix de l'utilisateur ; la fenêtre « Organiser mes modèles » range (dossiers, glisser-déposer, « Déplacer vers… »).
+  choix de l'utilisateur ; la fenêtre « Organiser mes documents » range (dossiers, glisser-déposer, « Déplacer vers… »). Depuis le 08/12 elle reprend l'explorateur de GFS (rendu identique : fil d'Ariane,
+  arbre à gauche, colonnes Nom / Type / Modifié triables, pastilles de sorte colorées, vignettes, barre d'infos) mais ne montre que ce que le widget gère (document, grille, e-mail, macro-modèle, présentation) ;
+  ses gestes (★, punaise, déplier, glisser-déposer, « Déplacer vers… ») ne changent pas, et la ligne grisée y garde sa raison (`aria-disabled`, cadenas).
   La liste reste sobre (retours d'Antoine du 01/10) : même corps que les menus de la barre (12,5 px), noms en graisse
   normale, dossiers en demi-gras ; « Organiser » est un petit bouton dans l'en-tête fixe de la liste, en haut à droite, et
   non dans la barre ; pas de ligne « Nouveau modèle » dans la liste (le bouton « + » crée un modèle) ; renommer un modèle
@@ -711,7 +713,7 @@ va dans le même sens que la cohérence visuelle demandée par Antoine.
   JS, sans pseudo-élément) ; ses trois feuilles gardent chacune l'exigence de leur couleur (3:1). Une ligne grisée (extension éteinte, type inconnu) n'a aucune couleur de sorte, comme dans l'explorateur de GFS, et le
   déclencheur la perd avec elle quand GFS éteint l'extension de la présentation ouverte (même classe `is-unavailable`, posée par `syncTriggerLabel`) ; la ligne survolée et la ligne choisie gardent la
   couleur de leur sorte. Chaque couleur fait 3:1 au moins (icône) sur le fond de la liste, de la ligne survolée, de la ligne choisie et de la barre, en clair et en sombre (3,59 à 5,13 en clair, 4,17 à 7,34
-  en sombre). « Organiser mes modèles », qui partage la brique de ligne, reste monochrome (le macro-modèle y est d'une seule couleur, ses trois feuilles au texte de la ligne). Gardé par `templateTree`
+  en sombre). « Organiser mes documents » porte les mêmes couleurs depuis le 08/12 (icône et pastille de sorte, `--t-*-ink/-soft/-line` ; le macro-modèle y garde ses trois feuilles) : elle reprend l'explorateur de GFS. Gardé par `templateTree`
   (couleurs calculées : cinq sortes, deux thèmes, le déclencheur, le macro-modèle grisé), `contrast` (le violet à 4,5:1, les feuilles à 3:1), `templateOrganize` et le script Node
   `templateKindColorsMouse` (pixels peints, vraie souris, 700×400 : chaque feuille mesurée dans sa zone).
 - Modèle d'un type que le widget ne sait pas ouvrir (garde « type inconnu », consigne 002 de Grist Factory Suite, 14/10 ; `Templates.isOpenableType` : seuls document, grille, email et
@@ -2347,3 +2349,4 @@ revérifié dans le code (jetons de `css/style.css`, `css/modal-base.css`, `js/m
 - 2026-11-03 : une personne qui rejoint le direct après un enregistrement du groupe prend sa date et perd le bandeau « modifié ailleurs » de cet enregistrement (carte du 03/11 : « Oui, corriger ») : §3, règle « Écriture en direct », paragraphe « Enregistrer » ; gardé par `liveEditor`.
 - 2026-11-03 : le direct montre sur la bande où écrit chaque personne (carte du 03/11 : « Oui, un repère de sa couleur ») : §3, règle « Écriture en direct », paragraphe « Dans une présentation » (une pastille de la couleur de la personne sous la miniature de sa diapositive, hors de la mise en page ; son nom en info-bulle ; un « +N » au-delà de quatre ; la `place` de sa sélection dans la présence) ; gardé par `liveStrip`, `liveSlides`, `liveEditor`, `livePage`, les essais de la bande et `codeHygiene`.
 - 2026-11-24 : l'icône d'un macro-modèle porte trois feuilles bleue, verte et orange et celle d'un e-mail est violette, dans la liste déroulante des documents et sur son bouton (demande d'Antoine : « icône macro modèle colorée avec chaque segment de la couleur de l'une des autres ; mail aussi prendre l'une des couleurs non utilisées » ; version B de la carte) : §1 (Palette : jeton `--t-email`, puce « Sorte de modèle ») et §3 (« Icône de la sorte de modèle ») le disent ; gardé par `templateTree`, `contrast` et `templateKindColorsMouse`.
+- 2026-12-08 : « Organiser mes documents » reprend l'UI et l'UX de l'explorateur de GFS, servie seule (demande d'Antoine : « tu n'affiches que les fichiers que tu gères toi, avec leur couleur et icône comme gfs » ; choix « Explorateur complet » de la carte) : §1 (Palette : jetons `--t-*-ink/-soft/-line`, la fenêtre n'est plus monochrome) et §3 (liste déroulante, « Organiser ») la disent ; gardé par `templateOrganize`, `templateTree`, `contrast`, `undoLibrary` et les scripts souris `folderDefaultMouse`, `templateMenuMouse`, `templateRereadMouse`, `undoLibraryMouse`, `dialogsMouse`, `templateKindColorsMouse`, `organizeExplorerMouse`.

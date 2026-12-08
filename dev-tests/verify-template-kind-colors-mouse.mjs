@@ -7,7 +7,7 @@
 // l'icône (un bord qui n'appartient qu'à elle).
 //  SEUL, français, clair : un clic de souris ouvre la liste. Les icônes du document (bleu), de la grille (vert) sont à la couleur de l'explorateur de GFS ; l'e-mail est violet, les trois feuilles du
 //   macro-modèle bleue, verte et orange ; la présentation, grisée (l'extension « diapositives » est éteinte), et le dossier gardent la couleur du texte ; une ligne survolée et la ligne choisie gardent la leur ;
-//   le déclencheur suit le modèle ouvert (document bleu, e-mail violet, macro-modèle bleu, vert et orange) ; « Organiser mes documents » reste monochrome, macro-modèle et e-mail compris.
+//   le déclencheur suit le modèle ouvert (document bleu, e-mail violet, macro-modèle bleu, vert et orange) ; « Organiser mes documents » colore lui aussi l'icône et la pastille de chaque sorte (depuis le 08/12).
 //  HÉBERGÉ, anglais, sombre, extension « diapositives » active : la présentation est orange, ouverte par un clic elle colore le déclencheur ; GFS l'éteint en direct : le déclencheur et la ligne perdent la
 //   couleur, rien ne disparaît ; rallumée, l'orange revient.
 // Les couleurs attendues sont celles de l'explorateur de GFS (css/gfs.css de GFS : --t-doc, --t-grid, --t-slides) et le violet de l'e-mail (--t-email), écrites ici et non lues dans la feuille.
@@ -98,10 +98,10 @@ function toolsOf(page) {
     }, { b64: png.toString('base64'), fg: expected, zone: zone || null, w: box.w, h: box.h });
   };
   // « Cette icône est peinte dans cette couleur » : assez couverte, sur la droite fond -> couleur. `against` : la contre-épreuve, l'autre couleur que l'icône ne doit PAS avoir (sinon la mesure ne prouverait rien).
-  const painted = async (selector, expected, against, zone) => {
+  const painted = async (selector, expected, against, zone, minAlpha = 0.4) => {
     const mine = await paint(selector, expected, zone);
     const other = against ? await paint(selector, against, zone) : null;
-    const ok = !!mine && mine.alpha >= 0.4 && mine.resid <= 14 && (!other || other.resid > 28);
+    const ok = !!mine && mine.alpha >= minAlpha && mine.resid <= 14 && (!other || other.resid > 28);
     return { ok, mine, other };
   };
   return { centerOf, seen, move, click, leave, listOpen, openList, colourOf, paint, painted };
@@ -207,23 +207,52 @@ async function run({ label, hosted, extensions, lang, colorScheme, theme }) {
     check(`${label} : l'extension rallumée, le déclencheur redevient orange`, back.ok, back);
   }
 
-  // « Organiser mes documents » (même brique de ligne) reste monochrome : l'icône du document, celle de l'e-mail et les trois feuilles du macro-modèle y ont la couleur du texte de leur ligne.
+  // « Organiser mes documents » est l'explorateur de GFS (demande d'Antoine du 08/12, « avec leur couleur et icône comme GFS ») : l'icône de chaque document y est peinte de la couleur de sa sorte (document bleu, e-mail violet,
+  // les trois feuilles du macro-modèle bleue, verte et orange), et sa pastille de type est posée sur le fond de la sorte (document : bleu pâle, e-mail : violet pâle). Mesuré sur une vraie capture à 700x400.
   await tools.openList();
   const organize = await tools.centerOf('#btn-organize-templates');
   await page.mouse.move(organize.x - 10, organize.y); await page.mouse.move(organize.x, organize.y, { steps: 3 }); await sleep(80); await page.mouse.click(organize.x, organize.y); await sleep(400);
-  const windowRow = id => '#template-organize-list .tts-row-leaf[data-template-id="' + id + '"]';
+  await page.mouse.move(690, 20, { steps: 4 }); await sleep(150); // loin des lignes : aucun survol ne change leur fond
+  const windowRow = id => '#template-organize-list [data-template-id="' + id + '"]';
   // La liste de la fenêtre défile dans 400 px de haut : chaque ligne mesurée est d'abord ramenée en vue (une ligne hors du cadre se capturerait vide).
   const intoView = id => page.evaluate(sel => document.querySelector(sel).scrollIntoView({ block: 'center' }), windowRow(id)).then(() => sleep(120));
+  // Le pixel d'un élément à (fx, fy) de sa boîte, lu sur une vraie capture (dans la marge de la pastille : son fond, ni son trait ni son texte).
+  const pixelAt = async (selector, dx, fy) => {
+    const box = await page.evaluate((sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, selector);
+    const png = await page.screenshot({ clip: { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.w), height: Math.ceil(box.h) } });
+    return page.evaluate(async ({ b64, dx, fy }) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(Math.round(dx), Math.round(fy * img.height), 1, 1).data;
+      return [d[0], d[1], d[2]];
+    }, { b64: png.toString('base64'), dx, fy });
+  };
+  const SOFT = { light: { document: [232, 240, 254], email: [243, 237, 254] }, dark: { document: [36, 50, 75], email: [49, 39, 65] } }[theme];
+  // L'explorateur montre un dossier à la fois : le document 2 est dans « Contrats » (ouvert par sa ligne de l'arbre), les autres sont à la racine (« Tous les documents »).
+  const goTo = async path => {
+    const c = await tools.centerOf(`#template-organize-tree [data-path="${path}"]`);
+    await page.mouse.move(c.x - 10, c.y); await page.mouse.move(c.x, c.y, { steps: 3 }); await sleep(80); await page.mouse.click(c.x, c.y); await sleep(300);
+    await page.mouse.move(690, 20, { steps: 4 }); await sleep(150);
+  };
+  await goTo('Contrats');
   await intoView(ID.doc);
-  const inWindow = await tools.painted(`${windowRow(ID.doc)} .tts-icon`, rgbOf(await tools.colourOf(windowRow(ID.doc))), want.document);
+  const textOf = async id => rgbOf(await tools.colourOf(windowRow(id)));
+  const inWindow = await tools.painted(`${windowRow(ID.doc)} .nm .ic`, want.document, await textOf(ID.doc));
+  const docPill = await pixelAt(`${windowRow(ID.doc)} .pill`, 3, 0.5);
+  await goTo('');
   await intoView(ID.email);
-  const emailInWindow = await tools.painted(`${windowRow(ID.email)} .tts-icon`, rgbOf(await tools.colourOf(windowRow(ID.email))), want.email);
+  const emailInWindow = await tools.painted(`${windowRow(ID.email)} .nm .ic`, want.email, await textOf(ID.email));
+  const emailPill = await pixelAt(`${windowRow(ID.email)} .pill`, 3, 0.5);
   await intoView(ID.macro);
-  const macroText = rgbOf(await tools.colourOf(windowRow(ID.macro)));
+  const macroText = await textOf(ID.macro);
   const macroInWindow = [];
-  for (const [zone, other] of [['devant', want.document], ['milieu', want.grille], ['derriere', want.presentation]]) macroInWindow.push(await tools.painted(`${windowRow(ID.macro)} .tts-icon`, macroText, other, SHEET_ZONE[zone]));
+  for (const [zone, colour] of [['devant', want.document], ['milieu', want.grille], ['derriere', want.presentation]]) macroInWindow.push(await tools.painted(`${windowRow(ID.macro)} .nm .ic`, colour, macroText, SHEET_ZONE[zone], 0.3)); // icône de 16 px sur 24 : un trait fin de 1,2 px peut tomber à cheval sur deux pixels (~0,4 chacun) ; la couleur reste mesurée à 14 près
+  const near = (a, b) => !!a && !!b && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 6;
   await snap(page, `${label.replace(/\W+/g, '-')}-organiser`);
-  check(`${label} : dans « Organiser mes documents », les icônes du document, de l'e-mail et du macro-modèle (ses trois feuilles) gardent la couleur du texte (la couleur ne vaut que dans la liste déroulante)`, inWindow.ok && emailInWindow.ok && macroInWindow.every(m => m.ok), { inWindow, emailInWindow, macroInWindow });
+  check(`${label} : dans « Organiser mes documents », l'icône d'un document est bleue et celle d'un e-mail violette (peintes, pas la couleur du texte)`, inWindow.ok && emailInWindow.ok, { inWindow, emailInWindow });
+  check(`${label} : ... les trois feuilles du macro-modèle y sont bleue (devant), verte (milieu) et orange (derrière)`, macroInWindow.every(m => m.ok), { macroInWindow });
+  check(`${label} : ... la pastille « Document » est posée sur le fond bleu pâle de la sorte, « Email » sur le violet pâle`, near(docPill, SOFT.document) && near(emailPill, SOFT.email), { docPill, emailPill, SOFT });
   await page.keyboard.press('Escape'); await sleep(200);
 }
 

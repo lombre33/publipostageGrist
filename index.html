@@ -120,14 +120,14 @@
 })();
 </script>
 <link rel="stylesheet" href="css/roboto-fonts.css?v=0.69">
-<link rel="stylesheet" href="css/style.css?v=0.119">
+<link rel="stylesheet" href="css/style.css?v=0.120">
 <link rel="stylesheet" href="css/reader-guide.css?v=0.6">
 <link rel="stylesheet" href="css/mail-help.css?v=0.1">
 <link rel="stylesheet" href="css/editor-v2.css?v=0.159">
 <link rel="stylesheet" href="css/toolbar-v2.css?v=0.98">
 <link rel="stylesheet" href="css/grid.css?v=0.20">
 <link rel="stylesheet" href="css/template-tree-select.css?v=0.26">
-<link rel="stylesheet" href="css/template-organize-modal.css?v=0.11">
+<link rel="stylesheet" href="css/template-organize-modal.css?v=0.12">
 <link rel="stylesheet" href="css/track-changes.css?v=0.13">
 <link rel="stylesheet" href="css/track-changes-pane.css?v=0.5">
 <link rel="stylesheet" href="css/modal-base.css?v=0.16">
@@ -234,7 +234,7 @@
 <link rel="preload" as="script" href="js/space-gap.js?v=0.3">
 <link rel="preload" as="script" href="js/reader-mode.js?v=0.226">
 <link rel="preload" as="script" href="js/reader-guide.js?v=0.8">
-<link rel="preload" as="script" href="js/i18n-texts-templates.js?v=0.26">
+<link rel="preload" as="script" href="js/i18n-texts-templates.js?v=0.27">
 <link rel="preload" as="script" href="js/i18n-texts-export.js?v=0.48">
 <link rel="preload" as="script" href="js/i18n-texts-format.js?v=0.10">
 <link rel="preload" as="script" href="js/i18n-texts-blocks.js?v=0.9">
@@ -443,10 +443,11 @@
 <link rel="preload" as="script" href="js/row-attachment.js?v=0.8">
 <link rel="preload" as="script" href="js/row-template.js?v=0.10">
 <link rel="preload" as="script" href="js/row-template-panel.js?v=0.7">
-<link rel="preload" as="script" href="js/template-organizer.js?v=0.6">
+<link rel="preload" as="script" href="js/explorer-icons.js?v=0.1">
+<link rel="preload" as="script" href="js/template-organizer.js?v=0.7">
 <link rel="preload" as="script" href="js/template-preferences.js?v=0.16">
 <link rel="preload" as="script" href="js/export-choices.js?v=0.5">
-<link rel="preload" as="script" href="js/template-organize-modal.js?v=0.16">
+<link rel="preload" as="script" href="js/template-organize-modal.js?v=0.17">
 <link rel="preload" as="script" href="js/template-tree-select.js?v=0.30">
 <link rel="preload" as="script" href="js/template-arrangement.js?v=0.3">
 <link rel="preload" as="script" href="js/link-rule-history.js?v=0.1">
@@ -1085,17 +1086,27 @@
       <button id="macro-editor-save" class="link-config-btn-primary" data-i18n="common.save">Enregistrer</button>
     </div>
   </div></div>
-  <div id="template-organize-modal" class="pp-modal pp-modal-page" style="display:none;" tabindex="-1"><div class="pp-modal-box modal-content template-organize-modal-content" data-size="md" role="dialog" aria-modal="true" aria-labelledby="template-organize-title" tabindex="-1">
-    <div class="pp-modal-header">
-      <h3 id="template-organize-title" data-i18n="organize.modal.title">Organiser mes documents</h3>
-      <p class="template-organize-intro" data-i18n="organize.modal.intro">Ce rangement est personnel : les autres personnes qui utilisent ce document Grist ne le voient pas.</p>
-      <div class="template-organize-search">
-        <input type="search" id="template-organize-search" data-i18n-placeholder="organize.modal.searchPlaceholder" placeholder="Rechercher un document…" aria-label="Rechercher un document…" data-i18n-aria="organize.modal.searchPlaceholder">
-        <button id="template-organize-new-folder" class="tom-new-folder-btn" data-i18n="organize.modal.newFolderRoot">+ Nouveau dossier</button>
+  <div id="template-organize-modal" class="pp-modal pp-modal-page" style="display:none;" tabindex="-1"><div class="pp-modal-box modal-content template-organize-modal-content" data-size="lg" role="dialog" aria-modal="true" aria-labelledby="template-organize-title" tabindex="-1">
+    <div class="pp-modal-header tom-head">
+      <div class="tom-title-row">
+        <h3 id="template-organize-title" data-i18n="organize.modal.title">Organiser mes documents</h3>
+        <p class="tom-intro" id="template-organize-intro" data-i18n="organize.modal.intro">Rangement personnel : les autres personnes ne le voient pas.</p>
+        <div class="tom-group" role="group" data-i18n-aria="organize.modal.display.aria" aria-label="Affichage">
+          <button type="button" id="template-organize-display-list" class="tom-tb on" aria-pressed="true" data-i18n-aria="organize.modal.display.list" aria-label="Liste"></button>
+          <button type="button" id="template-organize-display-tiles" class="tom-tb" aria-pressed="false" data-i18n-aria="organize.modal.display.tiles" aria-label="Vignettes"></button>
+        </div>
+      </div>
+      <div class="tom-nav-row">
+        <nav id="template-organize-crumbs" class="crumbs" data-i18n-aria="organize.modal.crumbsAria" aria-label="Emplacement"></nav>
+        <div class="inp-search"><input type="search" id="template-organize-search" data-i18n-placeholder="organize.modal.searchPlaceholder" placeholder="Rechercher un document…" aria-label="Rechercher un document…" data-i18n-aria="organize.modal.searchPlaceholder"></div>
+        <button type="button" id="template-organize-new-folder" class="btn primary tom-new-folder-btn"><span data-i18n="organize.modal.newFolderRoot">Nouveau dossier</span></button>
       </div>
     </div>
-    <div id="template-organize-list" class="pp-modal-body template-organize-list"></div>
-    <div class="pp-modal-actions modal-actions"><p class="template-organize-legend"><span class="tts-star-glyph" aria-hidden="true"></span><span data-i18n="organize.modal.defaultLegend">Document par défaut : il s’ouvre au démarrage du widget, dans tout ce document Grist. Un seul à la fois.</span></p><button id="template-organize-close" data-i18n="common.close">Fermer</button></div>
+    <div class="pp-modal-body tom-body">
+      <div id="template-organize-tree" class="ex-tree" role="tree" data-i18n-aria="organize.modal.treeAria" aria-label="Dossiers"></div>
+      <div class="tom-main"><div id="template-organize-list" class="tom-scroll template-organize-list"></div></div>
+    </div>
+    <div class="pp-modal-actions modal-actions tom-foot"><div id="template-organize-info" class="tom-info" aria-live="polite"></div><button type="button" id="template-organize-close" class="btn" data-i18n="common.close">Fermer</button></div>
   </div></div>
   <div id="template-preview-modal" class="pp-modal pp-modal-page" style="display:none;" tabindex="-1"><div class="pp-modal-box modal-content template-preview-modal-content" data-size="lg" role="dialog" aria-modal="true" aria-labelledby="tpl-preview-name" tabindex="-1">
     <div class="pp-modal-header tpl-preview-header">
@@ -1536,7 +1547,7 @@
 <script src="js/space-gap.js?v=0.3"></script>
 <script src="js/reader-mode.js?v=0.226"></script>
 <script src="js/reader-guide.js?v=0.8"></script>
-<script src="js/i18n-texts-templates.js?v=0.26"></script>
+<script src="js/i18n-texts-templates.js?v=0.27"></script>
 <script src="js/i18n-texts-export.js?v=0.48"></script>
 <script src="js/i18n-texts-format.js?v=0.10"></script>
 <script src="js/i18n-texts-blocks.js?v=0.9"></script>
@@ -1776,10 +1787,11 @@
 <script src="js/row-attachment.js?v=0.8"></script>
 <script src="js/row-template.js?v=0.10"></script>
 <script src="js/row-template-panel.js?v=0.7"></script>
-<script src="js/template-organizer.js?v=0.6"></script>
+<script src="js/explorer-icons.js?v=0.1"></script>
+<script src="js/template-organizer.js?v=0.7"></script>
 <script src="js/template-preferences.js?v=0.16"></script>
 <script src="js/export-choices.js?v=0.5"></script>
-<script src="js/template-organize-modal.js?v=0.16"></script>
+<script src="js/template-organize-modal.js?v=0.17"></script>
 <script src="js/template-tree-select.js?v=0.30"></script>
 <script src="js/template-arrangement.js?v=0.3"></script>
 <script src="js/link-rule-history.js?v=0.1"></script>

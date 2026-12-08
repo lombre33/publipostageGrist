@@ -353,15 +353,18 @@ async function phase(lang, theme) {
     await sleep(350);
     await click(page, '#btn-organize-templates');
     await sleep(500);
-    await clickWhere(page, () => document.querySelector('#template-organize-list .tts-row-leaf[data-template-id="2"] .tom-move-btn'));
+    await clickWhere(page, () => document.querySelector('#template-organize-list [data-template-id][data-template-id="2"] .tom-move-btn'));
     await sleep(500);
     await page.keyboard.press('Control+a');
     await page.keyboard.type('Rangés/Sous');
     await click(page, DIALOG_OK);
     await sleep(700);
     check(`${tag} 9 : « Déplacer vers… » (la frappe au vrai clavier) range le deuxième modèle dans « Rangés/Sous »`, (await folderOf(page, 2)) === 'Rangés/Sous', await folderOf(page, 2));
+    // La fenêtre montre le dossier ouvert : « Rangés » est une ligne de la racine, « Sous » n'est dedans qu'une fois « Rangés » ouvert dans le volet.
+    await clickWhere(page, () => document.querySelector('#template-organize-tree .tr-row[data-path="Rangés"]'));
+    await sleep(400);
     await clickWhere(page, () => {
-      const row = Array.from(document.querySelectorAll('#template-organize-list .tts-row-folder')).find(r => r.querySelector('.tts-row-label').textContent === 'Sous');
+      const row = Array.from(document.querySelectorAll('#template-organize-list [data-folder-path]')).find(r => r.querySelector('.t').textContent === 'Sous');
       return row && row.querySelector('.tom-folder-default-btn');
     });
     await sleep(600);
