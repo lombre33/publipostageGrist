@@ -5,7 +5,8 @@
 //  EN-TÊTES : un par section nommée, au-dessus de sa première miniature, dans la bande et dans la grille ; aucun pour les diapositives d'avant la première section ; le nom de chaque miniature dit sa section.
 //  REPLIER : la flèche de l'en-tête cache les miniatures de la section (le texte ne bouge pas), les flèches du clavier les sautent, un curseur qui arrive dans la section la déplie ; la bande et la grille
 //   partagent le pli.
-//  CHOISIR et RENOMMER : un clic sur le nom choisit les diapositives de la section ; un double-clic change le nom sur place (Entrée l'écrit en UN Ctrl+Z, Échap le laisse).
+//  CHOISIR et RENOMMER : un clic sur le nom choisit les diapositives de la section ; Ctrl+clic les ajoute au choix (ou les en retire quand elles y sont toutes), Maj+clic étend le choix de la dernière diapositive atteinte
+//   à la section (bande et grille, 08/12, « Ctrl+clic et Maj+clic partout ») ; un double-clic change le nom sur place (Entrée l'écrit en UN Ctrl+Z, Échap le laisse).
 //  LE MENU : « Section… » dans le menu d'une diapositive, un clic droit ou le « ⋯ » d'un en-tête ; « Commencer une section ici », « Renommer », « Replier », « Monter », « Descendre » (la section entière, avec
 //   ses diapositives et son nom, un seul Ctrl+Z), « Retirer la section » (les diapositives restent) ; chaque ligne grisée dit pourquoi.
 //  GLISSER : une miniature déposée sous le titre d'une section l'ouvre, déposée au-dessus de ce titre elle finit la section d'avant ; la ligne d'accent dit où.
@@ -200,6 +201,23 @@ async function run(lang, colorScheme) {
   d = await doc(app);
   check(tag + 'un clic sur le nom « Fin » choisit « Cinq » et « Six » (le curseur va à « Cinq »)', same(rowsOf(items).map(r => r.selected), [false, false, false, false, true, true]) && d.current === 4, { sel: rowsOf(items).map(r => r.selected), current: d.current });
 
+  // --- Ctrl+clic et Maj+clic sur le nom : le choix s'ajoute, se retire, s'étend.
+  const chosenNow = async () => rowsOf(await strip(app)).map(r => r.selected);
+  await a.click(await a.pointOf('.pp-slide-section-name', 0), 'Control');
+  d = await doc(app);
+  check(tag + 'Ctrl+clic sur le nom « Milieu » ajoute « Trois » et « Quatre » au choix (« Cinq », « Six » restent choisis) ; le curseur va à « Trois »', same(await chosenNow(), [false, false, true, true, true, true]) && d.current === 2, { sel: await chosenNow(), current: d.current });
+  await a.click(await a.pointOf('.pp-slide-section-name', 0), 'Control');
+  d = await doc(app);
+  check(tag + 'un second Ctrl+clic sur « Milieu » les retire : « Cinq » et « Six » restent choisis, le curseur quitte « Trois »', same(await chosenNow(), [false, false, false, false, true, true]) && d.current === 5, { sel: await chosenNow(), current: d.current });
+  await a.click(await a.pointOf('.pp-slide-section-name', 1));
+  await a.click(await a.pointOf('.pp-slide-section-name', 0), 'Shift');
+  d = await doc(app);
+  check(tag + 'Maj+clic sur « Milieu » après « Fin » : le choix va de « Trois » à « Cinq » (la dernière atteinte), le curseur à « Trois »', same(await chosenNow(), [false, false, true, true, true, false]) && d.current === 2, { sel: await chosenNow(), current: d.current });
+  await a.click(await a.pointOf('.pp-slide-item', 0));
+  await a.click(await a.pointOf('.pp-slide-section-name', 1), 'Shift');
+  d = await doc(app);
+  check(tag + 'Maj+clic sur « Fin » après la miniature « Un » : le choix va de « Un » à « Six », le curseur à « Six »', same(await chosenNow(), [true, true, true, true, true, true]) && d.current === 5, { sel: await chosenNow(), current: d.current });
+
   // --- Renommer sur place : Échap laisse, Entrée écrit, un Ctrl+Z défait.
   await a.dblclick(await a.pointOf('.pp-slide-section-name', 0));
   items = await strip(app);
@@ -381,6 +399,14 @@ async function run(lang, colorScheme) {
   g = await grid(app);
   cards = cardsOf(g);
   check(tag + 'la flèche une seconde fois déplie : les quatre cartes sont à leur place', cards.every(c => c.shown) && !g.items.find(i => i.head).folded, cards.map(c => c.shown));
+  // Ctrl+clic et Maj+clic sur le nom d'une section dans la grille : comme dans la bande.
+  await a.click(await a.pointOf('.pp-overview .pp-slide-section-name', 1));
+  await a.click(await a.pointOf('.pp-overview .pp-slide-section-name', 0), 'Control');
+  g = await grid(app);
+  check(tag + 'dans la grille, Ctrl+clic sur « Milieu » après « Fin » : les quatre cartes « Trois » à « Six » sont choisies', same(cardsOf(g).map(c => c.selected), [false, false, true, true, true, true]), cardsOf(g).map(c => c.selected));
+  await a.click(await a.pointOf('.pp-overview .pp-slide-section-name', 0), 'Control');
+  g = await grid(app);
+  check(tag + 'un second Ctrl+clic sur « Milieu » les retire : « Cinq » et « Six » restent choisis', same(cardsOf(g).map(c => c.selected), [false, false, false, false, true, true]), cardsOf(g).map(c => c.selected));
   // Renommer dans la grille ; Échap dans le champ ne ferme pas la grille.
   await a.dblclick(await a.pointOf('.pp-overview .pp-slide-section-name', 1));
   g = await grid(app);

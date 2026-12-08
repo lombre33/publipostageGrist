@@ -89,6 +89,50 @@ const TemplateArrangement = (function () {
     if (before !== !!pinned) ActionHistory.add(pinAction(id, before, !!pinned));
   }
 
+  // Plusieurs documents d'un coup (Ctrl+clic et Maj+clic dans « Organiser mes documents », demande du 08/12) : chacun s'écrit, puis UN SEUL pas se pose dans l'historique pour tout le geste. `changes` : { id, from, to } pour
+  // chaque document que le geste a changé ; défaire ou rétablir les réécrit tous, en laissant de côté ceux qui n'existent plus (aucun n'existe plus : le conflit « il n'existe plus », rien n'est écrit).
+  function manyAction(changes, write, said) {
+    async function put(side) {
+      let done = 0;
+      for (const change of changes) {
+        if (!Templates.byId(change.id)) continue;
+        await write(change.id, change[side]);
+        done += 1;
+      }
+      if (!done) throw ActionHistory.conflict(I18n.t('history.templateGone'));
+      redraw();
+      return said(side, done);
+    }
+    return { undo: () => put('from'), redo: () => put('to') };
+  }
+
+  // Épingle (ou désépingle) les documents `ids` pour la personne ; rend le nombre de ceux que le geste a changés (un document déjà épinglé ne compte pas).
+  async function pinMany(ids, pinned) {
+    const changes = [];
+    for (const id of ids) {
+      if (!Templates.byId(id)) continue;
+      const before = TemplatePreferences.isPinned(id);
+      await TemplatePreferences.setPinned(id, pinned);
+      if (before !== !!pinned) changes.push({ id, from: before, to: !!pinned });
+    }
+    if (changes.length) ActionHistory.add(manyAction(changes, (id, value) => TemplatePreferences.setPinned(id, value), (side, n) => I18n.t((side === 'to') === !!pinned ? 'status.templatesPinned' : 'status.templatesUnpinned', { n })));
+    return changes.length;
+  }
+
+  // Range les documents `ids` dans le dossier `path` ('' : hors de tout dossier) ; rend le nombre de ceux que le geste a changés.
+  async function moveMany(ids, path) {
+    const target = asPath(path);
+    const changes = [];
+    for (const id of ids) {
+      if (!Templates.byId(id)) continue;
+      const before = asPath(TemplatePreferences.getFolder(id));
+      await TemplatePreferences.setFolder(id, target);
+      if (before !== target) changes.push({ id, from: before, to: target });
+    }
+    if (changes.length) ActionHistory.add(manyAction(changes, (id, value) => TemplatePreferences.setFolder(id, value), (side, n) => (side === 'to' ? (target ? I18n.t('status.templatesMoved', { n, folder: target }) : I18n.t('status.templatesUnfiled', { n })) : I18n.t('status.templatesPutBack', { n }))));
+    return changes.length;
+  }
+
   // Range le modèle `id` dans le dossier `path` ('' : hors de tout dossier).
   async function moveTo(id, path) {
     const before = asPath(TemplatePreferences.getFolder(id));
@@ -140,5 +184,5 @@ const TemplateArrangement = (function () {
     }
   }
 
-  return { pin, moveTo, foldByDefault, createFolder, deleteFolder, reread };
+  return { pin, moveTo, pinMany, moveMany, foldByDefault, createFolder, deleteFolder, reread };
 })();

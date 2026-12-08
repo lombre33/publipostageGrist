@@ -20,7 +20,7 @@ const SNAPSHOT_FILE = join(ROOT, 'dev-tests', 'api-snapshot.json');
 const KIND_LETTER = { function: 'f', data: 'd', getter: 'g' };
 
 // ---- Ce qu'index.html charge ----------------------------------------------------------------------------------------------------------------------------------------------------------------
-// Les scripts locaux, dans l'ordre : `js/dom.js?v=0.4` -> `js/dom.js`. Les moteurs d'export (`type="text/x-lazy-engine"`) y sont aussi : la page ne les charge qu'au premier export,
+// Les scripts locaux, dans l'ordre : `js/dom.js?v=0.5` -> `js/dom.js`. Les moteurs d'export (`type="text/x-lazy-engine"`) y sont aussi : la page ne les charge qu'au premier export,
 // mais ce sont eux que les découpes touchent le plus.
 export function localScripts(indexHtml) {
   const out = [];

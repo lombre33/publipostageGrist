@@ -43,6 +43,22 @@ body.pp-slide-import-on .pp-page-zoom { right: calc(var(--pp-zoom-right, 0px) + 
 .pp-slide-import-kind-off .pp-slide-import-kind-btn { color: var(--text-muted); cursor: not-allowed; }
 
 
+/* Le choix de plusieurs miniatures (Ctrl+clic, Maj+clic, Ctrl+A) : « N choisies », « Importer » et « Vider le choix » sur une rangée, sous l'indication. Une miniature choisie prend le cadre d'accent de la bande. */
+.pp-slide-import-many { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 10px 0; }
+.pp-slide-import-many[hidden] { display: none; }
+.pp-slide-import-many-count { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: 11px; line-height: 1.3; }
+.pp-slide-import-many-go { flex: none; height: 24px; margin: 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs, 4px); background: var(--surface-sunken); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.pp-slide-import-many-go:hover { border-color: var(--accent); }
+.pp-slide-import-many-go:focus-visible, .pp-slide-import-many-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pp-slide-import-many-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0; padding: 0; border: none; border-radius: var(--radius-xs, 4px); background: transparent; color: var(--text); cursor: pointer; }
+.pp-slide-import-many-clear:hover { background: var(--surface-sunken); }
+.pp-slide-import-many-clear svg { width: 14px; height: 14px; }
+.pp-slide-import .pp-slide-item.pp-slide-chosen .pp-slide-thumb { box-shadow: 0 0 0 2px var(--accent); }
+.pp-slide-import .pp-slide-item.pp-slide-chosen .pp-slide-num { color: var(--accent-ink); font-weight: 600; }
+@media (forced-colors: active) {
+  .pp-slide-import .pp-slide-item.pp-slide-chosen .pp-slide-thumb { outline: 2px solid Highlight; }
+}
+
 /* Les miniatures de la source : celles de la bande, plus larges (THUMB_WIDTH_PX du script). Aucune n'est « la diapositive du curseur » : ni liseré ni numéro d'accent ; celle qui a le
    clavier porte le cadre de focus. Grisées (l'extension éteinte), elles restent lisibles, et leur clic explique. 148 px de large (83 de haut en 16:9 ; 96 px jusqu'au 13/11, « les diapos sont toutes petites » ; la bande en a 80) ; 96 px dans une fenêtre basse (`.pp-slide-import-compact`, moins de 480 px
    de haut, THUMB_COMPACT_PX du script) : sous les cases et l'indication, le volet d'un panneau de 700 x 400 px y montre une miniature entière. */
