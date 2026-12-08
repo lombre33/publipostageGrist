@@ -936,6 +936,8 @@ const HeaderFooterPreview = (function () {
   let renderedSize = '';
   let observedRecomputes = 0;
   let observedRecomputesTimer = null;
+  let shiftRecomputes = 0;
+  let shiftRecomputesTimer = null;
   let reserveCheckTimers = [];
   const RESERVE_CHECKS_MS = [300, 1500];
   // Une modification qui ne touche que des cadres libres (leur texte, leurs mesures, leur aspect) ne change rien à la pagination : un cadre est une ancre de hauteur nulle (css/free-frame.css), ni sa
@@ -1014,11 +1016,57 @@ const HeaderFooterPreview = (function () {
     // quand il se réveille ; l'ancre qui porte sa réserve, elle, ne dort jamais.
     return lastReserves.every(r => !r.next.isConnected || r.next.classList.contains(FreeFrame.ASLEEP) || Math.abs((r.next.getBoundingClientRect().top - top) / zoom - r.bodyTopRel) < 1);
   }
+  // Le bord gauche de la feuille, dans le repère du conteneur et en pixels de mise en page, tel que la dernière pagination l'a lu pour poser ses bandes (layoutPaginationSeams) : une bande est
+  // posée à cette distance du coin du conteneur, pas sur la feuille. Une feuille plus étroite que le conteneur y est centrée : tout ce qui rétrécit ou élargit le conteneur sans toucher à la
+  // taille de la feuille (le volet de relecture ou celui du contrôle du style à droite, le plan à gauche, une barre de défilement qui apparaît, une fenêtre redimensionnée) la fait glisser de moitié,
+  // et les bandes de couture restaient là où elles avaient été lues, débordant d'un côté de la page (constaté avec le volet « Modifications » ouvert).
+  let renderedSheetLeft = null;
+  // Le bord gauche de la feuille pour lequel les bandes sont dessinées EN CE MOMENT : celui de la pagination, puis celui de chaque glissement suivi à l'instant (followSheet).
+  let bandsSheetLeft = null;
+  function sheetLeftNow(tiptapEl) {
+    const container = editorContainer();
+    const sheet = tiptapEl.parentElement;
+    if (!container || !sheet) return null;
+    return layerCoords(container, layoutZoom(tiptapEl)).x(sheet.getBoundingClientRect().left);
+  }
+  // Recale les bandes déjà dessinées sur la feuille, et dit de combien elle a glissé depuis la dernière pagination (pixels de mise en page ; 0 sans glissement, ou sans pagination à comparer).
+  // Les bandes se décalent d'autant que la feuille a bougé depuis leur dernier calage (chacune garde son écart à la feuille : celui d'une page tournée d'une feuille mixte) : cela se fait
+  // dans le rappel de l'observateur, avant la peinture, et la pagination programmée ensuite les repose à leur place exacte. Si la feuille revient où la pagination l'avait lue, elles
+  // reviennent avec elle, sans nouveau calcul. Pas de `left` sur le calque : il déborderait du conteneur, et ferait apparaître une barre de défilement le temps de la pause.
+  const SHEET_SHIFT_TOLERANCE_PX = 0.5;
+  function followSheet(tiptapEl) {
+    // L'éditeur masqué (Lecture, résumé d'un macro-modèle) n'a pas de feuille à suivre : son retour à l'écran repagine (recomputeIfShown).
+    if (renderedSheetLeft === null || !tiptapEl.getClientRects().length) return 0;
+    const now = sheetLeftNow(tiptapEl);
+    if (now === null) return 0;
+    if (paginationOverlayEl && bandsSheetLeft !== null && Math.abs(now - bandsSheetLeft) >= SHEET_SHIFT_TOLERANCE_PX) {
+      const delta = now - bandsSheetLeft;
+      Array.from(paginationOverlayEl.children).forEach((band) => { band.style.left = (parseFloat(band.style.left) + delta) + 'px'; });
+      bandsSheetLeft = now;
+    }
+    const shift = now - renderedSheetLeft;
+    return Math.abs(shift) < SHEET_SHIFT_TOLERANCE_PX ? 0 : shift;
+  }
   function recomputeIfMoved() {
     // La zone ouverte change de taille sans transaction quand une image finit de charger : le trait et la note la suivent.
     if (hfMode) { scheduleZoneCheck(); return; }
     const tiptapEl = editor && editor.view && editor.view.dom;
-    if (!tiptapEl || !isA4Preview() || observedRecomputes >= 8) return;
+    if (!tiptapEl || !isA4Preview()) return;
+    // La feuille a glissé : les bandes la suivent à l'instant et la pagination se refait après sa pause (elle relit aussi tout le reste : une taille ou une réserve qui aurait changé en même temps).
+    // Son compte à elle, séparé de celui des mises en page qui ne se stabilisent pas : un geste de l'utilisateur (volet qui s'ouvre, fenêtre qu'on tire) ne doit pas laisser les bandes de côté
+    // parce que huit calculs viennent d'avoir lieu ; une pagination qui glisserait la feuille à chaque fois (une barre de défilement qui va et vient) s'arrête de la même façon, huit par 3 s.
+    const shift = followSheet(tiptapEl);
+    if (shift) {
+      // Une seule demande par glissement : tant que la pagination demandée n'a pas eu lieu, les rappels qui suivent (l'observateur du conteneur, celui de la feuille, la souris) n'en comptent pas de plus.
+      if (!paginationFullRequested && shiftRecomputes < 8) {
+        shiftRecomputes++;
+        clearTimeout(shiftRecomputesTimer);
+        shiftRecomputesTimer = setTimeout(() => { shiftRecomputes = 0; }, 3000);
+        schedulePaginationRecompute();
+      }
+      return;
+    }
+    if (observedRecomputes >= 8) return;
     if (tiptapEl.offsetWidth + 'x' + tiptapEl.offsetHeight === renderedSize && reservesHold()) return;
     observedRecomputes++;
     clearTimeout(observedRecomputesTimer);
@@ -1043,6 +1091,8 @@ const HeaderFooterPreview = (function () {
     blocksObserver = new ResizeObserver(recomputeIfMoved);
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', recomputeIfMoved);
     const container = editorContainer();
+    // Le conteneur aussi : la feuille centrée glisse quand sa largeur change, sans que la taille de la feuille ni celle d'un bloc ne change (followSheet).
+    if (container) paginationObserver.observe(container);
     if (container) ['scroll', 'pointermove'].forEach(type => container.addEventListener(type, checkDrift, { passive: true }));
   }
   // Après chaque pagination : les blocs de premier niveau du moment (ProseMirror en remplace à chaque transaction), leur boîte entière (un rembourrage compte, la boîte du
@@ -1058,6 +1108,8 @@ const HeaderFooterPreview = (function () {
   function clearPaginationOverlay() {
     paginatedDoc = null;
     paginatedBlocks = [];
+    renderedSheetLeft = null;
+    bandsSheetLeft = null;
     if (paginationOverlayEl) paginationOverlayEl.innerHTML = '';
     ['top', 'bottom'].forEach(pos => {
       if (edgeZones[pos]) edgeZones[pos].remove();
@@ -1853,6 +1905,8 @@ const HeaderFooterPreview = (function () {
     const toLayoutY = lc.y;
     const sheetRect = pageSheet.getBoundingClientRect();
     const sheetLeft = toLayoutX(sheetRect.left);
+    renderedSheetLeft = sheetLeft;
+    bandsSheetLeft = sheetLeft;
     const sheetWidth = sheetRect.width / zoom;
     const tiptapRect = tiptapEl.getBoundingClientRect();
 

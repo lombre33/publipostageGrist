@@ -1382,7 +1382,15 @@ const ReaderMode = (function () {
     // (GEOMETRY_CHECKS_MS) et au défilement ou à la souris (onDrift), pour un style arrivé après coup qui ne change la taille d'aucun bloc (comme l'éditeur,
     // js/header-footer-preview.js:recomputeIfMoved).
     const targets = wrappers.concat(...wrappers.map(wrapper => Array.from(wrapper.querySelectorAll(':scope > :not(style), img'))));
-    const sizeOf = el => { const r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); };
+    // La feuille d'une page lue est centrée dans le conteneur, plus étroit ou plus large dès qu'un volet lui prend de la place (le plan du document à gauche) : elle glisse alors de moitié sans
+    // changer de taille, et les bandes de couture, posées à une distance du coin du conteneur (wrapperLeft), restaient là où elles avaient été lues. Le bord gauche de chaque feuille se lit donc
+    // avec sa taille, dans le même repère que les bandes (rectangles, défilement horizontal compris), et le conteneur est observé aussi.
+    const sizeOf = (el) => {
+      const r = el.getBoundingClientRect();
+      const size = Math.round(r.width) + 'x' + Math.round(r.height);
+      if (!wrappers.includes(el)) return size;
+      return size + '@' + Math.round((r.left - container.getBoundingClientRect().left - container.clientLeft + container.scrollLeft) * 10) / 10;
+    };
     const w = { container, sizes: new Map(), timer: 0, windowTimer: 0, checks: [], recomputes: 0, observer: null, onFonts: null, onDrift: null, driftAt: 0 };
     const remember = () => {
       w.sizes.clear(); targets.forEach(el => w.sizes.set(el, sizeOf(el)));
@@ -1416,6 +1424,7 @@ const ReaderMode = (function () {
     remember();
     w.observer = new ResizeObserver(() => { if (changed()) schedule(); });
     targets.forEach(el => w.observer.observe(el, { box: 'border-box' }));
+    w.observer.observe(container);
     // Une police qui arrive refait les lignes sans forcément changer la taille de la feuille : la mise en page est toujours refaite.
     if (document.fonts && document.fonts.addEventListener) { w.onFonts = schedule; document.fonts.addEventListener('loadingdone', w.onFonts); }
     // Un bloc qui glisse sans qu'aucune taille ne change : les réserves se relisent au défilement et à la souris, une fois toutes les GEOMETRY_DRIFT_MS au plus.
