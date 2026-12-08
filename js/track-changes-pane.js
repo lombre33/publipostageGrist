@@ -103,7 +103,33 @@ const TrackChangesPane = (function () {
     return button;
   }
 
-  // Une ligne : le bouton qui mène à la modification (auteur, date, ce qu'elle fait, extrait) et les deux boutons qui la résolvent.
+  // Le lien entre une modification et un fil est leur recouvrement dans le texte (Comments.suggestionCommentState) : les fils posés sur une modification, et la modification qu'un fil discute.
+  const threadsOfEntry = entry => state.threads.filter(thread => thread.from < entry.to && thread.to > entry.from);
+  const entryOfThread = thread => state.entries.find(entry => entry.from < thread.to && entry.to > thread.from) || null;
+  const byMessageDate = (a, b) => String(a.creeLe).localeCompare(String(b.creeLe));
+
+  // Le dernier mot des fils d'une modification et leurs messages en tout : ce que la ligne en dit sous l'extrait.
+  function renderEntryComments(go, threads) {
+    const messages = threads.reduce((total, thread) => total + thread.count, 0);
+    const last = threads.map(thread => thread.last).filter(Boolean).sort(byMessageDate).pop();
+    if (last) go.append(el('span', 'pp-trackpane-excerpt', nameOfMessage(last) + ' : ' + flatText(PersonTag.plain(last.texte)).slice(0, 400)));
+    if (messages) go.append(el('span', 'pp-trackpane-meta', t('commentList.count', { n: messages })));
+  }
+
+  // Le bouton « Commenter » d'une ligne : il ouvre la discussion quand un fil est posé sur la modification, sinon il en commence un. Grisé, avec sa raison, quand on ne peut pas en commencer un ici
+  // (ni droit de commenter, ni texte à commenter, ni l'affichage « Toutes les marques » : hors de lui le texte ne se modifie plus).
+  function commentButton(entry, threads) {
+    const what = whatOf(entry);
+    const label = t(threads.length ? 'trackList.comments' : 'trackList.comment', { what });
+    const button = iconButton('commentList', 'pp-trackpane-comment', label);
+    const { reason } = Comments.suggestionCommentState({ from: entry.from, to: entry.to, subject: entry.subject }, state.threads);
+    const blocked = reason ? t(reason) : (!threads.length && state.view !== 'all' ? t('trackList.commentNeedsAll', { view: t('trackList.view.all') }) : '');
+    if (blocked) { button.setAttribute('aria-disabled', 'true'); button.title = blocked; button.setAttribute('aria-label', blocked); }
+    button.addEventListener('click', () => commentOn(entry));
+    return button;
+  }
+
+  // Une ligne : le bouton qui mène à la modification (auteur, date, ce qu'elle fait, extrait, dernier mot de sa discussion) et les boutons qui la commentent et la résolvent.
   function renderItem(entry, index) {
     const item = el('li', 'pp-trackpane-item');
     item.dataset.id = entry.id;
@@ -117,14 +143,16 @@ const TrackChangesPane = (function () {
     person.append(dot, el('span', 'pp-trackpane-who', whoOf(entry)));
     head.append(person, el('span', 'pp-trackpane-when', whenOf(entry)));
     go.append(head, el('span', 'pp-trackpane-what', whatOf(entry)), ...extractNodes(entry));
+    const threads = threadsOfEntry(entry);
+    renderEntryComments(go, threads);
     if (entry.author && entry.author.name && entry.author.email) go.title = entry.author.name + ' (' + entry.author.email + ')';
     go.addEventListener('click', () => goTo(entry));
-    const actions = el('span', 'pp-trackpane-actions');
+    const actions = el('span', 'pp-trackpane-actions has-comment');
     const accept = iconButton('acceptAll', 'pp-trackpane-accept', t('trackList.accept', { what: whatOf(entry) }));
     const reject = iconButton('rejectAll', 'pp-trackpane-reject', t('trackList.reject', { what: whatOf(entry) }));
     accept.addEventListener('click', () => resolve(entry, true, index));
     reject.addEventListener('click', () => resolve(entry, false, index));
-    actions.append(accept, reject);
+    actions.append(commentButton(entry, threads), accept, reject);
     item.append(go, actions);
     return item;
   }
@@ -243,6 +271,11 @@ const TrackChangesPane = (function () {
     person.append(dot, el('span', 'pp-trackpane-who', thread.first ? nameOfMessage(thread.first) : ''));
     head.append(person, el('span', 'pp-trackpane-when', whenOfMessage(thread.first)));
     go.append(head);
+    const discussed = entryOfThread(thread);
+    if (discussed) {
+      const author = discussed.author ? (discussed.author.name || discussed.author.email) : '';
+      go.append(el('span', 'pp-trackpane-meta', author ? t('commentList.onSuggestion', { name: author }) : t('commentList.onSuggestion.anon')));
+    }
     const quote = thread.quote || (thread.objects.length ? t('commentList.noText') : '');
     if (quote) go.append(el('span', 'pp-trackpane-quote', quote));
     if (thread.last) {
@@ -313,6 +346,12 @@ const TrackChangesPane = (function () {
     Comments.revealThread(thread.id);
     refresh();
   }
+  // Commente la modification de la ligne : sa discussion s'ouvre (ou un fil neuf attend son premier message). L'entrée a pu vieillir depuis que la liste l'a lue : sa place se relit, comme pour y aller.
+  function commentOn(entry) {
+    const current = Editor.getSuggestionEntries().find(other => other.id === entry.id) || entry;
+    if (state.view !== 'all' && !threadsOfEntry(current).length) return;
+    if (Comments.commentOnRange({ from: current.from, to: current.to, subject: current.subject })) refresh();
+  }
   function stepThread(direction) {
     const list = visibleThreads();
     const index = TrackChanges.entryNeighbor(list, editor.state.selection.from, direction);
@@ -360,8 +399,10 @@ const TrackChangesPane = (function () {
   function refresh() {
     timer = 0;
     if (!state.open || !editor) return;
+    // Les deux listes se lisent à chaque fois : la ligne d'une modification montre les fils posés sur elle, celle d'un fil dit de quelle modification il parle (leur recouvrement dans le texte).
+    state.threads = Comments.listThreads();
     if (onComments()) {
-      state.threads = Comments.listThreads();
+      state.entries = Editor.getSuggestionEntries();
       // Une couleur par personne qui a ouvert un fil, la même pour une même personne d'un onglet à l'autre tant qu'aucune couleur n'est en conflit (TrackChangesList.assignColors).
       state.threadColors = TrackChangesList.assignColors(state.threads.map(thread => personKeyOfMessage(thread.first)));
       state.threadCurrent = TrackChanges.entryIndexAt(visibleThreads(), editor.state.selection.from);

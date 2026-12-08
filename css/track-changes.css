@@ -149,6 +149,10 @@
   user-select: none;
 }
 .v2-suggest-toolbar .v2-suggest-author[hidden] { display: none; }
+/* « Commenter » (js/floating-toolbars.js:wireSuggestionFloatingToolbar) : l'icône des commentaires devant son libellé, avant l'étiquette de l'auteur ; « Commentaires (2) » quand une discussion est posée sur la
+   modification. Grisé (.is-disabled, css/variable-actions.css) pour qui ne peut pas commenter. */
+.v2-suggest-toolbar .v2-suggest-comment { display: inline-flex; align-items: center; gap: 5px; }
+.v2-suggest-toolbar .v2-suggest-comment svg { flex: none; width: 15px; height: 15px; pointer-events: none; }
 
 /* Lecture (js/reader-mode.js:renderRecord et resolveHeaderFooterZone, TrackChanges.acceptedView) : le document comme si toutes les suggestions
    étaient acceptées, avec une légère teinte là où quelque chose a changé - texte inséré ou remplacé, paragraphe ou titre dont la mise en forme a

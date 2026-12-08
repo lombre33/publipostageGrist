@@ -144,7 +144,8 @@ const bar = () => page.evaluate(() => {
   if (!el) return { visible: false, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, text: '', buttons: [], label: null };
   const r = el.getBoundingClientRect();
   const effectiveBg = (node) => { for (let n = node; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (!/rgba\(.*,\s*0\)|transparent/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
-  const buttons = [...el.querySelectorAll('button')].map((b) => {
+  // « Accepter » et « Refuser » seuls : le bouton « Commenter » (dev-tests/verify-suggestion-comment-mouse.mjs) a son propre essai.
+  const buttons = [...el.querySelectorAll('button[data-action="accept"], button[data-action="reject"]')].map((b) => {
     const br = b.getBoundingClientRect();
     const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
     return { action: b.dataset.action, text: b.textContent, title: b.title, left: br.left, top: br.top, x: br.left + br.width / 2, y: br.top + br.height / 2, color: getComputedStyle(b).color, bg: effectiveBg(b), reachable: hit === b };
@@ -156,7 +157,7 @@ const bar = () => page.evaluate(() => {
     const cs = getComputedStyle(labelEl);
     return { hidden: labelEl.hidden || lr.width === 0, text: labelEl.textContent, title: labelEl.title, left: lr.left, right: lr.right, top: lr.top, bottom: lr.bottom, x: lr.left + lr.width / 2, y: lr.top + lr.height / 2, color: cs.color, bg: effectiveBg(labelEl), ellipsized: labelEl.scrollWidth > labelEl.clientWidth + 1, textOverflow: cs.textOverflow };
   })() : null;
-  return { visible: el.classList.contains('visible'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, text: el.textContent, buttons, label };
+  return { visible: el.classList.contains('visible'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, text: buttons.map(b => b.text).join(''), buttons, label };
 });
 const barOpen = async () => (await bar()).visible;
 const caretRect = () => page.evaluate(() => { const ed = EditorCore.getEditor(); const c = ed.view.coordsAtPos(ed.state.selection.head); return { top: c.top, bottom: c.bottom, left: c.left }; });

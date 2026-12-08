@@ -24,13 +24,17 @@ const CommentsList = (function () {
       node.marks.forEach((mark) => {
         if (mark.type.name !== 'commentMark' || mark.attrs.id == null) return;
         const key = String(mark.attrs.id);
-        if (!records.has(key)) records.set(key, { id: key, from: pos, to: pos + node.nodeSize, resolved: !!mark.attrs.resolved, text: '', end: null, objects: [] });
+        if (!records.has(key)) records.set(key, { id: key, from: pos, to: pos + node.nodeSize, resolved: !!mark.attrs.resolved, text: '', end: null, kind: '', objects: [] });
         const record = records.get(key);
         record.from = Math.min(record.from, pos);
         record.to = Math.max(record.to, pos + node.nodeSize);
         if (node.isText) {
-          if (record.text.length < EXTRACT_MAX * 3) record.text += (record.end !== null && record.end !== pos ? ' ' : '') + node.text;
+          // Un remplacement du suivi (le texte retiré puis le texte posé) est commenté d'un seul bloc : les deux textes se touchent, un espace les sépare dans l'extrait.
+          const kind = node.marks.some(m => m.type.name === 'deletion') ? 'deletion' : node.marks.some(m => m.type.name === 'insertion') ? 'insertion' : '';
+          const apart = record.end !== null && (record.end !== pos || record.kind !== kind);
+          if (record.text.length < EXTRACT_MAX * 3) record.text += (apart ? ' ' : '') + node.text;
           record.end = pos + node.nodeSize;
+          record.kind = kind;
         } else if (!record.objects.includes(node.type.name)) {
           record.objects.push(node.type.name);
         }

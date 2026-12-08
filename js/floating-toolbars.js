@@ -2320,10 +2320,11 @@ const FloatingToolbars = (function () {
     function suggestionToolbarHtml() {
       // Qui a proposé la modification vient APRÈS les boutons : l'identité de la personne se lit une fois, à l'ouverture de la barre, et son étiquette arrive un instant plus tard ;
       // devant les boutons, elle les décalerait sous la souris.
+      // « Commenter » : le fil d'une discussion sur la modification (js/comments.js:commentOnRange) ; son libellé, son info-bulle et son état grisé se posent à l'ouverture de la barre (suggestionToolbarCheck).
       return ['accept', 'reject'].map((name) => {
         const key = 'trackChanges.' + name + '.label';
         return `<button data-action="${name}">${I18n.t(key)}</button>`;
-      }).join('') + '<span class="v2-suggest-author" hidden></span>';
+      }).join('') + `<button data-action="comment" class="v2-suggest-comment">${Icons.svg('comment')}<span>${I18n.t('trackChanges.comment.label')}</span></button>` + '<span class="v2-suggest-author" hidden></span>';
     }
 
     function wireSuggestionAuthors(panel, authors, state) {
@@ -2371,7 +2372,7 @@ const FloatingToolbars = (function () {
     return { suggestionToolbarHtml, wireSuggestionAuthors, createCaretAnchor };
   })();
 
-  const { suggestionToolbarCheck } = (function () {
+  const { suggestionToolbarCheck, suggestionCommentRange } = (function () {
     // Quand la barre d'une modification suivie s'ouvre : fermée après la frappe, sans focus, hors d'une modification ; où elle se pose
 
     function trackSuggestionSuppression(state, transaction) {
@@ -2390,8 +2391,30 @@ const FloatingToolbars = (function () {
       return dom && dom.getClientRects && dom.getClientRects().length ? dom : caret;
     }
 
+    // Ce que « Commenter » vise : le texte que la sélection recouvre, ou - le curseur seul dans une modification - toute la modification (ce qu'elle ajoute et ce qu'elle retire). Null quand les
+    // modifications de la barre ne sont plus là.
+    function suggestionCommentRange(ids) {
+      const keys = ids.map(String);
+      const entries = Editor.getSuggestionEntries().filter(entry => entry.keys.some(key => keys.includes(key)));
+      if (!entries.length) return null;
+      const { selection } = editor.state;
+      if (!selection.empty) return { from: selection.from, to: selection.to, subject: 'text' };
+      return { from: entries[0].from, to: entries[0].to, subject: entries[0].subject };
+    }
+
+    // Le bouton « Commenter » : « Commentaires (2) » quand un fil est déjà posé sur la modification (le geste l'ouvre), grisé AVEC sa raison pour qui ne peut pas commenter ou quand il n'y a pas de texte à commenter.
+    function syncCommentButton(ui, ids) {
+      const range = suggestionCommentRange(ids);
+      const { threads, reason } = Comments.suggestionCommentState(range);
+      const messages = threads.reduce((total, thread) => total + thread.count, 0);
+      const button = ui.button('comment');
+      button.querySelector('span').textContent = I18n.t(messages ? 'trackChanges.comment.labelN' : 'trackChanges.comment.label', { n: messages });
+      ui.setDisabled('comment', !!reason, I18n.t(reason || (threads.length ? 'trackChanges.comment.tipOpen' : 'trackChanges.comment.tip'), { n: ids.length }), reason);
+    }
+
     function suggestionToolbarCheck(panel, state, showAuthors) {
       const caret = createCaretAnchor();
+      const ui = controlsOf(panel);
       const options = () => Object.assign({ placement: 'bottom-start' }, GridEditor.floatingOptions());
       return ({ transaction } = {}) => {
         // Le blur de l'éditeur est ignoré : cf. wireImageFloatingToolbar.
@@ -2402,16 +2425,17 @@ const FloatingToolbars = (function () {
         if (!editor.view.dom.getClientRects().length) { panel.hide(); return; }
         const ids = TrackChanges.selectionSuggestionIds(editor.state);
         if (!ids.length) { panel.hide(); return; }
-        panel.el.querySelectorAll('button[data-action]').forEach((btn) => {
+        panel.el.querySelectorAll('button[data-action="accept"], button[data-action="reject"]').forEach((btn) => {
           btn.title = I18n.t('trackChanges.' + btn.dataset.action + '.tip', { n: ids.length });
         });
+        syncCommentButton(ui, ids);
         state.shownIds = ids;
         showAuthors();
         panel.show(suggestionAnchor(caret), options);
       };
     }
 
-    return { suggestionToolbarCheck };
+    return { suggestionToolbarCheck, suggestionCommentRange };
   })();
 
   const { wireSuggestionFloatingToolbar } = (function () {
@@ -2439,6 +2463,13 @@ const FloatingToolbars = (function () {
     // elle attend le relâchement.
     function wireSuggestionFloatingToolbar(authors) {
       const panel = EditorCore.createFloatingPanel('v2-floating-toolbar v2-suggest-toolbar', suggestionToolbarHtml(), (action) => {
+        // « Commenter » : la discussion s'ouvre (le fil de la modification, ou un fil neuf qui attend son premier message) et la barre lui laisse la place ; une modification dont le fil ne peut pas
+        // s'ouvrir (bouton grisé) ne fait rien. Les boutons gardent le focus de l'éditeur : la sélection reste celle de la modification.
+        if (action === 'comment') {
+          const range = suggestionCommentRange(state.shownIds);
+          if (range && Comments.commentOnRange(range)) panel.hide();
+          return;
+        }
         const chain = editor.chain().focus();
         (action === 'accept' ? chain.acceptSuggestionsAtSelection() : chain.rejectSuggestionsAtSelection()).run();
         panel.hide();

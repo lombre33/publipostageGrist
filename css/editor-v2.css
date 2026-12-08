@@ -713,6 +713,10 @@
 #v2-comment-popup .v2-comment-popup-badge.is-resolved { color: var(--text-muted); background: var(--surface-sunken); }
 #v2-comment-popup .v2-comment-popup-close { border: none; background: none; font-size: 18px; line-height: 1; color: var(--text-faint); cursor: pointer; padding: 0 2px; }
 #v2-comment-popup .v2-comment-popup-close:hover { color: var(--text); }
+/* La modification que le fil discute (js/comments.js:popupSuggestionContext) : qui l'a proposée, puis ce qu'elle change, sous l'en-tête de la fenêtre. */
+#v2-comment-popup .v2-comment-popup-suggestion { display: flex; flex-direction: column; margin-bottom: 4px; padding: 3px 8px; border-left: 2px solid var(--border-strong); border-radius: var(--radius-xs, 4px); background: var(--surface-sunken); font-size: 11.5px; line-height: 1.3; color: var(--text-muted); }
+#v2-comment-popup .v2-comment-popup-suggestion > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#v2-comment-popup .v2-comment-popup-suggestion-change { color: var(--text); }
 #v2-comment-popup .v2-comment-popup-list { max-height: 220px; overflow-y: auto; margin-bottom: 6px; }
 #v2-comment-popup .v2-comment-popup-message { padding: 6px 0; border-bottom: 1px solid var(--border); }
 #v2-comment-popup .v2-comment-popup-message:last-child { border-bottom: none; }

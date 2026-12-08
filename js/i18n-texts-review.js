@@ -188,6 +188,10 @@ const I18nTextsReview = {
   'trackList.more': { fr: 'Afficher la suite ({n})', en: 'Show more ({n})' },
   'trackList.accept': { fr: 'Accepter : {what}', en: 'Accept: {what}' },
   'trackList.reject': { fr: 'Refuser : {what}', en: 'Reject: {what}' },
+  // Le bouton de commentaire d'une ligne : commencer la discussion, ou l'ouvrir quand elle existe ; grisé hors de l'affichage « Toutes les marques » (le texte n'y est plus modifiable).
+  'trackList.comment': { fr: 'Commenter : {what}', en: 'Comment: {what}' },
+  'trackList.comments': { fr: 'Ouvrir la discussion : {what}', en: 'Open the discussion: {what}' },
+  'trackList.commentNeedsAll': { fr: 'Indisponible : choisir l\'affichage « {view} » pour commenter une modification', en: 'Unavailable: choose the “{view}” display to comment on a change' },
   'trackList.filter.label': { fr: 'Voir les modifications d\'une personne', en: 'Show one person\'s changes' },
   'trackList.filter.all': { fr: 'Toutes les personnes', en: 'Everyone' },
   'trackList.view.label': { fr: 'Affichage du texte suivi', en: 'Display of the tracked text' },
@@ -216,6 +220,9 @@ const I18nTextsReview = {
   'commentList.noText': { fr: 'Élément sans texte', en: 'Item without text' },
   'commentList.noMessages': { fr: 'Aucun message lu pour ce passage', en: 'No message read for this passage' },
   'commentList.replies': { fr: '{n} {n|réponse|réponses}', en: '{n} {n|reply|replies}' },
+  // Un fil posé sur une modification proposée : la ligne de l'onglet « Commentaires » le dit (et de qui est la modification).
+  'commentList.onSuggestion': { fr: 'Sur une modification de {name}', en: 'On a change by {name}' },
+  'commentList.onSuggestion.anon': { fr: 'Sur une modification proposée', en: 'On a proposed change' },
   'commentList.resolve': { fr: 'Résoudre le commentaire de {name}', en: 'Resolve {name}\'s comment' },
   'commentList.reopen': { fr: 'Rouvrir le commentaire de {name}', en: 'Reopen {name}\'s comment' },
   'commentList.viewNote': { fr: 'Le texte est en lecture seule : l\'affichage « {view} » se change dans l\'onglet Modifications.', en: 'The text is read only: the “{view}” display is changed in the Changes tab.' },
@@ -260,6 +267,15 @@ const I18nTextsReview = {
   'trackChanges.reject.label': { fr: 'Refuser', en: 'Reject' },
   'trackChanges.accept.tip': { fr: 'Accepter {n|cette modification|ces modifications}', en: 'Accept {n|this change|these changes}' },
   'trackChanges.reject.tip': { fr: 'Refuser {n|cette modification|ces modifications}', en: 'Reject {n|this change|these changes}' },
+  // « Commenter » dans la même barre : le fil de discussion sur la modification. `labelN` quand un fil y est déjà posé ({n} : ses messages) ; `tipOpen` dit que le bouton l'ouvre.
+  'trackChanges.comment.label': { fr: 'Commenter', en: 'Comment' },
+  'trackChanges.comment.labelN': { fr: '{n|Commentaire|Commentaires} ({n})', en: '{n|Comment|Comments} ({n})' },
+  'trackChanges.comment.tip': { fr: 'Commenter {n|cette modification|ces modifications}', en: 'Comment on {n|this change|these changes}' },
+  'trackChanges.comment.tipOpen': { fr: 'Ouvrir la discussion sur {n|cette modification|ces modifications}', en: 'Open the discussion on {n|this change|these changes}' },
+  // La fenêtre d'un fil posé sur une modification (js/comments.js:popupSuggestionContext) : en tête, qui l'a proposée ; et la raison d'un « Commenter » grisé faute de texte.
+  'comments.suggestion.by': { fr: 'Modification proposée par {name}', en: 'Change proposed by {name}' },
+  'comments.suggestion.anon': { fr: 'Modification proposée', en: 'Proposed change' },
+  'comments.suggestion.noText': { fr: 'Indisponible : cette modification n\'a pas de texte à commenter. Sélectionner un texte pour le commenter.', en: 'Unavailable: this change has no text to comment on. Select some text to comment on it.' },
   // Qui a proposé la modification, dans la même barre (js/floating-toolbars.js:wireSuggestionFloatingToolbar) : un nom, ou une adresse à défaut de nom ; « et {n} autre(s) » quand la sélection
   // couvre les modifications de plusieurs personnes (l'info-bulle de l'étiquette les donne toutes, avec leur adresse).
   'trackChanges.proposedBy.one': { fr: 'Proposé par {name}', en: 'Proposed by {name}' },

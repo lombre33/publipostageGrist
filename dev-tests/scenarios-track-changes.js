@@ -989,7 +989,8 @@
         await h.sleep(150);
         const noFocusClosed = !barVisible();
         await caretIn(h, ' Ajout.', 3);
-        const labels = suggestBar().textContent;
+        // Les deux boutons de la décision (le bouton « Commenter » de la barre a son propre essai : suggestionCommentMouse).
+        const labels = ['accept', 'reject'].map(a => suggestBar().querySelector('button[data-action="' + a + '"]').textContent).join('');
         const want = I18n.getLang() === 'en'
           ? { labels: 'AcceptReject', one: 'Accept this change', many: 'Reject these changes' }
           : { labels: 'AccepterRefuser', one: 'Accepter cette modification', many: 'Refuser ces modifications' };

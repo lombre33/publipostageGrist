@@ -419,6 +419,78 @@ const Comments = (function () {
     return true;
   }
 
+  // ---- Commenter une modification proposée du suivi ----
+  // Un commentaire sur une modification est un fil ordinaire, posé sur toute la portée de la modification (ce qu'elle ajoute ET ce qu'elle retire) : accepter un ajout ou refuser une suppression laisse
+  // le texte, donc le fil ; refuser un remplacement ou l'accepter garde un des deux textes, donc le fil aussi ; seuls un ajout refusé et une suppression acceptée emportent leur texte, et le fil avec
+  // lui, comme un commentaire sur un passage supprimé. Rien n'est stocké de plus : le lien entre une modification et ses fils est leur recouvrement dans le texte.
+  // Les modifications du suivi (js/track-changes-list.js, par Editor.getSuggestionEntries) que la portée [from, to] touche.
+  function suggestionsIn(from, to) {
+    if (!editor || typeof Editor === 'undefined') return [];
+    return Editor.getSuggestionEntries().filter(entry => entry.from < to && entry.to > from);
+  }
+  // Les fils dont le passage touche la portée [from, to] : ceux d'une modification (ou de ce que la sélection couvre).
+  // `all` : les fils déjà relevés par l'appelant (listThreads), pour ne pas relire le texte à chaque ligne d'une liste.
+  function threadsIn(from, to, all) {
+    return (all || listThreads()).filter(thread => thread.from < to && thread.to > from);
+  }
+  // Du texte (ou un objet en ligne) à commenter dans la portée : ni les espaces de largeur nulle que les sauts de paragraphe suivis laissent, ni un bloc vide, ni les cases d'une colonne ou d'une ligne ajoutée.
+  function hasCommentableContent(from, to) {
+    let found = false;
+    editor.state.doc.nodesBetween(Math.max(0, from), Math.min(to, editor.state.doc.content.size), (node) => {
+      if (node.isInline && ((node.isText && node.text.replace(/\u200b/g, '').trim() !== '') || (!node.isText && node.isLeaf))) found = true;
+      return !found;
+    });
+    return found;
+  }
+  // Ce que « Commenter » peut faire sur la portée { from, to, subject }, qu'une barre ou une ligne du volet le demande : `threads` ceux qui y sont déjà (le geste les ouvre, il n'en ajoute pas un deuxième),
+  // `reason` la clé du texte qui dit pourquoi il est grisé quand on ne peut pas commencer un fil ici (ni droit de commenter, ni texte à commenter), sinon null. Voir les fils d'une modification reste permis sans
+  // le droit de commenter : la fenêtre du fil est lisible, ses actions sont grisées.
+  function suggestionCommentState(range, threadList) {
+    if (!editor || !range) return { threads: [], reason: 'comments.suggestion.noText' };
+    const threads = threadsIn(range.from, range.to, threadList);
+    let reason = null;
+    if (!threads.length) {
+      if (!canComment) reason = 'lock.noComment';
+      else if (range.subject === 'column' || range.subject === 'row' || !hasCommentableContent(range.from, range.to)) reason = 'comments.suggestion.noText';
+    }
+    return { threads, reason };
+  }
+  // Le geste « Commenter » d'une modification : le fil déjà posé sur elle s'ouvre (le premier encore ouvert), sinon le texte de la modification est sélectionné et un fil neuf attend son premier message.
+  // Vrai quand une fenêtre s'est ouverte.
+  function commentOnRange(range) {
+    const state = suggestionCommentState(range);
+    if (state.threads.length) {
+      const thread = state.threads.find(entry => !entry.resolved) || state.threads[0];
+      return revealThread(thread.id);
+    }
+    if (state.reason) return false;
+    const { doc } = editor.state;
+    const Selection = EditorCore.getTextSelectionClass();
+    const selection = Selection.between(doc.resolve(Math.max(0, Math.min(range.from, doc.content.size))), doc.resolve(Math.max(0, Math.min(range.to, doc.content.size))));
+    editor.view.dispatch(editor.state.tr.setSelection(selection));
+    insertCommentAtSelection();
+    return true;
+  }
+  // La ligne en tête de la fenêtre d'un fil posé sur une modification : qui l'a proposée et ce qu'elle change. Null quand le passage du fil ne touche aucune modification.
+  function popupSuggestionContext(commentId) {
+    const thread = listThreads().find(entry => entry.id === commentId);
+    const entry = thread ? suggestionsIn(thread.from, thread.to)[0] : null;
+    if (!entry) return null;
+    const name = entry.author ? (entry.author.name || entry.author.email) : '';
+    const quote = text => (I18n.getLang() === 'en' ? '\u201c' + text + '\u201d' : '\u00ab\u00a0' + text + '\u00a0\u00bb');
+    const change = entry.deleted && entry.inserted ? quote(entry.deleted) + ' \u2192 ' + quote(entry.inserted)
+      : entry.inserted ? '+ ' + quote(entry.inserted) : entry.deleted ? '\u2212 ' + quote(entry.deleted) : '';
+    const box = element('div', 'v2-comment-popup-suggestion');
+    // Le nom en dernier paramètre : le texte d'un nom n'est jamais relu comme une variable (I18n.t).
+    box.append(element('span', 'v2-comment-popup-suggestion-who', I18n.t(name ? 'comments.suggestion.by' : 'comments.suggestion.anon', { name })));
+    if (change) {
+      const changeLine = element('span', 'v2-comment-popup-suggestion-change', change);
+      changeLine.title = change;   // sur une ligne, coupée par des points de suspension : le texte entier est dans l'info-bulle
+      box.append(changeLine);
+    }
+    return box;
+  }
+
   // Popup : mêmes mécaniques d'ouverture et de positionnement que #v2-footnote-popup (js/editor.js). Il se ferme par la croix, Échap, ou un clic en dehors de lui quand le fil est publié
   // et qu'aucune réponse n'y est en train d'être tapée (outsideMouseDown) ; un fil neuf qui attend son premier message, ou une saisie commencée, ne se ferme jamais au clic extérieur.
   let popupBox = null;
@@ -637,7 +709,7 @@ const Comments = (function () {
     popupSignature = threadSignature(commentId, resolved);
     box.innerHTML = '';
     const replyArea = popupReplyArea(messages.length > 0);
-    box.append(popupHeader(resolved), popupThreadList(messages), replyArea, popupActions(commentId, resolved, messages.length > 0, replyArea));
+    box.append(popupHeader(resolved), ...[popupSuggestionContext(commentId)].filter(Boolean), popupThreadList(messages), replyArea, popupActions(commentId, resolved, messages.length > 0, replyArea));
     // Popup déjà ouvert dont le contenu change de hauteur (message publié, réponse, fil résolu) : replacé pour rester dans la fenêtre. Ancre relue
     // par son id - ProseMirror re-rend la marque à chaque transaction (setResolved), l'élément d'origine peut ne plus être dans le document.
     if (box.style.display !== 'none' && editor) {
@@ -890,7 +962,9 @@ const Comments = (function () {
     if (!editor) return;
     editor.view.dom.addEventListener('mousedown', event => {
       const el = event.target.closest('.comment-mark');
-      if (el) openMarkThread(el);
+      // Un commentaire posé sur une modification proposée s'ouvre par le bouton « Commenter » de la barre de la modification (js/floating-toolbars.js) : le clic sur son texte ouvre cette barre, que la
+      // fenêtre du fil recouvrirait au même endroit.
+      if (el && !el.closest('ins, del')) openMarkThread(el);
     });
   }
 
@@ -914,7 +988,7 @@ const Comments = (function () {
   return {
     setEditor, loadForTemplate, stageImported, adoptStaged, writeForNewTemplate, prepareForNewTemplate, hasStaged, insertCommentAtSelection, wireClickToOpen,
     setPermissions, isReaderMode, setReaderHooks, buildReaderHtml, wireReader,
-    snapshot, restore, whenIdle, listThreads, revealThread, setThreadResolved, onChange,
+    snapshot, restore, whenIdle, listThreads, revealThread, setThreadResolved, onChange, suggestionCommentState, commentOnRange,
     TABLE_NAME, TABLE_COLUMNS, PDF_COLUMNS, kit,
   };
 })();

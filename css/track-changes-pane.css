@@ -59,6 +59,12 @@
 .pp-trackpane-extract.is-inserted .pp-trackpane-text { text-decoration: underline; text-underline-offset: 2px; }
 .pp-trackpane-extract.is-deleted .pp-trackpane-text { text-decoration: line-through; }
 .pp-trackpane-actions { flex: none; display: flex; flex-direction: column; gap: 2px; padding-top: 3px; }
+/* Une ligne de l'onglet « Modifications » : « Accepter » et « Refuser » restent l'un sous l'autre au bord droit, où ils étaient, et « Commenter » se pose à gauche du premier - sur deux boutons de haut comme avant, la
+   ligne ne grandit pas (dans un panneau de 400 px de haut, chaque ligne de plus cache un élément). */
+.pp-trackpane-actions.has-comment { display: grid; grid-template-columns: auto auto; grid-auto-rows: 26px; }
+.pp-trackpane-actions.has-comment .pp-trackpane-comment { grid-column: 1; grid-row: 1; }
+.pp-trackpane-actions.has-comment .pp-trackpane-accept { grid-column: 2; grid-row: 1; }
+.pp-trackpane-actions.has-comment .pp-trackpane-reject { grid-column: 2; grid-row: 2; }
 
 .pp-trackpane-empty { margin: 0; padding: 12px 10px; color: var(--text-muted); }
 .pp-trackpane-empty[hidden], .pp-trackpane-more[hidden] { display: none; }
