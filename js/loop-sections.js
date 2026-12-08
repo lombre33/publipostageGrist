@@ -7,7 +7,10 @@
 //    un titre répété lit donc la ligne du tour, son autocomplétion et sa couleur le savent, et une boucle posée sous un titre se range dedans (les sous-points) ;
 //  - l'extension : une décoration de classe sur le titre et sur chaque bloc de la section (la teinte et le trait de la marge, css/loop-marks.css), rien d'écrit dans le document. Elle ne
 //    parcourt le document que s'il porte une section (LoopMarks.hasSections) ; les nœuds de ProseMirror ne changent pas d'identité tant qu'ils ne sont pas modifiés, si bien que les sections de
-//    chaque parent se rangent par parent (WeakMap) et ne se recalculent que là où le texte a bougé.
+//    chaque parent se rangent par parent (WeakMap) et ne se recalculent que là où le texte a bougé ;
+//  - la SORTIE (retour du 08/12 : « impossible de sortir de la zone, Entrée l'agrandit ») : une section qui n'a ni titre suivant ni marque va jusqu'à la fin de son parent, et chaque Entrée
+//    posait donc un bloc de plus DANS la zone. Entrée sur la ligne vide qui la termine fait comme dans une liste : la ligne vide devient la marque « Fin de la section » et le curseur passe sur une
+//    ligne libre dessous (`exitAt`). Cette ligne vide porte, dans l'éditeur seulement, un rappel écrit en gris (`pp-loop-section-exit`, attribut `data-exit-hint`).
 const LoopSections = (function () {
   const LOOP_NODES = ['varBadge', 'editorImage'];
   const END_NODE = 'loopEnd';
@@ -77,6 +80,35 @@ const LoopSections = (function () {
     return zones.reverse();
   }
 
+  // La section que ferait la sortie depuis l'enfant de rang `index` de `parent` : la plus proche (la dernière à partir) parmi celles dont il est le dernier bloc, qui vont jusqu'à la fin du parent
+  // sans marque ni titre pour les fermer, quand cet enfant est un paragraphe vide. Null sinon - une ligne vide au milieu d'une section, ou sous un titre qui la ferme déjà, reste une ligne vide.
+  function exitRange(parent, index) {
+    const child = parent.child(index);
+    if (child.type.name !== 'paragraph' || child.content.size) return null;
+    let found = null;
+    rangesOf(parent).forEach(range => {
+      if (range.marker === -1 && range.end === parent.childCount && range.end - 1 === index && range.start < index) found = range;
+    });
+    return found;
+  }
+
+  // Entrée sur la ligne vide qui termine une section ouverte : la ligne devient la marque « Fin de la section », une ligne libre la suit et reçoit le curseur. Vrai si la touche est prise.
+  function exitAt(state, dispatch) {
+    const { selection, schema } = state;
+    if (!selection.empty || !schema.nodes[END_NODE] || !LoopMarks.hasSections()) return false;
+    const { $from } = selection;
+    if ($from.depth < 1 || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return false;
+    const container = $from.node($from.depth - 1);
+    if (!exitRange(container, $from.index($from.depth - 1))) return false;
+    if (dispatch) {
+      const marker = schema.nodes[END_NODE].create();
+      const tr = state.tr.replaceWith($from.before(), $from.after(), [marker, schema.nodes.paragraph.create()]);
+      tr.setSelection(EditorCore.getTextSelectionClass().create(tr.doc, $from.before() + marker.nodeSize + 1));
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+
   // Les décorations de tout le document : les blocs de chaque section. On descend dans les nœuds qui contiennent des blocs (cases, listes, colonnes, encadrés), pas dans les textes.
   function decorate(doc, Decoration, DecorationSet) {
     const found = [];
@@ -84,12 +116,19 @@ const LoopSections = (function () {
       const positions = [];
       const children = [];
       parent.forEach((child, offset) => { positions.push(contentStart + offset); children.push(child); });
+      // Le rappel de la sortie : sur la ligne vide qui termine la section ouverte (exitRange), une fois par ligne même si plusieurs sections s'y terminent.
+      let hinted = -1;
       rangesOf(parent).forEach(range => {
         for (let i = range.start; i < range.end; i++) {
           const classes = [CLASS, CLASS + '-d' + Math.min(range.depth, MAX_DEPTH)];
           if (i === range.start) classes.push(CLASS + '-first');
-          if (i === range.end - 1) classes.push(CLASS + '-last');
-          found.push(Decoration.node(positions[i], positions[i] + children[i].nodeSize, { class: classes.join(' ') }));
+          const attrs = {};
+          if (i === range.end - 1) {
+            classes.push(CLASS + '-last');
+            if (hinted !== i && exitRange(parent, i)) { hinted = i; classes.push(CLASS + '-exit'); attrs['data-exit-hint'] = I18n.t('loopEnd.exitHint'); }
+          }
+          attrs.class = classes.join(' ');
+          found.push(Decoration.node(positions[i], positions[i] + children[i].nodeSize, attrs));
         }
       });
       children.forEach((child, i) => {
@@ -105,6 +144,11 @@ const LoopSections = (function () {
     const { Plugin, PluginKey, Decoration, DecorationSet } = libs;
     return Extension.create({
       name: 'loopSections',
+      // Priorité haute, sous celle des listes ouvertes (« # », « § », « & » : 1000) : la sortie passe avant la touche Entrée de base (même précédent : calcBadgeKeys, js/editor-nodes.js).
+      priority: 500,
+      addKeyboardShortcuts() {
+        return { Enter: ({ editor }) => editor.isEditable && exitAt(editor.state, editor.view.dispatch) };
+      },
       addProseMirrorPlugins() {
         let cached = { doc: null, set: DecorationSet.empty };
         return [new Plugin({
@@ -128,5 +172,5 @@ const LoopSections = (function () {
     });
   }
 
-  return { CLASS, END_NODE, ownerIn, rangesOf, zonesAt, createExtension };
+  return { CLASS, END_NODE, ownerIn, rangesOf, zonesAt, exitRange, exitAt, createExtension };
 })();

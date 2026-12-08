@@ -1177,6 +1177,9 @@ const Editor = (function () {
     const wasTrackChangesOn = isTrackChangesOn();
     // Les repères de la zone répétée d'une boucle (css/loop-marks.css) ne servent que si le texte chargé a une boucle : leur feuille s'éteint ici et se rallume pendant la pose s'il en a une (js/loop-marks.js).
     LoopMarks.reset();
+    // Une section répétée dans le texte chargé : ses décorations (js/loop-sections.js) se calculent dès la première pose, sans attendre que la bulle de son titre soit dessinée - elle ne l'est qu'un moment
+    // après (retour du 08/12 : la teinte de la zone n'apparaissait qu'au bout d'une seconde) - et la feuille de leurs repères s'active avec elles.
+    if (html && html.indexOf('data-loop-repeat="section"') !== -1) { LoopMarks.need(); LoopMarks.needSections(); }
     html = GridSheets.adopt(html || '', !!(options && options.sheets));
     editor.commands.loadTrackedDocument(html || '');
     // Sans cela, l'historique Annuler/Rétablir s'accumulerait à travers les changements de modèle : un Annuler après chargement pouvait faire

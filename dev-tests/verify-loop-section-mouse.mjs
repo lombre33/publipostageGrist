@@ -4,7 +4,8 @@
 // dev-tests/scenarios-loop-section.js vérifie la logique DANS la page ; ici, ce que seuls une vraie souris et un vrai clavier prouvent : un clic sur la bulle d'un titre puis sur l'icône
 // Boucle ouvre la fenêtre, « Le titre et ce qui le suit » se choisit au clic (sa note entière dans la fenêtre), Enregistrer pose le repère de la section dans l'éditeur (teinte et trait de
 // marge sur le titre et les blocs qui le suivent, pas sur ceux d'après le titre suivant), Alt+/ puis « fin section » + Entrée pose la marque « Fin de la section » sous le curseur et le
-// repère s'arrête avant elle, la Lecture écrit un titre par point avec son texte et sans la marque.
+// repère s'arrête avant elle, la Lecture écrit un titre par point avec son texte et sans la marque ; l'onglet de la marge est à la hauteur du titre (retour d'Antoine du 08/12 : il tombait sur la
+// ligne d'après) ; Entrée sur la ligne vide qui termine une section ouverte en SORT (même retour : « impossible de sortir de la zone »), et la ligne libre n'est plus dans la zone.
 // Lancé par run-headless.mjs (groupe Node "loopSectionMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-loop-section-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -273,6 +274,9 @@ async function run(theme) {
     JSON.stringify(marked) === JSON.stringify(['h2 section first', 'p section', 'p section', 'p section last', 'h1 -', 'p -']), marked);
   const tint = await page.evaluate(() => { const h = document.querySelector('.tiptap h2'); const p = document.querySelector('.tiptap p'); const hs = getComputedStyle(h); const ps = getComputedStyle(p); return { head: hs.backgroundColor, body: ps.backgroundColor, bar: ps.boxShadow, tab: getComputedStyle(h, '::after').content }; });
   check(`${label} - la teinte de la zone répétée et le trait de marge sont posés, le titre a l'onglet`, tint.head === 'rgb(245, 249, 255)' && tint.body === 'rgb(245, 249, 255)' && /inset/.test(tint.bar) && tint.tab === '""', tint);
+  // L'onglet est posé dans la marge, à la hauteur du titre : un titre qui finit par une bulle porte un <br> de fin, derrière lequel un flottant tombait sur la ligne suivante.
+  const tab = await page.evaluate(() => { const h = document.querySelector('.tiptap h2'); const a = getComputedStyle(h, '::after'); return { position: a.position, top: parseFloat(a.top), margin: parseFloat(a.marginTop), height: h.getBoundingClientRect().height }; });
+  check(`${label} - l'onglet du titre est dans la marge, à la hauteur du titre et pas sur la ligne d'après`, tab.position === 'absolute' && tab.top + tab.margin >= 0 && tab.top + tab.margin + 20 <= tab.height + 0.5, tab);
 
   // 4) Le curseur au bout de « Décision : » (vrai clic), Alt+/ puis « fin section » + Entrée : la marque est posée, la section s'arrête avant elle.
   const decision = await page.evaluate(() => {
@@ -315,6 +319,37 @@ async function run(theme) {
     'p Prochaine réunion le 3 décembre.', 'h1 Annexes', 'p Texte des annexes.',
   ];
   check(`${label} - la Lecture écrit un titre par point avec son texte, sans la marque, et le texte de fin une seule fois`, JSON.stringify(read) === JSON.stringify(expected), read);
+
+  // 6) Sortir de la zone au vrai clavier : un titre répété suivi d'une ligne vide, rien d'autre (la capture d'Antoine). Le rappel gris est dans la ligne vide ; un vrai clic dedans puis Entrée la
+  //    transforme en marque « Fin de la section » et le curseur passe sur une ligne libre dessous, hors de la zone ; ce qu'on y écrit n'est écrit qu'une fois, après tous les points.
+  await page.evaluate(() => {
+    const loop = document.querySelector('.tiptap h2 .var-badge').getAttribute('data-loop').replace(/"/g, '&quot;');
+    Editor.setHTML('<h2><span class="var-badge" data-table="MsPoints" data-column="Titre" data-key="MsPoints.Titre" data-loop="' + loop + '" data-loop-repeat="section"></span></h2><p></p>');
+  });
+  await page.waitForTimeout(500);
+  await park(page);
+  const openBlocks = await blocksOf(page);
+  const hint = await page.evaluate(() => { const p = document.querySelectorAll('.tiptap > p')[0]; return { text: getComputedStyle(p, '::before').content, shown: p.classList.contains('pp-loop-section-exit') }; });
+  await shot(page, `${theme}-5-zone-ouverte`);
+  check(`${label} - le titre répété suivi d'une ligne vide : la zone va jusqu'au bout et la ligne vide dit comment en sortir`, JSON.stringify(openBlocks) === JSON.stringify(['h2 section first', 'p section last']) && hint.shown && /Entrée : sortir de la zone/.test(hint.text), { openBlocks, hint });
+  const emptyLine = await page.evaluate(() => { const r = document.querySelector('.tiptap > p').getBoundingClientRect(); return { x: r.left + 120, y: r.top + r.height / 2 }; });
+  await realClick(page, emptyLine);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(350);
+  const left = await blocksOf(page);
+  await shot(page, `${theme}-6-zone-quittee`);
+  const caretOut = await page.evaluate(() => { const sel = EditorCore.getEditor().state.selection; return { empty: sel.empty, parent: sel.$from.parent.type.name, size: sel.$from.parent.content.size, index: sel.$from.index(0) }; });
+  check(`${label} - Entrée sur la ligne vide ferme la zone : la marque « Fin de la section » prend la place de la ligne vide, une ligne libre la suit`, JSON.stringify(left) === JSON.stringify(['h2 section first last', 'fin -', 'p -']), left);
+  check(`${label} - le curseur est sur la ligne libre, sous la marque`, caretOut.empty && caretOut.parent === 'paragraph' && caretOut.size === 0 && caretOut.index === 2, caretOut);
+  await page.keyboard.type('Merci à tous');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Bonne journée');
+  await page.waitForTimeout(250);
+  const typed = await blocksOf(page);
+  check(`${label} - ce qu'on écrit après est hors de la zone, Entrée n'y ajoute plus de ligne dans la zone`, JSON.stringify(typed) === JSON.stringify(['h2 section first last', 'fin -', 'p -', 'p -']), typed);
+  const readOut = await readSections(page);
+  check(`${label} - la Lecture écrit un titre par point puis le texte de fin une seule fois`, JSON.stringify(readOut) === JSON.stringify(['h2 Approbation du compte rendu', 'h2 Budget 2027', 'h2 Crédits de formation', 'p Merci à tous', 'p Bonne journée']), readOut);
   await context.close();
 }
 

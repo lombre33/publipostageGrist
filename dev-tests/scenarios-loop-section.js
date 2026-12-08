@@ -434,6 +434,106 @@
     },
   });
 
+  // --- La sortie de la zone (retour d'Antoine du 08/12 : « impossible de sortir de la zone, Entrée l'agrandit ») ---
+  // Entrée telle que ProseMirror la reçoit : les extensions d'abord (la sortie), puis la touche de base si aucune ne la prend.
+  function pressEnter(ed) {
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+    return ed.view.someProp('handleKeyDown', f => f(ed.view, ev));
+  }
+  const nodeNames = ed => { const list = []; ed.state.doc.forEach(node => list.push(node.type.name + (node.textContent ? ':' + node.textContent : ''))); return list; };
+  // Curseur dans le paragraphe de rang `index` du document (vide ou non, à son début).
+  function caretIn(ed, index) {
+    let pos = 0;
+    ed.state.doc.forEach((node, offset, i) => { if (i === index) pos = offset + 1; });
+    ed.commands.focus();
+    ed.commands.setTextSelection(pos);
+  }
+  async function openDoc(h, html) {
+    await seed(h);
+    Editor.setHTML(html);
+    await h.sleep(250);
+    document.querySelector('.tiptap').focus();
+    return EditorCore.getEditor();
+  }
+
+  cases.push({
+    id: 'loop_section_enter_on_the_empty_last_line_leaves_the_zone',
+    description: 'Une section sans titre ni marque derrière elle va jusqu’au bout : Entrée sur la ligne vide qui la termine la ferme (la ligne devient la marque « Fin de la section ») et le curseur passe sur une ligne libre dessous ; la ligne vide porte un rappel écrit, et la ligne libre n’est plus dans la zone',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre', SECTION)}</h2><p>Décision :</p><p></p>`);
+      const out = {};
+      const rows = () => Array.from(document.querySelector('.tiptap').children).filter(el => !el.classList.contains('ProseMirror-trailingBreak'));
+      const last = rows()[2];
+      out.hint = last.classList.contains('pp-loop-section-exit') ? last.getAttribute('data-exit-hint') : null;
+      caretIn(ed, 2);
+      out.taken = pressEnter(ed) === true;
+      await h.sleep(200);
+      out.names = nodeNames(ed);
+      const sel = ed.state.selection;
+      out.caret = { empty: sel.empty, parent: sel.$from.parent.type.name, index: sel.$from.index(0), size: sel.$from.parent.content.size };
+      const after = rows();
+      out.free = !after[after.length - 1].classList.contains('pp-loop-section');
+      out.zone = after.filter(el => el.classList.contains('pp-loop-section')).length;
+      const pass = !!out.hint && out.taken && same(out.names, ['heading', 'paragraph:Décision :', 'loopEnd', 'paragraph']) && out.caret.parent === 'paragraph' && out.caret.index === 3 && out.caret.size === 0 && out.free && out.zone === 2;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_enter_keeps_its_normal_meaning_elsewhere',
+    description: 'Entrée ne sort de la zone que sur la ligne vide qui la termine : une ligne vide au milieu de la section, une ligne vide d’une section déjà fermée par un titre ou par une marque, une ligne qui porte du texte, un document sans section gardent le sens normal de la touche (une ligne de plus)',
+    run: async (h) => {
+      const out = {};
+      const titled = `<h2>${badge('LsPoints', 'Titre', SECTION)}</h2>`;
+      const cases2 = {
+        middle: [`${titled}<p></p><p>Décision :</p>`, 1, ['heading', 'paragraph', 'paragraph', 'paragraph:Décision :']],
+        closedByTitle: [`${titled}<p>Texte</p><p></p><h1>Annexes</h1>`, 2, ['heading', 'paragraph:Texte', 'paragraph', 'paragraph', 'heading:Annexes', 'paragraph']],
+        closedByMarker: [`${titled}<p>Texte</p>${END}<p></p>`, 3, ['heading', 'paragraph:Texte', 'loopEnd', 'paragraph', 'paragraph']],
+        withText: [`${titled}<p>Texte</p>`, 1, null],
+        noSection: ['<h2>Titre</h2><p>Texte</p><p></p>', 2, ['heading:Titre', 'paragraph:Texte', 'paragraph', 'paragraph']],
+      };
+      let pass = true;
+      for (const name of Object.keys(cases2)) {
+        const [html, index, expected] = cases2[name];
+        const ed = await openDoc(h, html);
+        caretIn(ed, index);
+        if (name === 'withText') ed.commands.setTextSelection(ed.state.selection.from + 5);
+        pressEnter(ed);
+        await h.sleep(120);
+        const names = nodeNames(ed);
+        out[name] = names;
+        const ok = expected ? same(names, expected) : (!names.includes('loopEnd') && names.length === 3);
+        if (!ok) pass = false;
+      }
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_exit_closes_the_nearest_section_first_and_undoes_in_one_step',
+    description: 'Deux sections ouvertes jusqu’au bout (un titre 2 dans celle d’un titre 1) : le premier Entrée ferme la plus proche, le second celle du titre 1 ; Annuler rend la ligne vide en un seul pas',
+    run: async (h) => {
+      const sub = badge('LsPoints', 'Titre', SUB_SECTION);
+      const ed = await openDoc(h, `<h1>${badge('LsPoints', 'Titre', SECTION)}</h1><h2>${sub}</h2><p></p>`);
+      const out = {};
+      caretIn(ed, 2);
+      pressEnter(ed);
+      await h.sleep(150);
+      out.first = nodeNames(ed);
+      // Plus de 500 ms entre les deux touches : l'historique regroupe sinon les deux pas en un (prosemirror-history, newGroupDelay).
+      await h.sleep(650);
+      pressEnter(ed);
+      await h.sleep(150);
+      out.second = nodeNames(ed);
+      await h.sleep(650);
+      ed.commands.undo();
+      await h.sleep(150);
+      out.undone = nodeNames(ed);
+      const pass = same(out.first, ['heading', 'heading', 'loopEnd', 'paragraph']) && same(out.second, ['heading', 'heading', 'loopEnd', 'loopEnd', 'paragraph']) && same(out.undone, ['heading', 'heading', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.loopSection = cases;
 })();

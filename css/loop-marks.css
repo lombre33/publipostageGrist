@@ -37,9 +37,16 @@
 /* Paragraphe et élément de liste : flottant « suspendu » dans la marge (marge gauche négative compensée à droite, largeur extérieure nulle : le
    texte ne bouge pas). Le titre prend ::after, son ::before étant la numérotation des titres (css/editor-v2.css). Élément de liste : à gauche de
    sa puce. */
-.tiptap p:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::before,
+.tiptap p:has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::before { float: left; margin: 0 10px 0 -30px; }
+/* Le titre : l'onglet est POSÉ dans la marge (position absolue, comme celui d'une ligne de tableau) et non flottant. Un titre qui finit par une bulle porte un <br> de fin (ProseMirror) : le flottant,
+   placé après lui, tombait sur la ligne SUIVANTE, devant le premier bloc sous le titre (vu le 08/12 sur une capture). */
+.tiptap :where(h1, h2, h3, h4, h5, h6):has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"]),
+.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first { position: relative; }
 .tiptap :where(h1, h2, h3, h4, h5, h6):has(:is(.var-badge, .editor-image-view)[data-loop-repeat="paragraph"])::after,
-.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first::after { float: left; margin: 0 10px 0 -30px; }
+.tiptap :where(h1, h2, h3, h4, h5, h6).pp-loop-section-first::after { position: absolute; left: -30px; top: 50%; margin-top: -10px; }
+/* La sortie d'une section ouverte (js/loop-sections.js:exitAt) : le rappel gris de la ligne vide qui la termine - même technique que le texte indicatif du document vide (css/editor-v2.css) : flottant
+   de hauteur nulle, le curseur reste au début de la ligne. */
+.tiptap p.pp-loop-section-exit::before { content: attr(data-exit-hint); float: left; height: 0; pointer-events: none; color: var(--paper-text-faint, #667085); }
 .tiptap :where(ul:not([data-type="taskList"]), ol) > li:has(> p :is(.var-badge, .editor-image-view)[data-loop-repeat="item"])::before { float: left; margin: 0 calc(1.4em + 6px) 0 calc(-1.4em - 26px); }
 /* Mode classique (sans aperçu A4) : pas de marge de page, l'onglet serait coupé - un peu de place à gauche, seulement si le document a une zone
    répétée, et le cadre défilant d'un tableau répété s'étend dans cette place. */
