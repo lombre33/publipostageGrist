@@ -1054,8 +1054,8 @@ const FreeFrame = (function () {
     if (!live) return;
     event.preventDefault();
     event.stopPropagation();
-    // Maj + clic sur un bord : le cadre entre dans la sélection (ou en sort) au lieu d'être déplacé (js/frame-multi.js) ; glisser l'un des cadres choisis les déplace tous.
-    if (event.shiftKey && kind === 'move' && FrameMulti.toggle(ed, live.pos)) { ed.view.focus(); return; }
+    // Maj + clic ou Ctrl + clic sur un bord : le cadre entre dans la sélection (ou en sort) au lieu d'être déplacé (js/frame-multi.js) ; glisser l'un des cadres choisis les déplace tous.
+    if (Dom.choiceGesture(event) && kind === 'move' && FrameMulti.toggle(ed, live.pos)) { ed.view.focus(); return; }
     const group = kind === 'move' ? FrameMulti.groupFor(ed, live.pos) : [];
     if (!group.length) select(ed, live.pos);
     ed.view.focus();
@@ -1476,7 +1476,7 @@ const FreeFrame = (function () {
   // pose donc le curseur du navigateur nous-mêmes, au point cliqué, avant que ProseMirror ne regarde la sélection : elle est alors un texte, que le navigateur place seul. Faux toujours :
   // le clic suit son chemin.
   function enterFrameText(view, event) {
-    if (!libs || !view.state.selection.node || event.button !== 0 || event.shiftKey) return false;
+    if (!libs || !view.state.selection.node || event.button !== 0 || Dom.choiceGesture(event)) return false;
     const target = event.target;
     if (!target || !target.closest || !target.closest('.' + CONTENT) || target.closest('[data-ff-kind]')) return false;
     let caret = null;

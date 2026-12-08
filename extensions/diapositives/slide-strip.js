@@ -519,7 +519,7 @@ const SlideStrip = (function () {
         if (menu && menu.open && menu.head === head) closeMenu(false); else openSectionMenuFor(head, false);
         return;
       }
-      pickSection(head.k);
+      pickSection(head.k, Dom.choiceGesture(event));
     });
     head.el.addEventListener('dblclick', (event) => { if (event.target.closest('.pp-slide-section-name, .pp-slide-section-count')) startRename(head); });
     head.el.addEventListener('contextmenu', (event) => { event.preventDefault(); if (event.target !== head.input) openSectionMenuFor(head, false); });
@@ -569,16 +569,50 @@ const SlideStrip = (function () {
     syncSections(true);
   }
   // Un clic sur le nom d'une section : ses diapositives sont choisies (les gestes de la bande s'y appliquent : monter, dupliquer, supprimer…), le curseur va à la première.
-  function pickSection(k) {
+  // Ctrl+clic (⌘ sur Mac) : ses diapositives s'ajoutent au choix, ou en sortent quand elles y sont toutes ; Maj+clic : le choix va de la dernière diapositive atteinte à la section entière (demande du 08/12,
+  // « Ctrl+clic et Maj+clic partout »). Ces deux gestes laissent le clavier dans la bande, comme sur une miniature.
+  function pickSection(k, gesture) {
     refresh(false);
     const section = sectionList[k];
     if (!section) return;
     closeMenu(false);
+    const own = range(section.from, section.to);
+    if (gesture) {
+      // Le curseur d'abord (goTo remet le choix à la diapositive du curseur tant qu'elle n'en fait pas partie), puis le choix.
+      keepFolded = true;
+      try {
+        if (gesture === 'range') {
+          const from = Math.min(anchor, slides.length - 1);
+          const far = from < section.from ? section.to : section.from;
+          goTo(far, false);
+          pick(range(Math.min(from, section.from), Math.max(from, section.to)));
+        } else {
+          const set = chosen().slice();
+          if (own.every(i => set.includes(i))) {
+            const rest = set.filter(i => !own.includes(i));
+            if (rest.length) {
+              anchor = section.from;
+              if (own.includes(current)) goTo(rest[rest.length - 1], false);
+              pick(rest);
+            }
+          } else {
+            anchor = section.from;
+            goTo(section.from, false);
+            pick([...set, ...own]);
+          }
+        }
+      } finally { keepFolded = false; }
+      syncCurrent(false);
+      if (guest) { guest.sync(); guest.focus(current); return; }
+      const shown = rows[current];
+      if (shown && !shown.row.hidden) focusItem(current); else editor.view.focus();
+      return;
+    }
     anchor = section.from;
     // Le curseur d'abord (goTo remet le choix à la diapositive du curseur tant qu'elle n'en fait pas partie), puis le choix.
     keepFolded = true;
     try { goTo(section.from, !guest); } finally { keepFolded = false; }
-    pick(range(section.from, section.to));
+    pick(own);
     syncCurrent(false);
     // Dans la grille, le clavier va sur la première carte sans la faire défiler : l'en-tête cliqué ne bouge pas sous la souris.
     if (guest) { guest.sync(); guest.focus(section.from); }

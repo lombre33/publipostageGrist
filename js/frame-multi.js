@@ -2,7 +2,7 @@
 // multiple » de l'audit Slides+, 02-03/11 ; carte « Idem + guides + groupes » du 03/11). js/free-frame.js ne connaît toujours qu'un cadre sélectionné (une NodeSelection) : celui-ci reste le cadre PRINCIPAL, et ce fichier
 // garde à côté la liste des autres (`extras`, des positions que les transactions suivent), sans toucher à la sélection de ProseMirror. Un seul état, ici : la sélection de ProseMirror reste celle d'un cadre,
 // et le reste du widget (barres, exports, Annuler) n'a rien à savoir d'une sélection multiple.
-//  - Maj + clic sur le bord d'un cadre (ou dans un cadre, un cadre étant déjà sélectionné) l'ajoute à la sélection ou l'en retire ; Ctrl + A, un cadre sélectionné, prend tous ceux de la diapositive ; Échap
+//  - Maj + clic ou Ctrl + clic (⌘ sur Mac, comme dans PowerPoint et Google Slides) sur le bord d'un cadre (ou dans un cadre, un cadre étant déjà sélectionné) l'ajoute à la sélection ou l'en retire ; Ctrl + A, un cadre sélectionné, prend tous ceux de la diapositive ; Échap
 //    revient au cadre principal. Les cadres choisis doivent être de la même diapositive.
 //  - Glisser le bord de l'un d'eux les déplace tous du même écart ; les flèches aussi (1 pt, Maj : 10) ; Suppr les supprime, Ctrl + D les duplique : chaque geste est UN pas d'historique.
 //  - La barre « objets sélectionnés » (deux cadres ou plus) aligne à gauche, au centre, à droite, en haut, au milieu, en bas, sur l'ensemble choisi, et répartit à égalité les écarts (trois cadres ou plus).
@@ -409,12 +409,14 @@ const FrameMulti = (function () {
 
   // ---- Souris et clavier ---------------------------------------------------------------------------------------------------------------------------
 
-  // Maj + clic dans un cadre alors qu'un cadre est déjà choisi : il entre dans la sélection ou en sort (le texte du cadre ne reçoit pas ce clic). Faux ailleurs : le clic suit son chemin.
+  // Maj + clic ou Ctrl + clic dans un cadre alors qu'un cadre est déjà choisi : il entre dans la sélection ou en sort (le texte du cadre ne reçoit pas ce clic). Faux ailleurs : le clic suit son chemin.
+  // Ctrl + clic sur un lien du texte garde son sens (ouvrir le lien : js/link-dialog.js).
   function onMouseDown(view, event) {
     const ed = EditorCore.getEditor();
-    if (!api || !ed || !event.shiftKey || event.button !== 0 || !ed.isEditable) return false;
+    if (!api || !ed || !Dom.choiceGesture(event) || event.button !== 0 || !ed.isEditable) return false;
     if (!api.selectedFrame(view.state.selection)) return false;
     const target = event.target;
+    if (!event.shiftKey && target && target.closest && target.closest('a[href]')) return false;
     const dom = target && target.closest ? target.closest('.' + api.CLASS) : null;
     if (!dom || !view.dom.contains(dom)) return false;
     const at = framePosOf(view, dom);

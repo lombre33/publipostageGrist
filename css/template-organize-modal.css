@@ -173,6 +173,18 @@
 #template-organize-modal .inf .l2 .lt { overflow: hidden; text-overflow: ellipsis; }
 #template-organize-modal .tom-foot > .btn { flex: none; }
 
+/* Plusieurs documents choisis (Ctrl+clic, Maj+clic) : la rangée du choix prend la place de la barre d'information (« 3 documents choisis · Épingler · Déplacer vers… · × ») ; les lignes choisies ont la teinte de la ligne choisie. */
+#template-organize-modal .tom-choice-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+#template-organize-modal .tom-choice-count { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#template-organize-modal .tom-choice-btn { flex: none; height: 26px; padding: 0 10px; font-family: var(--font-ui); font-weight: 600; font-size: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); cursor: pointer; }
+#template-organize-modal .tom-choice-btn:hover { background: var(--surface-sunken); }
+#template-organize-modal .tom-choice-clear { flex: none; width: 26px; height: 26px; padding: 0; border: none; border-radius: var(--radius-xs, 4px); background: transparent; color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+#template-organize-modal .tom-choice-clear:hover { background: var(--surface); }
+#template-organize-modal .tom-choice-btn:focus-visible, #template-organize-modal .tom-choice-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (forced-colors: active) {
+  #template-organize-modal .ls-row.tom-chosen, #template-organize-modal .th.tom-chosen { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* ---------- glisser-déposer : la ligne tenue s'efface un peu ; le dossier qui l'accueillerait (volet, liste, fil d'Ariane) prend le bleu de la sélection, cerné d'un trait plein ---------- */
 #template-organize-modal .tom-dragging { opacity: .5; }
 #template-organize-modal .tom-drop-target { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 2px var(--accent); }

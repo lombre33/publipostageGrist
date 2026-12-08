@@ -79,6 +79,25 @@
 .pp-trackpane-bulkbtn { flex: 1 1 0; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .pp-trackpane-bulkbtn:hover { background: var(--surface-sunken); }
 
+/* Plusieurs modifications choisies (Ctrl+clic, Maj+clic) : la ligne prend la teinte douce et le filet de la ligne courante, plus une coche et le mot « choisie » pour qui ne voit pas les couleurs ; en dessous de la
+   liste, la rangée « 3 choisies · Accepter · Refuser · × » (le texte tient 4,5:1 sur le fond du volet, comme « Accepter (3) »). */
+.pp-trackpane-item.is-chosen { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-ink); }
+.pp-trackpane-item.is-chosen .pp-trackpane-go:hover { background: transparent; }
+.pp-trackpane-check { flex: none; color: var(--accent-ink); font-weight: 700; }
+.pp-trackpane-check[hidden] { display: none; }
+.pp-trackpane-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pp-trackpane-choice { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; border-top: 1px solid var(--border); background: var(--surface-sunken); }
+.pp-trackpane-choice[hidden] { display: none; }
+.pp-trackpane-choice-count { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-trackpane-choice-btn { flex: 0 0 auto; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pp-trackpane-choice-btn:hover { background: var(--surface-sunken); }
+.pp-trackpane-choice-clear { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs, 5px); background: transparent; color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+.pp-trackpane-choice-clear:hover { background: var(--surface); }
+.pp-trackpane-choice-clear:focus-visible, .pp-trackpane-choice-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (forced-colors: active) {
+  .pp-trackpane-item.is-chosen { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* L'onglet « Commentaires » : les lignes ont celles des modifications (le bouton qui mène au passage, le bouton qui résout) ; en plus, le passage cité (un filet à gauche, comme une citation), le dernier mot
    sur deux lignes au plus, le passage cité sur une, et une ligne de repères (réponses, « Résolu »). Un commentaire résolu garde sa place, son nom passe en teinte discrète (jamais une opacité : le texte tient 4,5:1). */
 .pp-trackpane-quote { min-width: 0; padding-left: 6px; border-left: 2px solid var(--border-strong); color: var(--text-muted); font-style: italic; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }

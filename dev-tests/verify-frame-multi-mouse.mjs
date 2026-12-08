@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Plusieurs objets de diapositive à la fois (js/frame-multi.js, js/free-frame.js, css/free-frame.css ; chantier « alignement et sélection multiple » de l'audit Slides+ du 02/11, premier lot : sélection,
 // alignement, répartition), à la vraie souris et au vrai clavier, 700x400, français clair puis anglais sombre, hébergé par GFS (simulé par dev-tests/gfs-stub.js), l'extension « diapositives » active.
-//  LA SÉLECTION : un cadre pris par son bord, Maj + clic sur le bord d'un autre l'ajoute (et un second Maj + clic l'en retire) ; Ctrl + A, un cadre sélectionné, les prend tous ; Échap revient au premier.
+//  LA SÉLECTION : un cadre pris par son bord, Maj + clic sur le bord d'un autre l'ajoute (et un second Maj + clic l'en retire) ; Ctrl + clic fait de même, sur le bord comme dans le texte du cadre (08/12, « Ctrl+clic et Maj+clic partout ») ; Ctrl + A, un cadre sélectionné, les prend tous ; Échap revient au premier.
 //  LA BARRE : à deux cadres ou plus la barre « objets sélectionnés » remplace celle du cadre (entière dans le panneau), « Répartir » est grisé avec sa raison tant qu'ils ne sont pas trois.
 //  LES GESTES : aligner (six réglages), répartir à égalité, glisser le bord de l'un les déplace tous, les flèches aussi, Ctrl + D les duplique, Suppr les supprime ; chaque geste est UN pas d'historique.
 //  UN CADRE SEUL : le menu « Aligner sur la diapositive » de sa barre le centre sur la page.
@@ -68,13 +68,30 @@ async function part(lang, colorScheme) {
     const r = frame.querySelector('.pp-ff-edge-n').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, letter);
+  // `shift` : vrai pour Maj, ou le nom d'une touche à tenir (« Control »).
   const clickEdge = async (letter, shift) => {
     const e = await edgeOf(letter);
+    const modifier = shift === true ? 'Shift' : shift;
     await page.mouse.move(e.x, e.y);
-    if (shift) await page.keyboard.down('Shift');
+    if (modifier) await page.keyboard.down(modifier);
     await page.mouse.down();
     await page.mouse.up();
-    if (shift) await page.keyboard.up('Shift');
+    if (modifier) await page.keyboard.up(modifier);
+    await sleep(300);
+  };
+  // Un clic dans le texte du cadre `letter` (pas sur son bord), avec la touche `modifier` tenue.
+  const clickInside = async (letter, modifier) => {
+    const e = await page.evaluate((l) => {
+      const frame = Array.from(document.querySelectorAll('#editor-container .tiptap .pp-free-frame')).find(f => f.textContent.trim() === l);
+      frame.scrollIntoView({ block: 'center' });
+      const r = frame.querySelector('.pp-free-frame-content').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, letter);
+    await page.mouse.move(e.x, e.y);
+    if (modifier) await page.keyboard.down(modifier);
+    await page.mouse.down();
+    await page.mouse.up();
+    if (modifier) await page.keyboard.up(modifier);
     await sleep(300);
   };
 
@@ -103,6 +120,23 @@ async function part(lang, colorScheme) {
   check(tag + 'Échap revient au cadre principal seul', (await selectedCount(page)) === 1);
   await press('Control+a');
   check(tag + 'Ctrl + A, un cadre sélectionné, prend les trois cadres de la diapositive', (await selectedCount(page)) === 3);
+
+  console.log('\n' + tag + '1 bis) Ctrl + clic (⌘ sur Mac) : comme Maj + clic');
+  await press('Escape');
+  await clickEdge('A', false);
+  check(tag + 'un clic sur le bord de « A » le prend seul : un cadre choisi', (await selectedCount(page)) === 1);
+  await clickEdge('B', 'Control');
+  check(tag + 'Ctrl + clic sur le bord de « B » l\'ajoute : deux cadres choisis', (await selectedCount(page)) === 2);
+  check(tag + 'la barre « objets sélectionnés » remplace celle du cadre', inPanel(await barOf(page, '.v2-multi-toolbar')) && (await barOf(page, '.v2-frame-toolbar')) === null);
+  await clickEdge('B', 'Control');
+  check(tag + 'un second Ctrl + clic sur « B » l\'en retire : un cadre choisi', (await selectedCount(page)) === 1);
+  await clickInside('C', 'Control');
+  check(tag + 'Ctrl + clic dans le texte de « C » l\'ajoute : deux cadres choisis', (await selectedCount(page)) === 2);
+  check(tag + 'le curseur n\'est pas entré dans le texte de « C » : la sélection reste celle d\'un cadre', await page.evaluate(() => !!EditorCore.getEditor().state.selection.node));
+  await clickInside('C', 'Control');
+  check(tag + 'un second Ctrl + clic dans le texte de « C » l\'en retire : un cadre choisi', (await selectedCount(page)) === 1);
+  await press('Control+a');
+  check(tag + 'Ctrl + A reprend les trois cadres pour la suite', (await selectedCount(page)) === 3);
 
   console.log('\n' + tag + '2) Aligner et répartir');
   const bar = '.v2-multi-toolbar';
