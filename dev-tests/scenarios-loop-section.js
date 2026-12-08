@@ -59,6 +59,7 @@
     return Array.from(box.children).map(el => el.tagName.toLowerCase() + ' ' + el.textContent.trim());
   }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const editorHtml = () => Editor.getHTML();
 
   cases.push({
     id: 'loop_section_repeats_the_heading_and_the_text_under_it_for_each_row',
@@ -530,6 +531,137 @@
       await h.sleep(150);
       out.undone = nodeNames(ed);
       const pass = same(out.first, ['heading', 'heading', 'loopEnd', 'paragraph']) && same(out.second, ['heading', 'heading', 'loopEnd', 'loopEnd', 'paragraph']) && same(out.undone, ['heading', 'heading', 'loopEnd', 'paragraph']);
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  // --- « Dérouler » : une section par ligne, chacune épinglée sur SA ligne (étape 2 ; retour d'Antoine du 08/12 : écrire un texte différent sous chaque point) ---
+  const pin = (loop, row) => Object.assign({}, loop, { row });
+  const rowNumberChip = () => EditorNodes.smartChipHtml({ kind: 'rowNumber' });
+  const sectionOf = (row, text, extra) => `<h2>${badge('LsPoints', 'Titre', pin(SECTION, row))}</h2><p>${extra || ''}${text}</p>`;
+  const pinnedLoops = ed => { const list = []; ed.state.doc.descendants(node => { if (node.type.name === 'varBadge' && node.attrs.loop && node.attrs.loop.row) list.push(node.attrs.loop.row); return true; }); return list; };
+  const settle = async (h, ms) => { await h.sleep(ms || 700); };
+
+  cases.push({
+    id: 'loop_section_pinned_writes_only_its_row_with_its_own_text',
+    description: 'Une section épinglée sur une ligne n’écrit que cette ligne, avec le texte tapé sous elle (différent pour chacune) ; une ligne que la boucle ne retient plus (supprimée, filtrée, d’une autre instance) n’est pas écrite ; la puce « N° de ligne » donne le rang de la ligne dans la liste, pas 1 ; une ligne sans section n’est pas écrite',
+    run: async (h) => {
+      await seed(h);
+      const html = sectionOf(2, 'Le budget est voté.', rowNumberChip() + ' - ') + sectionOf(1, 'Compte rendu approuvé.', rowNumberChip() + ' - ') + sectionOf(5, 'Date du prochain comité : mars.', rowNumberChip() + ' - ')
+        + sectionOf(3, 'Texte d’une ligne filtrée') + sectionOf(6, 'Texte d’une autre instance') + sectionOf(99, 'Texte d’une ligne supprimée');
+      const got = blocks(await read(html));
+      const expected = ['h2 Budget 2027', 'p 2 - Le budget est voté.', 'h2 Approbation du compte rendu', 'p 1 - Compte rendu approuvé.', 'h2 Questions diverses', 'p 3 - Date du prochain comité : mars.'];
+      const other = blocks(await read(html, { id: 2, Nom: 'Conseil du 3 décembre' }));
+      return { pass: same(got, expected) && same(other, ['h2 Point du conseil', 'p Texte d’une autre instance']), notes: JSON.stringify({ got, other }) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unroll_makes_one_section_per_row_keeping_the_text_and_undoes_in_one_step',
+    description: 'Dérouler : le titre et le texte de la section sont remplacés par une section par ligne retenue (dans l’ordre de la boucle), chacune épinglée sur sa ligne, le texte déjà écrit repris dans chacune, ce qui suit la section intact ; un seul pas d’Annuler rend le modèle',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p><h1>Annexes</h1><p>Texte des annexes.</p>`);
+      const out = {};
+      let bubble = 0;
+      ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge' && !bubble) bubble = pos; });
+      const tr = LoopSections.unrollTransaction(ed.state, bubble, LoopRules.normalizeLoop(SECTION), [1, 2, 5]);
+      out.made = !!tr;
+      ed.view.dispatch(tr);
+      await settle(h, 150);
+      out.names = nodeNames(ed);
+      out.rows = pinnedLoops(ed);
+      out.read = blocks(await read(editorHtml()));
+      out.caretIn = ed.state.selection.$from.parent.type.name;
+      await h.sleep(650);
+      ed.commands.undo();
+      await settle(h, 150);
+      out.undone = nodeNames(ed);
+      out.rowsAfterUndo = pinnedLoops(ed);
+      const pass = out.made && same(out.names, ['heading', 'paragraph:Décision :', 'heading', 'paragraph:Décision :', 'heading', 'paragraph:Décision :', 'heading:Annexes', 'paragraph:Texte des annexes.'])
+        && same(out.rows, [1, 2, 5])
+        && same(out.read, ['h2 Approbation du compte rendu', 'p Décision :', 'h2 Budget 2027', 'p Décision :', 'h2 Questions diverses', 'p Décision :', 'h1 Annexes', 'p Texte des annexes.'])
+        && same(out.undone, ['heading', 'paragraph:Décision :', 'heading:Annexes', 'paragraph:Texte des annexes.']) && out.rowsAfterUndo.length === 0;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_unroll_window_button_unrolls_and_pinned_window_says_it_is_one_row',
+    description: 'Fenêtre Boucle : « Dérouler » n’apparaît que sur « Le titre et ce qui le suit » ; un clic déroule une section par ligne et ferme la fenêtre ; la fenêtre d’une section épinglée dit qu’elle est celle d’une seule ligne et n’offre plus « Dérouler » ; un sous-titre dans une section non déroulée dit de dérouler d’abord le titre du dessus',
+    run: async (h) => {
+      const ed = await openDoc(h, `<h2>${badge('LsPoints', 'Titre')}</h2><p>Décision :</p>`);
+      const out = {};
+      const bubbleAt = nth => { const list = []; ed.state.doc.descendants((node, pos) => { if (node.type.name === 'varBadge') list.push(pos); }); return list[nth || 0]; };
+      const box = () => document.getElementById('var-loop-modal');
+      const shown = sel => { const e = box().querySelector(sel); return !!e && !e.hidden && !!e.getClientRects().length; };
+      VariableLoop.openAt(ed, bubbleAt(0));
+      await h.sleep(300);
+      out.inlineShows = shown('.var-loop-unroll-btn');
+      box().querySelector('.var-loop-seg button[data-repeat="section"]').click();
+      await h.sleep(200);
+      out.sectionShows = shown('.var-loop-unroll-btn');
+      out.label = box().querySelector('.var-loop-unroll-btn').textContent;
+      box().querySelector('.var-loop-unroll-btn').click();
+      await h.sleep(900);
+      out.rows = pinnedLoops(ed);
+      out.closed = getComputedStyle(box()).display === 'none';
+      // La fenêtre d'une section épinglée.
+      VariableLoop.openAt(ed, bubbleAt(1));
+      await h.sleep(300);
+      out.pinnedNote = box().querySelector('.var-loop-row-note').textContent;
+      out.pinnedUnroll = shown('.var-loop-unroll-btn');
+      box().querySelector('.var-modal-actions button:nth-last-child(2)').click();
+      await h.sleep(200);
+      // Un sous-titre dans une section NON déroulée.
+      Editor.setHTML(`<h1>${badge('LsPoints', 'Titre', SECTION)}</h1><h2>${badge('LsPoints', 'Titre')}</h2><p>Compte rendu :</p>`);
+      await h.sleep(300);
+      VariableLoop.openAt(ed, bubbleAt(1));
+      await h.sleep(300);
+      const choices = Array.from(box().querySelectorAll('.var-loop-seg button')).map(b => b.dataset.repeat);
+      if (choices.indexOf('section') !== -1) box().querySelector('.var-loop-seg button[data-repeat="section"]').click();
+      await h.sleep(200);
+      const before = nodeNames(ed).length;
+      if (shown('.var-loop-unroll-btn')) box().querySelector('.var-loop-unroll-btn').click();
+      await h.sleep(500);
+      out.nestedMsg = box().querySelector('.var-loop-unroll .var-loop-row-note').textContent;
+      out.nestedUnchanged = nodeNames(ed).length === before;
+      const pass = !out.inlineShows && out.sectionShows && out.label === 'Dérouler' && same(out.rows, [1, 2, 3, 4, 5]) && out.closed
+        && /celle d’une seule ligne \(n° 2 de « LsPoints »\)/.test(out.pinnedNote) && !out.pinnedUnroll
+        && /déroulez d’abord le titre du dessus/.test(out.nestedMsg) && out.nestedUnchanged;
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'loop_section_pinned_editor_marks_the_row_name_the_lost_row_and_offers_the_missing_section',
+    description: 'Dans l’éditeur, une section épinglée dit sa ligne à droite de la bulle ; une ligne que la boucle ne retient plus rougit (le texte reste) ; une ligne qui n’a pas sa section est annoncée en ambre sous la dernière section, et « Ajouter sa section » pose un titre épinglé et une ligne vide à la bonne place, en un seul pas d’Annuler',
+    run: async (h) => {
+      const ed = await openDoc(h, sectionOf(1, 'Texte A') + sectionOf(2, 'Texte B') + sectionOf(99, 'Texte perdu') + '<h1>Annexes</h1><p>Fin.</p>');
+      const out = {};
+      LoopPinned.schedule(true);
+      await settle(h, 1000);
+      const dom = () => document.querySelector('.tiptap');
+      out.names = Array.from(dom().querySelectorAll('.pp-loop-pin-name')).map(e => (e.classList.contains('is-lost') ? '!' : '') + e.textContent);
+      out.lostBlocks = Array.from(dom().children).filter(e => e.classList.contains('pp-loop-section-lost')).map(e => e.textContent.slice(0, 12));
+      const bar = dom().querySelector('.pp-loop-pin-new');
+      out.bar = bar ? bar.textContent : null;
+      const tintOk = (() => { const lost = dom().querySelector('.pp-loop-section-lost'); const normal = dom().querySelector('.pp-loop-section:not(.pp-loop-section-lost)'); return lost && normal && getComputedStyle(lost).backgroundColor !== getComputedStyle(normal).backgroundColor; })();
+      out.tint = !!tintOk;
+      // Ajouter sa section : la ligne 5 (Questions diverses) vient derrière celle de la ligne 2.
+      const add = dom().querySelector('.pp-loop-pin-new-add');
+      if (add) add.click();
+      await settle(h, 1000);
+      out.rows = pinnedLoops(ed);
+      out.barGone = !dom().querySelector('.pp-loop-pin-new');
+      out.after = nodeNames(ed);
+      await h.sleep(650);
+      ed.commands.undo();
+      await settle(h, 300);
+      out.rowsUndone = pinnedLoops(ed);
+      const pass = same(out.names, ['Approbation du compte rendu', 'Budget 2027', '!ligne absente de Grist']) && out.lostBlocks.length === 2 && out.lostBlocks[1] === 'Texte perdu'
+        && !!out.bar && /1 ligne de Grist n’a pas encore sa section/.test(out.bar) && /Questions diverses/.test(out.bar) && out.tint
+        && same(out.rows, [1, 2, 5, 99]) && out.barGone && same(out.after.slice(0, 8), ['heading', 'paragraph:Texte A', 'heading', 'paragraph:Texte B', 'heading', 'paragraph', 'heading', 'paragraph:Texte perdu'])
+        && same(out.rowsUndone, [1, 2, 99]);
       return { pass, notes: JSON.stringify(out) };
     },
   });

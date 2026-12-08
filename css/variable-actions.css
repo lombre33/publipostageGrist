@@ -371,6 +371,12 @@ button.var-linked-crumb:focus-visible { outline: 2px solid var(--accent); outlin
 .var-loop-seg.is-single button:hover { background: none; }
 .var-loop-seg.is-single button.is-on { background: none; color: var(--text); }
 /* Sous « Ce qui se répète » : « La variable, dans sa cellule » laisse les autres variables de la ligne en place (même aspect que les lignes d'aperçu). */
+/* « Dérouler » : une action de la ligne « Ce qui se répète » (section d'un titre), sous la note. */
+.var-loop-unroll { margin-top: 8px; }
+.var-loop-unroll-btn { height: 28px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); font-family: var(--font-ui); font-size: 12px; font-weight: 700; color: var(--accent-ink); cursor: pointer; }
+.var-loop-unroll-btn:hover { background: var(--accent-soft); }
+.var-loop-unroll-btn:disabled { opacity: .55; cursor: default; }
+.var-loop-unroll-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .var-loop-row-note { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--text-muted); overflow-wrap: anywhere; }
 .var-loop-row-note[hidden] { display: none; }
 .var-loop-seps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text); }

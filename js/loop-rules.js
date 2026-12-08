@@ -5,6 +5,9 @@
 // La boucle vit dans l'attribut `loop` du nœud varBadge - ou editorImage, l'image d'une colonne Pièces jointes, pour sa propre boucle - (js/editor-nodes.js, sérialisé en data-loop), comme la condition d'affichage :
 //   { repeat: 'inline'|'row'|'item'|'paragraph'|'section', table, via: null|{ table, column }, within: null|'Table', by: null|'Colonne', all: null|'view'|'table'|'linked',
 //     filter: null|{ mode, rules }, sort: { column, direction }, pick?: 'first'|'last', empty, emptyText, separator, lastSeparator }
+//   Une SECTION peut être épinglée sur une ligne (`row` : son identifiant, seulement pour repeat 'section' ; « Dérouler » de la fenêtre Boucle pose une section par ligne, chacune épinglée) : elle n'est
+//   écrite que pour cette ligne - une fois, si la ligne est parmi celles que la boucle retient (filtre et tri compris), pas du tout sinon (ligne supprimée, autre instance) - et le texte tapé dessous est
+//   le sien. Le rang du tour qu'elle porte (la puce « N° de ligne ») est celui de la ligne dans la liste que la boucle retient, pas 1.
 // - `table` : la table dont les lignes sont parcourues. `via` : une colonne Liste de références de la table de la page (les fiches qu'elle référence,
 //   dans l'ordre de la cellule) ; sans `via`, les lignes de `table` trouvées par la règle de liaison du document (Variables.resolveLinkedRows, la
 //   même que celle qui affiche aujourd'hui toutes les valeurs jointes par des virgules).
@@ -99,11 +102,20 @@ const LoopRules = (function () {
     };
     // Absent pour « toutes les lignes » : une boucle d'avant ce choix se relit à l'identique.
     if (PICKS.indexOf(raw.pick) !== -1) loop.pick = raw.pick;
+    // Une section épinglée sur une ligne (voir plus haut) : jamais de texte « Si aucune ligne » - sans sa ligne, elle ne s'écrit pas.
+    if (repeat === 'section' && Number.isInteger(raw.row) && raw.row > 0) { loop.row = raw.row; loop.empty = 'hide'; loop.emptyText = ''; }
     return loop;
   }
   function parseLoop(json) {
     if (!json) return null;
     try { return normalizeLoop(JSON.parse(json)); } catch (e) { return null; }
+  }
+  // La boucle d'une section épinglée sans son épingle : celle de toutes les lignes que la section parcourt (le modèle dont les sections épinglées sont issues). Elle-même sans épingle.
+  function unpinned(loop) {
+    if (!loop || !loop.row) return loop;
+    const copy = Object.assign({}, loop);
+    delete copy.row;
+    return copy;
   }
 
   // Les colonnes Référence (une seule fiche par ligne) de `table` qui désignent une ligne de `target` : ce par quoi ses lignes se rattachent à celles de
@@ -354,7 +366,9 @@ const LoopRules = (function () {
     if (found.error) return { error: found.error, items: [], total: 0 };
     const kept = loop.filter ? found.items.filter(item => filterHolds(loop, item.row)) : found.items;
     const sorted = sortItems(loop, kept);
-    const result = { items: loop.pick === 'first' ? sorted.slice(0, 1) : loop.pick === 'last' ? sorted.slice(-1) : sorted, total: found.items.length };
+    // Une section épinglée : la seule ligne qu'elle nomme, si la boucle la retient encore, avec son rang dans ce que la boucle retient (`turn`, lu par expandZone).
+    const at = loop.row ? sorted.findIndex(item => item.row && item.row.id === loop.row) : -1;
+    const result = { items: loop.row ? (at === -1 ? [] : [Object.assign({}, sorted[at], { turn: at + 1 })]) : loop.pick === 'first' ? sorted.slice(0, 1) : loop.pick === 'last' ? sorted.slice(-1) : sorted, total: found.items.length };
     if (loop.all) { result.tableTotal = found.tableTotal; if (found.linked) result.linked = found.linked; }
     return result;
   }
@@ -574,7 +588,7 @@ const LoopRules = (function () {
     result.items.forEach((item, index) => {
       parts.forEach(part => {
         const clone = part.cloneNode(true);
-        bindClone(part, clone, loop, item, index + 1);
+        bindClone(part, clone, loop, item, item.turn || index + 1);
         copies.appendChild(clone);
       });
     });
@@ -690,7 +704,7 @@ const LoopRules = (function () {
   }
 
   return {
-    EMPTY_MODES, END_MARKER_SELECTOR, sectionRanges, stripEndMarkers, defaultEmpty, normalizeLoop, sourceFor, allSourceFor, referenceColumnsTo, nestedColumn, parentTable, enclosingOf, sourceError, scopeFor, createContext, iterate, itemBinding,
+    EMPTY_MODES, END_MARKER_SELECTOR, sectionRanges, stripEndMarkers, defaultEmpty, normalizeLoop, unpinned, sourceFor, allSourceFor, referenceColumnsTo, nestedColumn, parentTable, enclosingOf, sourceError, scopeFor, createContext, iterate, itemBinding,
     bindingOf, bindElement, zoneChainOf, inheritBinding, expandZones, inlineLoopOf, resolveInline, removeHiddenBlocks, removeAndPrune, joinValues, sortKey, compareKeys,
   };
 })();

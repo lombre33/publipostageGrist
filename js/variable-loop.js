@@ -388,6 +388,15 @@ const VariableLoop = (function () {
     const repeatNote = el('div', 'var-loop-row-note');
     repeatNote.setAttribute('aria-live', 'polite');
     repeatNote.hidden = true;
+    // « Dérouler » (section d'un titre seulement, non épinglée) : une section par ligne, chacune épinglée sur SA ligne, le texte dessous à soi (unroll). Le message dit ce qui empêche, sinon rien.
+    const unrollBox = el('div', 'var-loop-unroll');
+    unrollBox.hidden = true;
+    const unrollBtn = el('button', 'var-loop-unroll-btn');
+    unrollBtn.type = 'button';
+    const unrollMsg = el('div', 'var-loop-row-note');
+    unrollMsg.setAttribute('aria-live', 'polite');
+    unrollMsg.hidden = true;
+    unrollBox.append(unrollBtn, unrollMsg);
     const separators = VariableModal.separatorFields('var-loop', (key, text) => { if (state) state.working[key] = text; });
 
     const filterLabel = el('div', 'var-loop-label');
@@ -425,7 +434,7 @@ const VariableLoop = (function () {
     // affichées, tri, « si aucune ligne ») replié dans « Plus d'options », le résultat collé en bas. Les mêmes éléments qu'avant, sous d'autres parents : les identifiants ne changent pas.
     const decisions = VariableModal.form();
     decisions.row(sourceLabel, [sourceMode, sourceBox]);
-    decisions.row(repeatLabelEl, [repeatSeg, repeatNote]);
+    decisions.row(repeatLabelEl, [repeatSeg, repeatNote, unrollBox]);
     decisions.row(filterLabel, [filterBox]);
     const more = VariableModal.fold('', '');
     const rare = VariableModal.form();
@@ -439,7 +448,7 @@ const VariableLoop = (function () {
 
     win.body.append(intro, decisions.box, more.box, previewArea);
     refs = {
-      title: win.title, intro, sourceLabel, sourceMode, sourceText, sourceEdit, sourceBy, sourceByBox, scopeSelect, scopeBox, repeatLabelEl, repeatSeg, repeatNote, separators, filterLabel, filterBox, pickRow: pickFormRow, pickLabel, pickSelect, sortLabel,
+      title: win.title, intro, sourceLabel, sourceMode, sourceText, sourceEdit, sourceBy, sourceByBox, scopeSelect, scopeBox, repeatLabelEl, repeatSeg, repeatNote, unrollBox, unrollBtn, unrollMsg, separators, filterLabel, filterBox, pickRow: pickFormRow, pickLabel, pickSelect, sortLabel,
       sortColumn, sortDirection, emptyLabelEl, emptySelect, emptyTextRow: emptyTextFormRow, emptyText, currentLine, statsLine, removeBtn, cancelBtn, saveBtn, more,
     };
 
@@ -485,6 +494,7 @@ const VariableLoop = (function () {
       renderEmpty();
     });
     emptyText.input.addEventListener('input', () => { if (state) state.working.emptyText = emptyText.input.value; });
+    refs.unrollBtn.addEventListener('click', unroll);
     removeBtn.addEventListener('click', () => { if (state) { applyLoop(null); close(); } });
     cancelBtn.addEventListener('click', close);
     saveBtn.addEventListener('click', save);
@@ -679,9 +689,17 @@ const VariableLoop = (function () {
     // « Le titre et ce qui le suit » : la note dit où la section s'arrête, et comment la fermer ailleurs (la marque « Fin de la section »).
     if (state.working.repeat === 'section') {
       repeatNote.hidden = false;
-      repeatNote.textContent = I18n.t('varLoop.repeat.sectionNote');
+      // Une section épinglée sur sa ligne (« Dérouler ») : la note le dit, rien à dérouler de plus.
+      const pinned = !!state.working.row;
+      repeatNote.textContent = pinned ? I18n.t('varLoop.repeat.pinnedNote', { row: state.working.row, table: state.source.table }) : I18n.t('varLoop.repeat.sectionNote');
+      refs.unrollBox.hidden = pinned;
+      refs.unrollBtn.textContent = I18n.t('varLoop.unroll');
+      refs.unrollBtn.title = I18n.t('varLoop.unroll.title');
+      refs.unrollMsg.hidden = false;
+      refs.unrollMsg.textContent = I18n.t('varLoop.unroll.note');
       return;
     }
+    refs.unrollBox.hidden = true;
     const others = state.working.repeat === 'inline' && state.place.kind === 'table' ? state.place.rowOthers : 0;
     repeatNote.hidden = !others;
     if (!others) { repeatNote.textContent = ''; return; }
@@ -823,6 +841,8 @@ const VariableLoop = (function () {
     if (w.pick !== 'all') loop.pick = w.pick;
     loop.empty = w.empty;
     if (w.empty === 'text') loop.emptyText = w.emptyText;
+    // Une section épinglée sur sa ligne le reste (sans texte « Si aucune ligne » : sans sa ligne, elle ne s'écrit pas).
+    if (w.repeat === 'section' && w.row) { loop.row = w.row; loop.empty = 'hide'; delete loop.emptyText; }
     if (w.repeat === 'inline' && !isImageNode(state.node)) { loop.separator = w.separator; loop.lastSeparator = w.lastSeparator; }
     return loop;
   }
@@ -977,6 +997,47 @@ const VariableLoop = (function () {
     }
   }
 
+  // « Dérouler » : une section par ligne que la boucle retient, chacune épinglée sur SA ligne (LoopSections.unrollTransaction) - le titre vient de Grist, le texte dessous est à soi, le texte déjà écrit sous
+  // le titre est repris dans chaque copie. Les lignes sont celles de la ligne affichée dans Grist (la page), ou - pour un sous-titre - celles du titre épinglé du dessus ; dans une autre zone, le titre du
+  // dessus se déroule d'abord. Un seul pas d'Annuler, qui rend aussi le choix de la fenêtre.
+  async function unroll() {
+    if (!state || state.working.repeat !== 'section' || state.working.row) return;
+    const opened = state;
+    const say = key => { refs.unrollMsg.hidden = false; refs.unrollMsg.textContent = I18n.t(key); };
+    const loop = LoopRules.normalizeLoop(workingLoop());
+    const outer = LoopRules.enclosingOf(loop, GristAPI.getCurrentTableId());
+    let tableId = GristAPI.getCurrentTableId();
+    let record = GristAPI.getCurrentRecord();
+    const ctx = LoopRules.createContext();
+    refs.unrollBtn.disabled = true;
+    try {
+      if (outer) {
+        // Un sous-titre : la ligne du titre épinglé qui l'entoure.
+        const zone = enclosingAt(opened.editor.state, opened.pos, opened.pos);
+        if (!zone || zone.outer || !zone.owner.loop.row || zone.owner.loop.table !== outer) { say('varLoop.unroll.needsPin'); return; }
+        tableId = outer;
+        record = (await ctx.fetchRows(outer)).find(row => row.id === zone.owner.loop.row) || null;
+      }
+      if (!record) { say('varCond.debug.noRecord'); return; }
+      const result = await LoopRules.iterate(loop, tableId, record, ctx);
+      if (state !== opened) return;
+      if (result.error) { say('varLoop.unroll.noSource'); return; }
+      if (!result.items.length) { say('varLoop.unroll.none'); return; }
+      const node = VariableModal.nodeAtOrigin(opened, 'varLoop.saveLost', 'VariableLoop');
+      if (!node) return;
+      const tr = LoopSections.unrollTransaction(opened.editor.state, opened.pos, loop, result.items.map(item => item.row.id));
+      if (!tr) { say('varLoop.unroll.needsHeading'); return; }
+      opened.editor.view.dispatch(tr.scrollIntoView());
+      close();
+      opened.editor.view.focus();
+    } catch (e) {
+      console.warn('[VariableLoop] déroulé impossible', e);
+      say('linkConfig.previewUnavailable');
+    } finally {
+      refs.unrollBtn.disabled = false;
+    }
+  }
+
   // Réécrit l'attribut `loop` de la bulle d'origine, retrouvée à sa position capturée au clic, si c'est toujours la même variable.
   function applyLoop(loop) {
     const node = VariableModal.nodeAtOrigin(state, 'varLoop.saveLost', 'VariableLoop');
@@ -1014,6 +1075,7 @@ const VariableLoop = (function () {
     const filter = existing && existing.filter;
     return {
       repeat,
+      row: existing && existing.row ? existing.row : 0,
       mode: source.all ? 'all' : 'linked',
       scope: source.all === 'table' || source.all === 'linked' ? source.all : 'view',
       by: byColumn(source),

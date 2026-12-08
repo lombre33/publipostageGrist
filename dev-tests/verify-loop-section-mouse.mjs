@@ -5,7 +5,8 @@
 // Boucle ouvre la fenêtre, « Le titre et ce qui le suit » se choisit au clic (sa note entière dans la fenêtre), Enregistrer pose le repère de la section dans l'éditeur (teinte et trait de
 // marge sur le titre et les blocs qui le suivent, pas sur ceux d'après le titre suivant), Alt+/ puis « fin section » + Entrée pose la marque « Fin de la section » sous le curseur et le
 // repère s'arrête avant elle, la Lecture écrit un titre par point avec son texte et sans la marque ; l'onglet de la marge est à la hauteur du titre (retour d'Antoine du 08/12 : il tombait sur la
-// ligne d'après) ; Entrée sur la ligne vide qui termine une section ouverte en SORT (même retour : « impossible de sortir de la zone »), et la ligne libre n'est plus dans la zone.
+// ligne d'après) ; « Dérouler » (une section par ligne, chacune épinglée sur la sienne, le texte dessous à soi) au vrai clic, les noms des lignes à droite des bulles, la bande ambre « Ajouter sa section » quand
+// une ligne n'a pas la sienne ; Entrée sur la ligne vide qui termine une section ouverte en SORT (même retour : « impossible de sortir de la zone »), et la ligne libre n'est plus dans la zone.
 // Lancé par run-headless.mjs (groupe Node "loopSectionMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-loop-section-mouse.mjs
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -350,6 +351,65 @@ async function run(theme) {
   check(`${label} - ce qu'on écrit après est hors de la zone, Entrée n'y ajoute plus de ligne dans la zone`, JSON.stringify(typed) === JSON.stringify(['h2 section first last', 'fin -', 'p -', 'p -']), typed);
   const readOut = await readSections(page);
   check(`${label} - la Lecture écrit un titre par point puis le texte de fin une seule fois`, JSON.stringify(readOut) === JSON.stringify(['h2 Approbation du compte rendu', 'h2 Budget 2027', 'h2 Crédits de formation', 'p Merci à tous', 'p Bonne journée']), readOut);
+
+  // 7) Dérouler à la vraie souris : un titre avec sa bulle et une ligne de texte, sans boucle. Un clic sur la bulle, l'icône Boucle, « Le titre et ce qui le suit », puis « Dérouler » : une section par ligne,
+  //    chacune avec le nom de sa ligne ; on écrit un texte différent sous chacune (vrai clavier) et la Lecture les garde ; une section retirée est annoncée en ambre, « Ajouter sa section » la remet.
+  await page.evaluate(() => {
+    Editor.setHTML('<h2><span class="var-badge" data-table="MsPoints" data-column="Titre" data-key="MsPoints.Titre"></span></h2><p>Décision :</p>');
+  });
+  await page.waitForTimeout(500);
+  await park(page);
+  await realClick(page, await hitTest(page, '.tiptap h2 .var-badge'));
+  await page.waitForTimeout(300);
+  await realClick(page, await hitTest(page, '.v2-varfmt-toolbar.visible button[data-action="var-loop"]'));
+  await page.waitForTimeout(500);
+  const noUnrollYet = await page.evaluate(() => { const b = document.querySelector('#var-loop-modal .var-loop-unroll'); return !b || b.hidden || !b.getClientRects().length; });
+  await realClick(page, await hitTest(page, '#var-loop-modal .var-loop-seg button[data-repeat="section"]'));
+  await page.waitForTimeout(250);
+  check(`${label} - « Dérouler » n'est pas offert tant que le titre ne répète pas sa section, il l'est ensuite`, noUnrollYet && !!(await wheelIntoView(page, '#var-loop-modal .var-loop-unroll-btn')), noUnrollYet);
+  const unrollBtn = await hitTest(page, '#var-loop-modal .var-loop-unroll-btn');
+  await shot(page, `${theme}-7-fenetre-derouler`);
+  check(`${label} - le bouton « Dérouler » est entièrement dans le panneau et au premier plan`, unrollBtn.found && unrollBtn.inViewport && unrollBtn.onTop, unrollBtn);
+  await realClick(page, unrollBtn);
+  await page.waitForTimeout(1300);
+  await park(page);
+  const closedAfter = !(await windowShown(page));
+  const unrolled = await blocksOf(page);
+  const pins = await page.evaluate(() => Array.from(document.querySelectorAll('.tiptap .pp-loop-pin-name')).map(e => e.textContent));
+  await shot(page, `${theme}-8-deroule`);
+  check(`${label} - « Dérouler » ferme la fenêtre et pose une section par ligne : trois titres, chacun avec son texte`, closedAfter && JSON.stringify(unrolled) === JSON.stringify(['h2 section first', 'p section last', 'h2 section first', 'p section last', 'h2 section first', 'p section last']), { closedAfter, unrolled });
+  check(`${label} - chaque titre dit sa ligne à droite de la bulle`, JSON.stringify(pins) === JSON.stringify(['Approbation du compte rendu', 'Budget 2027', 'Crédits de formation']), pins);
+  // Un texte différent sous la deuxième section : un vrai clic au bout de sa ligne, puis la frappe.
+  const second = await page.evaluate(() => { const p = document.querySelectorAll('.tiptap > p')[1]; const r = p.getBoundingClientRect(); return { x: r.left + 100, y: r.top + r.height / 2 }; });
+  await realClick(page, second);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' budget adopté');
+  await page.waitForTimeout(250);
+  const readOwn = await readSections(page);
+  check(`${label} - le texte écrit sous la deuxième section n'est que dans celle-ci à la Lecture`, JSON.stringify(readOwn) === JSON.stringify(['h2 Approbation du compte rendu', 'p Décision :', 'h2 Budget 2027', 'p Décision : budget adopté', 'h2 Crédits de formation', 'p Décision :']), readOwn);
+  // La troisième section retirée : la bande ambre dit qu'une ligne n'a pas la sienne ; « Ajouter sa section » (vrai clic) la remet, sans le texte des autres.
+  await page.evaluate(() => {
+    const ed = EditorCore.getEditor();
+    const doc = ed.state.doc;
+    let from = 0;
+    for (let i = 0; i < doc.childCount - 2; i++) from += doc.child(i).nodeSize;
+    ed.view.dispatch(ed.state.tr.delete(from, doc.content.size));
+  });
+  await page.waitForTimeout(1500);
+  await park(page);
+  const amber = await page.evaluate(() => { const b = document.querySelector('.tiptap .pp-loop-pin-new'); return b ? { text: b.textContent, inViewport: b.getBoundingClientRect().right <= innerWidth + 0.5 && b.getBoundingClientRect().left >= 0 } : null; });
+  await shot(page, `${theme}-9-bande-ambre`);
+  check(`${label} - une ligne sans section est annoncée en ambre, avec son nom, dans le panneau`, !!amber && /1 ligne de Grist n’a pas encore sa section/.test(amber.text) && /Crédits de formation/.test(amber.text) && amber.inViewport, amber);
+  const addBtn = await hitTest(page, '.tiptap .pp-loop-pin-new-add');
+  check(`${label} - « Ajouter sa section » est dans le panneau et au premier plan`, addBtn.found && addBtn.inViewport && addBtn.onTop, addBtn);
+  await realClick(page, addBtn);
+  await page.waitForTimeout(1300);
+  await park(page);
+  const restored = await blocksOf(page);
+  const gone = await page.evaluate(() => !document.querySelector('.tiptap .pp-loop-pin-new'));
+  const readBack = await readSections(page);
+  check(`${label} - la section de la ligne ajoutée revient à sa place avec une ligne vide, la bande disparaît`, gone && JSON.stringify(restored) === JSON.stringify(['h2 section first', 'p section last', 'h2 section first', 'p section last', 'h2 section first', 'p section last']) && readBack[readBack.length - 2] === 'h2 Crédits de formation' && readBack[readBack.length - 1] === 'p ', { gone, restored, readBack });
   await context.close();
 }
 
