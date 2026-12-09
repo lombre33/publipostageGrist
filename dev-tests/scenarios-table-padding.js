@@ -195,6 +195,32 @@
     }),
   });
 
+  // « Marges de Word » (`word`) : posé par l'import Word (0 en haut et en bas, 7,2 px sur les côtés = 108 twips) ; comme « sans marge », ni bouton ni réglage de départ.
+  cases.push({
+    id: NS + 'word_level_is_zero_above_and_below_and_108_twips_on_the_sides_and_is_not_a_choice',
+    description: 'Le niveau « marges de Word » (`word`) donne 0 px en haut et 7,2 px sur les côtés dans l\'éditeur, la Lecture et les zones, écrit `w:tblCellMar` à 0 et 108 dans le Word, survit au HTML relu, et ne se choisit pas (hors de CellPadding.LEVELS)',
+    run: async (h) => withTable(h, TABLE('word'), async () => {
+      const { bad, expect } = checker();
+      const pad = padOf(firstCell());
+      // Une case au trait (celle-ci : 1 px) perd la moitié du trait sur ses marges, comme le texte d'un tableau de Word ne perd rien : 6,7 px ; sans trait de ce côté (`data-border-left="none"`) : 7,2 px.
+      expect('0 px en haut, 7,2 px moins la moitié du trait (6,7) sur les côtés', near(pad.top, 0) && near(pad.left, 6.7) && near(pad.right, 6.7), pad);
+      const cell = firstCell();
+      cell.setAttribute('data-border-left', 'none');
+      cell.setAttribute('data-border-right', 'none');
+      const bare = padOf(cell);
+      cell.removeAttribute('data-border-left');
+      cell.removeAttribute('data-border-right');
+      expect('sans trait à gauche et à droite : 7,2 px pleins', near(bare.left, 7.2) && near(bare.right, 7.2), bare);
+      expect('la marque survit au HTML relu', /data-cell-padding="word"/.test(htmlOf()), htmlOf());
+      expect('pas un des trois choix', CellPadding.LEVELS.indexOf('word') === -1 && CellPadding.levelOf('word') === 'word', CellPadding.LEVELS);
+      const parts = await h.exportDocxParts(TABLE('word'), null, PageLayout.getMarginsTwip());
+      const mar = parts.doc.getElementsByTagName('w:tbl')[0].getElementsByTagName('w:tblCellMar')[0];
+      const side = name => { const el = mar && mar.getElementsByTagName('w:' + name)[0]; return el ? Number(el.getAttribute('w:w')) : null; };
+      expect('Word : `w:tblCellMar` à 0 en haut et en bas, 108 sur les côtés', !!mar && side('top') === 0 && side('bottom') === 0 && (side('left') === 108 || side('start') === 108) && (side('right') === 108 || side('end') === 108), { top: side('top'), left: side('left') });
+      return { pass: !bad.length, notes: bad.join(' | ') };
+    }),
+  });
+
   cases.push({
     id: NS + 'a_new_table_takes_the_start_level_of_the_settings',
     description: 'Le bouton « Tableau » pose un tableau neuf au niveau de départ des Réglages (clé pp_table_padding) : « compact » ou « large » écrit la marque, « normal » (et l\'absence de choix) n\'écrit rien ; un tableau déjà posé ne change pas ; une valeur étrangère vaut « normal »',

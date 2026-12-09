@@ -754,6 +754,28 @@
     return result(bad);
   });
 
+  // Les marges des cases d'un tableau de Word (`w:tblCellMar`, sinon 0 en haut et en bas et 108 twips sur les côtés) deviennent le niveau de marges le plus proche de l'éditeur : « marges de Word » (0 et 7,2 px) sans rien d'écrit,
+  // chaque ligne gardait 8 px de trop (4 px de marge en haut et en bas contre 0 dans Word).
+  add('docxImport_table_cell_margins_become_the_closest_padding_level', 'un tableau sans `w:tblCellMar` prend « marges de Word » (0 / 7,2 px) ; 15/45 twips = compact ; 60/90 = normal (rien d\'écrit) ; 0/0 = sans marge ; dans l\'éditeur réel les cases ont les marges du niveau', async () => {
+    const { bad, expect } = checker();
+    const table = mar => tbl([tr([tc(p('A'), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('B'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000], tblPr: mar ? `<w:tblCellMar><w:top w:w="${mar[0]}" w:type="dxa"/><w:left w:w="${mar[1]}" w:type="dxa"/><w:bottom w:w="${mar[0]}" w:type="dxa"/><w:right w:w="${mar[1]}" w:type="dxa"/></w:tblCellMar>` : '' });
+    const levelOf = async (mar) => { const out = await imported({ body: table(mar) }); const m = /<table[^>]*data-cell-padding="([a-z]+)"/.exec(out.html); return { level: m ? m[1] : null, html: out.html.slice(0, 200) }; };
+    const none = await levelOf(null);
+    expect('sans marge dite : « marges de Word » (word)', none.level === 'word', none);
+    expect('15 et 45 twips : compact', (await levelOf([15, 45])).level === 'compact', await levelOf([15, 45]));
+    expect('60 et 90 twips : normal, rien d\'écrit', (await levelOf([60, 90])).level === null, await levelOf([60, 90]));
+    expect('0 et 0 : sans marge (flush)', (await levelOf([0, 0])).level === 'flush', await levelOf([0, 0]));
+    expect('120 et 180 twips : large', (await levelOf([120, 180])).level === 'large', await levelOf([120, 180]));
+    const out = await imported({ body: table(null) });
+    await inEditor(out.html);
+    const td = document.querySelector('.tiptap table td');
+    const cs = td && getComputedStyle(td);
+    // Le trait d'une case mord de la moitié de sa largeur sur le texte (tableau aux traits fusionnés) : Word ne retire rien au texte, la marge de l'éditeur est donc 7,2 px MOINS la moitié du trait (7,2 sans trait).
+    const half = side => (cs ? parseFloat(cs['border' + side + 'Width']) || 0 : 0) / 2;
+    expect('l\'éditeur réel : 0 px en haut, 7,2 px moins la moitié du trait sur les côtés', !!cs && Math.abs(parseFloat(cs.paddingTop)) < 0.05 && Math.abs(parseFloat(cs.paddingLeft) - (7.2 - half('Left'))) < 0.05 && Math.abs(parseFloat(cs.paddingRight) - (7.2 - half('Right'))) < 0.05, cs && { top: cs.paddingTop, left: cs.paddingLeft, border: cs.borderLeftWidth });
+    return result(bad);
+  });
+
   // « Première page différente » : Word donne à la première page SA bande (en-tête et pied de la première page), aux autres celle de l'en-tête et du pied par défaut ; l'éditeur, la Lecture et le PDF prenaient la plus haute pour toutes (js/word-layout.js : bands).
   add('docxImport_word_layout_the_first_page_has_its_own_header_and_footer_band', 'avec « première page différente », la bande de la première page est celle de SON pied, celle des suivantes celle du pied par défaut (`bands().first` et `.rest`) ; sans première page différente, la même pour toutes', async () => {
     const { bad, expect } = checker();

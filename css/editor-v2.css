@@ -179,14 +179,26 @@
 .tiptap table[data-cell-padding="compact"] { --pp-cell-pad-y: 1px; --pp-cell-pad-x: 3px; }
 .tiptap table[data-cell-padding="large"] { --pp-cell-pad-y: 8px; --pp-cell-pad-x: 12px; }
 .tiptap table[data-cell-padding="flush"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 0px; }
+.tiptap table[data-cell-padding="word"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 7.2px; }
+.tiptap table[data-cell-padding="word"] :is(td, th) { padding-left: calc(var(--pp-cell-pad-x) - 0.5px); padding-right: calc(var(--pp-cell-pad-x) - 0.5px); }
+.tiptap table[data-cell-padding="word"] :is(td, th)[data-border-left="none"] { padding-left: var(--pp-cell-pad-x); }
+.tiptap table[data-cell-padding="word"] :is(td, th)[data-border-right="none"] { padding-right: var(--pp-cell-pad-x); }
 #reader-container table { --pp-cell-pad-y: 4px; --pp-cell-pad-x: 6px; }
 #reader-container table[data-cell-padding="compact"] { --pp-cell-pad-y: 1px; --pp-cell-pad-x: 3px; }
 #reader-container table[data-cell-padding="large"] { --pp-cell-pad-y: 8px; --pp-cell-pad-x: 12px; }
 #reader-container table[data-cell-padding="flush"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 0px; }
+#reader-container table[data-cell-padding="word"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 7.2px; }
+#reader-container table[data-cell-padding="word"] :is(td, th) { padding-left: calc(var(--pp-cell-pad-x) - 0.5px); padding-right: calc(var(--pp-cell-pad-x) - 0.5px); }
+#reader-container table[data-cell-padding="word"] :is(td, th)[data-border-left="none"] { padding-left: var(--pp-cell-pad-x); }
+#reader-container table[data-cell-padding="word"] :is(td, th)[data-border-right="none"] { padding-right: var(--pp-cell-pad-x); }
 .v2-hf-zone-body table { --pp-cell-pad-y: 4px; --pp-cell-pad-x: 6px; }
 .v2-hf-zone-body table[data-cell-padding="compact"] { --pp-cell-pad-y: 1px; --pp-cell-pad-x: 3px; }
 .v2-hf-zone-body table[data-cell-padding="large"] { --pp-cell-pad-y: 8px; --pp-cell-pad-x: 12px; }
 .v2-hf-zone-body table[data-cell-padding="flush"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 0px; }
+.v2-hf-zone-body table[data-cell-padding="word"] { --pp-cell-pad-y: 0px; --pp-cell-pad-x: 7.2px; }
+.v2-hf-zone-body table[data-cell-padding="word"] :is(td, th) { padding-left: calc(var(--pp-cell-pad-x) - 0.5px); padding-right: calc(var(--pp-cell-pad-x) - 0.5px); }
+.v2-hf-zone-body table[data-cell-padding="word"] :is(td, th)[data-border-left="none"] { padding-left: var(--pp-cell-pad-x); }
+.v2-hf-zone-body table[data-cell-padding="word"] :is(td, th)[data-border-right="none"] { padding-right: var(--pp-cell-pad-x); }
 .tiptap table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 6px 0; }
 /* Le bas d'une case perd `--pp-row-grow` (js/page-zoom.js:rowGrow, posé avec `--pp-fit-zoom` ; absent, donc 0, à l'échelle 1, dans l'hôte de mesure des exports et à l'impression) : sous le zoom de la feuille le navigateur
    dessine le trait de 1 px d'un tableau sur des pixels d'écran entiers (1,18 px de mise en page à 0,847), et chaque ligne serait plus haute que celle du PDF ; avec ce retrait elle a la même hauteur à toute taille de panneau, et

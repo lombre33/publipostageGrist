@@ -1700,6 +1700,28 @@ const DocxImport = (function () {
     return out;
   }
 
+  // Les marges des cases (`w:tblCellMar`) d'un tableau : celles du tableau, sinon de son style, sinon celles que Word donne sans rien dire (0 en haut et en bas, 108 twips sur les côtés), en NIVEAU de marges de
+  // l'éditeur (js/cell-padding.js) : le plus proche. Sans cela chaque ligne d'un tableau de Word est 8 px plus haute que dans Word (4 px de marge en haut et en bas contre 0).
+  function cellPaddingLevel(direct, whole) {
+    const sides = { top: 0, left: 108, bottom: 0, right: 108 };
+    [whole.tbl && whole.tbl.tblCellMar, direct.tblCellMar].forEach((holder) => {
+      const box = holder && holder.el;
+      if (!box) return;
+      Object.keys(sides).forEach((side) => {
+        const el = kid(box, side === 'left' ? ['left', 'start'] : side === 'right' ? ['right', 'end'] : side);
+        const width = el ? numAttr(el, 'w', NaN) : NaN;
+        if (Number.isFinite(width) && width >= 0) sides[side] = width;
+      });
+    });
+    const y = (sides.top + sides.bottom) / 2 * PX_PER_TWIP;
+    const x = (sides.left + sides.right) / 2 * PX_PER_TWIP;
+    let best = null;
+    Object.keys(CellPadding.PX).forEach((level) => {
+      const gap = Math.abs(CellPadding.PX[level].y - y) + Math.abs(CellPadding.PX[level].x - x);
+      if (!best || gap < best.gap - 1e-9) best = { level, gap };
+    });
+    return best.level;
+  }
   function tableHtml(ctx, part, tbl, layers, depth) {
     const tblPr = kid(tbl, 'tblPr');
     const styleId = attr(kid(tblPr, 'tblStyle'), 'val') || ctx.styles.defaultTable;
@@ -1751,7 +1773,8 @@ const DocxImport = (function () {
     const dataLast = look.lastRow ? lastRow - 1 : lastRow;
     const dataColFirst = look.firstColumn ? 1 : 0;
     const dataColLast = look.lastColumn ? columns - 2 : columns - 1;
-    let html = '<table style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
+    const padding = cellPaddingLevel(direct, whole);
+    let html = '<table' + (padding === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding + '"') + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
     rows.forEach((row, r) => {
       const height = row.height > 0 ? Math.round(row.height * PX_PER_TWIP) : 0;
       html += '<tr' + (height ? ' data-row-height="' + height + '" style="height: ' + height + 'px"' : '') + '>';
