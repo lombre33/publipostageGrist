@@ -12,6 +12,9 @@ const CellPadding = (function () {
   const COMPACT = 'compact';
   const NORMAL = 'normal';
   const LARGE = 'large';
+  // « Sans marge » : 0 partout. Un niveau que la personne ne choisit pas (hors de LEVELS : ni bouton ni réglage de départ) mais que l'import Word pose sur les tableaux qu'il fait d'un paragraphe à tabulations
+  // (un en-tête « gauche \t droite » : le texte doit tomber à la marge, comme dans Word, qui n'a pas de case).
+  const FLUSH = 'flush';
   const LEVELS = [COMPACT, NORMAL, LARGE];
 
   // Les marges de chaque niveau, en px d'écran : `y` en haut et en bas, `x` à gauche et à droite. « Normal » est celui de css/editor-v2.css avant ce réglage : ne jamais le changer ici sans changer la CSS.
@@ -19,6 +22,7 @@ const CellPadding = (function () {
     [COMPACT]: { y: 1, x: 3 },
     [NORMAL]: { y: 4, x: 6 },
     [LARGE]: { y: 8, x: 12 },
+    [FLUSH]: { y: 0, x: 0 },
   };
   const PT_PER_PX = 0.75;
   const TWIP_PER_PT = 20;
@@ -27,7 +31,7 @@ const CellPadding = (function () {
   // Le niveau qu'une valeur dit, ou null pour « Normal » (et pour tout ce qu'on ne connaît pas : une marque abîmée ne casse rien).
   function normalize(value) {
     const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    return text === COMPACT || text === LARGE ? text : null;
+    return text === COMPACT || text === LARGE || text === FLUSH ? text : null;
   }
   // Le niveau d'un tableau (un élément `<table>` ou son attribut), toujours l'un des trois.
   function levelOf(tableOrValue) {
@@ -88,5 +92,5 @@ const CellPadding = (function () {
     return LEVELS.indexOf(chosen) !== -1 ? chosen : COMPACT;
   };
 
-  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, gridStartLevel, START_SETTING };
+  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, FLUSH, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, gridStartLevel, START_SETTING };
 })();

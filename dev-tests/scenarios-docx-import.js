@@ -690,6 +690,70 @@
     return result(bad);
   });
 
+  // Les tabulations à droite ou centrées : un paragraphe « gauche \t droite » (en-tête, pied, ligne de signature) devient un tableau sans trait d'une ligne, sans marge (`flush`), une colonne par texte, aligné comme le cran de Word.
+  // Avant : la tabulation restait un caractère, le texte de droite collé à celui de gauche (l'éditeur n'a que des crans réguliers à gauche).
+  const TAB = '<w:r><w:tab/></w:r>';
+  const HEADER_STYLE = (extra = '', tabs = '<w:tabs><w:tab w:val="right" w:pos="9071"/></w:tabs>') => `<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr>${extra}${tabs}<w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>`;
+  const headerSect = '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+  const colsOf = html => Array.from(dom(html).querySelectorAll('td')).map(td => ({ width: Number(td.getAttribute('colwidth')), align: (td.querySelector('p').style.textAlign || 'left'), text: td.textContent }));
+  add('docxImport_a_right_tab_in_a_header_becomes_a_borderless_table_aligned_like_word', 'l\'en-tête « Gauche [tab droite à 9071] Droite » devient un tableau sans trait de deux cases (marge « sans marge »), la seconde à droite, la ligne à la largeur du texte ; plus de tabulation dans le texte, rien de perdu au rapport', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p('Corps'), sect: headerSect, styles: STYLES({ extra: HEADER_STYLE() }), headers: { 1: p(r('Gauche') + TAB + r('Droite'), pStyle('Header')) } });
+    const html = out.headerFooter ? out.headerFooter.header.default : '';
+    const cols = colsOf(html);
+    expect('un tableau sans marge de deux cases', /<table[^>]*data-cell-padding="flush"/.test(html) && cols.length === 2, html);
+    expect('le texte de gauche à gauche, celui de droite à droite', cols.length === 2 && cols[0].text === 'Gauche' && cols[0].align === 'left' && cols[1].text === 'Droite' && cols[1].align === 'right', cols);
+    expect('la ligne a la largeur du cran (9071 twips = 604,7 px, à 1 px près)', cols.length === 2 && Math.abs(cols[0].width + cols[1].width - 9071 / 15) <= 1.01, cols);
+    expect('aucun trait', !/data-border-(top|right|bottom|left)="(?!none)/.test(html), html);
+    expect('plus de tabulation dans le texte', html.indexOf('\t') === -1, html);
+    expect('rien de perdu au rapport (tabulations)', countOf(out.report, 'tabs') === 0, out.report);
+    return result(bad);
+  });
+  add('docxImport_a_center_and_a_right_tab_make_three_aligned_cells', 'un paragraphe du corps « A [centre 4536] B [droite 9071] C » : trois cases (gauche, centre, droite), le texte du centre centré sur le cran à 1 px près ; sans aucun cran à droite ou centré, ou avec des points de conduite, le paragraphe reste tel quel (tabulations comptées perdues)', async () => {
+    const { bad, expect } = checker();
+    const tabs = '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9071"/></w:tabs>';
+    const out = await imported({ body: p(r('Début') + TAB + r('Milieu') + TAB + r('Fin'), tabs) });
+    const cols = colsOf(out.html);
+    expect('trois cases : gauche, centre, droite', cols.length === 3 && cols.map(c => c.align).join() === 'left,center,right' && cols.map(c => c.text).join() === 'Début,Milieu,Fin', cols);
+    expect('la case du centre est centrée sur le cran (302,4 px à 1,5 px près)', cols.length === 3 && Math.abs(cols[0].width + cols[1].width / 2 - 4536 / 15) <= 1.5, cols);
+    expect('la ligne finit au cran de droite', cols.length === 3 && Math.abs(cols[0].width + cols[1].width + cols[2].width - 9071 / 15) <= 1.5, cols);
+    const dots = await imported({ body: p(r('Chapitre') + TAB + r('3'), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9071"/></w:tabs>') });
+    expect('points de conduite : pas de tableau, la tabulation reste, comptée perdue', !/<table/.test(dots.html) && dots.html.indexOf('\t') !== -1 && countOf(dots.report, 'tabs') === 1, { html: dots.html.slice(0, 300), report: dots.report });
+    const left = await imported({ body: p(r('Nom') + TAB + r('Valeur'), '<w:tabs><w:tab w:val="left" w:pos="2835"/></w:tabs>') });
+    expect('un seul cran à gauche : pas de tableau', !/<table/.test(left.html) && countOf(left.report, 'tabs') === 1, { html: left.html.slice(0, 300), report: left.report });
+    const inCell = await imported({ body: tbl([tr([tc(p(r('A') + TAB + r('B'), tabs), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('C'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000] }) });
+    expect('dans une case de tableau : pas de tableau dans le tableau', (dom(inCell.html).querySelectorAll('table').length === 1), inCell.html.slice(0, 400));
+    return result(bad);
+  });
+  add('docxImport_a_bordered_paragraph_with_a_right_tab_keeps_its_rule_under_every_cell', 'l\'en-tête du style de Word (trait au bas, cran à droite, espace après) : le trait passe sous chaque case, aucun trait entre les cases, l\'espace après est HORS du trait', async () => {
+    const { bad, expect } = checker();
+    const border = '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="7F7F7F"/></w:pBdr>';
+    const style = `<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr>${border}<w:tabs><w:tab w:val="right" w:pos="9071"/></w:tabs><w:spacing w:after="120" w:line="240" w:lineRule="auto"/></w:pPr></w:style>`;
+    const out = await imported({ body: p('Corps'), sect: headerSect, styles: STYLES({ extra: style }), headers: { 1: p(r('Université') + TAB + r('Direction'), pStyle('Header')) } });
+    const html = out.headerFooter ? out.headerFooter.header.default : '';
+    const cells = Array.from(dom(html).querySelectorAll('td'));
+    expect('deux cases, un trait au bas de chacune', cells.length === 2 && cells.every(td => /^#7f7f7f$/i.test(td.getAttribute('data-border-bottom') || '')), html);
+    expect('aucun trait en haut, ni entre les cases, ni sur les bords', cells.length === 2 && cells.every(td => td.getAttribute('data-border-top') === 'none') && cells[0].getAttribute('data-border-right') === 'none' && cells[1].getAttribute('data-border-left') === 'none' && cells[0].getAttribute('data-border-left') === 'none' && cells[1].getAttribute('data-border-right') === 'none', html);
+    expect('l\'espace après (6 pt) est hors du trait : marge du tableau', /data-margin-after="6"/.test(html), html);
+    return result(bad);
+  });
+  add('docxImport_a_right_tab_table_puts_the_right_text_on_the_right_margin_in_the_real_editor', 'dans l\'éditeur réel, le texte de droite d\'une ligne à cran droit finit au bord droit de la ligne (à 1,5 px près), celui de gauche commence au bord gauche : plus de marge de case', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(r('Gauche') + TAB + r('Droite'), '<w:tabs><w:tab w:val="right" w:pos="9071"/></w:tabs>') });
+    await inEditor(out.html);
+    const table = document.querySelector('.tiptap table');
+    const cells = table ? table.querySelectorAll('td') : [];
+    const edge = (td) => { const range = document.createRange(); range.selectNodeContents(td.querySelector('p')); const rects = range.getClientRects(); return rects.length ? { left: rects[0].left, right: rects[rects.length - 1].right } : null; };
+    const first = cells[0] && edge(cells[0]);
+    const last = cells[1] && edge(cells[1]);
+    const box = table && table.getBoundingClientRect();
+    expect('un tableau de deux cases dans l\'éditeur', !!table && cells.length === 2, out.html.slice(0, 300));
+    expect('le texte de gauche commence au bord gauche du tableau', !!first && !!box && Math.abs(first.left - box.left) <= 1.5, { first, box: box && { left: box.left, right: box.right } });
+    expect('le texte de droite finit au bord droit du tableau', !!last && !!box && Math.abs(last.right - box.right) <= 1.5, { last, box: box && { left: box.left, right: box.right } });
+    expect('le tableau fait la largeur du cran (604,7 px)', !!box && Math.abs(box.width - 9071 / 15) <= 1.5, box && box.width);
+    return result(bad);
+  });
+
   // « Première page différente » : Word donne à la première page SA bande (en-tête et pied de la première page), aux autres celle de l'en-tête et du pied par défaut ; l'éditeur, la Lecture et le PDF prenaient la plus haute pour toutes (js/word-layout.js : bands).
   add('docxImport_word_layout_the_first_page_has_its_own_header_and_footer_band', 'avec « première page différente », la bande de la première page est celle de SON pied, celle des suivantes celle du pied par défaut (`bands().first` et `.rest`) ; sans première page différente, la même pour toutes', async () => {
     const { bad, expect } = checker();

@@ -160,6 +160,41 @@
     }),
   });
 
+  // « Sans marge » (`flush`) : le niveau que l'import Word pose sur le tableau d'un paragraphe à tabulations (un en-tête « gauche \t droite »). Ni bouton ni réglage de départ (hors de LEVELS) : 0 partout, dans l'éditeur,
+  // la Lecture, les zones d'en-tête et de pied, le HTML relu et le Word (`w:tblCellMar` à 0).
+  cases.push({
+    id: NS + 'flush_has_no_margin_anywhere_and_is_not_a_choice',
+    description: 'Le niveau « sans marge » (`flush`) donne 0 px dans l\'éditeur, la Lecture et les zones d\'en-tête et de pied, survit au HTML relu, écrit `w:tblCellMar` à 0 dans le Word, et ne se choisit ni au menu ni aux Réglages (hors de CellPadding.LEVELS)',
+    run: async (h) => withTable(h, TABLE('flush'), async () => {
+      const { bad, expect } = checker();
+      const pad = padOf(firstCell());
+      expect('0 px de marge dans l\'éditeur', near(pad.top, 0) && near(pad.left, 0) && near(pad.right, 0) && near(pad.bottom, 0), pad);
+      expect('la marque survit au HTML relu', /data-cell-padding="flush"/.test(htmlOf()), htmlOf());
+      expect('ce n\'est pas un des trois choix', CellPadding.LEVELS.indexOf('flush') === -1 && CellPadding.normalize('flush') === 'flush' && CellPadding.levelOf('flush') === 'flush', CellPadding.LEVELS);
+      const probe = (id, className) => {
+        const box = document.createElement('div');
+        box.className = className;
+        if (id) box.id = id;
+        box.style.cssText = 'position:absolute;left:-9999px;top:0;width:300px;';
+        box.innerHTML = '<table data-cell-padding="flush"><tbody><tr><td><p>x</p></td></tr></tbody></table>';
+        document.body.appendChild(box);
+        const got = padOf(box.querySelector('td'));
+        box.remove();
+        return got;
+      };
+      const reader = document.getElementById('reader-container');
+      const inReader = reader ? probe('reader-container', reader.className) : null;
+      const inZone = probe('', 'v2-hf-zone-body');
+      expect('Lecture : 0 px', !inReader || (near(inReader.top, 0) && near(inReader.left, 0)), inReader);
+      expect('zone d\'en-tête ou de pied : 0 px', near(inZone.top, 0) && near(inZone.left, 0), inZone);
+      const parts = await h.exportDocxParts(TABLE('flush'), null, PageLayout.getMarginsTwip());
+      const mar = parts.doc.getElementsByTagName('w:tbl')[0].getElementsByTagName('w:tblCellMar')[0];
+      const side = name => { const el = mar && mar.getElementsByTagName('w:' + name)[0]; return el ? Number(el.getAttribute('w:w')) : null; };
+      expect('Word : `w:tblCellMar` à 0 de tous les côtés', !!mar && side('top') === 0 && side('bottom') === 0 && (side('left') === 0 || side('start') === 0) && (side('right') === 0 || side('end') === 0), { top: side('top'), left: side('left') });
+      return { pass: !bad.length, notes: bad.join(' | ') };
+    }),
+  });
+
   cases.push({
     id: NS + 'a_new_table_takes_the_start_level_of_the_settings',
     description: 'Le bouton « Tableau » pose un tableau neuf au niveau de départ des Réglages (clé pp_table_padding) : « compact » ou « large » écrit la marque, « normal » (et l\'absence de choix) n\'écrit rien ; un tableau déjà posé ne change pas ; une valeur étrangère vaut « normal »',
