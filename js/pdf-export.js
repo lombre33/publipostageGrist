@@ -4950,6 +4950,9 @@ const PdfExport = (function () {
     const hasFootnotes = (content._footnoteBlocks || []).length > 0;
     const { topMarginPt, bottomMarginPt } = pageMarginsPt(hf, hasFootnotes);
     const page = run ? run.page : modulePage();
+    // La première page d'un document « comme Word » qui a son propre en-tête (plus haut ou plus bas que celui des autres) commence son texte plus bas ou plus haut que les autres : une pile vide à marge (négative pour
+    // remonter) ouvre le document ; une seule fois, même si la définition est refaite sur le même contenu.
+    if (Math.abs(hf.firstTopShiftPt || 0) > 0.05 && (!run || run.index === 0) && !(content[0] && content[0]._firstPageShift)) content.unshift({ stack: [], margin: [0, hf.firstTopShiftPt, 0, 0], _firstPageShift: true });
     const doc = {
       pageSize: PageLayout.pdfPageNameFor(page.format), pageOrientation: page.orientation,
       pageMargins: [marginLeftPt, topMarginPt, marginRightPt, bottomMarginPt],
@@ -5175,8 +5178,10 @@ const PdfExport = (function () {
       // Le pied part du haut de la marge du bas de la page, bande des notes comprise : pdfmake lui donne cette boîte (pageMargins.bottom).
       const boxPt = pageMarginsPt(hf, (content._footnoteBlocks || []).length > 0).bottomMarginPt;
       let zoneParts = chunk ? resolvePageNumberPlaceholders(chunk, page, wholeCountOf(run, pageCount)) : [];
-      // « Comme Word » : le contenu du pied descend sous le bas du corps jusqu'à sa distance du bord de la feuille.
-      if (chunk && hf.footerOffsetPt > 0.01) zoneParts = [{ stack: zoneParts, margin: [0, hf.footerOffsetPt, 0, 0] }];
+      // « Comme Word » : le contenu du pied descend sous le bas du corps jusqu'à sa distance du bord de la feuille (il remonte au-dessus de la boîte quand le pied de cette page est plus haut que la marge commune).
+      const footerOffsetPt = (page === 1 && hf.differentFirstPage && hf.footerOffsetFirstPt != null) ? hf.footerOffsetFirstPt : hf.footerOffsetPt;
+      if (chunk && footerOffsetPt > 0.01) zoneParts = [{ stack: zoneParts, margin: [0, footerOffsetPt, 0, 0] }];
+      else if (chunk && footerOffsetPt < -0.01) zoneParts = [{ relativePosition: { x: 0, y: footerOffsetPt }, stack: zoneParts }];
       let notesParts = footnoteBandFor(footnoteByPage[page]);
       if (chunk && chunk._clipped) {
         const { skipPt, parts } = clippedZoneParts(zoneParts, boxPt);
@@ -6021,16 +6026,24 @@ const PdfExport = (function () {
     // Un document « comme Word » (js/word-layout.js) : l'en-tête et le pied dans la marge, les mêmes bandes (celles de l'éditeur et de la Lecture, mesurées une fois) ; `headerTopPt` : le haut du contenu de l'en-tête
     // depuis le haut de la feuille, `footerOffsetPt` : de combien le contenu du pied descend sous le bas du corps de la page.
     const word = WordLayout.bands(headerFooterData);
+    // Word donne à la première page ses propres bandes (« première page différente » : son pied plus haut ou plus bas que celui des autres) ; pdfmake n'a qu'UNE marge par document. Le haut est celui des pages d'après
+    // la première (la première page se décale de l'écart, `firstTopShiftPt`) ; le bas est le plus petit des deux : les pages dont le pied est plus haut finissent où la Lecture les coupe (la coupure qu'elle ouvre sur
+    // un bloc y est reprise, readerCutRule), et le pied de chaque page se pose à sa distance du bord (`footerOffsetPt`, négatif quand il remonte au-dessus de la boîte).
+    const marginBottomPx = PageLayout.getMarginsPx().bottom;
+    const uniformBottomPx = word ? Math.min(word.first.bottomExtraPx, word.rest.bottomExtraPx) : 0;
+    const footerOffsetOf = band => (marginBottomPx + uniformBottomPx - band.footerBottomPx - band.footerHeightPx) * PX_TO_PT;
     return {
       enabled: true,
       differentFirstPage,
       header: { default: headerDefault.content, first: headerFirst.content },
       footer: { default: footerDefault.content, first: footerFirst.content },
       variants,
-      topExtraPt: word ? word.topExtraPx * PX_TO_PT : (headerHeightPt ? headerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
-      bottomExtraPt: word ? word.bottomExtraPx * PX_TO_PT : (footerHeightPt ? footerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
+      topExtraPt: word ? word.rest.topExtraPx * PX_TO_PT : (headerHeightPt ? headerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
+      bottomExtraPt: word ? uniformBottomPx * PX_TO_PT : (footerHeightPt ? footerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
+      firstTopShiftPt: word ? (word.first.topExtraPx - word.rest.topExtraPx) * PX_TO_PT : 0,
       headerTopPt: word ? word.headerTopPx * PX_TO_PT : null,
-      footerOffsetPt: word ? WordLayout.footerOffsetPx(word) * PX_TO_PT : 0,
+      footerOffsetPt: word ? footerOffsetOf(word.rest) : 0,
+      footerOffsetFirstPt: word ? footerOffsetOf(word.first) : 0,
     };
   }
 

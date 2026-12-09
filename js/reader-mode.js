@@ -116,12 +116,18 @@ const ReaderMode = (function () {
   // exception, comme le tableau : elle se coupe où la page finit, chaque colonne à son bloc (js/zone-page-cut.js, comme l'éditeur et le PDF) ; le décalage
   // porte alors `zone` (pour chaque colonne le rang du bloc qui ouvre la page suivante et celui du dernier qu'elle garde sur la page qui finit) et
   // `afterIndex` est celui de la zone.
-  function computePageBreakOffsets(rootEl, pageContentHeightPx) {
+  function computePageBreakOffsets(rootEl, pageContentHeightPx, firstPageHeightPx) {
     const rootRect = rootEl.getBoundingClientRect();
     const zoom = EditorCore.layoutZoom(rootEl);
     const heightOf = el => el.getBoundingClientRect().height / zoom;
     const children = Array.from(rootEl.children);
     const offsets = [];
+    // La première page peut avoir une autre place que les suivantes (« première page différente » d'un document « comme Word ») : sa hauteur sert jusqu'à la première coupure, celle des autres ensuite.
+    if (firstPageHeightPx != null && Math.abs(firstPageHeightPx - pageContentHeightPx) > 0.01) {
+      const restHeightPx = pageContentHeightPx;
+      pageContentHeightPx = firstPageHeightPx;
+      offsets.push = (...cuts) => { delete offsets.push; pageContentHeightPx = restHeightPx; return offsets.push(...cuts); };
+    }
     let consumed = 0;
     let counted = 0;
     let placedAny = false;
@@ -244,7 +250,7 @@ const ReaderMode = (function () {
       const { child, index, top, height } = block;
       const gap = leadGap(child);
       const room = pageContentHeightPx - consumed - gap;
-      if (height - LineCut.trailingExtraPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
+      if (height - LineCut.trailingEndPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
       const measured = LineCut.measure(child, zoom);
       if (!measured) return false;
       const rules = LineCut.rulesOf(child);
@@ -281,8 +287,8 @@ const ReaderMode = (function () {
       const keeps = captions.length > 0 && Caption.fitsWithCaption(height + captionPx, pageContentHeightPx);
       const unitHeight = keeps ? height + captionPx : height;
       const staysOnPage = !keeps && isSplittableByExport(child) && pageContentHeightPx - consumed - gap > height / 2;
-      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne peut passer dans la marge du bas (LineCut.trailingExtraPx).
-      const overshootPx = captions.length === 0 ? LineCut.trailingExtraPx(child) : 0;
+      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne et l'espace après le paragraphe peuvent passer dans la marge du bas (LineCut.trailingEndPx).
+      const overshootPx = captions.length === 0 ? LineCut.trailingEndPx(child) : 0;
       if (consumed > 0 && consumed + gap + unitHeight - overshootPx > pageContentHeightPx - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutBefore(top, index); consumed = unitHeight; }
       else { consumed += gap + unitHeight; }
       if (keeps) counted = index + 1 + captions.length;
@@ -627,7 +633,11 @@ const ReaderMode = (function () {
     const bottomBandPx = word ? word.bottomExtraPx : ((hasZoneContent(zones.footerDefault) || hasZoneContent(zones.footerFirst)) ? HEADER_FOOTER_BAND_PX : 0);
     const mPx = PageLayout.getMarginsPx();
     const pageContentHeightPx = Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - topBandPx - bottomBandPx);
-    return { topBandPx, bottomBandPx, mPx, pageContentHeightPx, word };
+    // La première page a ses propres bandes quand elle a son propre en-tête et son propre pied (« comme Word », js/word-layout.js:bands) : même calcul que l'éditeur (js/header-footer-preview.js:currentPageGeometry).
+    const firstTopBandPx = word ? word.first.topExtraPx : topBandPx;
+    const firstBottomBandPx = word ? word.first.bottomExtraPx : bottomBandPx;
+    const firstPageContentHeightPx = Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - firstTopBandPx - firstBottomBandPx);
+    return { topBandPx, bottomBandPx, firstTopBandPx, firstBottomBandPx, mPx, pageContentHeightPx, firstPageContentHeightPx, word };
   }
   function edgeSpacer(side, zoneHtml, page, totalPages) {
     const el = document.createElement('div');
@@ -642,23 +652,28 @@ const ReaderMode = (function () {
     // sous le texte, là où le PDF le peint. `pageNumbers` : le rang de la première et de la dernière page de cette feuille de lecture, et le total des
     // pages du document (`{ first, last, total }` : 1 et le total pour un document ordinaire, ceux de la section dans un macro-modèle aux sens mêlés).
     // Le pied suit son `wrapper` (il n'est plus forcément le dernier enfant du conteneur), et prend la largeur de feuille de sa section.
-    const { topBandPx, bottomBandPx, mPx, word } = geometry;
+    const { mPx } = geometry;
+    // La bande et la zone de la page qui ouvre cette feuille (le haut) et de celle qui la ferme (le bas) : celles de la première page quand c'est elle.
+    const topBandPx = pageNumbers.first === 1 ? geometry.firstTopBandPx : geometry.topBandPx;
+    const bottomBandPx = pageNumbers.last === 1 ? geometry.firstBottomBandPx : geometry.bottomBandPx;
+    const topWord = geometry.word ? WordLayout.bandOfPage(geometry.word, pageNumbers.first) : null;
+    const bottomWord = geometry.word ? WordLayout.bandOfPage(geometry.word, pageNumbers.last) : null;
     const sectionWidth = wrapper.style.getPropertyValue('--pp-page-width');
     let edgeTopEl = null; let edgeBottomEl = null;
-    if (word ? word.headerHeightPx > 0 : topBandPx) {
+    if (topWord ? topWord.headerHeightPx > 0 : topBandPx) {
       edgeTopEl = edgeSpacer('top', zoneForPage(zones, 'header', pageNumbers.first), pageNumbers.first, pageNumbers.total);
       // « Comme Word » : le contenu de l'en-tête commence à sa distance du bord de la feuille ; la boîte, qui peut tenir dans la marge, ne pèse que de la bande.
-      const boxPx = word ? word.headerTopPx + word.headerHeightPx : topBandPx;
+      const boxPx = topWord ? topWord.headerTopPx + topWord.headerHeightPx : topBandPx;
       edgeTopEl.style.height = boxPx + 'px';
-      if (word) edgeTopEl.style.marginBottom = (topBandPx - boxPx) + 'px';
-      edgeTopEl.style.paddingTop = (word ? word.headerTopPx : mPx.top / 2) + 'px';
+      if (topWord) edgeTopEl.style.marginBottom = (topBandPx - boxPx) + 'px';
+      edgeTopEl.style.paddingTop = (topWord ? topWord.headerTopPx : mPx.top / 2) + 'px';
       if (sectionWidth) edgeTopEl.style.setProperty('--pp-page-width', sectionWidth);
       container.insertBefore(edgeTopEl, wrapper);
     }
-    if (word ? word.footerHeightPx > 0 : bottomBandPx) {
+    if (bottomWord ? bottomWord.footerHeightPx > 0 : bottomBandPx) {
       edgeBottomEl = edgeSpacer('bottom', zoneForPage(zones, 'footer', pageNumbers.last), pageNumbers.last, pageNumbers.total);
       edgeBottomEl.style.height = (bottomBandPx + mPx.bottom) + 'px';
-      if (word) edgeBottomEl.style.paddingTop = WordLayout.footerOffsetPx(word) + 'px';
+      if (bottomWord) edgeBottomEl.style.paddingTop = WordLayout.footerOffsetPx(bottomWord) + 'px';
       edgeBottomEl.style.marginTop = (-mPx.bottom) + 'px';
       if (sectionWidth) edgeBottomEl.style.setProperty('--pp-page-width', sectionWidth);
       container.insertBefore(edgeBottomEl, wrapper.nextSibling);
@@ -668,9 +683,9 @@ const ReaderMode = (function () {
   // « En bas de la page » (js/bottom-anchor.js) : de combien la suite de blocs calés `anchor` ({ first, last }) descend pour que son bas soit celui du corps de la page (pixels de mise en page, lu sur le DOM déjà
   // mis en page, les réserves d'avant posées). Le décalage est VISUEL (`transform`, posé par layoutSeams une fois toutes les coupures placées) : il n'ajoute rien à la hauteur de la page, que la réserve de la
   // coupure garde exacte, et traverse le vide du bas de la page. `endEl` est le dernier bloc de la page : un repère de saut de page qui la finit descend avec la suite, au lieu de la recouvrir.
-  function anchorShiftOf(pass, anchor, endEl) {
+  function anchorShiftOf(pass, anchor, endEl, page) {
     const bottomRel = (anchor.last.getBoundingClientRect().bottom - pass.wrapperRect.top) / pass.zoom;
-    return { first: anchor.first, end: endEl || anchor.last, px: Math.max(0, pass.bodyTopRel + pass.geometry.pageContentHeightPx - bottomRel) };
+    return { first: anchor.first, end: endEl || anchor.last, px: Math.max(0, pass.bodyTopRel + pass.capacityOfPage(page) - bottomRel) };
   }
   function anchorShiftRules(pass) {
     const rules = [];
@@ -697,7 +712,7 @@ const ReaderMode = (function () {
       if (!columns) return;
       let below = null;
       for (let next = zone.nextElementSibling; next; next = next.nextElementSibling) { if (next.getBoundingClientRect().height > 0) { below = next; break; } }
-      BottomAnchor.columnShifts({ columns, below, topRel, bottomRel, pageOf, bodyBottomOf: page => bodies[page] + geometry.pageContentHeightPx }).forEach((shift) => {
+      BottomAnchor.columnShifts({ columns, below, topRel, bottomRel, pageOf, bodyBottomOf: page => bodies[page] + pass.capacityOfPage(page) }).forEach((shift) => {
         rules.push(pass.sheetSel + ' > *:nth-child(' + (zoneIndex + 1) + ') > .two-columns-column:nth-child(' + (shift.column + 1) + ') > *:nth-child(n+' + shift.lo + '):nth-child(-n+' + shift.hi + ') { transform: translateY(' + shift.px + 'px); }');
       });
     });
@@ -706,12 +721,14 @@ const ReaderMode = (function () {
   function placeSeam(pass, offset, i) {
     // Pose la couture qui sépare la page `i + 1` de la suivante : sa bande, la réserve sous le dernier bloc de la page qui finit, et la page qui
     // commence. `pass` porte les mesures de la pagination et son état courant (haut du corps de page, règles de marge, rognages, pages).
-    const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, tableStrips, pages, footAreaPx, headAreaPx, sheetSel } = pass;
+    const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, tableStrips, pages, headAreaPx, sheetSel } = pass;
+    const footAreaPx = pass.footAreaOf(i);
+    const pageContentHeightPx = pass.capacityOfPage(i);
     // Les pages se numérotent de bout en bout : la première page de cette feuille de lecture est la `pageBase + 1`-ième du document.
     const pageEnding = pass.pageBase + i + 1; const pageStarting = pass.pageBase + i + 2;
     const footerText = zoneForPage(zones, 'footer', pageEnding);
     const headerText = zoneForPage(zones, 'header', pageStarting);
-    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx: geometry.mPx.top, word: geometry.word });
+    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx: geometry.mPx.top, word: pass.footBandOf(i) });
     overlay.appendChild(seam);
     seam.style.left = wrapperLeft + 'px';
     seam.style.width = wrapperWidth + 'px';
@@ -732,7 +749,7 @@ const ReaderMode = (function () {
     // Coupure dans une zone à deux colonnes (offset.zone, js/zone-page-cut.js) : le bas de la page qui finit est le plus bas des derniers blocs que les
     // deux colonnes y gardent, et c'est le bloc qui ouvre la page suivante, dans chaque colonne qui continue, qui descend sous la couture.
     const zoneCut = offset.zone && el ? ZonePageCut.place(offset.zone, el, offset.zone.blocks, {
-      rootTop: wrapperRect.top, zoom, bodyTopRel: pass.bodyTopRel, pageContentHeightPx: geometry.pageContentHeightPx, seamHeight, selector: sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')',
+      rootTop: wrapperRect.top, zoom, bodyTopRel: pass.bodyTopRel, pageContentHeightPx, seamHeight, selector: sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')',
     }) : null;
     // Coupure entre deux lignes d'un paragraphe (offset.lineCut, js/line-cut.js) : l'espaceur se pose à la fin de la ligne qui finit la page (le Range suit le texte quand un espaceur d'avant le coupe), sans
     // hauteur d'abord : son haut est le bas de cette ligne, les réserves d'avant comprises.
@@ -745,8 +762,8 @@ const ReaderMode = (function () {
     }
     const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (lineSpacer ? lineSpacer.getBoundingClientRect().top : (rowAbove ? rowAbove.getBoundingClientRect().bottom : (itemAbove ? TablePageCut.itemBottom(itemAbove) : (el ? el.getBoundingClientRect().bottom : wrapperRect.top + offset.top * zoom))));
     const afterBottomRel = (afterBottomScreen - wrapperRect.top) / zoom;
-    const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, geometry.pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
-    if (offset.anchor) pass.anchorShifts.push(anchorShiftOf(pass, offset.anchor, el));
+    const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
+    if (offset.anchor) pass.anchorShifts.push(anchorShiftOf(pass, offset.anchor, el, i));
     if (zoneCut) {
       zoneCut.rules.forEach(rule => { marginRules.push(rule); steps.add(rule); });
     } else if (rowOpening) {
@@ -836,7 +853,7 @@ const ReaderMode = (function () {
     // (placeSeam la pose, la suite d'après sera tentée) ou quand aucune n'a tenu (`pass.atOnce` tombe : plus aucun lot dans ce calcul ; il tombe aussi quand le moteur n'arrondit
     // comme aucun de ceux que le calcul connaît, deux suites de rang). Les coupures déjà posées avant `start` (une coupure dans un tableau ou une zone, posée une à une) sont dans le
     // document : la lecture les voit.
-    const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, pages, footAreaPx, headAreaPx, sheetSel } = pass;
+    const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, pages, headAreaPx, sheetSel } = pass;
     let count = 0;
     while (start + count < offsets.length && offsets[start + count].rowIndex == null && offsets[start + count].itemIndex == null && !offsets[start + count].lineCut && !offsets[start + count].zone && !offsets[start + count].anchor && wrapperChildren[offsets[start + count].afterIndex]) count++;
     if (count < 2) return 0;
@@ -844,8 +861,8 @@ const ReaderMode = (function () {
     for (let i = 0; i < count; i++) {
       const pageEnding = pass.pageBase + start + i + 1; const pageStarting = pass.pageBase + start + i + 2;
       const { seam, divider } = buildSeam({
-        footerText: zoneForPage(zones, 'footer', pageEnding), headerText: zoneForPage(zones, 'header', pageStarting), pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx,
-        topMarginPx: geometry.mPx.top, word: geometry.word,
+        footerText: zoneForPage(zones, 'footer', pageEnding), headerText: zoneForPage(zones, 'header', pageStarting), pageEnding, pageStarting, totalPages, footAreaPx: pass.footAreaOf(start + i), headAreaPx,
+        topMarginPx: geometry.mPx.top, word: pass.footBandOf(start + i),
       });
       overlay.appendChild(seam);
       seam.style.left = wrapperLeft + 'px';
@@ -872,7 +889,7 @@ const ReaderMode = (function () {
       return value;
     };
     const { steps: placed, missed, held, exact, rounding } = EditorCore.placeReservesAtOnce(count, {
-      zoom, rootTop: wrapperRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: () => geometry.pageContentHeightPx, seamHeightOf: i => cuts[i].seamHeight, minRemaining: PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0,
+      zoom, rootTop: wrapperRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: i => pass.capacityOfPage(start + i), seamHeightOf: i => cuts[i].seamHeight, minRemaining: PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0,
     }, {
       bottom: i => read(i, false),
       nextTop: i => read(i, true),
@@ -907,6 +924,7 @@ const ReaderMode = (function () {
       if (cuts[i].next) pass.reserves.push({ next: cuts[i].next, bodyTopRel: step.bodyTopRel });
       marginRules.push(ruleOf(i, step.margin));
       built[i].seam.style.top = seamTop + 'px';
+      const footAreaPx = pass.footAreaOf(start + i);
       pages[pages.length - 1].bottom = seamTop + footAreaPx;
       pages.push({ top: seamTop + footAreaPx + cuts[i].dividerHeight, bodyTop: seamTop + cuts[i].seamHeight });
     });
@@ -918,7 +936,7 @@ const ReaderMode = (function () {
   function layoutSeams(ctx) {
     // Les coutures de toutes les frontières de page et les règles de marge qui réservent leur place. Rend les mesures dont la suite a besoin.
     const { container, wrapper, geometry, offsets, edges } = ctx;
-    const { mPx, topBandPx, bottomBandPx, pageContentHeightPx } = geometry;
+    const { mPx, topBandPx, bottomBandPx, firstBottomBandPx } = geometry;
     const overlay = document.createElement('div');
     overlay.className = 'v2-pagination-overlay';
     container.appendChild(overlay);
@@ -946,6 +964,8 @@ const ReaderMode = (function () {
     // la page vaut alors exactement la hauteur utile). Sans cette réserve, la gouttière recouvrirait les dernières lignes de la page qui finit.
     const footAreaPx = mPx.bottom + bottomBandPx;
     const headAreaPx = mPx.top + topBandPx;
+    const firstFootAreaPx = mPx.bottom + firstBottomBandPx;
+    const pageBase = ctx.pageBase || 0;
     const wrapperPaddingTop = parseFloat(getComputedStyle(wrapper).paddingTop) || 0;
     const pages = [{ top: toLayoutY((edges.edgeTopEl || wrapper).getBoundingClientRect().top), bodyTop: toLayoutY(wrapperRect.top) + wrapperPaddingTop }];
     // `bodyTopRel` : haut du corps de la page courante depuis le haut de `.reader-content`, en pixels de mise en page (la première page : sa marge du
@@ -954,6 +974,10 @@ const ReaderMode = (function () {
     const pass = {
       zones: ctx.zones, geometry, totalPages: ctx.totalPages, pageBase: ctx.pageBase || 0, sheetSel: sheetSelector(wrapper), wrapperChildren: ctx.wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom,
       toLayoutY, overlay, steps, marginRules, tableStrips: new Map(), pages, footAreaPx, headAreaPx, bodyTopRel: wrapperPaddingTop, reserves: [], anchorShifts: [],
+      // Ce qui change d'une page à l'autre quand la première a ses propres bandes : la place de son corps, le bas de son pied (la marge et la bande) et la bande du pied (le rang `k` part de 0 dans cette feuille).
+      capacityOfPage: k => (pageBase + k === 0 ? geometry.firstPageContentHeightPx : geometry.pageContentHeightPx),
+      footAreaOf: k => (pageBase + k === 0 ? firstFootAreaPx : footAreaPx),
+      footBandOf: k => (geometry.word ? WordLayout.bandOfPage(geometry.word, pageBase + k + 1) : null),
       inline: paginationInline ? createInlineMargins() : null,
     };
     // Les coupures simples d'une suite d'un coup, chaque coupure dans un tableau ou une zone une à une, puis la suite simple d'après d'un coup : un long texte coupe un tableau toutes les
@@ -974,9 +998,9 @@ const ReaderMode = (function () {
     }
     // La dernière page, jusqu'à sa hauteur réelle : la feuille ne descend jamais sous le haut du corps de cette page, plus la hauteur utile d'une
     // page, plus sa marge du bas (le plancher ne gêne pas un contenu plus long).
-    marginRules.push(sheetItself(wrapper) + ' { min-height: ' + (pass.bodyTopRel + pageContentHeightPx + mPx.bottom) + 'px; }');
+    marginRules.push(sheetItself(wrapper) + ' { min-height: ' + (pass.bodyTopRel + pass.capacityOfPage(offsets.length) + mPx.bottom) + 'px; }');
     // « En bas de la page » : la suite de la dernière page descend aussi (jusqu'au dernier bloc du texte), puis toutes les suites se décalent d'un coup, une fois les coupures placées.
-    if (offsets.tailAnchor && ctx.wrapperChildren.length) pass.anchorShifts.push(anchorShiftOf(pass, offsets.tailAnchor, ctx.wrapperChildren[ctx.wrapperChildren.length - 1]));
+    if (offsets.tailAnchor && ctx.wrapperChildren.length) pass.anchorShifts.push(anchorShiftOf(pass, offsets.tailAnchor, ctx.wrapperChildren[ctx.wrapperChildren.length - 1], offsets.length));
     anchorShiftRules(pass).forEach(rule => marginRules.push(rule));
     columnAnchorRules(pass).forEach(rule => marginRules.push(rule));
     pass.tableStrips.forEach((strips, index) => marginRules.push(TablePageCut.clipRule(pass.sheetSel + ' > *:nth-child(' + (index + 1) + ')', strips)));
@@ -1038,9 +1062,9 @@ const ReaderMode = (function () {
     const geometry = paginationGeometry(zones);
     // La bande du haut de cette feuille, déposée sur elle (le diaporama et l'impression la reprennent avec la Lecture) : ce qui se place depuis le COIN de la page (un cadre de texte libre,
     // css/free-frame.css) retranche la marge ET cette bande de son ancre, qui est au haut du corps de la page.
-    wrapper.style.setProperty('--pp-top-band', geometry.topBandPx + 'px');
-    const offsets = plan ? plan.offsets : computePageBreakOffsets(wrapper, geometry.pageContentHeightPx);
     const pageBase = plan ? plan.pageBase : 0;
+    wrapper.style.setProperty('--pp-top-band', (pageBase === 0 ? geometry.firstTopBandPx : geometry.topBandPx) + 'px');
+    const offsets = plan ? plan.offsets : computePageBreakOffsets(wrapper, geometry.pageContentHeightPx, geometry.firstPageContentHeightPx);
     const totalPages = plan ? plan.totalPages : offsets.length + 1;
     const wrapperChildren = Array.from(wrapper.children);
 
@@ -1227,7 +1251,8 @@ const ReaderMode = (function () {
       // addEdgeSpacers, sur ses espaceurs de bord) plutôt que sur la racine, qui garde celle des marges.
       section.wrapper.style.setProperty('--pp-page-width', PageLayout.getSheetWidthPx() + 'px');
       fitTablesToPage(section.wrapper);
-      const offsets = computePageBreakOffsets(section.wrapper, paginationGeometry(zones).pageContentHeightPx);
+      const sectionGeometry = paginationGeometry(zones);
+      const offsets = computePageBreakOffsets(section.wrapper, sectionGeometry.pageContentHeightPx, pageBase === 0 ? sectionGeometry.firstPageContentHeightPx : undefined);
       plans.push({ offsets, pageBase });
       pageBase += offsets.length + 1;
     }));

@@ -97,6 +97,22 @@ const DocxImport = (function () {
     accent1: 'accent1', accent2: 'accent2', accent3: 'accent3', accent4: 'accent4', accent5: 'accent5', accent6: 'accent6', hyperlink: 'hlink', followedHyperlink: 'folHlink',
   };
   const HEX = /^[0-9a-f]{6}$/i;
+  // La couleur `rgb` ([r, g, b], 0 à 255) dont la luminance (HSL) devient `change(luminance)` : teinte et saturation gardées.
+  function lightnessMapped(rgb, change) {
+    const [r, g, b] = rgb.map(c => c / 255);
+    const max = Math.max(r, g, b); const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    let h = 0;
+    if (d !== 0) h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : (max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    const lightness = Math.min(1, Math.max(0, change(l)));
+    const chroma = (1 - Math.abs(2 * lightness - 1)) * s;
+    const x = chroma * (1 - Math.abs(h % 2 - 1));
+    const m = lightness - chroma / 2;
+    const [r1, g1, b1] = h < 1 ? [chroma, x, 0] : h < 2 ? [x, chroma, 0] : h < 3 ? [0, chroma, x] : h < 4 ? [0, x, chroma] : h < 5 ? [x, 0, chroma] : [chroma, 0, x];
+    return [r1 + m, g1 + m, b1 + m].map(c => Math.min(255, Math.max(0, Math.round(c * 255))));
+  }
   // Une couleur de Word (`w:val` en hexadécimal ou « auto », `w:themeColor`, `w:themeShade`, `w:themeTint`) en hexadécimal minuscule ; null pour « auto » (la couleur du contexte).
   function colorOf(theme, spec) {
     if (!spec) return null;
@@ -105,8 +121,10 @@ const DocxImport = (function () {
       let rgb = [0, 2, 4].map(i => parseInt(theme.colors[THEME_COLOR[name]].slice(i, i + 2), 16));
       const shade = spec.themeShade || spec.themeFillShade;
       const tint = spec.themeTint || spec.themeFillTint;
-      if (shade) rgb = rgb.map(c => Math.round(c * parseInt(shade, 16) / 255));
-      if (tint) rgb = rgb.map(c => Math.round(255 - (255 - c) * parseInt(tint, 16) / 255));
+      // Word éclaircit (`themeTint`) et fonce (`themeShade`) la couleur du thème sur sa LUMINANCE (teinte et saturation gardées), pas canal par canal : « text2 » 3A1B0B à 80 donne DB7744 (orange) dans
+      // Word, que l'interpolation des canaux rendait en 9C8D85 (gris).
+      if (shade) rgb = lightnessMapped(rgb, l => l * parseInt(shade, 16) / 255);
+      if (tint) rgb = lightnessMapped(rgb, l => l * parseInt(tint, 16) / 255 + 1 - parseInt(tint, 16) / 255);
       return rgb.map(c => ('0' + c.toString(16)).slice(-2)).join('');
     }
     const value = spec.val !== undefined ? spec.val : spec.fill;

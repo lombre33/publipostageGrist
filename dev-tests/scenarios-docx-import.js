@@ -643,6 +643,121 @@
     return result(bad);
   });
 
+  // L'espace après le dernier paragraphe d'une page n'a pas besoin de tenir (Word, LibreOffice) : seul le texte compte ; `trailingEnd` (js/line-cut.js : trailingEndPx) le dit au plan de coupure.
+  add('docxImport_word_layout_the_space_after_the_last_line_of_a_page_is_not_needed', 'la dernière ligne d\'une page n\'a besoin que de son texte : l\'espace après le paragraphe (et l\'interligne en plus) peut passer dans la marge ; `trailingEndPx` le mesure sur un paragraphe réel, 0 hors d\'un document Word', async () => {
+    const { bad, expect } = checker();
+    const para = (count, trailing, trailingEnd) => ({ count, height: count * 20 + 10, bottoms: Array.from({ length: count }, (_, i) => (i + 1) * 20).map((v, i, all) => (i === all.length - 1 ? v + 10 : v)), anchors: [], trailing, trailingEnd });
+    const rules = { keepLines: false, widows: true };
+    // 3 lignes de 20 px et 10 px d'espace après : 70 px. Sur 62 px de place, le texte (60 px) tient, l'espace après dépasse.
+    expect('sans règle de l\'espace après, le paragraphe de 70 px ne tient pas dans 62 px (il se coupe ou passe)', LineCut.plan(para(3, 0, 0), 62, 400, 0, rules).fits !== true, LineCut.plan(para(3, 0, 0), 62, 400, 0, rules));
+    expect('l\'espace après de 10 px peut passer dans la marge : le paragraphe tient dans 62 px (texte 60 px)', LineCut.plan(para(3, 0, 10), 62, 400, 0, rules).fits === true, LineCut.plan(para(3, 0, 10), 62, 400, 0, rules));
+    expect('mais pas son texte : 55 px de place ne suffisent pas', LineCut.plan(para(3, 0, 10), 55, 400, 0, rules).fits !== true, LineCut.plan(para(3, 0, 10), 55, 400, 0, rules));
+    const was = PageLayout.getWordLayout();
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:-9999px;top:0;width:300px;';
+    host.innerHTML = '<p style="margin:0;padding-bottom:12px;font-size:16px;line-height:20px">Texte</p><h2 style="margin:0;padding-bottom:100px">Titre</h2><ul><li>Item</li></ul>';
+    document.body.appendChild(host);
+    try {
+      PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+      expect('un paragraphe de Word : l\'espace après (12 px) est sous la dernière ligne, avec l\'interligne en plus', near(LineCut.trailingEndPx(host.firstChild) - LineCut.trailingExtraPx(host.firstChild), 12, 0.3), LineCut.trailingEndPx(host.firstChild));
+      expect('jamais plus que le débordement permis (48 px)', LineCut.trailingEndPx(host.children[1]) === LineCut.MAX_OVERSHOOT_PX, LineCut.trailingEndPx(host.children[1]));
+      expect('une liste n\'est pas un paragraphe : 0', LineCut.trailingEndPx(host.children[2]) === 0, LineCut.trailingEndPx(host.children[2]));
+      PageLayout.setWordLayout(null);
+      expect('hors d\'un document Word : 0, la pagination des autres documents ne change pas', LineCut.trailingEndPx(host.firstChild) === 0, LineCut.trailingEndPx(host.firstChild));
+    } finally {
+      PageLayout.setWordLayout(was);
+      host.remove();
+    }
+    return result(bad);
+  });
+
+  // Une couleur de thème éclaircie ou foncée : Word le fait sur la luminance (HSL), pas canal par canal ; l'en-tête orange de la note de cadrage (text2 3A1B0B à 80 : DB7744 dans le fichier) sortait gris (9C8D85).
+  add('docxImport_a_theme_color_with_a_tint_or_a_shade_is_lightened_on_its_luminance', 'la couleur de thème avec `themeTint` ou `themeShade` suit Word (luminance HSL) : 3A1B0B à 80 devient l\'orange DB7744 du fichier, non un gris ; un gris ou le blanc donnent le même résultat qu\'avant', async () => {
+    const { bad, expect } = checker();
+    const theme = '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="t"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="3A1B0B"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="009FE3"/></a:accent1></a:clrScheme><a:fontScheme name="f"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>';
+    const body = [
+      p(r('Orange', '<w:color w:val="DB7744" w:themeColor="text2" w:themeTint="80"/>')),
+      p(r('Gris', '<w:color w:val="7F7F7F" w:themeColor="text1" w:themeTint="80"/>')),
+      p(r('Bleu foncé', '<w:color w:val="004E71" w:themeColor="accent1" w:themeShade="7F"/>')),
+    ].join('');
+    const out = await imported({ body, parts: { 'word/theme/theme1.xml': theme }, docRels: [{ id: 'rIdTheme', type: 'theme', target: 'theme/theme1.xml' }] });
+    const html = out.html;
+    const colorOf = (word) => { const m = new RegExp('color: #([0-9a-f]{6})">' + word).exec(html); return m ? m[1] : null; };
+    const near = (hex, ref) => hex && [0, 2, 4].every(i => Math.abs(parseInt(hex.slice(i, i + 2), 16) - parseInt(ref.slice(i, i + 2), 16)) <= 2);
+    expect('3A1B0B éclairci à 80 est l\'orange du fichier (DB7744, à deux unités près), non le gris 9C8D85', near(colorOf('Orange'), 'db7744'), { got: colorOf('Orange'), html: html.slice(0, 400) });
+    expect('le noir éclairci à 80 reste 7F7F7F', near(colorOf('Gris'), '7f7f7f'), colorOf('Gris'));
+    expect('le bleu foncé de 7F : 004E71 (à deux unités près)', near(colorOf('Bleu foncé'), '004e71'), colorOf('Bleu foncé'));
+    return result(bad);
+  });
+
+  // « Première page différente » : Word donne à la première page SA bande (en-tête et pied de la première page), aux autres celle de l'en-tête et du pied par défaut ; l'éditeur, la Lecture et le PDF prenaient la plus haute pour toutes (js/word-layout.js : bands).
+  add('docxImport_word_layout_the_first_page_has_its_own_header_and_footer_band', 'avec « première page différente », la bande de la première page est celle de SON pied, celle des suivantes celle du pied par défaut (`bands().first` et `.rest`) ; sans première page différente, la même pour toutes', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    try {
+      PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+      const tall = '<p>Pied</p><p>de la</p><p>première</p><p>page</p><p>en</p><p>six</p><p>lignes</p><p>ici</p><p>et là</p>';
+      const different = WordLayout.bands({ enabled: true, differentFirstPage: true, header: { default: '', first: '' }, footer: { default: '', first: tall } });
+      expect('la première page a un pied plus haut que la marge : sa bande du bas dépasse', different && different.first.bottomExtraPx > 20, different && different.first);
+      expect('les pages d\'après n\'ont pas de pied : aucune bande du bas', different && different.rest.bottomExtraPx === 0 && different.bottomExtraPx === 0, different && different.rest);
+      expect('la bande de la page 1 est la première, celle des autres la leur', WordLayout.bandOfPage(different, 1) === different.first && WordLayout.bandOfPage(different, 2) === different.rest && WordLayout.bandOfPage(different, 9) === different.rest, '');
+      const same = WordLayout.bands({ enabled: true, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: tall, first: '' } });
+      expect('sans première page différente : la même bande pour toutes les pages', same && same.first === same.rest && same.bottomExtraPx > 20, same && same.first);
+      expect('hors d\'un document Word : pas de bande', (PageLayout.setWordLayout(null), WordLayout.bands({ enabled: true, differentFirstPage: true, header: {}, footer: {} })) === null, '');
+    } finally {
+      PageLayout.setWordLayout(was);
+    }
+    return result(bad);
+  });
+
+  // Le corps de la première page se règle sur SON pied : dans l'éditeur réel, avec un pied de première page de neuf lignes et aucun pied par défaut, la page 1 loge moins de lignes que la page 2 (avant : la bande la plus haute valait pour toutes, les deux pages en logeaient autant).
+  add('docxImport_word_layout_the_editor_gives_the_first_page_its_own_body_height', 'dans l\'éditeur réel, avec un pied de première page haut et pas de pied par défaut, la page 1 loge moins de lignes que la page 2 ; la Lecture, de même (`computePageBreakOffsets`)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const hfBefore = HeaderFooterPreview.getHeaderFooterData();
+    try {
+      const lines = Array.from({ length: 110 }, (_, i) => p('Ligne ' + (i + 1), '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>')).join('');
+      const sect = '<w:sectPr><w:footerReference w:type="first" r:id="rIdF1"/><w:titlePg/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+      const footer = Array.from({ length: 9 }, (_, i) => p('Pied de première page ' + (i + 1))).join('');
+      const out = await imported({ body: lines, sect, footers: { 1: footer } });
+      expect('le pied de première page est repris et la première page est différente', out.headerFooter && out.headerFooter.differentFirstPage && /Pied de première page 9/.test(out.headerFooter.footer.first) && !out.headerFooter.footer.default, out.headerFooter);
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      HeaderFooterPreview.setHeaderFooterData(out.headerFooter);
+      await inEditor(out.html);
+      await sleep(1200);
+      const tiptap = document.querySelector('#editor-container .tiptap');
+      const seams = Array.from(document.querySelectorAll('#editor-container .v2-page-band')).map(el => el.getBoundingClientRect().top).sort((a, b) => a - b);
+      const paragraphs = Array.from(tiptap.querySelectorAll(':scope > p')).filter(el => /^Ligne \d+$/.test(el.textContent));
+      const onPage = (from, to) => paragraphs.filter((el) => { const top = el.getBoundingClientRect().top; return top > from && top < to; }).length;
+      expect('au moins deux coutures : trois pages ou plus', seams.length >= 2, seams.length);
+      const first = onPage(-Infinity, seams[0]);
+      const second = onPage(seams[0], seams[1]);
+      expect('la page 1 loge moins de lignes que la page 2 (son pied est plus haut : environ cinq lignes de moins)', second - first >= 4, { first, second });
+      const geometry = HeaderFooterPreview.breaksOf(tiptap);
+      expect('le calcul des coupures (breaksOf) donne la même place à la première page', geometry.length >= 2, geometry.length);
+      // La Lecture : mêmes hauteurs, deux hauteurs de page.
+      const host = document.createElement('div');
+      host.className = 'reader-content';
+      host.style.cssText = 'position:absolute;left:-9999px;top:0;width:300px;';
+      host.innerHTML = Array.from({ length: 60 }, () => '<div style="height:20px;margin:0;padding:0">x</div>').join('');
+      document.body.appendChild(host);
+      try {
+        const cuts = ReaderMode.computePageBreakOffsets(host, 400, 300).map(o => o.afterIndex + 1);
+        expect('la Lecture : la première page (300 px) loge 5 blocs de 20 px de moins que les suivantes (400 px)', cuts.length >= 3 && (cuts[1] - cuts[0]) - cuts[0] === 5 && cuts[2] - cuts[1] === cuts[1] - cuts[0], cuts);
+        const same = ReaderMode.computePageBreakOffsets(host, 400).map(o => o.afterIndex + 1);
+        expect('sans hauteur de première page : autant de blocs sur chaque page, comme avant', same.length >= 3 && same[0] === same[1] - same[0] && same[2] - same[1] === same[0], same);
+      } finally { host.remove(); }
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+      HeaderFooterPreview.setHeaderFooterData(hfBefore);
+      await sleep(300);
+    }
+    return result(bad);
+  });
+
   // La coupure vue dans l'éditeur réel : un paragraphe qui chevauche le bas de la page se coupe entre deux lignes (avec au moins deux lignes de chaque côté) ; un document qui n'est pas venu de Word reste coupé au paragraphe.
   add('docxImport_word_layout_the_editor_cuts_a_paragraph_between_two_lines', 'dans l\'éditeur réel, un document `wordLayout` coupe le paragraphe qui chevauche le bas de la page ENTRE DEUX LIGNES (deux lignes au moins de chaque côté) et le texte reste d\'une pièce ; sans `wordLayout`, aucune coupure dans le paragraphe', async () => {
     const { bad, expect } = checker();

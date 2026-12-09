@@ -54,6 +54,14 @@ const LineCut = (function () {
     return line > natural + 0.3 ? line - natural : 0;
   }
 
+  // Ce qui, sous la dernière ligne d'un bloc, n'a pas besoin de tenir dans la page : l'espace que l'interligne met sous le texte (trailingExtraPx) ET l'espace après le paragraphe, que Word ne demande pas au bas
+  // d'une page (un paragraphe dont le texte tient reste sur la page, son espace après passe dans la marge, ou n'est pas compté). Jamais plus de MAX_OVERSHOOT_PX. 0 hors d'un document « comme Word ».
+  function trailingEndPx(el) {
+    if (!isOn() || !el || !TEXT_BLOCK.test(el.tagName)) return 0;
+    const after = Math.max(0, parseFloat(getComputedStyle(el).paddingBottom) || 0);
+    return Math.min(MAX_OVERSHOOT_PX, trailingExtraPx(el) + after);
+  }
+
   // Les mots du bloc dans l'ordre du texte : { left, right, top, bottom, br, anchor } (rectangle à l'écran ; `anchor`, la position DOM { node, offset } où poser l'espaceur pour que la ligne finisse ici :
   // la fin du mot, avant un <br>, derrière une image ou une pastille).
   function tokensOf(el) {
@@ -132,7 +140,7 @@ const LineCut = (function () {
       boxTop = bottom;
     }
     bottoms.push(height);
-    return { count: lines.length, height, bottoms, anchors: lines.map(line => line.last.anchor), trailing: trailingExtraPx(el) };
+    return { count: lines.length, height, bottoms, anchors: lines.map(line => line.last.anchor), trailing: trailingExtraPx(el), trailingEnd: trailingEndPx(el) };
   }
 
   // Où couper un bloc de `m.count` lignes : `room` est la place qui reste sur la page (l'écart qui précède le bloc déjà retiré), `pageHeight` celle d'une page entière, `slack` la tolérance de la page
@@ -146,14 +154,15 @@ const LineCut = (function () {
     const n = m.count;
     const bottomOf = i => m.bottoms[i];
     const trailing = m.trailing || 0;
-    if (m.height - trailing <= room - slack) return { fits: true };
+    const trailingEnd = m.trailingEnd != null ? m.trailingEnd : trailing;
+    if (m.height - trailingEnd <= room - slack) return { fits: true };
     const cuts = [];
     let start = 0;
     let top = 0;
     let avail = room;
     for (let guard = 0; guard < n + 2; guard++) {
       let k = 0;
-      while (start + k < n && bottomOf(start + k) - trailing - top <= avail - slack) k++;
+      while (start + k < n && bottomOf(start + k) - (start + k === n - 1 ? trailingEnd : trailing) - top <= avail - slack) k++;
       if (start + k >= n) return { cuts, consumedAfter: m.height - top };
       const remainingAfter = n - (start + k);
       if (rules.keepLines && start === 0) k = 0;
@@ -237,5 +246,5 @@ const LineCut = (function () {
     spacersIn(root).forEach((el) => { el.style.display = 'none'; el.style.height = '0px'; });
   }
 
-  return { SPACER_CLASS, ORPHANS, WIDOWS, MAX_OVERSHOOT_PX, isOn, isCuttable, rulesOf, keepsWithNext, trailingExtraPx, measure, plan, headPx, splitAt, spacerElement, spacersIn, hideSpacers };
+  return { SPACER_CLASS, ORPHANS, WIDOWS, MAX_OVERSHOOT_PX, isOn, isCuttable, rulesOf, keepsWithNext, trailingExtraPx, trailingEndPx, measure, plan, headPx, splitAt, spacerElement, spacersIn, hideSpacers };
 })();

@@ -220,18 +220,15 @@ const WordLayout = (function () {
   }
 
   // Les bandes d'un document « comme Word » : null quand il ne l'est pas. `data` : les fragments d'en-tête et de pied ({ enabled, differentFirstPage, header: { default, first }, footer: { ... } }).
+  // Word donne à chaque page SA place : la première page, quand « première page différente » est cochée, a son propre en-tête et son propre pied (plus hauts ou plus bas que ceux des autres : le corps de
+  // la page s'en trouve plus court ou plus long), les suivantes ont ceux par défaut. Le résultat est donc la bande des pages d'après la première (ses champs sont ceux du niveau haut) et, dans `first`, celle de la
+  // première page (la même quand elle n'est pas différente) ; `rest` est un autre nom de la bande des pages d'après la première. Une bande :
   // - `headerTopPx` : le haut du contenu de l'en-tête depuis le haut de la feuille ; `footerBottomPx` : le bas du contenu du pied depuis le bas de la feuille ;
   // - `topExtraPx` et `bottomExtraPx` : de combien l'en-tête et le pied dépassent la marge, ce que le corps de la page perd en haut et en bas (zéro quand ils tiennent dans la marge) ;
-  // - `headerHeightPx` et `footerHeightPx` : la hauteur du plus haut de leurs fragments (la même sur toutes les pages : « première page différente » ne change que le contenu, comme dans le PDF).
-  function bands(data, onLate) {
-    const word = typeof PageLayout !== 'undefined' ? PageLayout.getWordLayout() : null;
-    if (!word) return null;
-    const enabled = !!(data && data.enabled);
-    const variants = enabled && data.differentFirstPage ? ['default', 'first'] : ['default'];
-    const tallest = zone => (enabled ? Math.max(0, ...variants.map(v => zoneHeightPx(data[zone] && data[zone][v], onLate))) : 0);
-    const margins = PageLayout.getMarginsPx();
-    const headerHeightPx = tallest('header');
-    const footerHeightPx = tallest('footer');
+  // - `headerHeightPx` et `footerHeightPx` : la hauteur de leur fragment.
+  function bandFor(data, enabled, variant, word, margins, onLate) {
+    const headerHeightPx = enabled ? zoneHeightPx(data.header && data.header[variant], onLate) : 0;
+    const footerHeightPx = enabled ? zoneHeightPx(data.footer && data.footer[variant], onLate) : 0;
     const headerTopPx = word.header * MM_TO_PX;
     const footerBottomPx = word.footer * MM_TO_PX;
     return {
@@ -240,11 +237,22 @@ const WordLayout = (function () {
       bottomExtraPx: footerHeightPx ? Math.max(0, footerBottomPx + footerHeightPx - margins.bottom) : 0,
     };
   }
+  function bands(data, onLate) {
+    const word = typeof PageLayout !== 'undefined' ? PageLayout.getWordLayout() : null;
+    if (!word) return null;
+    const enabled = !!(data && data.enabled);
+    const margins = PageLayout.getMarginsPx();
+    const rest = bandFor(data, enabled, 'default', word, margins, onLate);
+    const first = enabled && data.differentFirstPage ? bandFor(data, enabled, 'first', word, margins, onLate) : rest;
+    return Object.assign({}, rest, { rest, first });
+  }
+  // La bande de la page `n` (à partir de 1) : celle de la première page pour la page 1, la même ailleurs.
+  function bandOfPage(band, n) { return band ? (n === 1 ? band.first : band.rest) : band; }
   // Où le contenu du pied commence, sous le bas du corps de la page : la marge du bas et la bande moins la distance du pied au bord et sa hauteur (jamais négatif).
   function footerOffsetPx(band) {
     const margins = PageLayout.getMarginsPx();
     return Math.max(0, margins.bottom + band.bottomExtraPx - band.footerBottomPx - band.footerHeightPx);
   }
 
-  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, footerOffsetPx, MM_TO_PX };
+  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, bandOfPage, footerOffsetPx, MM_TO_PX };
 })();

@@ -552,8 +552,14 @@ const HeaderFooterPreview = (function () {
   // de tableau du PDF a la hauteur d'une ligne de l'écran (js/pdf-export.js, `rowHeightsPt`), la coupure du PDF tombe donc où celle de l'aperçu tombe.
   // Une page tournée (un saut de page qui porte `data-page-orientation`, js/page-sections.js) change la place du corps des pages qui le suivent : `capacityOf(sens)` la donne
   // (currentPageGeometry), et `pageContentHeightPx` prend sa valeur au saut, où `consumed` repart de zéro de toute façon. Sans saut tourné, rien ne change.
-  function computePageBreaks(tiptapEl, pageContentHeightPx, capacityOf) {
+  function computePageBreaks(tiptapEl, pageContentHeightPx, capacityOf, firstPageHeightPx) {
     const breaks = [];
+    // La première page peut avoir une autre place que les suivantes (« première page différente » d'un document « comme Word ») : sa hauteur sert jusqu'à la première coupure, la hauteur des autres ensuite.
+    if (firstPageHeightPx != null && Math.abs(firstPageHeightPx - pageContentHeightPx) > 0.01) {
+      const restHeightPx = pageContentHeightPx;
+      pageContentHeightPx = firstPageHeightPx;
+      breaks.push = (...cuts) => { delete breaks.push; pageContentHeightPx = restHeightPx; return breaks.push(...cuts); };
+    }
     const zoom = layoutZoom(tiptapEl);
     const heightOf = el => el.getBoundingClientRect().height / zoom;
     const children = Array.from(tiptapEl.children);
@@ -674,7 +680,7 @@ const HeaderFooterPreview = (function () {
       const { child, height } = block;
       const gap = leadGap(child);
       const room = pageContentHeightPx - consumed - gap;
-      if (height - LineCut.trailingExtraPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
+      if (height - LineCut.trailingEndPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
       const measured = LineCut.measure(child, zoom);
       if (!measured) return false;
       const rules = LineCut.rulesOf(child);
@@ -703,8 +709,8 @@ const HeaderFooterPreview = (function () {
       const unitHeight = keeps ? height + captionPx : height;
       const room = pageContentHeightPx - consumed - gap;
       const staysOnPage = !keeps && isSplittableByExport(child) && room > height / 2;
-      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne peut passer dans la marge du bas (LineCut.trailingExtraPx).
-      const overshootPx = captions.length === 0 ? LineCut.trailingExtraPx(child) : 0;
+      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne et l'espace après le paragraphe peuvent passer dans la marge du bas (LineCut.trailingEndPx).
+      const overshootPx = captions.length === 0 ? LineCut.trailingEndPx(child) : 0;
       if (consumed > 0 && unitHeight - overshootPx > room - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutAfterLast(); consumed = unitHeight; }
       else { consumed += gap + unitHeight; }
       lastBlock = child;
@@ -752,7 +758,7 @@ const HeaderFooterPreview = (function () {
 
   // Les coupures de page qu'aurait un texte posé hors de l'éditeur : `tiptapEl` est un .tiptap de la largeur de la page à l'écran (ses marges en remplissage), hors de la feuille, affiché mais invisible. Mêmes règles et même
   // place que la pagination de l'éditeur (computePageBreaks, la géométrie de la page courante) : extensions/diapositives/page-slides.js y coupe une page de document en diapositives, aux endroits où l'éditeur couperait.
-  function breaksOf(tiptapEl) { return computePageBreaks(tiptapEl, currentPageGeometry().pageContentHeightPx); }
+  function breaksOf(tiptapEl) { const geometry = currentPageGeometry(); return computePageBreaks(tiptapEl, geometry.pageContentHeightPx, undefined, geometry.firstPageContentHeightPx); }
 
   let paginationOverlayEl = null;
   const edgeZones = { top: null, bottom: null };
@@ -1320,14 +1326,20 @@ const HeaderFooterPreview = (function () {
     const word = WordLayout.bands(enabled ? headerFooterDraft : null, () => schedulePaginationRecompute());
     const topExtraPx = word ? word.topExtraPx : (headerHeightPx ? headerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0);
     const bottomExtraPx = word ? word.bottomExtraPx : (footerHeightPx ? footerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0);
-    const capacity = () => {
+    // Un document « comme Word » donne à la première page ses propres bandes quand « première page différente » est cochée : son en-tête et son pied (plus hauts ou plus bas, ou absents) changent la place de son corps.
+    const firstTopExtraPx = word ? word.first.topExtraPx : topExtraPx;
+    const firstBottomExtraPx = word ? word.first.bottomExtraPx : bottomExtraPx;
+    const capacityFor = (topPx, bottomPx) => () => {
       const mPx = PageLayout.getMarginsPx();
-      return Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - topExtraPx - bottomExtraPx);
+      return Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - topPx - bottomPx);
     };
+    const capacity = capacityFor(topExtraPx, bottomExtraPx);
+    const firstCapacity = capacityFor(firstTopExtraPx, firstBottomExtraPx);
     const pageContentHeightPx = capacity();
-    // La place du corps d'une page du sens `sense` (une page tournée, js/page-section-view.js) : la même bande réservée, la page dans l'autre sens.
-    const capacityOf = sense => PageLayout.withOrientation(sense, capacity);
-    return { enabled, differentFirstPage, headerForPage: n => (n === 1 && differentFirstPage) ? headerFirstHtml : headerHtml, footerForPage: n => (n === 1 && differentFirstPage) ? footerFirstHtml : footerHtml, pageContentHeightPx, capacityOf, topBandPx: topExtraPx, bottomBandPx: bottomExtraPx, word };
+    const firstPageContentHeightPx = firstCapacity();
+    // La place du corps d'une page du sens `sense` (une page tournée, js/page-section-view.js) : la même bande réservée, la page dans l'autre sens ; `first` : celle de la première page.
+    const capacityOf = (sense, first) => PageLayout.withOrientation(sense, first ? firstCapacity : capacity);
+    return { enabled, differentFirstPage, headerForPage: n => (n === 1 && differentFirstPage) ? headerFirstHtml : headerHtml, footerForPage: n => (n === 1 && differentFirstPage) ? footerFirstHtml : footerHtml, pageContentHeightPx, firstPageContentHeightPx, capacityOf, topBandPx: topExtraPx, bottomBandPx: bottomExtraPx, firstTopBandPx: firstTopExtraPx, firstBottomBandPx: firstBottomExtraPx, word };
   }
 
   // Ancêtre direct de .tiptap qui contient `el` : computePageBreaks ne regarde jamais plus profond qu'un enfant direct (une zone 2 colonnes ou un
@@ -1374,8 +1386,8 @@ const HeaderFooterPreview = (function () {
     while (items && item && items.indexOf(item) < 0) item = item.parentElement && item.parentElement.closest('li');
     return items && item ? items.indexOf(item) : -1;
   }
-  function pageStartFromBreaks(tiptapEl, topLevelEl, el, pageContentHeightPx, zoom, firstPageTop, capacityOf) {
-    const breaks = computePageBreaks(tiptapEl, pageContentHeightPx, capacityOf);
+  function pageStartFromBreaks(tiptapEl, topLevelEl, el, pageContentHeightPx, zoom, firstPageTop, capacityOf, firstPageHeightPx) {
+    const breaks = computePageBreaks(tiptapEl, pageContentHeightPx, capacityOf, firstPageHeightPx);
     const children = Array.from(tiptapEl.children);
     const elIdx = children.indexOf(topLevelEl);
     // Un élément dans un tableau coupé entre deux lignes est sur la page de sa ligne : rang de la ligne parmi celles du tableau, -1 s'il n'est dans
@@ -1453,7 +1465,7 @@ const HeaderFooterPreview = (function () {
     // Marges de coupure remises à jour d'abord : une règle laissée par un calcul précédent (contenu ou en-tête différents) gonflerait la hauteur d'un
     // bloc et déclencherait des coupures trop tôt.
     syncPaginationFor(pass);
-    const { pageContentHeightPx, topBandPx, capacityOf } = currentPageGeometry();
+    const { pageContentHeightPx, firstPageContentHeightPx, topBandPx, firstTopBandPx, capacityOf } = currentPageGeometry();
     const tiptapRect = tiptapEl.getBoundingClientRect();
     const cs = getComputedStyle(tiptapEl);
     // Les rectangles sont en pixels écran, le remplissage en pixels de mise en page : à ~700 px la feuille est réduite, le remplissage se multiplie
@@ -1462,13 +1474,13 @@ const HeaderFooterPreview = (function () {
     const elRect = el.getBoundingClientRect();
     const { pageIndex, pageStartTop, gapPx } = lastPageLayout && lastPageLayout.pages.length
       ? pageStartFromLayout(elRect.top, zoom)
-      : pageStartFromBreaks(tiptapEl, topLevelEl, el, pageContentHeightPx, zoom, tiptapRect.top + paddingPx(cs, 'paddingTop') * zoom, capacityOf);
+      : pageStartFromBreaks(tiptapEl, topLevelEl, el, pageContentHeightPx, zoom, tiptapRect.top + paddingPx(cs, 'paddingTop') * zoom, capacityOf, firstPageContentHeightPx);
     // Le bord gauche de la page : la marge de `.tiptap`, plus l'écart d'une page plus étroite que la feuille (js/page-section-view.js).
     const pageStartLeft = tiptapRect.left + (paddingPx(cs, 'paddingLeft') + (gapPx || 0)) * zoom;
     // Écarts en pixels écran : à ramener en pixels de mise en page avant la conversion en points.
     const rawLeftPt = ((elRect.left - pageStartLeft) / zoom) / PT_TO_PX;
     const rawTopPt = ((elRect.top - pageStartTop) / zoom) / PT_TO_PX;
-    const edge = clampToPageEdge(el, rawLeftPt, rawTopPt, topBandPx);
+    const edge = clampToPageEdge(el, rawLeftPt, rawTopPt, pageIndex === 0 ? firstTopBandPx : topBandPx);
     if (edge.moved && pass) pass.synced = false;
     // Au dix-millième de point (soit 0,00013 px) : la position de la feuille dans le panneau, centrée, ajoute au calcul un bruit de 1e-14 qui changerait le HTML enregistré d'un
     // panneau à l'autre.
@@ -1868,15 +1880,16 @@ const HeaderFooterPreview = (function () {
   // Pose la couture qui sépare la page `i + 1` de la suivante : sa bande, la réserve sous le dernier bloc de la page qui finit, la page qui
   // commence. `pass` porte les mesures de la pagination et son état courant (haut du corps de page, règles de marge, rognages, pages).
   function placePaginationSeam(pass, brk, i) {
-    const { geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, tableStrips, marginRules, pages, pageSheet } = pass;
+    const { geometry, totalPages, mPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, tableStrips, marginRules, pages, pageSheet } = pass;
     const { enabled, differentFirstPage, headerForPage, footerForPage } = geometry;
+    const footAreaPx = pass.footAreaOf(i);
     // La place du corps de la page qui finit : celle de son sens (pass.capacityOfPage), la même pour toutes quand aucune page ne tourne.
     const pageContentHeightPx = pass.capacityOfPage(i);
     const pageEnding = i + 1;
     const pageStarting = i + 2;
     const footerText = enabled ? footerForPage(pageEnding) : null;
     const headerText = enabled ? headerForPage(pageStarting) : null;
-    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(i), headBox: pass.boxOfPage(i + 1), word: geometry.word });
+    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(i), headBox: pass.boxOfPage(i + 1), word: pass.footBandOf(i) });
     paginationOverlayEl.appendChild(seam);
     seam.style.left = sheetLeft + 'px';
     seam.style.width = sheetWidth + 'px';
@@ -1973,14 +1986,14 @@ const HeaderFooterPreview = (function () {
     let count = 0;
     while (start + count < breaks.length && breaks[start + count].rowIndex == null && breaks[start + count].itemIndex == null && !breaks[start + count].lineCut && !breaks[start + count].zone && !breaks[start + count].anchor) count++;
     if (count < 2) return 0;
-    const { geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, marginRules, pages } = pass;
+    const { geometry, totalPages, mPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, marginRules, pages } = pass;
     const { enabled, differentFirstPage, headerForPage, footerForPage } = geometry;
     const built = [];
     for (let i = 0; i < count; i++) {
       const page = start + i;
       const { seam, divider } = buildSeam({
         footerText: enabled ? footerForPage(page + 1) : null, headerText: enabled ? headerForPage(page + 2) : null, pageEnding: page + 1, pageStarting: page + 2, totalPages, differentFirstPage,
-        footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(page), headBox: pass.boxOfPage(page + 1), word: geometry.word,
+        footAreaPx: pass.footAreaOf(page), headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(page), headBox: pass.boxOfPage(page + 1), word: pass.footBandOf(page),
       });
       paginationOverlayEl.appendChild(seam);
       seam.style.left = sheetLeft + 'px';
@@ -2012,6 +2025,7 @@ const HeaderFooterPreview = (function () {
       if (cuts[i].next) pass.reserves.push({ next: cuts[i].next, bodyTopRel: step.bodyTopRel });
       marginRules.push(ruleOf(i, step.margin));
       built[i].seam.style.top = seamTop + 'px';
+      const footAreaPx = pass.footAreaOf(start + i);
       if (pass.sections) pages[pages.length - 1].bottom = seamTop + footAreaPx;
       pages.push({ top: seamTop + footAreaPx + cuts[i].dividerHeight, bodyTop: seamTop + cuts[i].seamHeight });
     });
@@ -2024,7 +2038,7 @@ const HeaderFooterPreview = (function () {
   // sa valeur finale ici) et les copies de « Sur toutes les pages » peintes sur les pages posées.
   // `sections` : la feuille de pages de sens différents (sectionsOf), ou null quand toutes ont celui des marges.
   function layoutPaginationSeams(container, tiptapEl, pageSheet, geometry, breaks, marginRules, sections) {
-    const { topBandPx, bottomBandPx } = geometry;
+    const { topBandPx, bottomBandPx, firstBottomBandPx } = geometry;
     const totalPages = breaks.length + 1;
     // Les bandes couvrent toute la largeur de la feuille, pas de la colonne de texte : ce sont des frontières entre deux pages physiques dessinées
     // comme une gouttière (fond gris et tranche des deux feuilles, css/editor-v2.css), et une bande de la seule colonne laisserait deux bandes
@@ -2053,6 +2067,7 @@ const HeaderFooterPreview = (function () {
     const mPx = PageLayout.getMarginsPx();
     const footAreaPx = mPx.bottom + bottomBandPx;
     const headAreaPx = mPx.top + topBandPx;
+    const firstFootAreaPx = mPx.bottom + firstBottomBandPx;
     const tiptapPaddingTop = parseFloat(getComputedStyle(tiptapEl).paddingTop) || 0;
     const pages = [{ top: toLayoutY(sheetRect.top), bodyTop: toLayoutY(tiptapRect.top) + tiptapPaddingTop }];
     // `bodyTopRel` : haut du corps de la page courante depuis le haut de `.tiptap`, en pixels de mise en page (la première page : sa marge du haut).
@@ -2063,7 +2078,10 @@ const HeaderFooterPreview = (function () {
       geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapEl, tiptapChildren: Array.from(tiptapEl.children), lineSpacers: null, lineRank: 0,
       tableStrips: new Map(), zoneStrips: new Map(), marginRules, pages, pageSheet, bodyTopRel: tiptapPaddingTop, reserves: [], sections, anchorShifts: [],
       // Ce qui change d'une page à l'autre quand certaines sont tournées : la place du corps de la page `k` et la boîte (écart, largeur) de son bas et de son haut dans la feuille.
-      capacityOfPage: k => (sections ? geometry.capacityOf(sections.senses[k]) : geometry.pageContentHeightPx),
+      capacityOfPage: k => (sections ? geometry.capacityOf(sections.senses[k], k === 0) : (k === 0 ? geometry.firstPageContentHeightPx : geometry.pageContentHeightPx)),
+      // Le bas de la page `k` (depuis 0) : la marge et la bande de son pied, celle de la première page quand elle a son propre pied (« comme Word »).
+      footAreaOf: k => (k === 0 ? firstFootAreaPx : footAreaPx),
+      footBandOf: k => (geometry.word ? WordLayout.bandOfPage(geometry.word, k + 1) : null),
       boxOfPage: k => (sections ? { gap: sections.gapOf(sections.senses[k]), width: sections.sheetOf(sections.senses[k]) } : null),
     };
     // Les coupures simples d'une suite d'un coup, chaque coupure dans un tableau ou une zone une à une, puis la suite simple d'après d'un coup : un long texte coupe un tableau toutes les
@@ -2161,10 +2179,10 @@ const HeaderFooterPreview = (function () {
     paginationOverlayEl.innerHTML = '';
 
     const geometry = currentPageGeometry();
-    const { differentFirstPage, headerForPage, footerForPage, pageContentHeightPx, topBandPx, bottomBandPx } = geometry;
+    const { differentFirstPage, headerForPage, footerForPage, pageContentHeightPx, firstPageContentHeightPx, firstTopBandPx, firstBottomBandPx, bottomBandPx, word } = geometry;
     // La bande du haut, déposée sur le conteneur : ce qui se place depuis le COIN de la page (un cadre de texte libre, css/free-frame.css) retranche la marge ET cette bande de son ancre, qui est
     // au haut du corps de la page.
-    container.style.setProperty('--pp-top-band', topBandPx + 'px');
+    container.style.setProperty('--pp-top-band', firstTopBandPx + 'px');
     const caretShownBefore = caretShownIn(container);
     // On nettoie avant de recalculer : le dernier bloc d'une page change d'une frappe à l'autre, une ancienne réserve orpheline gonflerait le
     // document. Les réserves retirées, le document raccourcit de leur somme (jusqu'à une page) : un conteneur défilé près de la fin ramènerait sa
@@ -2175,7 +2193,7 @@ const HeaderFooterPreview = (function () {
     const marginRules = [floorRule(heightBefore)];
     ensurePaginationMarginStyle().textContent = marginRules[0];
     paginationSteps = EditorCore.createStepSheets(ensurePaginationMarginStyle());
-    const breaks = computePageBreaks(tiptapEl, pageContentHeightPx, geometry.capacityOf);
+    const breaks = computePageBreaks(tiptapEl, pageContentHeightPx, geometry.capacityOf, firstPageContentHeightPx);
     syncLineCuts(breaks);
     lastBreaks = breaks;
     const totalPages = breaks.length + 1;
@@ -2184,8 +2202,8 @@ const HeaderFooterPreview = (function () {
     const pageSheet = tiptapEl.parentElement;
     ensureEdgeZone(pageSheet, tiptapEl, 'top');
     ensureEdgeZone(pageSheet, tiptapEl, 'bottom');
-    updateHfZone(edgeZones.top, headerForPage(1), 1, totalPages, 'header', differentFirstPage ? 'first' : 'default', I18n.t('hf.addHeader'), topBandPx, geometry.word);
-    updateHfZone(edgeZones.bottom, footerForPage(totalPages), totalPages, totalPages, 'footer', (totalPages === 1 && differentFirstPage) ? 'first' : 'default', I18n.t('hf.addFooter'), bottomBandPx, geometry.word);
+    updateHfZone(edgeZones.top, headerForPage(1), 1, totalPages, 'header', differentFirstPage ? 'first' : 'default', I18n.t('hf.addHeader'), firstTopBandPx, WordLayout.bandOfPage(word, 1));
+    updateHfZone(edgeZones.bottom, footerForPage(totalPages), totalPages, totalPages, 'footer', (totalPages === 1 && differentFirstPage) ? 'first' : 'default', I18n.t('hf.addFooter'), totalPages === 1 ? firstBottomBandPx : bottomBandPx, WordLayout.bandOfPage(word, totalPages));
     placeEdgeBox(edgeZones.top, sections, 0);
     placeEdgeBox(edgeZones.bottom, sections, totalPages - 1);
     layoutPaginationSeams(container, tiptapEl, pageSheet, geometry, breaks, marginRules, sections);
