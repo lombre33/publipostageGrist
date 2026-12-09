@@ -294,7 +294,10 @@ const PageLayout = (function () {
   function normalizeWordLayout(value) {
     if (!value || typeof value !== 'object') return null;
     const clamp = (v, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n * 100) / 100)) : d; };
-    return { header: clamp(value.header, 12.5), footer: clamp(value.footer, 12.5) };
+    const out = { header: clamp(value.header, 12.5), footer: clamp(value.footer, 12.5) };
+    // `kerning` : le texte du fichier est crénelé (`w:kern`) ou non ; absent (un document importé avant ce réglage), le navigateur crène comme toujours.
+    if (typeof value.kerning === 'boolean') out.kerning = value.kerning;
+    return out;
   }
 
   function emptyMargins() {
@@ -635,6 +638,7 @@ const PageLayout = (function () {
     root.setProperty('--pp-page-height', Math.round(getPageSizePx().height * 100) / 100 + 'px');
     // « Comme Word » : une classe sur la racine, que lisent le CSS (l'espace de fin de ligne qui dépasse) et js/word-layout.js.
     document.documentElement.classList.toggle('pp-word-layout', !!marginsDraft.wordLayout);
+    document.documentElement.classList.toggle('pp-word-nokern', !!marginsDraft.wordLayout && marginsDraft.wordLayout.kerning === false);
     // Le thème de la présentation (ses couleurs et ses polices) se pose sur l'écran avec la page : js/slide-theme.js.
     if (typeof SlideTheme !== 'undefined') SlideTheme.refresh();
   }

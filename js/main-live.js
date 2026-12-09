@@ -54,6 +54,8 @@ const MainLive = (function () {
       document.addEventListener('pp:pageLayoutChanged', onPageLayoutChanged);
       // Émis par PageLayout.setWatermark (fenêtre « Filigrane… ») : la couche des pages est repeinte, la page ne change pas de forme.
       document.addEventListener('pp:watermarkChanged', onWatermarkChanged);
+      // Émis par PageLayout.setWordLayout : la mise en page « comme Word » change où les pages se coupent (à la ligne, ou au paragraphe), la pagination (ou la Lecture) est refaite.
+      document.addEventListener('pp:wordLayoutChanged', onWatermarkChanged);
       // Émis par MailtoExport.setMailClient (Réglages > Email) : le lien de l'email, donc sa longueur, change avec la messagerie choisie.
       document.addEventListener('pp:mailClientChanged', scheduleEmailLengthGauge);
     }

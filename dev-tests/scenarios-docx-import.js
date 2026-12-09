@@ -270,7 +270,7 @@
     const out = await imported({ body });
     const root = sectionOf(out);
     expect('trois titres h1, h2, h3', root.querySelectorAll('h1').length === 1 && root.querySelectorAll('h2').length === 1 && root.querySelectorAll('h3').length === 1, out.html);
-    expect('le titre 1 garde la couleur de son style (2F5496) et sa taille de 16 pt (celle de l\'éditeur est 24)', /<h1>[^]*font-size: 16pt[^]*color: #2f5496|<h1>[^]*color: #2f5496[^]*font-size: 16pt/.test(out.html), out.html);
+    expect('le titre 1 garde la couleur de son style (2F5496) et sa taille de 16 pt (celle de l\'éditeur est 24)', /<h1[^>]*font-size: 16pt[^]*color: #2f5496/.test(out.html), out.html);
     expect('la citation est dans <blockquote>', !!root.querySelector('blockquote p'), out.html);
     expect('une tabulation (nœud-tabulation de l\'éditeur) et un retour à la ligne', !!root.querySelector('span.pp-tab') && /<br>/.test(out.html), out.html);
     expect('un saut de page entre « Ligne » et « Page suivante »', root.querySelectorAll('.page-break-marker').length === 1 && /Ligne[^]*page-break-marker[^]*Page suivante/.test(out.html), out.html);
@@ -557,6 +557,198 @@
       PageLayout.setWordLayout(null);
       expect('sans le réglage : break-spaces, comme toujours', !document.documentElement.classList.contains('pp-word-layout') && getComputedStyle(document.querySelector('#editor-container .tiptap p')).whiteSpace === 'break-spaces', document.documentElement.className);
     } finally { PageLayout.setWordLayout(was); }
+    return result(bad);
+  });
+
+  // Le crénage : Word ne crène le texte que si le style le demande (`w:kern`) ; le navigateur crène toujours, et chaque ligne était 0,3 à 0,5 % plus étroite que celle de Word (un mot de plus par ligne de temps en temps).
+  add('docxImport_word_layout_kerning_follows_the_file_and_the_editor_obeys', 'sans `w:kern` dans le style par défaut du fichier, `wordLayout.kerning` vaut faux et l\'éditeur ne crène pas (`font-kerning: none`, classe `pp-word-nokern`) ; avec `w:kern`, il crène ; un document d\'avant ce réglage (sans la clé) garde le crénage du navigateur', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    try {
+      const plain = await imported({ body: p('Texte non crénelé') });
+      expect('sans `w:kern` : `kerning` est faux', plain.page && plain.page.wordLayout && plain.page.wordLayout.kerning === false, plain.page);
+      const kerned = await imported({ body: p('Texte crénelé'), styles: STYLES().replace('<w:szCs w:val="22"/>', '<w:szCs w:val="22"/><w:kern w:val="2"/>') });
+      expect('`w:kern` 2 dans les valeurs par défaut : `kerning` est vrai', kerned.page && kerned.page.wordLayout && kerned.page.wordLayout.kerning === true, kerned.page);
+      const zero = await imported({ body: p('Texte'), styles: STYLES().replace('<w:szCs w:val="22"/>', '<w:szCs w:val="22"/><w:kern w:val="0"/>') });
+      expect('`w:kern` 0 : pas de crénage', zero.page && zero.page.wordLayout && zero.page.wordLayout.kerning === false, zero.page);
+      const normalised = PageLayout.normalizeWordLayout({ header: 10, footer: 12, kerning: 'oui' });
+      expect('une valeur qui n\'est pas un booléen n\'est pas gardée', normalised && !('kerning' in normalised), normalised);
+      await inEditor(plain.html);
+      const para = () => document.querySelector('#editor-container .tiptap p');
+      PageLayout.setWordLayout(plain.page.wordLayout);
+      expect('classe `pp-word-nokern` sur la racine', document.documentElement.classList.contains('pp-word-nokern'), document.documentElement.className);
+      expect('le paragraphe de l\'éditeur ne crène pas', getComputedStyle(para()).fontKerning === 'none', getComputedStyle(para()).fontKerning);
+      PageLayout.setWordLayout(kerned.page.wordLayout);
+      expect('avec crénage : pas de classe, le navigateur crène', !document.documentElement.classList.contains('pp-word-nokern') && getComputedStyle(para()).fontKerning !== 'none', document.documentElement.className);
+      PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+      expect('un document sans la clé (importé avant ce réglage) garde le crénage', !document.documentElement.classList.contains('pp-word-nokern') && getComputedStyle(para()).fontKerning !== 'none', document.documentElement.className);
+      PageLayout.setWordLayout(null);
+      expect('sans mise en page Word : ni classe ni changement', !document.documentElement.classList.contains('pp-word-nokern') && !document.documentElement.classList.contains('pp-word-layout'), document.documentElement.className);
+    } finally { PageLayout.setWordLayout(was); }
+    return result(bad);
+  });
+
+  // Les titres : importés avec la mise en forme de Word (espaces, interligne, gras du style), les règles de coupure des paragraphes (conserver les lignes, veuves et orphelines, interligne « au moins » / « exact »).
+  add('docxImport_word_layout_headings_and_the_cut_rules_are_kept', 'un titre importé garde l\'espace avant, l\'interligne et la taille de sa marque (Word), le gras d\'un titre qui n\'en a pas dans le style est retiré ; « conserver les lignes », l\'arrêt des veuves et orphelines et l\'interligne « au moins » ou « exact » sont gardés en attributs du paragraphe', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({
+      body: p('Titre un', pStyle('Heading1')) + p('Titre gras', pStyle('Heading2'))
+        + p('Lignes gardées', '<w:keepLines/>') + p('Sans veuves', '<w:widowControl w:val="0"/>')
+        + p('Au moins', '<w:spacing w:line="400" w:lineRule="atLeast"/>') + p('Exact', '<w:spacing w:line="300" w:lineRule="exact"/>') + p('Ordinaire'),
+    });
+    const root = sectionOf(out);
+    const h1 = root.querySelector('h1');
+    expect('le titre 1 porte l\'espace avant de son style (12 pt) et un interligne', h1 && h1.getAttribute('data-space-before') === '12' && Number(h1.getAttribute('data-line-height')) > 1, h1 && h1.outerHTML.slice(0, 260));
+    expect('le titre porte la taille de sa marque', h1 && /^\d+(\.\d+)?$/.test(h1.getAttribute('data-mark-size') || ''), h1 && h1.outerHTML.slice(0, 260));
+    const bold = root.querySelector('h2');
+    expect('un titre dont le style n\'est pas en gras (Titre 1 : ni `w:b`) : le gras de l\'éditeur est retiré (`data-mark-bold="false"`)', h1 && h1.getAttribute('data-mark-bold') === 'false' && /font-weight: 400/.test(h1.getAttribute('style')), h1 && h1.outerHTML.slice(0, 260));
+    expect('un titre en gras dans son style (Titre 2) n\'a pas cet attribut', bold && !bold.hasAttribute('data-mark-bold') && !/font-weight: 400/.test(bold.getAttribute('style') || ''), bold && bold.outerHTML.slice(0, 260));
+    const para = text => Array.from(root.querySelectorAll('p')).find(el => el.textContent === text);
+    expect('« conserver les lignes » : `data-keep-lines`', para('Lignes gardées') && para('Lignes gardées').getAttribute('data-keep-lines') === 'true', para('Lignes gardées') && para('Lignes gardées').outerHTML.slice(0, 220));
+    expect('les veuves et orphelines coupées : `data-widow-control="false"`', para('Sans veuves') && para('Sans veuves').getAttribute('data-widow-control') === 'false', para('Sans veuves') && para('Sans veuves').outerHTML.slice(0, 220));
+    expect('l\'interligne « au moins » : `data-line-rule="atLeast"`', para('Au moins') && para('Au moins').getAttribute('data-line-rule') === 'atLeast', para('Au moins') && para('Au moins').outerHTML.slice(0, 220));
+    expect('l\'interligne « exact » : `data-line-rule="exact"`', para('Exact') && para('Exact').getAttribute('data-line-rule') === 'exact', para('Exact') && para('Exact').outerHTML.slice(0, 220));
+    expect('un paragraphe ordinaire n\'en porte aucun', para('Ordinaire') && !para('Ordinaire').hasAttribute('data-keep-lines') && !para('Ordinaire').hasAttribute('data-widow-control') && !para('Ordinaire').hasAttribute('data-line-rule'), para('Ordinaire') && para('Ordinaire').outerHTML.slice(0, 220));
+    // L'éditeur réel les garde (extensions du paragraphe ET du titre).
+    const html = await inEditor(out.html);
+    const back = dom(html);
+    expect('l\'éditeur réel garde « conserver les lignes », l\'arrêt des veuves et la règle d\'interligne', back.querySelector('p[data-keep-lines]') && back.querySelector('p[data-widow-control="false"]') && back.querySelector('p[data-line-rule="atLeast"]') && back.querySelector('p[data-line-rule="exact"]'), html.slice(0, 400));
+    expect('et l\'espace avant du titre', back.querySelector('h1[data-space-before="12"]'), html.slice(0, 400));
+    return result(bad);
+  });
+
+  // La règle des lignes : le plan de coupure d'un paragraphe de `count` lignes de 20 px (js/line-cut.js : `LineCut.plan`), sans navigateur.
+  add('docxImport_word_layout_line_cut_plan_follows_the_widow_and_orphan_rules', 'le plan de coupure à la ligne : le paragraphe qui tient reste entier ; les lignes qui tiennent restent sur la page ; deux lignes au moins de chaque côté (veuves et orphelines) ; « conserver les lignes » ne coupe pas ; sans veuves ni orphelines une ligne suffit ; l\'interligne en plus de la dernière ligne peut sortir dans la marge (interligne multiple)', async () => {
+    const { bad, expect } = checker();
+    const para = (count, trailing = 0) => ({ count, height: count * 20, bottoms: Array.from({ length: count }, (_, i) => (i + 1) * 20), anchors: [], trailing });
+    const rules = { keepLines: false, widows: true };
+    const planOf = (m, room, pageHeight = 400, r = rules) => LineCut.plan(m, room, pageHeight, 0, r);
+    expect('il tient : entier', planOf(para(10), 200).fits === true, planOf(para(10), 200));
+    const cut = planOf(para(10), 100);
+    expect('cinq lignes tiennent sur la page : la coupure est à la 5e, il en reste 100 px sur la suivante', cut.cuts && cut.cuts.join() === '5' && cut.consumedAfter === 100, cut);
+    expect('une seule ligne resterait en bas de la page suivante (veuve) : la page en garde une de moins', (planOf(para(10), 190).cuts || []).join() === '8', planOf(para(10), 190));
+    expect('une seule ligne tiendrait sur la page (orpheline) : le paragraphe entier passe à la page suivante', planOf(para(10), 30).whole === true, planOf(para(10), 30));
+    expect('deux lignes tiennent : elles restent (le minimum)', (planOf(para(10), 45).cuts || []).join() === '2', planOf(para(10), 45));
+    expect('« conserver les lignes » : jamais coupé, il passe entier', planOf(para(10), 100, 400, { keepLines: true, widows: true }).whole === true, planOf(para(10), 100, 400, { keepLines: true, widows: true }));
+    expect('sans veuves ni orphelines : une ligne en bas de page suffit', (planOf(para(10), 30, 400, { keepLines: false, widows: false }).cuts || []).join() === '1', planOf(para(10), 30, 400, { keepLines: false, widows: false }));
+    expect('sans veuves ni orphelines : une seule ligne peut finir sur la page suivante', (planOf(para(10), 190, 400, { keepLines: false, widows: false }).cuts || []).join() === '9', planOf(para(10), 190, 400, { keepLines: false, widows: false }));
+    const long = planOf(para(50), 100, 400);
+    expect('un paragraphe de plus d\'une page : les coupures suivantes sont toutes les 20 lignes (400 px)', long.cuts && long.cuts.join() === '5,25,45', long);
+    // L'interligne « multiple » : 8 px d'espace sous la dernière ligne ; la 5e ligne finit à 100 px, son texte à 92 px.
+    const spaced = (count, trailing) => Object.assign(para(count, trailing), { bottoms: Array.from({ length: count }, (_, i) => (i + 1) * 20) });
+    expect('le texte de la dernière ligne seul doit tenir : 92 px sur 95 px de place, la 5e ligne reste', (planOf(spaced(10, 8), 95).cuts || []).join() === '5', planOf(spaced(10, 8), 95));
+    expect('sans l\'interligne en plus (au moins / exact), la ligne entière doit tenir : 95 px sur 100, la 4e seulement', (planOf(spaced(10, 0), 95).cuts || []).join() === '4', planOf(spaced(10, 0), 95));
+    return result(bad);
+  });
+
+  // La coupure vue dans l'éditeur réel : un paragraphe qui chevauche le bas de la page se coupe entre deux lignes (avec au moins deux lignes de chaque côté) ; un document qui n'est pas venu de Word reste coupé au paragraphe.
+  add('docxImport_word_layout_the_editor_cuts_a_paragraph_between_two_lines', 'dans l\'éditeur réel, un document `wordLayout` coupe le paragraphe qui chevauche le bas de la page ENTRE DEUX LIGNES (deux lignes au moins de chaque côté) et le texte reste d\'une pièce ; sans `wordLayout`, aucune coupure dans le paragraphe', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const words = 'la convention précise les engagements des partenaires pour la durée du projet et le suivi des indicateurs'.split(' ');
+      const text = n => Array.from({ length: n }, (_, i) => words[i % words.length]).join(' ');
+      const long = Array.from({ length: 12 }, (_, i) => p(text(70 + i), '<w:spacing w:after="160"/>')).join('');
+      const out = await imported({ body: long });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(900);
+      const spacers = Array.from(document.querySelectorAll('#editor-container .tiptap .pp-line-cut')).filter(el => getComputedStyle(el).display !== 'none');
+      expect('une coupure à la ligne est posée dans un paragraphe', spacers.length >= 1, spacers.length);
+      const linesOf = (from, to) => {
+        const range = document.createRange();
+        range.setStart(from.node, from.offset);
+        range.setEnd(to.node, to.offset);
+        return new Set(Array.from(range.getClientRects()).filter(r => r.width > 0).map(r => Math.round(r.top / 3))).size;
+      };
+      const spacer = spacers[0];
+      if (spacer) {
+        const paragraph = spacer.closest('p');
+        const before = linesOf({ node: paragraph, offset: 0 }, { node: spacer.parentNode, offset: Array.prototype.indexOf.call(spacer.parentNode.childNodes, spacer) });
+        const after = linesOf({ node: spacer.parentNode, offset: Array.prototype.indexOf.call(spacer.parentNode.childNodes, spacer) + 1 }, { node: paragraph, offset: paragraph.childNodes.length });
+        expect('au moins deux lignes avant la coupure (orphelines)', before >= 2, before);
+        expect('au moins deux lignes après la coupure (veuves)', after >= 2, after);
+        expect('la coupure n\'ajoute aucun texte au paragraphe', paragraph.textContent.replace(/\s+/g, ' ').trim().split(' ').length >= 70, paragraph.textContent.length);
+        expect('le texte du document reste d\'une pièce (le paragraphe garde son texte entier)', Editor.getHTML().indexOf(text(70)) >= 0, '');
+      }
+      PageLayout.setWordLayout(null);
+      await sleep(900);
+      const plain = Array.from(document.querySelectorAll('#editor-container .tiptap .pp-line-cut')).filter(el => getComputedStyle(el).display !== 'none');
+      expect('sans mise en page Word, aucune coupure dans un paragraphe', plain.length === 0, plain.length);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Le PDF coupe la page à la ligne où l'éditeur la coupe : un seul long paragraphe en interligne double (l'interligne en plus de la dernière ligne sort dans la marge, comme dans Word : le texte de la ligne seul doit tenir).
+  add('docxImport_word_layout_the_pdf_cuts_the_page_on_the_same_line_as_the_editor', 'un long paragraphe en interligne double se coupe sur la même ligne dans l\'éditeur et dans le PDF (lu par pdf.js) : la dernière ligne de la page n\'a besoin que de son texte, le PDF ne la renvoie pas à la page suivante', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const words = 'la convention précise les engagements des partenaires pour la durée du projet et le suivi des indicateurs'.split(' ');
+      const text = Array.from({ length: 700 }, (_, i) => words[i % words.length]).join(' ');
+      const out = await imported({ body: p(text, '<w:spacing w:after="0" w:line="480" w:lineRule="auto"/>') });
+      // La hauteur utile règle 26 lignes pleines (35,8 px) et une demie (26 px) : la 27e ligne n'a que son texte (17,9 px) dans la place, pas son interligne en plus.
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { top: 21.9, bottom: 21.9, wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(900);
+      const spacer = Array.from(document.querySelectorAll('#editor-container .tiptap .pp-line-cut')).find(el => getComputedStyle(el).display !== 'none');
+      expect('l\'éditeur coupe le paragraphe à la ligne', !!spacer, '');
+      if (spacer) {
+        const paragraph = spacer.closest('p');
+        const range = document.createRange();
+        range.setStart(paragraph, 0);
+        range.setEndBefore(spacer);
+        const tops = new Set(Array.from(range.getClientRects()).filter(r => r.width > 0).map(r => Math.round(r.top / 3)));
+        const editorLines = tops.size;
+        const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+        const gt = await h.extractPdfGroundTruth(pdf.base64);
+        const pdfLines = new Set(gt.pages[0].textItems.filter(i => i.str.trim()).map(i => Math.round(i.y / 2))).size;
+        expect('le PDF a deux pages au moins', gt.pages.length >= 2, gt.pages.length);
+        expect('l\'éditeur garde 27 lignes sur la première page (26 pleines et le texte de la 27e)', editorLines === 27, editorLines);
+        expect('autant de lignes sur la première page du PDF que dans l\'éditeur', pdfLines === editorLines, { editorLines, pdfLines });
+      }
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Un paragraphe qui porte un exposant ou un indice : le PDF règle sa hauteur de ligne comme celle des autres (avant, il gardait celle d'un texte de l'éditeur : trois lignes de dérive sur une page).
+  add('docxImport_word_layout_the_pdf_keeps_the_line_height_of_a_paragraph_with_a_superscript', 'un paragraphe Word à exposants et à indices garde dans le PDF la hauteur de ligne de l\'éditeur : l\'écart entre le texte avant et le texte après (lu par pdf.js) est celui de l\'éditeur', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const sup = '<w:vertAlign w:val="superscript"/>';
+      const line = 'Texte courant du paragraphe avec un exposant ';
+      const body = p('Avant', '<w:spacing w:after="0"/>')
+        + p(r(line) + r('2', sup) + r(' et un indice ') + r('i', '<w:vertAlign w:val="subscript"/>') + r(' dans une ligne assez longue pour revenir à la ligne une fois, puis une deuxième fois, jusqu\'à la fin du paragraphe de l\'essai.'), '<w:spacing w:after="0"/>')
+        + p('Après', '<w:spacing w:after="0"/>');
+      const out = await imported({ body });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(600);
+      const ps = Array.from(document.querySelectorAll('#editor-container .tiptap p'));
+      const top = (text) => { const range = document.createRange(); range.selectNodeContents(ps.find(el => el.textContent.indexOf(text) === 0)); return range.getClientRects()[0].top * 0.75; };
+      const editor = top('Après') - top('Avant');
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const y = text => (items.find(i => i.str.trim() === text) || {}).y;
+      const inPdf = y('Après') - y('Avant');
+      expect('les deux textes sont dans le PDF', Number.isFinite(inPdf), { avant: y('Avant'), apres: y('Après') });
+      expect('l\'écart du PDF est celui de l\'éditeur, à 1 pt près', near(inPdf, editor, 1), { editor, pdf: inPdf });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
     return result(bad);
   });
 

@@ -238,6 +238,11 @@ const DocxImport = (function () {
     mergeInto(p, pPr);
     return { p, r, styleId, chain };
   }
+  // Le crénage du texte courant du document : vrai quand le style par défaut (valeurs par défaut du document, puis style « Normal ») a un `w:kern` supérieur à 0.
+  function kerningOf(ctx) {
+    const kern = resolveParagraph(ctx, null).r.kern;
+    return !!kern && Number(kern.val) > 0;
+  }
   // Les propriétés d'une série de caractères : celles du paragraphe, du style de caractère, puis le réglage direct.
   function resolveRun(ctx, base, rPr) {
     const r = layer({}, base);
@@ -309,7 +314,7 @@ const DocxImport = (function () {
     const look = runLook(st.ctx, r, st.baseSize, !!st.link || linked);
     if (look.hidden) { count(st.ctx, 'hidden'); return; }
     // Un titre de l'éditeur est déjà en gras : le gras du style « Titre » de Word n'ajoute pas de balise.
-    if (st.heading) look.b = false;
+    if (st.heading && st.headingBold) look.b = false;
     // Une citation de l'éditeur est déjà en italique et grise (#444) : l'italique et le gris du style « Citation » n'ajoutent pas de balise.
     if (st.quote) { look.i = false; look.style = look.style.filter(rule => rule !== 'color: #444444'); }
     const last = st.items[st.items.length - 1];
@@ -1010,10 +1015,13 @@ const DocxImport = (function () {
     // (js/word-layout.js, `markSize` et `markFont`), le texte qui ne dit rien d'autre aussi.
     const markRun = resolveRun(ctx, resolved.r, kid(pPr, 'rPr'));
     const sizePt = markRun.sz ? Number(markRun.sz.val) / 2 : 10;
-    const markFont = level ? null : fontOf(ctx, markRun);
-    const baseSize = level ? EDITOR_HEADING_PT['H' + level] : sizePt;
+    const markFont = fontOf(ctx, markRun);
+    // Un titre venu de Word porte, comme un paragraphe, la taille, la police et l'interligne de son style (et ses espaces avant et après) : un document « comme Word » (js/word-layout.js) doit avoir la hauteur de Word, titres
+    // compris. Il n'est en gras que si le style de Word l'y met (le gras des titres de l'éditeur est celui de la feuille de style, retiré à `font-weight: 400` sinon).
+    const baseSize = sizePt;
     const st = newState(ctx, part, resolved, baseSize, depth);
     st.heading = !!level;
+    st.headingBold = !!level && isOn(markRun.b);
     st.quote = !level && isQuote(resolved);
     readInline(st, p, 0);
     const sectPr = kid(pPr, 'sectPr');
@@ -1050,9 +1058,13 @@ const DocxImport = (function () {
       if (rule) {
         block = '<hr>';
       } else if (level) {
-        block = '<h' + level + direction + (align ? ' style="text-align: ' + align + '"' : '') + '>' + html + '</h' + level + '>';
+        const spacing = props.spacing || {};
+        const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: st.headingBold ? null : false });
+        const attrs = direction + withStyle(ParagraphFormat.markup(format, align, rtl), mark.style) + mark.attrs;
+        block = '<h' + level + attrs + '>' + html + '</h' + level + '>';
       } else {
-        const mark = WordLayout.markup(sizePt, markFont);
+        const spacing = props.spacing || {};
+        const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl) });
         const attrs = direction + withStyle(ParagraphFormat.markup(format, align, rtl), mark.style) + mark.attrs + keep;
         block = '<p' + attrs + '>' + html + '</p>';
       }
@@ -1431,6 +1443,8 @@ const DocxImport = (function () {
     let html = assemble(items);
     const first = sections[0] || finalSect;
     const page = first ? pageOf(first) : null;
+    // Word ne crène le texte que si son style le demande (`w:kern`, le plus petit corps crénelé, en demi-points) : sans lui, les lettres gardent leur chasse brute, et le texte est de 0,3 à 0,5 % plus large que celui du navigateur, qui crène toujours.
+    if (page && page.wordLayout) page.wordLayout.kerning = kerningOf(ctx);
     let different = 0;
     sections.slice(1).forEach((s) => { if (!samePage(pageOf(s), page)) different += 1; if (numAttr(kid(s, 'cols'), 'num', 1) > 1) count(ctx, 'columns'); });
     if (first && numAttr(kid(first, 'cols'), 'num', 1) > 1) count(ctx, 'columns');

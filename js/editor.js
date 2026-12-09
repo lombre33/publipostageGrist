@@ -605,7 +605,7 @@ const Editor = (function () {
       // « Paragraphe… » (js/paragraph-format.js) : l'interligne, l'espace avant et après et les retraits d'un paragraphe, cinq attributs du paragraphe, sans plugin.
       ParagraphFormat.createExtension(Extension),
       // La taille et la police de la marque d'un paragraphe venu de Word (js/word-layout.js) : la ligne a la hauteur que Word lui donne.
-      WordLayout.createExtension(Extension),
+      WordLayout.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
       // L'animation d'un élément du texte d'une diapositive (js/block-anim.js) : un attribut du paragraphe, du titre, du point de liste, de l'image et du tableau, sans plugin.
       BlockAnim.createExtension(Extension),
       // « Caractère… » (js/character-format.js) : l'espacement des caractères et les petites capitales, deux réglages de la marque textStyle, sans plugin.

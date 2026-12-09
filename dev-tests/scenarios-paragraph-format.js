@@ -466,6 +466,28 @@
     },
   });
 
+  // Les titres d'un Word importé portent la mise en forme de leur style (espace avant, espace après, interligne) : le PDF la lit comme celle d'un paragraphe (avant, seul l'éditeur la montrait : 160 px de dérive sur trois pages).
+  cases.push({
+    id: 'paragraphformat_pdf_headings_follow_the_editor_spaces_and_line_height',
+    description: 'PDF (lu par pdf.js) : l\'espace avant (20 pt), l\'espace après (10 pt) et l\'interligne d\'un TITRE sont repris comme ceux d\'un paragraphe : l\'écart entre le paragraphe avant le titre et celui d\'après est celui de l\'éditeur ; `readOf` lit un titre',
+    run: async (h) => {
+      const html = '<p>Aa</p><h2 data-space-before="20" data-space-after="10" data-line-height="1.6" style="padding-top: 20pt; padding-bottom: 10pt; line-height: 1.6">Bb</h2><p>Cc</p>';
+      await setDoc(h, html);
+      const probe = document.createElement('div');
+      probe.innerHTML = '<h2 data-space-before="20" data-space-after="10" data-line-height="1.6">Bb</h2><h3>Cc</h3>';
+      const read = ParagraphFormat.readOf(probe.firstChild);
+      const none = ParagraphFormat.readOf(probe.lastChild);
+      const ps = Array.from(document.querySelectorAll('.tiptap p'));
+      const top = (text) => { const range = document.createRange(); range.selectNodeContents(ps.find(el => el.textContent === text)); return range.getClientRects()[0].top * 0.75; };
+      const editor = top('Cc') - top('Aa');
+      const y = await pdfBaselines(h, html, ['Aa', 'Bb', 'Cc']);
+      const pdf = y.Cc - y.Aa;
+      const out = { read, none, editor, pdf, y };
+      const pass = !!(read && read.spaceBefore === 20 && read.spaceAfter === 10 && near(read.lineHeight, 1.6, 0.001) && none === null && y.Aa !== null && y.Cc !== null && near(pdf, editor, 1.2));
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
   cases.push({
     id: 'paragraphformat_pdf_follows_the_editor_in_a_list_a_quote_and_a_table_cell',
     description: 'PDF : l\'espace avant et l\'interligne d\'un paragraphe d\'un élément de liste, d\'une citation et d\'une case de tableau sont repris (écarts de lignes de base lus par pdf.js) ; la distance entre deux points de la même liste ou case de part et d\'autre du réglage est celle de l\'éditeur, au demi-point près',

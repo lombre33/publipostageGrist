@@ -588,6 +588,9 @@ const HeaderFooterPreview = (function () {
       const toTargetPx = Math.max(0, (run.target.getBoundingClientRect().top - lastMember.getBoundingClientRect().bottom) / zoom);
       const table = cuttableTable(run.target, pageContentHeightPx, zoom, 0);
       if (table) return membersPx + toTargetPx + table.segs[0];
+      // « Comme Word » : le bloc gardé n'emporte que la tête du paragraphe qui le suit (ses deux premières lignes), pas le paragraphe entier (LineCut.headPx).
+      const head = captions.length === 0 ? LineCut.headPx(run.target, zoom) : null;
+      if (head !== null) return membersPx + toTargetPx + head;
       return membersPx + toTargetPx + (captions.length > 0 && Caption.fitsWithCaption(withCaptionPx, pageContentHeightPx) ? withCaptionPx : targetPx);
     };
     // « Garder avec le suivant » (js/keep-with-next.js) : les blocs gardés qui se suivent et le bloc qui les suit ne se coupent pas entre deux
@@ -664,14 +667,45 @@ const HeaderFooterPreview = (function () {
       if (next < blankTailStart && !children[next].classList.contains('page-break-marker')) { cutAfterLast(); consumed = 0; }
       return true;
     };
+    // Un document « comme Word » (js/line-cut.js) : un paragraphe qui ne tient pas dans la place restante se coupe ENTRE DEUX LIGNES (au moins 2 lignes de chaque côté, comme Word), la coupure porte `lineCut`
+    // (`pos`, la position dans le texte où l'espaceur se pose, la fin du dernier mot de la ligne qui finit la page) et `afterEl` est le paragraphe. Faux quand le bloc se range comme un autre (il tient, ou
+    // ne se coupe pas à la ligne) ; vrai quand la coupure est placée.
+    const placeCutText = (block) => {
+      const { child, height } = block;
+      const gap = leadGap(child);
+      const room = pageContentHeightPx - consumed - gap;
+      if (height - LineCut.trailingExtraPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
+      const measured = LineCut.measure(child, zoom);
+      if (!measured) return false;
+      const rules = LineCut.rulesOf(child);
+      let result = LineCut.plan(measured, room, pageContentHeightPx, PageLayout.PAGE_FIT_SLACK_PX, rules);
+      if (result.fits) return false;
+      if (result.whole) {
+        if (consumed > 0) { cutAfterLast(); consumed = 0; }
+        result = LineCut.plan(measured, pageContentHeightPx, pageContentHeightPx, PageLayout.PAGE_FIT_SLACK_PX, rules);
+        if (result.fits) { consumed = height; lastBlock = child; return true; }
+      }
+      result.cuts.forEach((line) => {
+        const anchor = measured.anchors[line - 1];
+        let pos = null;
+        try { pos = editor.view.posAtDOM(anchor.node, anchor.offset); } catch (e) { pos = null; }
+        breaks.push({ afterEl: child, lineCut: { line, pos }, forced: false, remainingPx: 0 });
+      });
+      consumed = result.consumedAfter;
+      lastBlock = child;
+      return true;
+    };
     const placeBlock = block => {
       const { child, index, height, captions, captionPx } = block;
+      if (captions.length === 0 && placeCutText(block)) return;
       const gap = leadGap(child);
       const keeps = captions.length > 0 && Caption.fitsWithCaption(height + captionPx, pageContentHeightPx);
       const unitHeight = keeps ? height + captionPx : height;
       const room = pageContentHeightPx - consumed - gap;
       const staysOnPage = !keeps && isSplittableByExport(child) && room > height / 2;
-      if (consumed > 0 && unitHeight > room - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutAfterLast(); consumed = unitHeight; }
+      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne peut passer dans la marge du bas (LineCut.trailingExtraPx).
+      const overshootPx = captions.length === 0 ? LineCut.trailingExtraPx(child) : 0;
+      if (consumed > 0 && unitHeight - overshootPx > room - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutAfterLast(); consumed = unitHeight; }
       else { consumed += gap + unitHeight; }
       lastBlock = child;
       if (keeps) { counted = index + 1 + captions.length; lastBlock = captions[captions.length - 1]; }
@@ -751,7 +785,7 @@ const HeaderFooterPreview = (function () {
   function onPaginated(fn) { paginatedListeners.add(fn); return () => paginatedListeners.delete(fn); }
   // Les coupures de la dernière pagination, dans l'ordre : { afterEl, forced, inner } (`afterEl`, l'enfant de `.tiptap` après lequel la page change ; `forced`, vrai pour un saut de page ; `inner`, vrai pour une
   // coupure qui tombe dans un bloc, entre deux lignes d'un tableau ou entre deux blocs d'une colonne de zone : elle n'est pas entre deux blocs de `.tiptap`, aucun saut de page ne peut s'y poser).
-  function pageBreaks() { return lastBreaks.map(b => ({ afterEl: b.afterEl, forced: !!b.forced, inner: b.rowIndex != null || b.itemIndex != null || !!b.zone })); }
+  function pageBreaks() { return lastBreaks.map(b => ({ afterEl: b.afterEl, forced: !!b.forced, inner: b.rowIndex != null || b.itemIndex != null || !!b.lineCut || !!b.zone })); }
   // La page (rang depuis 0) de la dernière pagination où tombe `el`, un élément de l'éditeur. Null sans pagination (Aperçu éteint, en-tête ou pied en cours d'écriture, Lecture), quand elle n'est plus
   // celle du document (le bloc d'une coupure n'y est plus) et quand `el` est dans une zone à deux colonnes que la coupure traverse : sa page dépend de la colonne et du bloc. Un élément d'un tableau coupé
   // entre deux lignes est de la page de sa ligne, comme pageStartFromBreaks.
@@ -777,7 +811,7 @@ const HeaderFooterPreview = (function () {
         const afterIdx = afterRanks[k];
         if (afterIdx < 0) return null;
         if (brk.zone && elIdx === afterIdx) return null;
-        if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankOf(brk.afterEl, el) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex)) pageIndex++; else break;
+        if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankOf(brk.afterEl, el) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el))) pageIndex++; else break;
       }
       return pageIndex;
     };
@@ -889,6 +923,16 @@ const HeaderFooterPreview = (function () {
     if (paginationSteps) paginationSteps.clear();
     appliedRowPad = new WeakMap();
     appliedItemPad = new WeakMap();
+    // Les espaceurs de coupure à la ligne d'une pagination d'avant sont retirés de la mesure (cachés) : chacun se repose à son tour, dans placePaginationSeam.
+    const tiptapEl = editor && editor.view && editor.view.dom;
+    if (tiptapEl) LineCut.hideSpacers(tiptapEl);
+  }
+  // Les espaceurs que portent les coupures à la ligne de la pagination qui vient d'être calculée : leurs positions entrent dans l'éditeur (une décoration, js/word-layout.js) quand elles ne sont pas déjà
+  // celles d'avant. Rien à faire hors d'un document « comme Word » qui n'en portait pas.
+  function syncLineCuts(breaks) {
+    const positions = breaks.filter(brk => brk.lineCut && brk.lineCut.pos != null).map(brk => brk.lineCut.pos);
+    if (!positions.length && !WordLayout.lineCutPositions(editor).length) return;
+    WordLayout.setLineCuts(editor, positions);
   }
   // Les règles de la pagination en cours (EditorCore.createStepSheets) : retirées avec la feuille des marges, au cas où un calcul s'interromprait en
   // route.
@@ -1001,6 +1045,8 @@ const HeaderFooterPreview = (function () {
     // Les blocs modifiés ont gardé leur hauteur, mais la géométrie d'ensemble doit être aussi celle de la dernière pagination : un style arrivé après coup (une marge tirée vers le haut) déplace des blocs, ou
     // change la taille de `.tiptap`, sans qu'aucune hauteur ne change. Même contrôle que recomputeIfMoved : la taille d'avant et chaque bloc qui ouvre une page à sa place (reservesHold).
     if (tiptapEl.offsetWidth + 'x' + tiptapEl.offsetHeight !== renderedSize || !reservesHold()) return false;
+    // Un paragraphe coupé entre deux lignes (js/line-cut.js) : une lettre peut déplacer des mots d'une ligne à l'autre sans changer sa hauteur, et la coupure n'est plus à la fin d'une ligne.
+    if (lastBreaks.some(brk => brk.lineCut && edited.some(i => blocks[i] === brk.afterEl))) return false;
     return edited.every(i => Math.abs(blocks[i].getBoundingClientRect().height - paginatedHeights[i]) < 0.01);
   }
   // Les réserves de la dernière pagination qui tenaient quand elle les a posées (placeReserve) : { next, bodyTopRel }.
@@ -1317,6 +1363,11 @@ const HeaderFooterPreview = (function () {
     return rows && row ? rows.indexOf(row) : -1;
   }
   // Le rang, parmi les éléments de la liste `list`, de celui qui contient `el` (-1 s'il n'est dans aucun) : un élément dans une liste coupée entre deux éléments est sur la page de son élément.
+  // Un élément d'un paragraphe coupé entre deux lignes (brk.lineCut) est sur la page d'après quand il vient après la position de la coupure.
+  function followsLineCut(brk, el) {
+    if (brk.lineCut.pos == null) return false;
+    try { return editor.view.posAtDOM(el, 0) >= brk.lineCut.pos; } catch (e) { return false; }
+  }
   function itemRankOf(list, el) {
     const items = TablePageCut.listItemsOf(list);
     let item = el.closest('li');
@@ -1334,7 +1385,7 @@ const HeaderFooterPreview = (function () {
     let lastBreak = null;
     for (const brk of breaks) {
       const afterIdx = children.indexOf(brk.afterEl);
-      if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankIn(brk.afterEl) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex)) { pageIndex++; lastBreak = brk; } else break;
+      if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankIn(brk.afterEl) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el))) { pageIndex++; lastBreak = brk; } else break;
     }
     let pageStartTop = firstPageTop;
     if (lastBreak && lastBreak.rowIndex != null) {
@@ -1342,6 +1393,10 @@ const HeaderFooterPreview = (function () {
       // mesure feuille posée et ne le compte pas ; renderPaginationOverlay vient de la poser, ou de la retirer : la ligne n'a alors rien reçu).
       const row = (TablePageCut.rowsOf(lastBreak.afterEl.querySelector(':scope > table')) || [])[lastBreak.rowIndex];
       if (row) pageStartTop = row.getBoundingClientRect().top + (appliedRowPad.get(row) || 0) * zoom;
+    } else if (lastBreak && lastBreak.lineCut) {
+      // La page commence sous l'espaceur de la coupure : la ligne qui l'ouvre est à son bas.
+      const spacer = LineCut.spacersIn(tiptapEl)[breaks.filter(b => b.lineCut && b.lineCut.pos != null).indexOf(lastBreak)];
+      pageStartTop = spacer && spacer.style.display === 'block' ? spacer.getBoundingClientRect().bottom : lastBreak.afterEl.getBoundingClientRect().bottom;
     } else if (lastBreak && lastBreak.itemIndex != null) {
       // La page commence à l'élément qui l'ouvre : son haut, la marge que la règle de coupure lui a ajoutée comprise (la couture est au-dessus d'elle, sous la marge).
       const item = (TablePageCut.listItemsOf(lastBreak.afterEl) || [])[lastBreak.itemIndex];
@@ -1771,6 +1826,14 @@ const HeaderFooterPreview = (function () {
     const itemAbove = listItems[brk.itemIndex - 1] || null;
     const itemOpening = itemAbove ? listItems[brk.itemIndex] : null;
     const nthChild = tiptapChildren.indexOf(brk.afterEl) + 1;
+    // Coupure entre deux lignes d'un paragraphe (brk.lineCut, js/line-cut.js) : l'espaceur que la pagination vient de poser à cet endroit (ils suivent l'ordre du texte, comme les coupures), montré sans
+    // hauteur d'abord : son haut est le bas de la ligne qui finit la page, les réserves d'avant comprises.
+    let lineSpacer = null;
+    if (brk.lineCut && brk.lineCut.pos != null) {
+      if (!pass.lineSpacers) pass.lineSpacers = LineCut.spacersIn(pass.tiptapEl);
+      lineSpacer = pass.lineSpacers[pass.lineRank++] || null;
+      if (lineSpacer) { lineSpacer.style.display = 'block'; lineSpacer.style.height = '0px'; }
+    }
     // Coupure dans une zone à deux colonnes (brk.zone, js/zone-page-cut.js) : le bas de la page qui finit est le plus bas des derniers blocs que les deux
     // colonnes y gardent, et c'est le bloc qui ouvre la page suivante, dans chaque colonne qui continue, qui descend sous la couture.
     const zoneCut = brk.zone ? ZonePageCut.place(brk.zone, brk.afterEl.querySelector(':scope > .two-columns-zone'), brk.zone.blocks, {
@@ -1778,9 +1841,9 @@ const HeaderFooterPreview = (function () {
     }) : null;
     // Bas du contenu de la page qui finit, lu après les réserves déjà posées : la coupure suivante doit voir leur effet avant de mesurer sa propre
     // position.
-    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (itemAbove && !rowAbove ? TablePageCut.itemBottom(itemAbove) : (rowAbove || brk.afterEl).getBoundingClientRect().bottom);
+    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (lineSpacer ? lineSpacer.getBoundingClientRect().top : (itemAbove && !rowAbove ? TablePageCut.itemBottom(itemAbove) : (rowAbove || brk.afterEl).getBoundingClientRect().bottom));
     const afterBottomRel = (afterBottomScreen - tiptapRect.top) / zoom;
-    const remaining = Math.max(0, pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
+    const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
     if (brk.anchor) pass.anchorShifts.push(anchorShiftOf(pass, brk.anchor, brk.afterEl, pageContentHeightPx));
     if (zoneCut) {
       zoneCut.rules.forEach(rule => { marginRules.push(rule); paginationSteps.add(rule); });
@@ -1803,6 +1866,9 @@ const HeaderFooterPreview = (function () {
       const gapBefore = Math.max(0, (itemOpening.getBoundingClientRect().top - afterBottomScreen) / zoom);
       marginRules.push(TablePageCut.listPadRule('#editor-container .tiptap > *:nth-child(' + nthChild + ')', brk.afterEl, itemOpening, seamHeight + remaining));
       appliedItemPad.set(itemOpening, seamHeight + remaining - gapBefore);
+    } else if (lineSpacer) {
+      // Les lignes d'après descendent de la place qui reste sous la page puis de la couture : l'espaceur a cette hauteur (un flottant de toute la largeur, sous la ligne qui précède).
+      lineSpacer.style.height = (seamHeight + remaining) + 'px';
     } else {
       marginRules.push(placeReserve(pass, brk.afterEl, nthChild, seamHeight + remaining, afterBottomRel + remaining + seamHeight));
     }
@@ -1839,7 +1905,7 @@ const HeaderFooterPreview = (function () {
   // une) sont dans le document : la lecture les voit.
   function placeSimpleSeamsAtOnce(pass, breaks, start) {
     let count = 0;
-    while (start + count < breaks.length && breaks[start + count].rowIndex == null && breaks[start + count].itemIndex == null && !breaks[start + count].zone && !breaks[start + count].anchor) count++;
+    while (start + count < breaks.length && breaks[start + count].rowIndex == null && breaks[start + count].itemIndex == null && !breaks[start + count].lineCut && !breaks[start + count].zone && !breaks[start + count].anchor) count++;
     if (count < 2) return 0;
     const { geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, marginRules, pages } = pass;
     const { enabled, differentFirstPage, headerForPage, footerForPage } = geometry;
@@ -1863,7 +1929,7 @@ const HeaderFooterPreview = (function () {
     const ruleOf = (i, margin) => EditorCore.reserveRule(SHEET, cuts[i].afterEl, cuts[i].nth, margin);
     let sheet = null;
     const { steps, missed } = EditorCore.placeReservesAtOnce(count, {
-      zoom, rootTop: tiptapRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: i => pass.capacityOfPage(start + i), seamHeightOf: i => cuts[i].seamHeight,
+      zoom, rootTop: tiptapRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: i => pass.capacityOfPage(start + i), seamHeightOf: i => cuts[i].seamHeight, minRemaining: PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0,
     }, {
       bottom: i => cuts[i].afterEl.getBoundingClientRect().bottom,
       nextTop: i => (cuts[i].next ? cuts[i].next.getBoundingClientRect().top : null),
@@ -1928,7 +1994,7 @@ const HeaderFooterPreview = (function () {
     // Une bande par frontière entre 2 pages (repère "— Page N —" par défaut sans en-tête/pied) ; espace réservé via `:nth-child` externe, pas un
     // style inline sur `afterEl` (même piège que paginationMarginStyleEl).
     const pass = {
-      geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren: Array.from(tiptapEl.children),
+      geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapEl, tiptapChildren: Array.from(tiptapEl.children), lineSpacers: null, lineRank: 0,
       tableStrips: new Map(), zoneStrips: new Map(), marginRules, pages, pageSheet, bodyTopRel: tiptapPaddingTop, reserves: [], sections, anchorShifts: [],
       // Ce qui change d'une page à l'autre quand certaines sont tournées : la place du corps de la page `k` et la boîte (écart, largeur) de son bas et de son haut dans la feuille.
       capacityOfPage: k => (sections ? geometry.capacityOf(sections.senses[k]) : geometry.pageContentHeightPx),
@@ -2044,6 +2110,7 @@ const HeaderFooterPreview = (function () {
     ensurePaginationMarginStyle().textContent = marginRules[0];
     paginationSteps = EditorCore.createStepSheets(ensurePaginationMarginStyle());
     const breaks = computePageBreaks(tiptapEl, pageContentHeightPx, geometry.capacityOf);
+    syncLineCuts(breaks);
     lastBreaks = breaks;
     const totalPages = breaks.length + 1;
     const sections = sectionsOf(container, tiptapEl, breaks);

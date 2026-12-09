@@ -154,6 +154,9 @@ const ReaderMode = (function () {
       const toTargetPx = Math.max(0, (run.target.getBoundingClientRect().top - lastMember.getBoundingClientRect().bottom) / zoom);
       const table = run.target.tagName === 'TABLE' ? TablePageCut.measure(run.target, run.target, zoom, pageContentHeightPx, null, 0) : null;
       if (table) return membersPx + toTargetPx + table.segs[0];
+      // « Comme Word » : le bloc gardé n'emporte que la tête du paragraphe qui le suit (ses deux premières lignes, LineCut.headPx), comme l'éditeur.
+      const head = captions.length === 0 ? LineCut.headPx(run.target, zoom) : null;
+      if (head !== null) return membersPx + toTargetPx + head;
       return membersPx + toTargetPx + (captions.length > 0 && Caption.fitsWithCaption(withCaptionPx, pageContentHeightPx) ? withCaptionPx : targetPx);
     };
     // « Garder avec le suivant » (js/keep-with-next.js) : les paragraphes gardés qui se suivent et le bloc qui les suit passent ensemble à la page
@@ -235,14 +238,52 @@ const ReaderMode = (function () {
       }
       return true;
     };
+    // Un document « comme Word » (js/line-cut.js) : un paragraphe qui ne tient pas dans la place restante se coupe ENTRE DEUX LIGNES, comme l'éditeur (js/header-footer-preview.js:placeCutText) : le décalage porte
+    // `lineCut` (`range`, la position dans le texte où l'espaceur se pose, un Range qui suit le texte quand un espaceur d'avant le coupe) et `afterIndex` est celui du paragraphe.
+    const placeCutText = (block) => {
+      const { child, index, top, height } = block;
+      const gap = leadGap(child);
+      const room = pageContentHeightPx - consumed - gap;
+      if (height - LineCut.trailingExtraPx(child) <= room - PageLayout.PAGE_FIT_SLACK_PX || !LineCut.isCuttable(child)) return false;
+      const measured = LineCut.measure(child, zoom);
+      if (!measured) return false;
+      const rules = LineCut.rulesOf(child);
+      let result = LineCut.plan(measured, room, pageContentHeightPx, PageLayout.PAGE_FIT_SLACK_PX, rules);
+      if (result.fits) return false;
+      if (result.whole) {
+        if (consumed > 0) { cutBefore(top, index); consumed = 0; }
+        result = LineCut.plan(measured, pageContentHeightPx, pageContentHeightPx, PageLayout.PAGE_FIT_SLACK_PX, rules);
+        if (result.fits) { consumed = height; return true; }
+      }
+      result.cuts.forEach((line) => {
+        const anchor = measured.anchors[line - 1];
+        const range = document.createRange();
+        range.setStart(anchor.node, anchor.offset);
+        range.collapse(true);
+        // Le début de la dernière ligne de la page (le PDF y raccourcit l'interligne en plus : LineCut.splitAt).
+        const before = line >= 2 ? measured.anchors[line - 2] : null;
+        let startRange = null;
+        if (before) {
+          startRange = document.createRange();
+          startRange.setStart(before.node, before.offset);
+          startRange.collapse(true);
+        }
+        offsets.push({ top: top + measured.bottoms[line - 1], afterIndex: index, lineCut: { line, range, startRange }, remainingPx: 0 });
+      });
+      consumed = result.consumedAfter;
+      return true;
+    };
     const placeBlock = block => {
       const { child, index, top, height, captions, captionPx } = block;
+      if (captions.length === 0 && placeCutText(block)) { placedAny = true; return; }
       const gap = leadGap(child);
       placedAny = true;
       const keeps = captions.length > 0 && Caption.fitsWithCaption(height + captionPx, pageContentHeightPx);
       const unitHeight = keeps ? height + captionPx : height;
       const staysOnPage = !keeps && isSplittableByExport(child) && pageContentHeightPx - consumed - gap > height / 2;
-      if (consumed > 0 && consumed + gap + unitHeight > pageContentHeightPx - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutBefore(top, index); consumed = unitHeight; }
+      // « Comme Word » : l'espace que l'interligne met sous la dernière ligne peut passer dans la marge du bas (LineCut.trailingExtraPx).
+      const overshootPx = captions.length === 0 ? LineCut.trailingExtraPx(child) : 0;
+      if (consumed > 0 && consumed + gap + unitHeight - overshootPx > pageContentHeightPx - PageLayout.PAGE_FIT_SLACK_PX && !staysOnPage) { cutBefore(top, index); consumed = unitHeight; }
       else { consumed += gap + unitHeight; }
       if (keeps) counted = index + 1 + captions.length;
     };
@@ -693,9 +734,18 @@ const ReaderMode = (function () {
     const zoneCut = offset.zone && el ? ZonePageCut.place(offset.zone, el, offset.zone.blocks, {
       rootTop: wrapperRect.top, zoom, bodyTopRel: pass.bodyTopRel, pageContentHeightPx: geometry.pageContentHeightPx, seamHeight, selector: sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')',
     }) : null;
-    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (rowAbove ? rowAbove.getBoundingClientRect().bottom : (itemAbove ? TablePageCut.itemBottom(itemAbove) : (el ? el.getBoundingClientRect().bottom : wrapperRect.top + offset.top * zoom)));
+    // Coupure entre deux lignes d'un paragraphe (offset.lineCut, js/line-cut.js) : l'espaceur se pose à la fin de la ligne qui finit la page (le Range suit le texte quand un espaceur d'avant le coupe), sans
+    // hauteur d'abord : son haut est le bas de cette ligne, les réserves d'avant comprises.
+    let lineSpacer = null;
+    if (offset.lineCut && el) {
+      lineSpacer = LineCut.spacerElement();
+      offset.lineCut.range.insertNode(lineSpacer);
+      lineSpacer.style.display = 'block';
+      lineSpacer.style.height = '0px';
+    }
+    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (lineSpacer ? lineSpacer.getBoundingClientRect().top : (rowAbove ? rowAbove.getBoundingClientRect().bottom : (itemAbove ? TablePageCut.itemBottom(itemAbove) : (el ? el.getBoundingClientRect().bottom : wrapperRect.top + offset.top * zoom))));
     const afterBottomRel = (afterBottomScreen - wrapperRect.top) / zoom;
-    const remaining = Math.max(0, geometry.pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
+    const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, geometry.pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
     if (offset.anchor) pass.anchorShifts.push(anchorShiftOf(pass, offset.anchor, el));
     if (zoneCut) {
       zoneCut.rules.forEach(rule => { marginRules.push(rule); steps.add(rule); });
@@ -718,6 +768,9 @@ const ReaderMode = (function () {
     } else if (itemOpening) {
       // L'élément qui ouvre la page descend de la réserve de la page qui finit, puis de la couture (sa marge haute) : la liste est le bloc des deux pages, rien d'autre ne bouge.
       marginRules.push(TablePageCut.listPadRule(sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')', el, itemOpening, seamHeight + remaining));
+    } else if (lineSpacer) {
+      // Les lignes d'après descendent de la place qui reste sous la page puis de la couture : l'espaceur a cette hauteur (un flottant de toute la largeur, sous la ligne qui précède).
+      lineSpacer.style.height = (seamHeight + remaining) + 'px';
     } else if (el) {
       // Sélecteur préfixé de #reader-container : `#reader-container p { margin: 0 }` (css/editor-v2.css) est plus spécifique qu'un simple
       // `.reader-content > *:nth-child(N)` et écraserait la réserve dès que le dernier bloc d'une page est un paragraphe : la gouttière
@@ -785,7 +838,7 @@ const ReaderMode = (function () {
     // document : la lecture les voit.
     const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, pages, footAreaPx, headAreaPx, sheetSel } = pass;
     let count = 0;
-    while (start + count < offsets.length && offsets[start + count].rowIndex == null && offsets[start + count].itemIndex == null && !offsets[start + count].zone && !offsets[start + count].anchor && wrapperChildren[offsets[start + count].afterIndex]) count++;
+    while (start + count < offsets.length && offsets[start + count].rowIndex == null && offsets[start + count].itemIndex == null && !offsets[start + count].lineCut && !offsets[start + count].zone && !offsets[start + count].anchor && wrapperChildren[offsets[start + count].afterIndex]) count++;
     if (count < 2) return 0;
     const built = [];
     for (let i = 0; i < count; i++) {
@@ -819,7 +872,7 @@ const ReaderMode = (function () {
       return value;
     };
     const { steps: placed, missed, held, exact, rounding } = EditorCore.placeReservesAtOnce(count, {
-      zoom, rootTop: wrapperRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: () => geometry.pageContentHeightPx, seamHeightOf: i => cuts[i].seamHeight,
+      zoom, rootTop: wrapperRect.top, bodyTopRel: pass.bodyTopRel, capacityOf: () => geometry.pageContentHeightPx, seamHeightOf: i => cuts[i].seamHeight, minRemaining: PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0,
     }, {
       bottom: i => read(i, false),
       nextTop: i => read(i, true),
@@ -1026,6 +1079,8 @@ const ReaderMode = (function () {
     container.querySelectorAll(':scope > .v2-page-edge-spacer, :scope > .v2-pagination-overlay, :scope > .v2-reader-backdrop, :scope > .v2-reader-gutter').forEach(el => el.remove());
     [].concat(wrappers).forEach(wrapper => {
       wrapper.querySelectorAll(':scope > style.v2-pagination-style').forEach(el => el.remove());
+      // Les espaceurs de coupure à la ligne (js/line-cut.js) : le texte retrouve ses lignes d'avant.
+      wrapper.querySelectorAll('.' + LineCut.SPACER_CLASS).forEach(el => el.remove());
       reservesOf.delete(wrapper);
       wrapper.classList.remove('v2-paper-backed');
       wrapper.querySelectorAll('img[data-pp-top0]').forEach(img => { img.style.top = img.dataset.ppTop0; delete img.dataset.ppTop0; });

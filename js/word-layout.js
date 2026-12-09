@@ -11,11 +11,11 @@
 const WordLayout = (function () {
   // La hauteur de la ligne simple de Word, en fraction de la taille du texte : (ascendante + descendante + interligne externe) / unités par em de la police (tables hhea de la police).
   const NATURAL_LINE = {
-    'arial': 1.149, 'helvetica': 1.149, 'liberation sans': 1.149, 'arimo': 1.149, 'arial narrow': 1.149, 'arial black': 1.149,
-    'times new roman': 1.149, 'times': 1.149, 'liberation serif': 1.149, 'tinos': 1.149,
-    'courier new': 1.133, 'courier': 1.133, 'liberation mono': 1.133, 'cousine': 1.133,
+    'arial': 1.1499, 'helvetica': 1.1499, 'liberation sans': 1.1499, 'arimo': 1.1499, 'arial narrow': 1.1499, 'arial black': 1.1499,
+    'times new roman': 1.1499, 'times': 1.1499, 'liberation serif': 1.1499, 'tinos': 1.1499,
+    'courier new': 1.1328, 'courier': 1.1328, 'liberation mono': 1.1328, 'cousine': 1.1328,
     'calibri': 1.2207, 'carlito': 1.2207, 'calibri light': 1.2207,
-    'cambria': 1.172, 'caladea': 1.172, 'georgia': 1.136, 'verdana': 1.215, 'tahoma': 1.207, 'trebuchet ms': 1.16, 'segoe ui': 1.33,
+    'cambria': 1.1724, 'caladea': 1.1724, 'georgia': 1.1362, 'verdana': 1.2153, 'tahoma': 1.207, 'trebuchet ms': 1.16, 'segoe ui': 1.33,
     'consolas': 1.1699, 'garamond': 1.12, 'book antiqua': 1.2, 'palatino linotype': 1.2, 'century gothic': 1.2, 'comic sans ms': 1.39,
     'roboto': 1.172,
   };
@@ -29,6 +29,7 @@ const WordLayout = (function () {
 
   const isOn = () => typeof PageLayout !== 'undefined' && PageLayout.isWordLayout();
 
+  const LINE_RULES = new Set(['atLeast', 'exact']);
   const MARK_SIZE = { data: 'data-mark-size', min: 1, max: 400 };
   const MARK_FONT = { data: 'data-mark-font' };
   function boundedSize(raw) {
@@ -42,12 +43,12 @@ const WordLayout = (function () {
 
   // Les attributs `markSize` et `markFont` du paragraphe : la taille et la police de sa marque. Rendus en `font-size` et `font-family` du paragraphe lui-même (la « ligne de base » de sa première ligne) ; le texte qui
   // ne dit rien d'autre les prend, celui qui a sa taille ou sa police les garde.
-  function createExtension(Extension) {
+  function createExtension(Extension, libs) {
     return Extension.create({
       name: 'ppWordLayout',
       addGlobalAttributes() {
         return [{
-          types: ['paragraph'],
+          types: ['paragraph', 'heading'],
           attributes: {
             markSize: {
               default: null,
@@ -59,17 +60,80 @@ const WordLayout = (function () {
               parseHTML: node => boundedFont(node.getAttribute(MARK_FONT.data)),
               renderHTML: attrs => (attrs.markFont == null ? {} : { [MARK_FONT.data]: String(attrs.markFont), style: 'font-family: ' + attrs.markFont }),
             },
+            // Un titre de Word qui n'est pas en gras (`false`) : les titres de l'éditeur le sont par la feuille de style ; `null` laisse faire la feuille.
+            markBold: {
+              default: null,
+              parseHTML: node => (node.getAttribute('data-mark-bold') === 'false' ? false : null),
+              renderHTML: attrs => (attrs.markBold === false ? { 'data-mark-bold': 'false', style: 'font-weight: 400' } : {}),
+            },
+            // Le sens de l'interligne « au moins » et « exactement » de Word (`atLeast`, `exact`) : l'espace en plus se met AU-DESSUS du texte, au lieu de dessous pour l'interligne multiple (`null`) ; la page ne
+            // laisse alors rien déborder sous la dernière ligne (js/line-cut.js).
+            lineRule: {
+              default: null,
+              parseHTML: node => (LINE_RULES.has(node.getAttribute('data-line-rule')) ? node.getAttribute('data-line-rule') : null),
+              renderHTML: attrs => (attrs.lineRule ? { 'data-line-rule': attrs.lineRule } : {}),
+            },
+            // « Conserver les lignes ensemble » (w:keepLines) et le contrôle des veuves et des orphelines de Word (w:widowControl, actif par défaut) : ce que la coupure de page à la ligne respecte (js/line-cut.js).
+            keepLines: {
+              default: false,
+              parseHTML: node => node.getAttribute('data-keep-lines') === 'true',
+              renderHTML: attrs => (attrs.keepLines ? { 'data-keep-lines': 'true' } : {}),
+            },
+            widowControl: {
+              default: true,
+              parseHTML: node => node.getAttribute('data-widow-control') !== 'false',
+              renderHTML: attrs => (attrs.widowControl === false ? { 'data-widow-control': 'false' } : {}),
+            },
           },
         }];
+      },
+      // Les espaceurs de coupure à la ligne (js/line-cut.js) : une décoration, jamais dans le document ni dans les exports. La pagination (js/header-footer-preview.js) dit où ils vont (`setLineCuts`).
+      addProseMirrorPlugins() {
+        const { Plugin, PluginKey, Decoration, DecorationSet } = libs;
+        const key = lineCutKeyOf(PluginKey);
+        return [new Plugin({
+          key,
+          state: {
+            init: () => ({ positions: [], set: DecorationSet.empty }),
+            apply(tr, value) {
+              const meta = tr.getMeta(key);
+              if (meta) {
+                const widgets = meta.positions.map(pos => Decoration.widget(pos, () => LineCut.spacerElement(), { side: 1, ignoreSelection: true, key: 'pp-line-cut:' + pos }));
+                return { positions: meta.positions.slice(), set: widgets.length ? DecorationSet.create(tr.doc, widgets) : DecorationSet.empty };
+              }
+              if (!tr.docChanged || !value.positions.length) return value;
+              return { positions: value.positions.map(pos => tr.mapping.map(pos, 1)), set: value.set.map(tr.mapping, tr.doc) };
+            },
+          },
+          props: { decorations: state => key.getState(state).set },
+        })];
       },
     });
   }
 
+  // Les positions des espaceurs de coupure à la ligne que porte l'éditeur, et leur remplacement : une transaction hors historique et hors document, seulement quand les positions changent (une frappe qui
+  // ne déplace aucune coupure n'en pose aucune).
+  let lineCutKey = null;
+  const lineCutKeyOf = PluginKey => lineCutKey || (lineCutKey = new PluginKey('ppLineCut'));
+  function lineCutPositions(editor) {
+    const state = editor && editor.state && lineCutKey ? lineCutKey.getState(editor.state) : null;
+    return state ? state.positions : [];
+  }
+  function setLineCuts(editor, positions) {
+    const now = lineCutPositions(editor);
+    if (now.length === positions.length && now.every((pos, i) => pos === positions[i])) return false;
+    if (!now.length && !positions.length) return false;
+    editor.view.dispatch(editor.state.tr.setMeta(lineCutKey, { positions }).setMeta('addToHistory', false));
+    return true;
+  }
+
   // Les attributs écrits à la main (l'import Word) : ` data-mark-size="11" data-mark-font="Arial" style="font-size: 11pt; font-family: Arial"` (vide sans taille ni police). Le style n'est pas ici : l'appelant le joint à celui du reste.
-  function markup(sizePt, font) {
+  // `rules` (facultatif) : { lineRule ('atLeast' | 'exact'), keepLines, widowControl (faux pour le désactiver) } : les réglages de coupure de page du paragraphe.
+  function markup(sizePt, font, rules) {
     const size = boundedSize(sizePt);
     const family = boundedFont(font);
-    return { attrs: (size === null ? '' : ' ' + MARK_SIZE.data + '="' + size + '"') + (family === null ? '' : ' ' + MARK_FONT.data + '="' + family.replace(/"/g, '&quot;') + '"'), style: [].concat(size === null ? [] : ['font-size: ' + size + 'pt'], family === null ? [] : ['font-family: ' + family]) };
+    const extra = rules ? (rules.markBold === false ? ' data-mark-bold="false"' : '') + (LINE_RULES.has(rules.lineRule) ? ' data-line-rule="' + rules.lineRule + '"' : '') + (rules.keepLines ? ' data-keep-lines="true"' : '') + (rules.widowControl === false ? ' data-widow-control="false"' : '') : '';
+    return { attrs: (size === null ? '' : ' ' + MARK_SIZE.data + '="' + size + '"') + (family === null ? '' : ' ' + MARK_FONT.data + '="' + family.replace(/"/g, '&quot;') + '"') + extra, style: [].concat(size === null ? [] : ['font-size: ' + size + 'pt'], family === null ? [] : ['font-family: ' + family], rules && rules.markBold === false ? ['font-weight: 400'] : []) };
   }
 
   // ---- L'en-tête et le pied de page dans la marge ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -129,5 +193,5 @@ const WordLayout = (function () {
     return Math.max(0, margins.bottom + band.bottomExtraPx - band.footerBottomPx - band.footerHeightPx);
   }
 
-  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, markup, boundedSize, boundedFont, zoneHeightPx, bands, footerOffsetPx, MM_TO_PX };
+  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, footerOffsetPx, MM_TO_PX };
 })();

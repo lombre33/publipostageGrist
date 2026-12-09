@@ -277,7 +277,7 @@ const EditorCore = (function () {
   // Le calcul d'une coupure, celui du calcul une à une (placePaginationSeam, placeSeam), depuis le bas à l'écran du bloc qui finit la page et le haut du corps de cette page.
   function reserveStep(geo, i, afterBottomScreen, bodyTopRel) {
     const afterBottomRel = (afterBottomScreen - geo.rootTop) / geo.zoom;
-    const remaining = Math.max(0, geo.capacityOf(i) - (afterBottomRel - bodyTopRel));
+    const remaining = Math.max(geo.minRemaining || 0, geo.capacityOf(i) - (afterBottomRel - bodyTopRel));
     const seamHeight = geo.seamHeightOf(i);
     return { afterBottomScreen, remaining, margin: seamHeight + remaining, bodyTopRel: afterBottomRel + remaining + seamHeight };
   }

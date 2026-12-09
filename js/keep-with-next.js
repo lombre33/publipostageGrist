@@ -45,6 +45,8 @@ const KeepWithNext = (function () {
   function isKeptElement(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.tagName === 'P') return isOn(el) && !Caption.isCaptionElement(el);
+    // Un document « comme Word » : un titre est toujours gardé avec le suivant (c'est le réglage des styles de titre de Word : js/line-cut.js).
+    if (LineCut.keepsWithNext(el)) return true;
     if (el.classList.contains('conditional-text')) {
       const content = el.querySelector(':scope > .conditional-text-content') || el;
       return isKeptElement(content.lastElementChild);

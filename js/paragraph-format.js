@@ -106,7 +106,7 @@ const ParagraphFormat = (function () {
           parseHTML: node => normalizedTabSize(node.getAttribute(TAB_FIELD.data)),
           renderHTML: attrs => (attrs.tabSize == null ? {} : { [TAB_FIELD.data]: String(attrs.tabSize), style: TAB_FIELD.css + ': ' + attrs.tabSize + 'pt' }),
         };
-        return [{ types: ['paragraph'], attributes: Object.assign(Object.fromEntries(KEYS.map(key => [key, attribute(key)])), { tabSize }) }];
+        return [{ types: ['paragraph', 'heading'], attributes: Object.assign(Object.fromEntries(KEYS.map(key => [key, attribute(key)])), { tabSize }) }];
       },
     });
   }
@@ -140,7 +140,7 @@ const ParagraphFormat = (function () {
     if (!node || node.nodeType !== 1) return null;
     let first = null;
     let last = null;
-    if (node.tagName === 'P') {
+    if (node.tagName === 'P' || /^H[1-6]$/.test(node.tagName)) {
       first = node;
       last = node;
     } else if (node.tagName === 'LI' || node.tagName === 'BLOCKQUOTE') {

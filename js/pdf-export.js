@@ -215,6 +215,7 @@ const PdfExport = (function () {
 
   // Le style des balises qui en posent un : titre, gras, italique, soulignement, barré, exposant, indice, lien, code et légende.
   function applyTagStyle(out, node, tag) {
+    if (node && node.hasAttribute && node.hasAttribute('data-pp-last-line')) out.ppLastLine = true;
     if (/^H[1-6]$/.test(tag)) { out.bold = true; out.fontSize = HEADING_SIZES[tag]; }
     if (tag === 'STRONG' || tag === 'B') out.bold = true;
     if (tag === 'EM' || tag === 'I') out.italics = true;
@@ -3465,11 +3466,32 @@ const PdfExport = (function () {
     const blocks = isFlowText(node, tag, headingMarkers) ? flowTextBlocks(ctx) : ordinaryBlocks(ctx, blockRunsOf(node, tag));
     // Le réglage « Paragraphe… » d'un paragraphe vaut pour tous ses blocs (le texte, les images qu'il porte, le texte à côté d'une image). Un élément de liste et une citation, dont
     // les blocs suivants sont ceux de leurs sous-listes, le posent sur leur seul bloc de texte (textBlockFrom).
-    const placed = tag === 'P' ? applyParagraphFormat(blocks, node) : blocks;
+    const placed = tag === 'P' || /^H[1-6]$/.test(tag) ? applyParagraphFormat(blocks, node) : blocks;
     if (tag === 'P' || /^H[1-6]$/.test(tag)) fitLineBoxes(placed, node);
+    if (tag === 'P' && node.querySelector('[data-pp-last-line]')) shortenLastLine(placed, node);
     // Les lignes d'un paragraphe centré ou à droite se rangent dans un seul bloc, y compris quand la Lecture l'ouvre sur une page (tagReaderCut pose alors l'`id` sur le texte de la première ligne) : rangées une à une dans la pile d'une colonne, à côté de cases à cocher, elles faisaient glisser la suite de la colonne de deux pages (une page blanche).
     if (tag === 'P' && Array.isArray(placed) && placed._edgeLines && placed.length > 1) return [edgeLinesEnvelope(placed)];
     return placed;
+  }
+
+  // La dernière ligne d'une page coupée à la ligne n'a besoin que de son texte : l'interligne en plus (sous le texte, interligne multiple) peut sortir dans la marge, comme dans Word et dans la
+  // Lecture ; pdfmake, lui, renverrait la ligne entière sur la page suivante. Les textes de cette ligne (`ppLastLine`, posé par LineCut.splitAt) perdent donc cet interligne en plus : leur hauteur de
+  // ligne devient celle du texte seul.
+  function shortenLastLine(blocks, node) {
+    const extraPt = LineCut.trailingExtraPx(node) * PX_TO_PT;
+    (Array.isArray(blocks) ? blocks : [blocks]).forEach((block) => {
+      if (!block || !Array.isArray(block.text)) return;
+      block.text.forEach((run) => {
+        if (!run || typeof run !== 'object' || !run.ppLastLine) return;
+        delete run.ppLastLine;
+        if (!(extraPt > 0.05)) return;
+        const metrics = fontLineMetrics(run.font || block.font || 'Roboto');
+        const size = run.fontSize || block.fontSize || DEFAULT_FONT_SIZE;
+        const natural = metrics ? size * (metrics.asc + metrics.desc) : 0;
+        if (!(natural > 0)) return;
+        run.lineHeight = Math.max(1, (run.lineHeight != null ? run.lineHeight : block.lineHeight) - extraPt / natural);
+      });
+    });
   }
 
   // La ligne du PDF contre celle de l'éditeur. pdfmake pose le texte tout en HAUT de sa ligne (l'interligne en plus est en dessous) et compte une ligne de la hauteur de la police (ascender moins descender, table
@@ -3532,10 +3554,10 @@ const PdfExport = (function () {
   function fitLineBox(block, node) {
     if (!block || typeof block !== 'object' || block.text === undefined || block.columns || block.stack || block.image || block.svg || block.canvas || block.absolutePosition || block._pendingImgNode || block._tabGap) return;
     const runs = (Array.isArray(block.text) ? block.text : [block]).filter(run => run && typeof run === 'object' && !run.image && !run.svg && String(run.text === undefined ? '' : (Array.isArray(run.text) ? run.text.map(r => (r && r.text) || r).join('') : run.text)) !== '');
-    if (!runs.length || runs.some(run => run._imageMarker || run.sup || run.sub)) return;
+    if (!runs.length || runs.some(run => run._imageMarker)) return;
     const cs = getComputedStyle(node);
     // L'interligne réglé par « Paragraphe… » (`data-line-height`) vaut sur l'éditeur comme sur le PDF ; sans réglage, celui de la feuille de style.
-    const format = node.tagName === 'P' ? ParagraphFormat.readOf(node) : null;
+    const format = node.tagName === 'P' || /^H[1-6]$/.test(node.tagName) ? ParagraphFormat.readOf(node) : null;
     const factor = format && format.lineHeight != null ? format.lineHeight : parseFloat(cs.lineHeight) / parseFloat(cs.fontSize);
     if (!(factor > 0)) return;
     const inks = runs.map((run) => {
@@ -4124,7 +4146,7 @@ const PdfExport = (function () {
       const oversized = child => child.getBoundingClientRect().height * PX_TO_PT > TablePageCut.MAX_ROW_RATIO * tablePageHeightPt;
       let adrift = false;
       offsets.forEach((cut) => {
-        if (adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined) return;
+        if (adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined || cut.lineCut) return;
         if (cut.zone) {
           const zone = children[cut.afterIndex];
           if (!found.zones.has(zone)) found.zones.set(zone, []);
@@ -4139,6 +4161,14 @@ const PdfExport = (function () {
         if (oversized(children[index])) adrift = true;
         else found.opens.set(children[index], pageOf(index));
       });
+      // « Comme Word » (js/line-cut.js) : un paragraphe que la Lecture coupe entre deux lignes est coupé de même ici, en deux paragraphes dont le second ouvre la page que la Lecture lui donne (readerCutRule le
+      // passe à cette page quand le PDF le laisse sur une page d'avant). De la dernière coupure à la première : les Range des coupures d'un même paragraphe restent justes.
+      if (!adrift) {
+        for (let k = offsets.length - 1; k >= 0; k--) {
+          const cut = offsets[k];
+          if (cut.lineCut && children[cut.afterIndex]) found.opens.set(LineCut.splitAt(children[cut.afterIndex], cut.lineCut.range, cut.lineCut.startRange), 2 + k);
+        }
+      }
       return found;
     } catch (e) {
       console.warn('[PdfExport] coupures de la Lecture ignorées :', e);
@@ -4460,7 +4490,7 @@ const PdfExport = (function () {
     if (!st.keepWhole || !(tablePageHeightPt > 0) || !alone || !WHOLE_TAGS.test(node.tagName) || produced.length !== 1 || produced._floatCarry || produced._carried) return;
     const block = produced[0];
     if (!block || (block._shiftInner || block).text === undefined || block._pendingImgNode || block.absolutePosition || block._floatOverlay || block._stretch) return;
-    if (KeepWithNext.isKeptElement(node) || Caption.isCaptionElement(node)) return;
+    if (KeepWithNext.isKeptElement(node) || Caption.isCaptionElement(node) || node.hasAttribute('data-pp-cut-part')) return;
     // Un paragraphe d'une ligne n'a rien à garder d'une pièce, sauf quand il porte un décalage de ligne de base (shiftedBlock) : seul son `unbreakable` mesure sa boîte, non la place de son texte.
     if ((nodePt < 1.5 * DEFAULT_FONT_SIZE * EDITOR_LINE_HEIGHT_RATIO && !block._shiftInner) || nodePt > TablePageCut.MAX_ROW_RATIO * tablePageHeightPt) return;
     wholeCandidates.push(block);
@@ -4926,6 +4956,9 @@ const PdfExport = (function () {
       defaultStyle: { font: 'Roboto', fontSize: DEFAULT_FONT_SIZE },
       content, info: { title: filename || 'publipostage' },
     };
+    // Un document Word sans crénage (`w:kern`) : les lettres gardent leur chasse brute, comme dans Word et dans l'éditeur (css/editor-v2.css, `pp-word-nokern`).
+    const wordLayout = PageLayout.getWordLayout();
+    if (wordLayout && wordLayout.kerning === false) doc.defaultStyle.fontFeatures = { kern: false };
     // Le bloc que la Lecture ouvre sur une page y est mis aussi (readerCutRule) ; pas dans un document à notes (la Lecture ne déduit pas leur bande) ni une suite de pages d'un document aux formats mêlés.
     const keepRule = (content._captionPairs || []).length ? captionKeepRule(content._captionPairs) : null;
     const cutRule = content._readerCuts && !hasFootnotes && !run ? readerCutRule(content._readerCuts) : null;

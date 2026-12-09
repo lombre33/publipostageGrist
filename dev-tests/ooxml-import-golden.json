@@ -1,6 +1,11 @@
 {
  "about": "Ce que rendent les imports Word et PowerPoint des fichiers des groupes d'essais (dev-tests/verify-ooxml-import-golden.mjs --update). Ne se modifie pas à la main.",
  "entries": {
+  "docx-04b683aec82a98333f0559f3": {
+   "kind": "docx",
+   "sha": "6e093aed04c0864d",
+   "bytes": 8819
+  },
   "docx-05a90ca71c78091e8bb4075a": {
    "kind": "docx",
    "sha": "ab3e85fefd5e8ce7",
@@ -13,8 +18,13 @@
   },
   "docx-08b0b10cd13375550252c83f": {
    "kind": "docx",
-   "sha": "37aead23d2f2b2c6",
-   "bytes": 629
+   "sha": "a8a877fb219f9a84",
+   "bytes": 645
+  },
+  "docx-0d858e0434832c4be806d69e": {
+   "kind": "docx",
+   "sha": "9f5177c04999874e",
+   "bytes": 511
   },
   "docx-10810c6bbc4931188bfe9dd3": {
    "kind": "docx",
@@ -23,33 +33,38 @@
   },
   "docx-12b6a2def8b4d49b57c84c43": {
    "kind": "docx",
-   "sha": "ba1fe018ffad47f8",
-   "bytes": 751
+   "sha": "91f25bcb78c02112",
+   "bytes": 767
   },
   "docx-1e7df5af221e30ab846711d9": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
   },
   "docx-2047bfc1c1051d74b52256be": {
    "kind": "docx",
-   "sha": "48f1de1d824147cc",
-   "bytes": 637
+   "sha": "bd2e715ea0ed0c14",
+   "bytes": 653
+  },
+  "docx-223dd3004148dfb340501852": {
+   "kind": "docx",
+   "sha": "61677f82b2a836db",
+   "bytes": 516
   },
   "docx-2ff50de5f7e4e158261134e5": {
    "kind": "docx",
-   "sha": "ebb9a13edb5f7110",
-   "bytes": 513
+   "sha": "116c47b3408b88b8",
+   "bytes": 529
   },
   "docx-31e03e8d602a4bcb2cb3bb71": {
    "kind": "docx",
-   "sha": "a25dfd88ab186d62",
-   "bytes": 911
+   "sha": "4f8306bfa414f68d",
+   "bytes": 931
   },
   "docx-31f72d1d43711d791f32df5d": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
   },
   "docx-38398bcf2a9d217e18ec9a29": {
    "kind": "docx",
@@ -58,28 +73,28 @@
   },
   "docx-3d619e6dad9ba32e6dadab66": {
    "kind": "docx",
-   "sha": "9f3c539ed4a9088b",
-   "bytes": 826
+   "sha": "a222dc748bb548d8",
+   "bytes": 842
   },
   "docx-3f39f68e9cdaa79983a84f16": {
    "kind": "docx",
-   "sha": "932e0d9af244a1b3",
-   "bytes": 566
+   "sha": "dabb08130d7e556a",
+   "bytes": 582
   },
   "docx-40da014699a9942ea022faa7": {
    "kind": "docx",
-   "sha": "dda333c37dd39ec8",
-   "bytes": 533
+   "sha": "a284ed46aefbf185",
+   "bytes": 549
   },
   "docx-40f31b06963dd5d0ecf0bd2e": {
    "kind": "docx",
-   "sha": "e83a8d9b6f22f348",
-   "bytes": 1364
+   "sha": "00a5f81daddc32a4",
+   "bytes": 1380
   },
   "docx-42d636dbb3c6980e00d2f33f": {
    "kind": "docx",
-   "sha": "38231c19ef42e843",
-   "bytes": 1315
+   "sha": "7b14e42fdb372884",
+   "bytes": 1331
   },
   "docx-452b0e1d5440c48a04b367a1": {
    "kind": "docx",
@@ -88,298 +103,318 @@
   },
   "docx-460c2fae3b63500118427b6b": {
    "kind": "docx",
-   "sha": "f6b32283816f6736",
-   "bytes": 921
+   "sha": "5c095bd19bf12e46",
+   "bytes": 937
   },
   "docx-479acaa5fab926e8a742a534": {
    "kind": "docx",
-   "sha": "4eb37173e0df8ee8",
-   "bytes": 1902
+   "sha": "81f98e52ecd97c10",
+   "bytes": 1918
   },
   "docx-4afef5750c8cb31340b09d2e": {
    "kind": "docx",
-   "sha": "36aa08f07a32a77a",
-   "bytes": 771
+   "sha": "a1a6fa814d01098b",
+   "bytes": 787
   },
   "docx-4bf0e82f202015a0e6a8faaf": {
    "kind": "docx",
-   "sha": "8b2aaf682f04205a",
-   "bytes": 1711
+   "sha": "77641f91fffc3546",
+   "bytes": 1727
   },
   "docx-4c0d96aa80f9abad4c5e2dde": {
    "kind": "docx",
-   "sha": "17a8c03cf06ebaac",
-   "bytes": 808
+   "sha": "7de7f241a9469ec5",
+   "bytes": 824
   },
   "docx-4d42cc2cf39aecda2ced361e": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
   },
   "docx-4dc99ab10a37fe6505f6ad4a": {
    "kind": "docx",
-   "sha": "61f56392f77c64ce",
-   "bytes": 3022
+   "sha": "a47e6ef4c50f1d1a",
+   "bytes": 3038
   },
   "docx-4e4c0dfb2adbcf03ba312561": {
    "kind": "docx",
-   "sha": "cec29ae6dfa1df97",
-   "bytes": 575
+   "sha": "61101edfe80e6826",
+   "bytes": 591
   },
   "docx-526e5965b1b2f11c660e6ca4": {
    "kind": "docx",
-   "sha": "63d8b3b416219194",
-   "bytes": 1381
+   "sha": "30c1579ba2ffc7eb",
+   "bytes": 1996
   },
   "docx-528e038b90375d99d1b1d69c": {
    "kind": "docx",
-   "sha": "f1fb721ed6f1ec63",
-   "bytes": 2808
+   "sha": "7574adad3d125952",
+   "bytes": 2971
   },
   "docx-52adbc87138b5c254e794d07": {
    "kind": "docx",
-   "sha": "2c62aff8eb46f50c",
-   "bytes": 1600
+   "sha": "faeb499b213a8f10",
+   "bytes": 1616
   },
   "docx-534fdf21bbe98f5a6341ea08": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
+  },
+  "docx-546a809b8ce9ec6772801d05": {
+   "kind": "docx",
+   "sha": "1dfc51f7abd616fc",
+   "bytes": 504
   },
   "docx-573b37e1d506df38b4bf16d6": {
    "kind": "docx",
-   "sha": "cd764c0af807614b",
-   "bytes": 499
+   "sha": "0801cfeca37b020a",
+   "bytes": 515
   },
   "docx-5918b6f5a2a5b2825051c1c4": {
    "kind": "docx",
-   "sha": "0813b1b21a98d64e",
-   "bytes": 2797
+   "sha": "ba3d336753cfece7",
+   "bytes": 2813
+  },
+  "docx-5bf0afa963f602c9ce97ee52": {
+   "kind": "docx",
+   "sha": "73b5618723ec75cc",
+   "bytes": 1241
   },
   "docx-5edfda4bda59155aef2ef38c": {
    "kind": "docx",
-   "sha": "ad6f3ae688fa88ae",
-   "bytes": 1086
+   "sha": "8a2687ebe5b7fb01",
+   "bytes": 1102
   },
   "docx-6622b7531c23c76daeef8012": {
    "kind": "docx",
-   "sha": "c824717830cbba36",
-   "bytes": 561
+   "sha": "4f55c60c33ec63f9",
+   "bytes": 577
   },
   "docx-694fafc9a9862c13a61c911c": {
    "kind": "docx",
-   "sha": "5b2297f7cc6f16da",
-   "bytes": 863
+   "sha": "f4f07a3425607b78",
+   "bytes": 879
   },
   "docx-6c92c1dda88eb34cdbc49e45": {
    "kind": "docx",
-   "sha": "7283aa5d9711cf24",
-   "bytes": 499
+   "sha": "de05fd4ed0183512",
+   "bytes": 515
   },
   "docx-7b93fc2ac44432c93c99ae1c": {
    "kind": "docx",
-   "sha": "14146ff410395566",
-   "bytes": 490
+   "sha": "5e0531ed635283cc",
+   "bytes": 506
   },
   "docx-7c3f9a1c2243ff3f1aca2cc8": {
    "kind": "docx",
-   "sha": "e38bd818f13707d0",
-   "bytes": 2623
+   "sha": "3b62564254a15d6e",
+   "bytes": 2786
   },
   "docx-7c4fae6ecba92a4a72f6635e": {
    "kind": "docx",
-   "sha": "c66e566a268e69a5",
-   "bytes": 852
+   "sha": "fcff77f67758d5fa",
+   "bytes": 868
   },
   "docx-7d18aff7e4a757bdfb9a92a5": {
    "kind": "docx",
-   "sha": "af94a9319d67375c",
-   "bytes": 1997
+   "sha": "cd7bed94cdd669fd",
+   "bytes": 2038
   },
   "docx-7f81b20c59590099b3f84a53": {
    "kind": "docx",
-   "sha": "5d1f12c1beb7dc94",
-   "bytes": 1506
+   "sha": "4287cbf4bc9aab09",
+   "bytes": 1570
+  },
+  "docx-80feb1bc2c4aad6cd0e69d8b": {
+   "kind": "docx",
+   "sha": "22fba611f13970b1",
+   "bytes": 2167
   },
   "docx-8209dfd602654c828d857efd": {
    "kind": "docx",
-   "sha": "dda333c37dd39ec8",
-   "bytes": 533
+   "sha": "a284ed46aefbf185",
+   "bytes": 549
   },
   "docx-90a79299081e9827a4842245": {
    "kind": "docx",
-   "sha": "77db40810315e1be",
-   "bytes": 564
+   "sha": "45a5f0fc8e3d8d2b",
+   "bytes": 580
   },
   "docx-925f07f18fd872b66fb64377": {
    "kind": "docx",
-   "sha": "f68ce9f33a058c16",
-   "bytes": 1164
+   "sha": "3327cdb801544805",
+   "bytes": 1180
   },
   "docx-934e7a5afce967032eccd0cd": {
    "kind": "docx",
-   "sha": "dda333c37dd39ec8",
-   "bytes": 533
+   "sha": "a284ed46aefbf185",
+   "bytes": 549
   },
   "docx-93997dfdda8a113ed23794c6": {
    "kind": "docx",
-   "sha": "63ec7de2d2149fbb",
-   "bytes": 496
+   "sha": "259c75afce919544",
+   "bytes": 512
   },
   "docx-93c04f6ac2841a02ef1d3233": {
    "kind": "docx",
-   "sha": "cd6d33c5055769aa",
-   "bytes": 669
+   "sha": "3ef2860814d4e091",
+   "bytes": 685
   },
   "docx-94dc0240d1ef65d2a22a654d": {
    "kind": "docx",
-   "sha": "01927a554b13dec2",
-   "bytes": 1127
+   "sha": "20bf172b2a565d56",
+   "bytes": 1143
   },
   "docx-966b92de1b5b55793613957a": {
    "kind": "docx",
-   "sha": "fd8ee3653af3f268",
-   "bytes": 904
+   "sha": "6199780bc84bd909",
+   "bytes": 920
   },
   "docx-9c0bd0144b0ba5ab68f02b43": {
    "kind": "docx",
-   "sha": "18146556d99e90f0",
-   "bytes": 963
+   "sha": "c4c95c9bd15b5e0b",
+   "bytes": 979
   },
   "docx-9c9eabf8f3801407bc2d5310": {
    "kind": "docx",
-   "sha": "fcdc36455a01394f",
-   "bytes": 603
+   "sha": "984a014287f310df",
+   "bytes": 619
   },
   "docx-9f5e68bd93090496324b76dc": {
    "kind": "docx",
-   "sha": "a371c747c6de6bf9",
-   "bytes": 562
+   "sha": "9951a707d83a12b0",
+   "bytes": 578
   },
   "docx-9fb6839dec08321b157d7a2f": {
    "kind": "docx",
-   "sha": "10ca9e975ff322ce",
-   "bytes": 484
+   "sha": "3043dab9f79dce4d",
+   "bytes": 500
   },
   "docx-a19c243bb1f0bf6b81930a11": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
   },
   "docx-a2b4aef4d49a5a5aebde6d3e": {
    "kind": "docx",
-   "sha": "395830be989ff97d",
-   "bytes": 807
+   "sha": "7f1be7cdf5c0d364",
+   "bytes": 823
   },
   "docx-a4a315ac4988202a5eca1ad1": {
    "kind": "docx",
-   "sha": "916a570740af0323",
-   "bytes": 1683
+   "sha": "09f36a5f25b5d897",
+   "bytes": 1699
   },
   "docx-a50e64fcb385e77523d0151d": {
    "kind": "docx",
-   "sha": "c548c06d1175279c",
-   "bytes": 572
+   "sha": "cd29d9fed8a82c31",
+   "bytes": 588
   },
   "docx-af1ce164851d7d7e7cd54494": {
    "kind": "docx",
-   "sha": "111d82227d760466",
-   "bytes": 534
+   "sha": "6988c66c7a073309",
+   "bytes": 550
   },
   "docx-be7d3bde17f67516ac84d605": {
    "kind": "docx",
-   "sha": "d5ddd8df4680cb8c",
-   "bytes": 642
+   "sha": "a545b523bfe822b9",
+   "bytes": 658
   },
   "docx-c6e00257bf0d5d4180961c28": {
    "kind": "docx",
-   "sha": "1f27b4d6f5007674",
-   "bytes": 733
+   "sha": "9ae367ab250e27f5",
+   "bytes": 1177
   },
   "docx-c6e584cb8274ebd654aaf523": {
    "kind": "docx",
-   "sha": "eb68648528dee147",
-   "bytes": 1471
+   "sha": "3ad726598ee710d7",
+   "bytes": 1487
   },
   "docx-cbca5968d20d50845e533a57": {
    "kind": "docx",
-   "sha": "67dc47dda0d07025",
-   "bytes": 759
+   "sha": "aef493ac876312f1",
+   "bytes": 775
   },
   "docx-d01e62a8f284fc5a5cf23c9c": {
    "kind": "docx",
-   "sha": "89b1c199c861cad8",
-   "bytes": 488
+   "sha": "c8dc669406b3a62a",
+   "bytes": 504
   },
   "docx-d4188e3d918d9b3d5a08ceaa": {
    "kind": "docx",
-   "sha": "c00c70ddf09734a2",
-   "bytes": 629
+   "sha": "afa4956f8fe97358",
+   "bytes": 645
   },
   "docx-d8f8423bb95897b58f57b639": {
    "kind": "docx",
-   "sha": "c3b25e997784f749",
-   "bytes": 515
+   "sha": "0fcf7dbeb454af51",
+   "bytes": 531
   },
   "docx-d93789abf1a1bfae09df8439": {
    "kind": "docx",
-   "sha": "e0d4ef3b08eeed53",
-   "bytes": 1123
+   "sha": "e7823e6dd76a6677",
+   "bytes": 1139
   },
   "docx-df8455670ae01470105bdf98": {
    "kind": "docx",
-   "sha": "09dada583340e9c5",
-   "bytes": 757
+   "sha": "c638092a8563a59a",
+   "bytes": 773
   },
   "docx-e4857ab3ca8f4b938733c746": {
    "kind": "docx",
-   "sha": "79f96d83f6e68dc1",
-   "bytes": 3225
+   "sha": "87238a70a94d53d0",
+   "bytes": 3241
   },
   "docx-eaa18a044da4d5f0fbdb445e": {
    "kind": "docx",
-   "sha": "e5620a3c128747e1",
-   "bytes": 1484
+   "sha": "3f2cc415187fb927",
+   "bytes": 1500
+  },
+  "docx-ec53014895fbd388f2c18438": {
+   "kind": "docx",
+   "sha": "551f734f14d7b734",
+   "bytes": 4822
   },
   "docx-ef1b1229b6f187d6f6dce2e0": {
    "kind": "docx",
-   "sha": "25d2936570bd39ec",
-   "bytes": 534
+   "sha": "8aaa8a765eaa5fe0",
+   "bytes": 550
   },
   "docx-f0ea127f213ca78c86d4b22e": {
    "kind": "docx",
-   "sha": "f2bd7f6a481c6d28",
-   "bytes": 780
+   "sha": "6bc2deac2ae61663",
+   "bytes": 796
   },
   "docx-f35793d62a49d2dc5e9d8965": {
    "kind": "docx",
-   "sha": "dda333c37dd39ec8",
-   "bytes": 533
+   "sha": "a284ed46aefbf185",
+   "bytes": 549
   },
   "docx-f57a4446e87b1aaf6bb9da8c": {
    "kind": "docx",
-   "sha": "db97f496b5388153",
-   "bytes": 498
+   "sha": "9b23b847a847878c",
+   "bytes": 514
   },
   "docx-f9582a34964138ffb3cde9de": {
    "kind": "docx",
-   "sha": "4affb34fe8835859",
-   "bytes": 1377
+   "sha": "fb23086f8f9f0567",
+   "bytes": 1393
   },
   "docx-fa1a14102022e2ab73dc9869": {
    "kind": "docx",
-   "sha": "2f1ebdc5504c8c9c",
-   "bytes": 2023
+   "sha": "f20609a491f7754f",
+   "bytes": 2039
   },
   "docx-fc50d4a7352b48bdb1b5576d": {
    "kind": "docx",
-   "sha": "2392978fb65c00d0",
-   "bytes": 508
+   "sha": "0c16acb0e462b250",
+   "bytes": 524
   },
   "docx-ff7a018634343818dd1d48d0": {
    "kind": "docx",
-   "sha": "0522d07c8985a7d9",
-   "bytes": 1118
+   "sha": "60de37f159f634ef",
+   "bytes": 1134
   },
   "pptx-00131026f4675900e3f6ac1d": {
    "kind": "pptx",
@@ -565,6 +600,11 @@
    "kind": "pptx",
    "sha": "1bdb628c7284d198",
    "bytes": 2953
+  },
+  "pptx-25794700e307148a66d2491a": {
+   "kind": "pptx",
+   "sha": "353aad9295302b45",
+   "bytes": 2976
   },
   "pptx-2604a655b4f50d9560be1bab": {
    "kind": "pptx",
@@ -756,6 +796,11 @@
    "sha": "c957cb183c94cb1e",
    "bytes": 1345
   },
+  "pptx-504d2073b927648bee74245b": {
+   "kind": "pptx",
+   "sha": "2c4ab132c459c481",
+   "bytes": 73
+  },
   "pptx-5062854aa28a41732548e2b4": {
    "kind": "pptx",
    "sha": "d3ca0816504b7022",
@@ -860,11 +905,6 @@
    "kind": "pptx",
    "sha": "3685b5ffd64fdb00",
    "bytes": 1325
-  },
-  "pptx-62b90f509746b7018e7e8c1d": {
-   "kind": "pptx",
-   "sha": "2c4ab132c459c481",
-   "bytes": 73
   },
   "pptx-62fa46b036e4b1a1cf5127bc": {
    "kind": "pptx",
@@ -1590,11 +1630,6 @@
    "kind": "pptx",
    "sha": "70b83d57fc21da71",
    "bytes": 3703
-  },
-  "pptx-f6e709b08934a26a62eb2167": {
-   "kind": "pptx",
-   "sha": "353aad9295302b45",
-   "bytes": 2976
   },
   "pptx-f6f15dd80c1ef770d89e153d": {
    "kind": "pptx",
