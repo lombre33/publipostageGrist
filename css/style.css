@@ -527,6 +527,18 @@ input, select, textarea, button { font-family: var(--font-ui); }
 .reader-content[data-heading-style="article"] > h4::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) " "; }
 .reader-content[data-heading-style="article"] > h5::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) "." counter(h5c, decimal) " "; }
 .reader-content[data-heading-style="article"] > h6::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) "." counter(h5c, decimal) "." counter(h6c, lower-alpha) " "; }
+/* « Légale » : « 1 », « 1.1 », « 1.1.1 »... (le chemin des compteurs en chiffres), comme js/heading-numbering.js (PATH_SCHEMES.legal). */
+.reader-content[data-heading-style="legal"] > h1::before { content: counter(h1c, decimal) " "; }
+.reader-content[data-heading-style="legal"] > h2::before { content: counter(h1c, decimal) "." counter(h2c, decimal) " "; }
+.reader-content[data-heading-style="legal"] > h3::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) " "; }
+.reader-content[data-heading-style="legal"] > h4::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) " "; }
+.reader-content[data-heading-style="legal"] > h5::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) "." counter(h5c, decimal) " "; }
+.reader-content[data-heading-style="legal"] > h6::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) "." counter(h5c, decimal) "." counter(h6c, decimal) " "; }
+/* Un titre sans numéro (`data-unnumbered`) : ni le numéro, ni le compte (le titre suivant ne saute pas un numéro). */
+.reader-content[data-heading-style] > [data-unnumbered] { counter-increment: none; }
+.reader-content[data-heading-style] > [data-unnumbered]::before { content: none; }
+/* Le numéro d'un titre de Word occupe la suspension du retrait (`data-num-hang`) : le texte du titre reste à son retrait, comme dans Word. */
+.reader-content[data-heading-style] > [data-num-hang]:not([data-unnumbered])::before { display: inline-block; min-width: var(--pp-num-hang); }
 
 #reader-container h1, #reader-container h2, #reader-container h3 { color:#1f2d3d; }
 

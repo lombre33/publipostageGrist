@@ -251,7 +251,7 @@
       await h.sleep(60);
       const pass = picked.select === 'article' && picked.setting === 'article' && picked.root === 'article' && JSON.stringify(picked.active) === '["article"]'
         && picked.label === 'Article 1' && /data-style="article"/.test(html) && reopened.setting === 'article' && reopened.root === 'article'
-        && JSON.stringify(numberingButtons) === JSON.stringify(['none', 'numeric', 'alpha', 'roman', 'article']);
+        && JSON.stringify(numberingButtons) === JSON.stringify(['none', 'numeric', 'alpha', 'roman', 'article', 'legal']);
       return { pass, notes: JSON.stringify({ picked, reopened, numberingButtons, html }) };
     },
   });
