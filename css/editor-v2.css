@@ -1038,3 +1038,12 @@
 #reader-container.a4-preview .v2-reader-backdrop,
 #reader-container.a4-preview .v2-reader-gutter,
 #reader-container.a4-preview .v2-pagination-overlay { zoom: var(--pp-fit-zoom, 1); }
+
+/* Un document venu d'un fichier Word (PageLayout `wordLayout`, classe `pp-word-layout` sur la racine) se coupe en lignes comme Word : l'espace qui finit une ligne ne compte pas dans sa largeur (`pre-wrap` : il dépasse, `break-spaces` l'aurait compté
+   et renvoyé un mot de plus à la ligne suivante, d'où des paragraphes plus longs d'une ligne et des pages coupées ailleurs). Mêmes règles dans l'éditeur, la Lecture et l'hôte de mesure du PDF. */
+html.pp-word-layout .tiptap, html.pp-word-layout #reader-container .reader-content, html.pp-word-layout .pdf-measure-host,
+html.pp-word-layout #reader-container.a4-preview .v2-page-edge-spacer, html.pp-word-layout #reader-container.a4-preview .v2-page-band { white-space: pre-wrap; }
+/* « Comme Word » : un en-tête ou un pied de page a la hauteur de son contenu (la bande de 60 px ne le coupe plus : js/word-layout.js la remplace par ce qui dépasse de la marge). */
+html.pp-word-layout .v2-hf-zone-body, html.pp-word-layout .v2-hf-clip { max-height: none; }
+/* « Comme Word » : pas de marge de 6 px autour d'un tableau (Word le pose contre les paragraphes voisins) ; le PDF en fait autant (tableMarginPt). */
+html.pp-word-layout .tiptap table, html.pp-word-layout #reader-container table, html.pp-word-layout .v2-hf-zone-body table { margin: 0; }

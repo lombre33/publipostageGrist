@@ -20,6 +20,9 @@
 //   : le menu le coche, rien n'est enregistré en double ;
 // - `watermark` : un texte en travers de chaque page, propre au modèle (absent = pas de filigrane). Ce module le garde et le borne
 //   (normalizeWatermark) ; sa géométrie et son dessin sont à js/page-layer.js ;
+// - `wordLayout` : « mise en page comme Word », posée par l'import d'un fichier Word (absente = la mise en page de l'éditeur, comme toujours). Elle dit que ce document se coupe en pages comme Word : l'en-tête et le pied de page
+//   logés dans la marge (à `header` et `footer` mm du bord de la feuille), les retours à la ligne et les coupures de page à la ligne près (veuves et orphelines), l'espace de fin de ligne qui dépasse sans compter. Ce module la garde et la borne
+//   (normalizeWordLayout) ; js/word-layout.js la lit pour chaque mesure ;
 // - `colors` : les couleurs personnalisées du modèle, la rangée « Couleurs du modèle » des menus de couleur (absente = aucune). Ce module les garde
 //   et les borne (normalizeCustomColors) ; js/color-store.js les ajoute et les retire, js/color-palette.js les montre ;
 // - `textFormats` : les mises en forme gardées du modèle, la rangée « Mises en forme du modèle » du menu du pinceau (absente = aucune). Ce module les
@@ -89,9 +92,11 @@ const PageLayout = (function () {
   })();
   const {
     A4_WIDTH_MM, A4_HEIGHT_MM, PORTRAIT, LANDSCAPE, PORTRAIT_SHEET_WIDTH_PX, MM_TO_PT, MM_TO_TWIP, PT_TO_PX, MM_TO_PX, DEFAULT_MARGIN_PT, DEFAULT_MARGIN_MM,
-    COLUMN_GAP_PX, HEADER_FOOTER_ZONE_PX, HEADER_FOOTER_GAP_PT, HEADER_FOOTER_GAP_PX, HEADER_FOOTER_BAND_PX, HEADER_FOOTER_OVERFLOW_TOLERANCE_PX, PAGE_FIT_SLACK_PX, zoneOverflowPx, hasZoneContent, MIN_CONTENT_MM,
+    COLUMN_GAP_PX, HEADER_FOOTER_ZONE_PX, HEADER_FOOTER_GAP_PT, HEADER_FOOTER_GAP_PX, HEADER_FOOTER_BAND_PX, HEADER_FOOTER_OVERFLOW_TOLERANCE_PX, PAGE_FIT_SLACK_PX, zoneOverflowPx: plainZoneOverflowPx, hasZoneContent, MIN_CONTENT_MM,
     SMALL_PAGE_MM, SMALL_PAGE_MARGIN_MM, HEADER_FOOTER_MIN_HEIGHT_MM,
   } = Units;
+  // Un en-tête ou un pied de page qui dépasse sa bande de 60 px est coupé (plafond de la page de l'éditeur) ; dans un document « comme Word » (`wordLayout`) la zone a la hauteur de son contenu, rien ne dépasse.
+  function zoneOverflowPx(contentHeightPx) { return marginsDraft.wordLayout ? 0 : plainZoneOverflowPx(contentHeightPx); }
 
   // Les formats de page : la table des formats proposés, le format libre « LARGEURxHAUTEUR » et la lecture d'un identifiant de format.
   const Formats = (function () {
@@ -285,6 +290,13 @@ const PageLayout = (function () {
   })();
   const { CUSTOM_FORMATS_MAX, CUSTOM_FORMAT_NAME_MAX, normalizeCustomFormats } = CustomFormats;
 
+  // La mise en page « comme Word » : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en mm (la valeur de `w:pgMar` de Word, 12,5 mm par défaut), ou null (absente, illisible).
+  function normalizeWordLayout(value) {
+    if (!value || typeof value !== 'object') return null;
+    const clamp = (v, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n * 100) / 100)) : d; };
+    return { header: clamp(value.header, 12.5), footer: clamp(value.footer, 12.5) };
+  }
+
   function emptyMargins() {
     return { top: DEFAULT_MARGIN_MM, right: DEFAULT_MARGIN_MM, bottom: DEFAULT_MARGIN_MM, left: DEFAULT_MARGIN_MM, orientation: PORTRAIT, format: DEFAULT_FORMAT };
   }
@@ -354,6 +366,9 @@ const PageLayout = (function () {
     // La clé n'existe que pour un modèle qui a un filigrane : l'objet d'un modèle sans filigrane ne porte aucune clé en plus.
     const watermark = normalizeWatermark(merged.watermark);
     if (watermark) marginsDraft.watermark = watermark;
+    // Idem pour la mise en page « comme Word » : la clé n'existe que pour un document venu d'un fichier Word.
+    const wordLayout = normalizeWordLayout(merged.wordLayout);
+    if (wordLayout) marginsDraft.wordLayout = wordLayout;
     // Idem pour les couleurs personnalisées : la clé n'existe que pour un modèle qui en a.
     const colors = normalizeCustomColors(merged.colors);
     if (colors.length) marginsDraft.colors = colors;
@@ -493,6 +508,20 @@ const PageLayout = (function () {
     return true;
   }
 
+  function getWordLayout() { return marginsDraft.wordLayout || null; }
+  function isWordLayout() { return !!marginsDraft.wordLayout; }
+  function setWordLayout(value) {
+    // Pose (ou retire, avec null) la mise en page « comme Word » en gardant tout le reste. Même contrat que setWatermark : annonce `pp:wordLayoutChanged` si elle change (js/main.js repeint la pagination et la Lecture),
+    // l'appelant marque le brouillon modifié (pp:marginsChanged). Rend vrai si quelque chose a changé.
+    const next = normalizeWordLayout(value);
+    if (JSON.stringify(next) === JSON.stringify(getWordLayout())) return false;
+    const rest = Object.assign({}, marginsDraft);
+    delete rest.wordLayout;
+    setMarginsMm(next ? Object.assign(rest, { wordLayout: next }) : rest);
+    document.dispatchEvent(new CustomEvent('pp:wordLayoutChanged', { detail: { wordLayout: getWordLayout() } }));
+    return true;
+  }
+
   function getTheme() { return marginsDraft.theme || null; }
   function setTheme(value) {
     // Pose (ou retire, avec null) le thème de la présentation en gardant tout le reste. Même contrat que setWatermark : ne rafraîchit rien d'autre que les variables de l'écran (applyToPreviewCss), annonce
@@ -523,6 +552,7 @@ const PageLayout = (function () {
     if (JSON.stringify(was) === JSON.stringify(now)) return false;
     if (was.orientation !== now.orientation || was.format !== now.format || (was.orientationAuto === true) !== (now.orientationAuto === true)) announcePageLayoutChanged();
     if (JSON.stringify(was.watermark || null) !== JSON.stringify(now.watermark || null)) document.dispatchEvent(new CustomEvent('pp:watermarkChanged', { detail: { watermark: getWatermark() } }));
+    if (JSON.stringify(was.wordLayout || null) !== JSON.stringify(now.wordLayout || null)) document.dispatchEvent(new CustomEvent('pp:wordLayoutChanged', { detail: { wordLayout: getWordLayout() } }));
     if (JSON.stringify(was.theme || null) !== JSON.stringify(now.theme || null)) document.dispatchEvent(new CustomEvent('pp:themeChanged', { detail: { theme: getTheme() } }));
     return true;
   }
@@ -562,6 +592,8 @@ const PageLayout = (function () {
     if (m.watermark) out.watermark = m.watermark;
     // Le thème aussi : le PowerPoint l'écrit dans son thème (js/pptx-export.js).
     if (m.theme) out.theme = m.theme;
+    // La mise en page « comme Word » aussi : le PDF et le Word posent l'en-tête et le pied dans la marge comme l'éditeur.
+    if (m.wordLayout) out.wordLayout = m.wordLayout;
     return out;
   }
 
@@ -581,6 +613,7 @@ const PageLayout = (function () {
     };
     if (m.watermark) out.watermark = m.watermark;
     if (m.theme) out.theme = m.theme;
+    if (m.wordLayout) out.wordLayout = m.wordLayout;
     return out;
   }
 
@@ -600,6 +633,8 @@ const PageLayout = (function () {
     root.setProperty('--pp-page-width', getSheetWidthPx() + 'px');
     // Sa hauteur : ce que pose sur une page (un cadre de texte libre, css/free-frame.css) est rogné à son bord, jamais montré sur la page d'à côté.
     root.setProperty('--pp-page-height', Math.round(getPageSizePx().height * 100) / 100 + 'px');
+    // « Comme Word » : une classe sur la racine, que lisent le CSS (l'espace de fin de ligne qui dépasse) et js/word-layout.js.
+    document.documentElement.classList.toggle('pp-word-layout', !!marginsDraft.wordLayout);
     // Le thème de la présentation (ses couleurs et ses polices) se pose sur l'écran avec la page : js/slide-theme.js.
     if (typeof SlideTheme !== 'undefined') SlideTheme.refresh();
   }
@@ -625,6 +660,7 @@ const PageLayout = (function () {
 
   return {
     A4_WIDTH_MM, A4_HEIGHT_MM, MM_TO_PT, MM_TO_TWIP, MM_TO_PX, COLUMN_GAP_PX, MIN_CONTENT_MM, DEFAULT_MARGIN_PT, DEFAULT_MARGIN_MM, PORTRAIT, LANDSCAPE, DEFAULT_FORMAT,
+    getWordLayout, isWordLayout, setWordLayout, normalizeWordLayout,
     HEADER_FOOTER_ZONE_PX, HEADER_FOOTER_GAP_PT, HEADER_FOOTER_GAP_PX, HEADER_FOOTER_BAND_PX, HEADER_FOOTER_OVERFLOW_TOLERANCE_PX, PAGE_FIT_SLACK_PX, zoneOverflowPx, hasZoneContent,
     getMarginsMm, setMarginsMm, boundedMarginsMm, newMacroMarginsMm, getContentWidthMm, getContentHeightMm, getColumnGapMm, getMarginsPt, getMarginsPx, getMarginsTwip, applyToPreviewCss,
     getOrientation, isLandscape, isOrientationAuto, setOrientation, setOrientationAuto, withOrientation, withPage, getMarginLimitsMm, getPageSizeMm, getPageSizePt, getPageSizePx, getPageSizeTwip, getSheetWidthPx, pageSizePtFor, pageSizeTwipFor,

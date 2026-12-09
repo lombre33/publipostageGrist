@@ -510,7 +510,7 @@ const ReaderMode = (function () {
     // de son en-tête, sa marge du haut : `head`, avec l'en-tête à la moitié de la marge, comme dans le PDF). Même structure que l'éditeur
     // (js/header-footer-preview.js:buildSeam), sans zones cliquables : la Lecture n'ouvre rien. Bas et haut de page transparents, la feuille blanche
     // est derrière (`.v2-reader-paper`).
-    const { footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx } = opts;
+    const { footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx, word } = opts;
     const seam = document.createElement('div');
     seam.className = 'v2-page-band ' + ((!footerText && !headerText) ? 'v2-page-break-line' : 'v2-page-seam');
     const foot = document.createElement('div');
@@ -520,7 +520,7 @@ const ReaderMode = (function () {
       const footer = document.createElement('div');
       footer.className = 'v2-page-band-footer';
       Dom.setMarkup(footer, clippedZone(PageLayout.resolvePageNumberBadges(footerText, pageEnding, totalPages)));
-      footer.style.paddingTop = '0';
+      footer.style.paddingTop = (word ? WordLayout.footerOffsetPx(word) : 0) + 'px';
       footer.style.maxHeight = footAreaPx + 'px';
       foot.appendChild(footer);
     }
@@ -537,7 +537,7 @@ const ReaderMode = (function () {
       const h = document.createElement('div');
       h.className = 'v2-page-band-header';
       Dom.setMarkup(h, clippedZone(PageLayout.resolvePageNumberBadges(headerText, pageStarting, totalPages)));
-      h.style.paddingTop = (topMarginPx / 2) + 'px';
+      h.style.paddingTop = (word ? word.headerTopPx : topMarginPx / 2) + 'px';
       h.style.maxHeight = headAreaPx + 'px';
       head.appendChild(h);
     }
@@ -580,11 +580,13 @@ const ReaderMode = (function () {
     // Bandes et hauteur utile d'une page : une bande n'est réservée que si une de ses variantes a du contenu. Les marges du modèle, lues à chaud
     // (js/page-layout.js) : le padding de `.reader-content` en Aperçu A4 (css/editor-v2.css) en prend les valeurs.
     const { hasZoneContent, HEADER_FOOTER_BAND_PX } = PageLayout;
-    const topBandPx = (hasZoneContent(zones.headerDefault) || hasZoneContent(zones.headerFirst)) ? HEADER_FOOTER_BAND_PX : 0;
-    const bottomBandPx = (hasZoneContent(zones.footerDefault) || hasZoneContent(zones.footerFirst)) ? HEADER_FOOTER_BAND_PX : 0;
+    // Un document « comme Word » (js/word-layout.js) : l'en-tête et le pied dans la marge, la bande n'est que ce qui en dépasse ; mêmes mesures que l'éditeur.
+    const word = WordLayout.bands({ enabled: true, differentFirstPage: !!zones.differentFirstPage, header: { default: zones.headerDefault, first: zones.headerFirst }, footer: { default: zones.footerDefault, first: zones.footerFirst } });
+    const topBandPx = word ? word.topExtraPx : ((hasZoneContent(zones.headerDefault) || hasZoneContent(zones.headerFirst)) ? HEADER_FOOTER_BAND_PX : 0);
+    const bottomBandPx = word ? word.bottomExtraPx : ((hasZoneContent(zones.footerDefault) || hasZoneContent(zones.footerFirst)) ? HEADER_FOOTER_BAND_PX : 0);
     const mPx = PageLayout.getMarginsPx();
     const pageContentHeightPx = Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - topBandPx - bottomBandPx);
-    return { topBandPx, bottomBandPx, mPx, pageContentHeightPx };
+    return { topBandPx, bottomBandPx, mPx, pageContentHeightPx, word };
   }
   function edgeSpacer(side, zoneHtml, page, totalPages) {
     const el = document.createElement('div');
@@ -599,19 +601,23 @@ const ReaderMode = (function () {
     // sous le texte, là où le PDF le peint. `pageNumbers` : le rang de la première et de la dernière page de cette feuille de lecture, et le total des
     // pages du document (`{ first, last, total }` : 1 et le total pour un document ordinaire, ceux de la section dans un macro-modèle aux sens mêlés).
     // Le pied suit son `wrapper` (il n'est plus forcément le dernier enfant du conteneur), et prend la largeur de feuille de sa section.
-    const { topBandPx, bottomBandPx, mPx } = geometry;
+    const { topBandPx, bottomBandPx, mPx, word } = geometry;
     const sectionWidth = wrapper.style.getPropertyValue('--pp-page-width');
     let edgeTopEl = null; let edgeBottomEl = null;
-    if (topBandPx) {
+    if (word ? word.headerHeightPx > 0 : topBandPx) {
       edgeTopEl = edgeSpacer('top', zoneForPage(zones, 'header', pageNumbers.first), pageNumbers.first, pageNumbers.total);
-      edgeTopEl.style.height = topBandPx + 'px';
-      edgeTopEl.style.paddingTop = (mPx.top / 2) + 'px';
+      // « Comme Word » : le contenu de l'en-tête commence à sa distance du bord de la feuille ; la boîte, qui peut tenir dans la marge, ne pèse que de la bande.
+      const boxPx = word ? word.headerTopPx + word.headerHeightPx : topBandPx;
+      edgeTopEl.style.height = boxPx + 'px';
+      if (word) edgeTopEl.style.marginBottom = (topBandPx - boxPx) + 'px';
+      edgeTopEl.style.paddingTop = (word ? word.headerTopPx : mPx.top / 2) + 'px';
       if (sectionWidth) edgeTopEl.style.setProperty('--pp-page-width', sectionWidth);
       container.insertBefore(edgeTopEl, wrapper);
     }
-    if (bottomBandPx) {
+    if (word ? word.footerHeightPx > 0 : bottomBandPx) {
       edgeBottomEl = edgeSpacer('bottom', zoneForPage(zones, 'footer', pageNumbers.last), pageNumbers.last, pageNumbers.total);
       edgeBottomEl.style.height = (bottomBandPx + mPx.bottom) + 'px';
+      if (word) edgeBottomEl.style.paddingTop = WordLayout.footerOffsetPx(word) + 'px';
       edgeBottomEl.style.marginTop = (-mPx.bottom) + 'px';
       if (sectionWidth) edgeBottomEl.style.setProperty('--pp-page-width', sectionWidth);
       container.insertBefore(edgeBottomEl, wrapper.nextSibling);
@@ -664,7 +670,7 @@ const ReaderMode = (function () {
     const pageEnding = pass.pageBase + i + 1; const pageStarting = pass.pageBase + i + 2;
     const footerText = zoneForPage(zones, 'footer', pageEnding);
     const headerText = zoneForPage(zones, 'header', pageStarting);
-    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx: geometry.mPx.top });
+    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx, topMarginPx: geometry.mPx.top, word: geometry.word });
     overlay.appendChild(seam);
     seam.style.left = wrapperLeft + 'px';
     seam.style.width = wrapperWidth + 'px';
@@ -786,7 +792,7 @@ const ReaderMode = (function () {
       const pageEnding = pass.pageBase + start + i + 1; const pageStarting = pass.pageBase + start + i + 2;
       const { seam, divider } = buildSeam({
         footerText: zoneForPage(zones, 'footer', pageEnding), headerText: zoneForPage(zones, 'header', pageStarting), pageEnding, pageStarting, totalPages, footAreaPx, headAreaPx,
-        topMarginPx: geometry.mPx.top,
+        topMarginPx: geometry.mPx.top, word: geometry.word,
       });
       overlay.appendChild(seam);
       seam.style.left = wrapperLeft + 'px';

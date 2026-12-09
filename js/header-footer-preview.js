@@ -1145,7 +1145,7 @@ const HeaderFooterPreview = (function () {
   // (`bandPx` : la bande placée sous la marge du haut ou au-dessus de la marge du bas, 0 sans contenu dans les deux variantes). Le padding de
   // `.tiptap` de ce côté reste : il porte les positions des images en calque. L'en-tête commence à la moitié de la marge du haut, le pied juste sous
   // le texte, là où le PDF les peint.
-  function sizeHfZone(el, zone, hasContent, bandPx) {
+  function sizeHfZone(el, zone, hasContent, bandPx, word) {
     const mPx = PageLayout.getMarginsPx();
     const marginPx = zone === 'header' ? mPx.top : mPx.bottom;
     const band = bandPx || 0;
@@ -1153,8 +1153,9 @@ const HeaderFooterPreview = (function () {
     if (hasContent) {
       // Hauteur mesurée (en pixels de mise en page, hors zoom) : le contenu, sous la moitié de la marge pour l'en-tête, plus l'air du bas.
       el.style.height = 'auto';
-      el.style.paddingTop = zone === 'header' ? (marginPx / 2) + 'px' : '0';
-      el.style.paddingBottom = HF_FILLED_PAD_PX + 'px';
+      // « Comme Word » : le contenu de l'en-tête commence à sa distance du bord de la feuille, celui du pied finit à la sienne ; pas d'air en plus sous le contenu.
+      el.style.paddingTop = zone === 'header' ? (word ? word.headerTopPx : marginPx / 2) + 'px' : '0';
+      el.style.paddingBottom = (word ? 0 : HF_FILLED_PAD_PX) + 'px';
       height = el.offsetHeight;
     } else {
       height = Math.min(HF_EMPTY_STRIP_PX, marginPx + band);
@@ -1170,12 +1171,12 @@ const HeaderFooterPreview = (function () {
     } else {
       // Après `.tiptap`, dont le padding de bas de page (la marge) commence sous le texte. Remplie, ou quand une bande est réservée, la boîte démarre
       // sous le texte ; vide et sans bande, elle se pose au bord de la feuille, et la marge au-dessus d'elle reste de la page.
-      const offsetBelowText = (hasContent || band) ? 0 : marginPx - height;
+      const offsetBelowText = word && hasContent ? WordLayout.footerOffsetPx(word) : ((hasContent || band) ? 0 : marginPx - height);
       el.style.marginTop = (offsetBelowText - marginPx) + 'px';
       el.style.marginBottom = (band - (offsetBelowText - marginPx) - height) + 'px';
     }
   }
-  function updateHfZone(el, html, pageNum, totalPages, zone, variant, ghostLabel, bandPx) {
+  function updateHfZone(el, html, pageNum, totalPages, zone, variant, ghostLabel, bandPx, word) {
     const resolved = html ? PageLayout.resolvePageNumberBadges(html, pageNum, totalPages) : '';
     const hasContent = hasZoneContent(resolved);
     el.classList.toggle('v2-hf-zone-empty', !hasContent);
@@ -1185,10 +1186,10 @@ const HeaderFooterPreview = (function () {
     Dom.setMarkup(el, hasContent
       ? '<div class="v2-hf-zone-body">' + resolved + '</div><span class="v2-hf-zone-pencil" aria-hidden="true"></span>'
       : '<span class="v2-hf-zone-ghost"><span aria-hidden="true">+</span> ' + ghostLabel + '</span>');
-    sizeHfZone(el, zone, hasContent, bandPx);
+    sizeHfZone(el, zone, hasContent, bandPx, word);
     // Une image d'en-tête qui finit de se charger agrandit la boîte : les marges suivent, sinon le corps de la page glisserait de la différence.
     el.querySelectorAll('img').forEach(img => {
-      if (!img.complete) img.addEventListener('load', () => { if (el.isConnected) sizeHfZone(el, zone, hasContent, bandPx); }, { once: true });
+      if (!img.complete) img.addEventListener('load', () => { if (el.isConnected) sizeHfZone(el, zone, hasContent, bandPx, word); }, { once: true });
     });
     el.onclick = () => openZone(zone, variant, { page: pageNum, total: totalPages });
   }
@@ -1269,8 +1270,10 @@ const HeaderFooterPreview = (function () {
     const footerHeightPx = footerHasContent ? PageLayout.HEADER_FOOTER_ZONE_PX : 0;
     // Les bandes que le PDF réserve sous la marge du haut et au-dessus de la marge du bas : sur toutes les pages dès qu'une variante a du contenu,
     // rien sinon.
-    const topExtraPx = headerHeightPx ? headerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0;
-    const bottomExtraPx = footerHeightPx ? footerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0;
+    // Un document « comme Word » (js/word-layout.js) : l'en-tête et le pied sont dans la marge, la bande n'est que ce qui en dépasse et la zone a la hauteur de son contenu.
+    const word = WordLayout.bands(enabled ? headerFooterDraft : null, () => schedulePaginationRecompute());
+    const topExtraPx = word ? word.topExtraPx : (headerHeightPx ? headerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0);
+    const bottomExtraPx = word ? word.bottomExtraPx : (footerHeightPx ? footerHeightPx + PageLayout.HEADER_FOOTER_GAP_PX : 0);
     const capacity = () => {
       const mPx = PageLayout.getMarginsPx();
       return Math.max(50, PageLayout.getPageSizePx().height - mPx.top - mPx.bottom - topExtraPx - bottomExtraPx);
@@ -1278,7 +1281,7 @@ const HeaderFooterPreview = (function () {
     const pageContentHeightPx = capacity();
     // La place du corps d'une page du sens `sense` (une page tournée, js/page-section-view.js) : la même bande réservée, la page dans l'autre sens.
     const capacityOf = sense => PageLayout.withOrientation(sense, capacity);
-    return { enabled, differentFirstPage, headerForPage: n => (n === 1 && differentFirstPage) ? headerFirstHtml : headerHtml, footerForPage: n => (n === 1 && differentFirstPage) ? footerFirstHtml : footerHtml, pageContentHeightPx, capacityOf, topBandPx: topExtraPx, bottomBandPx: bottomExtraPx };
+    return { enabled, differentFirstPage, headerForPage: n => (n === 1 && differentFirstPage) ? headerFirstHtml : headerHtml, footerForPage: n => (n === 1 && differentFirstPage) ? footerFirstHtml : footerHtml, pageContentHeightPx, capacityOf, topBandPx: topExtraPx, bottomBandPx: bottomExtraPx, word };
   }
 
   // Ancêtre direct de .tiptap qui contient `el` : computePageBreaks ne regarde jamais plus profond qu'un enfant direct (une zone 2 colonnes ou un
@@ -1586,7 +1589,7 @@ const HeaderFooterPreview = (function () {
     el.style.width = box.width + 'px';
   };
   function buildSeam(opts) {
-    const { footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx, footBox, headBox } = opts;
+    const { footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx, footBox, headBox, word } = opts;
     const seam = document.createElement('div');
     seam.className = 'v2-page-band ' + ((!footerText && !headerText) ? 'v2-page-break-line' : 'v2-page-seam');
     const foot = document.createElement('div');
@@ -1597,7 +1600,7 @@ const HeaderFooterPreview = (function () {
       const footer = document.createElement('div');
       footer.className = 'v2-page-band-footer v2-hf-zone v2-hf-zone-filled' + (inEmailMode ? ' v2-hf-locked' : '');
       Dom.setMarkup(footer, PageLayout.resolvePageNumberBadges(footerText, pageEnding, totalPages));
-      footer.style.paddingTop = '0';
+      footer.style.paddingTop = (word ? WordLayout.footerOffsetPx(word) : 0) + 'px';
       footer.style.maxHeight = footAreaPx + 'px';
       footer.onclick = () => openZone('footer', (pageEnding === 1 && differentFirstPage) ? 'first' : 'default', { page: pageEnding, total: totalPages });
       foot.appendChild(footer);
@@ -1613,7 +1616,7 @@ const HeaderFooterPreview = (function () {
       const h = document.createElement('div');
       h.className = 'v2-page-band-header v2-hf-zone v2-hf-zone-filled' + (inEmailMode ? ' v2-hf-locked' : '');
       Dom.setMarkup(h, PageLayout.resolvePageNumberBadges(headerText, pageStarting, totalPages));
-      h.style.paddingTop = (topMarginPx / 2) + 'px';
+      h.style.paddingTop = (word ? word.headerTopPx : topMarginPx / 2) + 'px';
       h.style.maxHeight = headAreaPx + 'px';
       h.onclick = () => openZone('header', 'default', { page: pageStarting, total: totalPages });
       head.appendChild(h);
@@ -1752,7 +1755,7 @@ const HeaderFooterPreview = (function () {
     const pageStarting = i + 2;
     const footerText = enabled ? footerForPage(pageEnding) : null;
     const headerText = enabled ? headerForPage(pageStarting) : null;
-    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(i), headBox: pass.boxOfPage(i + 1) });
+    const { seam, divider } = buildSeam({ footerText, headerText, pageEnding, pageStarting, totalPages, differentFirstPage, footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(i), headBox: pass.boxOfPage(i + 1), word: geometry.word });
     paginationOverlayEl.appendChild(seam);
     seam.style.left = sheetLeft + 'px';
     seam.style.width = sheetWidth + 'px';
@@ -1845,7 +1848,7 @@ const HeaderFooterPreview = (function () {
       const page = start + i;
       const { seam, divider } = buildSeam({
         footerText: enabled ? footerForPage(page + 1) : null, headerText: enabled ? headerForPage(page + 2) : null, pageEnding: page + 1, pageStarting: page + 2, totalPages, differentFirstPage,
-        footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(page), headBox: pass.boxOfPage(page + 1),
+        footAreaPx, headAreaPx, topMarginPx: mPx.top, footBox: pass.boxOfPage(page), headBox: pass.boxOfPage(page + 1), word: geometry.word,
       });
       paginationOverlayEl.appendChild(seam);
       seam.style.left = sheetLeft + 'px';
@@ -2048,8 +2051,8 @@ const HeaderFooterPreview = (function () {
     const pageSheet = tiptapEl.parentElement;
     ensureEdgeZone(pageSheet, tiptapEl, 'top');
     ensureEdgeZone(pageSheet, tiptapEl, 'bottom');
-    updateHfZone(edgeZones.top, headerForPage(1), 1, totalPages, 'header', differentFirstPage ? 'first' : 'default', I18n.t('hf.addHeader'), topBandPx);
-    updateHfZone(edgeZones.bottom, footerForPage(totalPages), totalPages, totalPages, 'footer', (totalPages === 1 && differentFirstPage) ? 'first' : 'default', I18n.t('hf.addFooter'), bottomBandPx);
+    updateHfZone(edgeZones.top, headerForPage(1), 1, totalPages, 'header', differentFirstPage ? 'first' : 'default', I18n.t('hf.addHeader'), topBandPx, geometry.word);
+    updateHfZone(edgeZones.bottom, footerForPage(totalPages), totalPages, totalPages, 'footer', (totalPages === 1 && differentFirstPage) ? 'first' : 'default', I18n.t('hf.addFooter'), bottomBandPx, geometry.word);
     placeEdgeBox(edgeZones.top, sections, 0);
     placeEdgeBox(edgeZones.bottom, sections, totalPages - 1);
     layoutPaginationSeams(container, tiptapEl, pageSheet, geometry, breaks, marginRules, sections);

@@ -236,7 +236,8 @@
     });
     const body = p(r('Enfant') + r('Fort', '<w:rStyle w:val="Strong"/>') + r('Direct', '<w:color w:val="0000FF"/><w:sz w:val="20"/>'), pStyle('Child'));
     const out = await imported({ body, styles });
-    expect('taille 18 pt du style enfant (36 demi-points), couleur verte du style de base', /font-size: 18pt[^>]*color: #00aa00[^>]*>Enfant|color: #00aa00[^>]*font-size: 18pt[^>]*>Enfant/.test(out.html), out.html);
+    // Le texte à la taille de la marque du paragraphe la tient du paragraphe (`data-mark-size`, js/word-layout.js) : le style ne se répète pas sur lui.
+    expect('taille 18 pt du style enfant (36 demi-points) portée par le paragraphe, couleur verte du style de base', /<p[^>]*data-mark-size="18"[^>]*><span[^>]*color: #00aa00[^>]*>Enfant/.test(out.html), out.html);
     expect('le style de caractère Strong ajoute le gras', /<strong>[^]*Fort/.test(out.html), out.html);
     expect('le réglage direct remplace couleur et taille : bleu, 10 pt', /font-size: 10pt[^>]*color: #0000ff[^>]*>Direct|color: #0000ff[^>]*font-size: 10pt[^>]*>Direct/.test(out.html), out.html);
     return result(bad);
@@ -254,7 +255,8 @@
     expect('à droite', /text-align: right/.test(style(1)), style(1));
     expect('justifié', /text-align: justify/.test(style(2)), style(2));
     expect('espace avant 12 pt, après 6 pt', ps[3].getAttribute('data-space-before') === '12' && ps[3].getAttribute('data-space-after') === '6', ps[3].outerHTML);
-    expect('interligne 1,5 : 1,5 fois la ligne simple de l\'éditeur (1,758)', near(Number(ps[3].getAttribute('data-line-height')), 1.5 * 1.172, 0.01), ps[3].outerHTML);
+    // La ligne simple est celle de la police du paragraphe (Calibri dans ce fichier : 1,22 de la taille, js/word-layout.js), pas celle de Roboto.
+    expect('interligne 1,5 : 1,5 fois la ligne simple de la police (Calibri 1,2207)', near(Number(ps[3].getAttribute('data-line-height')), 1.5 * WordLayout.naturalLineOf('Calibri'), 0.01), ps[3].outerHTML);
     expect('retrait à gauche de 36 pt, première ligne de 18 pt', ps[3].getAttribute('data-indent-left') === '36' && ps[3].getAttribute('data-indent-first') === '18', ps[3].outerHTML);
     expect('retrait suspendu : -18 pt', ps[4].getAttribute('data-indent-left') === '36' && ps[4].getAttribute('data-indent-first') === '-18', ps[4].outerHTML);
     expect('interligne exact de 24 pt sur du 11 pt : facteur 2,18', near(Number(ps[5].getAttribute('data-line-height')), 24 / 11, 0.02), ps[5].outerHTML);
@@ -495,18 +497,66 @@
     const calm = STYLES({ defaults: '<w:jc w:val="left"/>' });
     const out = await imported({ body: p('Sans interligne') + p('Interligne double', '<w:spacing w:line="480" w:lineRule="auto"/>') + p('Réglé par le style', pStyle('Quote')), styles: calm });
     const ps = Array.from(sectionOf(out).querySelectorAll('p'));
-    expect('sans interligne : la ligne simple de l\'éditeur (1,172)', near(Number(ps[0].getAttribute('data-line-height')), 1.172, 0.005), ps[0].outerHTML.slice(0, 160));
-    expect('un interligne écrit reste lui-même (double : 2,344)', near(Number(ps[1].getAttribute('data-line-height')), 2 * 1.172, 0.01), ps[1].outerHTML.slice(0, 160));
+    const calibri = WordLayout.naturalLineOf('Calibri');
+    expect('sans interligne : la ligne simple de la police (Calibri 1,2207), pas 1,42', near(Number(ps[0].getAttribute('data-line-height')), calibri, 0.005), ps[0].outerHTML.slice(0, 160));
+    expect('un interligne écrit reste lui-même (double : 2 lignes simples de la police)', near(Number(ps[1].getAttribute('data-line-height')), 2 * calibri, 0.01), ps[1].outerHTML.slice(0, 160));
     const set = await imported({ body: p('Réglé par défaut') });
-    expect('un interligne par défaut du fichier (259/240) reste celui du fichier', near(Number(sectionOf(set).querySelector('p').getAttribute('data-line-height')), 259 / 240 * 1.172, 0.01), set.html.slice(0, 200));
+    expect('un interligne par défaut du fichier (259/240) reste celui du fichier', near(Number(sectionOf(set).querySelector('p').getAttribute('data-line-height')), 259 / 240 * calibri, 0.01), set.html.slice(0, 200));
     // Une ligne vide dont la marque est en 14 pt : un espace insécable à 14 pt tient la ligne (un espace simple est retiré à la lecture du HTML) ; en 10,5 pt (le corps) rien n'est ajouté.
     const empties = await imported({ body: p('Haut') + '<w:p><w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:pPr></w:p>' + '<w:p><w:pPr><w:rPr><w:sz w:val="21"/></w:rPr></w:pPr></w:p>' + p('Bas') });
     const rows = Array.from(sectionOf(empties).querySelectorAll('p'));
-    const filler = rows[1].querySelector('span');
-    expect('ligne vide en 14 pt : un espace insécable à 14 pt', filler && /font-size: 14pt/.test(filler.getAttribute('style')) && filler.textContent === '\u00a0', rows[1].outerHTML);
-    expect('ligne vide au corps de l\'éditeur (10,5 pt) : rien d\'ajouté', rows[2].innerHTML === '' || !/font-size/.test(rows[2].innerHTML), rows[2].outerHTML);
+    // La ligne vide a la hauteur de sa marque : c'est le paragraphe qui porte la taille (`data-mark-size`), sans texte de remplissage.
+    expect('ligne vide en 14 pt : le paragraphe porte la taille 14 pt de sa marque', rows[1].getAttribute('data-mark-size') === '14' && /font-size: 14pt/.test(rows[1].getAttribute('style')) && rows[1].innerHTML === '', rows[1].outerHTML);
+    expect('ligne vide au corps de l\'éditeur (10,5 pt) : sa marque en 10,5 pt', rows[2].getAttribute('data-mark-size') === '10.5' && rows[2].innerHTML === '', rows[2].outerHTML);
     const kept = Array.from(dom(await inEditor(empties.html)).querySelectorAll('p'));
-    expect('l\'éditeur réel garde la taille de la ligne vide de 14 pt', kept.some(el => /font-size: 14pt/.test(el.innerHTML)), kept.map(el => el.outerHTML.slice(0, 120)));
+    expect('l\'éditeur réel garde la taille de la ligne vide de 14 pt', kept.some(el => /font-size: 14pt/.test(el.getAttribute('style') || '') && el.getAttribute('data-mark-size') === '14'), kept.map(el => el.outerHTML.slice(0, 160)));
+    return result(bad);
+  });
+
+  // Un style de paragraphe en Arial 11 (le « Normal » du fichier est en Calibri) : la ligne simple d'Arial n'est pas celle de Calibri ni celle de Roboto.
+  const ARIAL_STYLE = '<w:style w:type="paragraph" w:styleId="ArialP"><w:name w:val="ArialP"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:style>'
+    + '<w:style w:type="paragraph" w:styleId="TimesP"><w:name w:val="TimesP"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="20"/></w:rPr></w:style>';
+
+  add('docxImport_word_layout_the_page_and_the_paragraph_mark_follow_word', 'un Word importé se met en page comme Word (PageLayout `wordLayout`) : en-tête et pied à la distance du bord de `w:pgMar`, chaque paragraphe prend la taille et la police de sa marque (la ligne a la hauteur de Word), la ligne simple est celle de la police (Arial 1,149, Calibri 1,22, Times 1,149) et « au moins » ne descend jamais sous elle', async () => {
+    const { bad, expect } = checker();
+    const sect = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="567" w:footer="850"/></w:sectPr>';
+    const body = p('Arial simple', pStyle('ArialP') + '<w:spacing w:line="240" w:lineRule="auto"/>')
+      + p('Arial interligne 1,5', pStyle('ArialP') + '<w:spacing w:line="360" w:lineRule="auto"/>')
+      + p('Times 10', pStyle('TimesP') + '<w:spacing w:line="240" w:lineRule="auto"/>')
+      + p('Au moins 20 pt', pStyle('ArialP') + '<w:spacing w:line="400" w:lineRule="atLeast"/>')
+      + p('Au moins 5 pt', pStyle('ArialP') + '<w:spacing w:line="100" w:lineRule="atLeast"/>');
+    const out = await imported({ body, sect, styles: STYLES({ extra: ARIAL_STYLE }) });
+    expect('la page porte `wordLayout` : 567 twips = 10 mm, 850 twips = 15 mm', out.page && out.page.wordLayout && near(out.page.wordLayout.header, 10, 0.05) && near(out.page.wordLayout.footer, 15, 0.05), out.page);
+    const ps = Array.from(sectionOf(out).querySelectorAll('p'));
+    const line = n => Number(ps[n].getAttribute('data-line-height'));
+    expect('Arial, ligne simple : 1,149 de la taille (pas 1,172 de Roboto)', near(line(0), 1.149, 0.004), ps[0].outerHTML.slice(0, 200));
+    expect('Arial, interligne 1,5 : 1,5 fois 1,149', near(line(1), 1.5 * 1.149, 0.01), ps[1].outerHTML.slice(0, 200));
+    expect('Times New Roman, ligne simple : 1,149', near(line(2), 1.149, 0.004), ps[2].outerHTML.slice(0, 200));
+    expect('« au moins » 20 pt sur 11 pt : 20 / 11 de la taille', near(line(3), 20 / 11, 0.01), ps[3].outerHTML.slice(0, 200));
+    expect('« au moins » 5 pt : jamais sous la ligne simple de la police', near(line(4), 1.149, 0.004), ps[4].outerHTML.slice(0, 200));
+    expect('le paragraphe porte la taille et la police de sa marque', ps[0].getAttribute('data-mark-size') === '11' && ps[0].getAttribute('data-mark-font') === 'Arial' && /font-size: 11pt/.test(ps[0].getAttribute('style')) && /font-family: Arial/.test(ps[0].getAttribute('style')), ps[0].outerHTML.slice(0, 260));
+    expect('Times à 10 pt : sa marque en 10 pt', ps[2].getAttribute('data-mark-size') === '10' && ps[2].getAttribute('data-mark-font') === 'Times New Roman', ps[2].outerHTML.slice(0, 260));
+    expect('le texte à la taille de la marque ne répète pas sa taille', !/<span[^>]*font-size/.test(ps[0].innerHTML), ps[0].innerHTML);
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_in_the_editor_spaces_hang_and_the_mark_is_kept', 'dans l\'éditeur réel, un document en `wordLayout` laisse dépasser l\'espace qui finit la ligne (`white-space: pre-wrap`, comme Word : un mot de plus tient) et un autre non (`break-spaces`, comme avant) ; la taille et la police de la marque d\'un paragraphe survivent à l\'éditeur et la ligne vide a la hauteur de sa marque', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    try {
+      const out = await imported({ body: p('Arial', pStyle('ArialP')) + '<w:p><w:pPr><w:pStyle w:val="ArialP"/><w:rPr><w:sz w:val="40"/></w:rPr></w:pPr></w:p>' + p('Fin'), styles: STYLES({ extra: ARIAL_STYLE }) });
+      PageLayout.setWordLayout(out.page.wordLayout);
+      expect('la classe de la racine suit le réglage', document.documentElement.classList.contains('pp-word-layout'), document.documentElement.className);
+      const html = await inEditor(out.html);
+      const rows = Array.from(document.querySelectorAll('#editor-container .tiptap p'));
+      const first = rows.find(el => el.textContent === 'Arial');
+      expect('l\'éditeur garde la taille et la police de la marque', first && first.getAttribute('data-mark-size') === '11' && first.getAttribute('data-mark-font') === 'Arial' && getComputedStyle(first).fontSize === '14.6667px' && /Arial/.test(getComputedStyle(first).fontFamily), html.slice(0, 300));
+      expect('l\'espace de fin de ligne dépasse sans compter (pre-wrap)', first && getComputedStyle(first).whiteSpace === 'pre-wrap', first && getComputedStyle(first).whiteSpace);
+      const empty = rows.find(el => el.getAttribute('data-mark-size') === '20');
+      expect('la ligne vide de 20 pt a la hauteur de sa marque (20 pt de police, ligne de Arial), sans texte de remplissage', empty && empty.textContent === '' && empty.getBoundingClientRect().height > 20 * 4 / 3 * 1.1, empty && empty.getBoundingClientRect().height);
+      PageLayout.setWordLayout(null);
+      expect('sans le réglage : break-spaces, comme toujours', !document.documentElement.classList.contains('pp-word-layout') && getComputedStyle(document.querySelector('#editor-container .tiptap p')).whiteSpace === 'break-spaces', document.documentElement.className);
+    } finally { PageLayout.setWordLayout(was); }
     return result(bad);
   });
 

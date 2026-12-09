@@ -1,0 +1,133 @@
+// « Mise en page comme Word » : ce qu'un document venu d'un fichier Word garde pour se couper en lignes et en pages là où Word le coupe (PageLayout `wordLayout`, classe `pp-word-layout` sur la racine).
+// Demande du 09/12 : « les pages ne coupent pas du tout aux mêmes endroits », mesuré par le banc de dev-tests/word-bench (61 fichiers Word, rendus par LibreOffice puis relus mot à mot).
+//
+// Ce que le réglage change, dans l'éditeur, la Lecture, le PDF et le Word écrit :
+// - l'espace qui finit une ligne dépasse sans compter (css/editor-v2.css), comme dans Word ;
+// - l'interligne « simple » d'une police est le sien (Arial et Times 1,149 de la taille, Calibri 1,22 ; l'éditeur compte 1,172 pour Roboto) : `naturalLineOf` ;
+// - la ligne d'un paragraphe prend la police et la taille de sa MARQUE de paragraphe (Word : la ligne est au moins aussi haute que la marque) : sans cela, le texte plus petit que le corps de l'éditeur (10,5 pt) ou d'une autre
+//   police tient dans une ligne plus haute que celle de Word, d'où ces deux attributs du paragraphe, `markSize` (pt) et `markFont` (famille), posés par l'import et écrits en `font-size` et `font-family` du paragraphe ;
+// - l'en-tête et le pied de page sont logés dans la marge de la feuille, la page se coupe à la ligne (veuves et orphelines) : js/header-footer-preview.js, js/reader-mode.js, js/pdf-export.js (voir PageLayout.getWordLayout).
+// Un document qui n'a pas ce réglage ne change en rien.
+const WordLayout = (function () {
+  // La hauteur de la ligne simple de Word, en fraction de la taille du texte : (ascendante + descendante + interligne externe) / unités par em de la police (tables hhea de la police).
+  const NATURAL_LINE = {
+    'arial': 1.149, 'helvetica': 1.149, 'liberation sans': 1.149, 'arimo': 1.149, 'arial narrow': 1.149, 'arial black': 1.149,
+    'times new roman': 1.149, 'times': 1.149, 'liberation serif': 1.149, 'tinos': 1.149,
+    'courier new': 1.133, 'courier': 1.133, 'liberation mono': 1.133, 'cousine': 1.133,
+    'calibri': 1.2207, 'carlito': 1.2207, 'calibri light': 1.2207,
+    'cambria': 1.172, 'caladea': 1.172, 'georgia': 1.136, 'verdana': 1.215, 'tahoma': 1.207, 'trebuchet ms': 1.16, 'segoe ui': 1.33,
+    'consolas': 1.1699, 'garamond': 1.12, 'book antiqua': 1.2, 'palatino linotype': 1.2, 'century gothic': 1.2, 'comic sans ms': 1.39,
+    'roboto': 1.172,
+  };
+  // La ligne simple de la police nommée (une liste de familles CSS ou un nom : la première police connue) ; 1,172 (Roboto, celle de l'éditeur) pour une police inconnue.
+  const DEFAULT_NATURAL = 1.172;
+  function naturalLineOf(font) {
+    const names = String(font || '').split(',').map(n => n.replace(/["']/g, '').trim().toLowerCase()).filter(Boolean);
+    for (const name of names) if (NATURAL_LINE[name]) return NATURAL_LINE[name];
+    return DEFAULT_NATURAL;
+  }
+
+  const isOn = () => typeof PageLayout !== 'undefined' && PageLayout.isWordLayout();
+
+  const MARK_SIZE = { data: 'data-mark-size', min: 1, max: 400 };
+  const MARK_FONT = { data: 'data-mark-font' };
+  function boundedSize(raw) {
+    const n = parseFloat(raw);
+    return Number.isFinite(n) && n >= MARK_SIZE.min && n <= MARK_SIZE.max ? Math.round(n * 100) / 100 : null;
+  }
+  function boundedFont(raw) {
+    const text = raw == null ? '' : String(raw).trim();
+    return text && text.length <= 120 && !/[;{}<>]/.test(text) ? text : null;
+  }
+
+  // Les attributs `markSize` et `markFont` du paragraphe : la taille et la police de sa marque. Rendus en `font-size` et `font-family` du paragraphe lui-même (la « ligne de base » de sa première ligne) ; le texte qui
+  // ne dit rien d'autre les prend, celui qui a sa taille ou sa police les garde.
+  function createExtension(Extension) {
+    return Extension.create({
+      name: 'ppWordLayout',
+      addGlobalAttributes() {
+        return [{
+          types: ['paragraph'],
+          attributes: {
+            markSize: {
+              default: null,
+              parseHTML: node => boundedSize(node.getAttribute(MARK_SIZE.data)),
+              renderHTML: attrs => (attrs.markSize == null ? {} : { [MARK_SIZE.data]: String(attrs.markSize), style: 'font-size: ' + attrs.markSize + 'pt' }),
+            },
+            markFont: {
+              default: null,
+              parseHTML: node => boundedFont(node.getAttribute(MARK_FONT.data)),
+              renderHTML: attrs => (attrs.markFont == null ? {} : { [MARK_FONT.data]: String(attrs.markFont), style: 'font-family: ' + attrs.markFont }),
+            },
+          },
+        }];
+      },
+    });
+  }
+
+  // Les attributs écrits à la main (l'import Word) : ` data-mark-size="11" data-mark-font="Arial" style="font-size: 11pt; font-family: Arial"` (vide sans taille ni police). Le style n'est pas ici : l'appelant le joint à celui du reste.
+  function markup(sizePt, font) {
+    const size = boundedSize(sizePt);
+    const family = boundedFont(font);
+    return { attrs: (size === null ? '' : ' ' + MARK_SIZE.data + '="' + size + '"') + (family === null ? '' : ' ' + MARK_FONT.data + '="' + family.replace(/"/g, '&quot;') + '"'), style: [].concat(size === null ? [] : ['font-size: ' + size + 'pt'], family === null ? [] : ['font-family: ' + family]) };
+  }
+
+  // ---- L'en-tête et le pied de page dans la marge ---------------------------------------------------------------------------------------------------------------------------------------------
+  // Word pose l'en-tête à `header` mm du haut de la feuille et le pied à `footer` mm du bas ; le corps commence sous la marge du haut, ou sous l'en-tête s'il est plus bas (pour le pied, de même). L'éditeur
+  // ajoutait à la marge une bande fixe de 73 px (60 px et un écart) par zone : quatre à huit lignes de moins par page qu'à l'ouverture dans Word. Ici la bande est ce qui dépasse de la marge, et la zone
+  // a la hauteur de son contenu (mesurée ici, une seule fois pour l'éditeur, la Lecture, le PDF et le Word écrit).
+  const MM_TO_PX = 96 / 25.4;
+  const heights = new Map();
+  // La hauteur de ce que `html` écrit dans une zone, à la largeur du corps de la page, en px de mise en page (0 pour une zone vide). Mesurée dans une boîte hors écran qui a le style de la zone (`.v2-hf-zone-body`).
+  // Les images pas encore décodées pèsent leur hauteur finale : la mesure n'est gardée que quand elles le sont toutes ; sinon la pagination est refaite à leur arrivée (`onLate`).
+  function zoneHeightPx(html, onLate) {
+    if (!html || !PageLayout.hasZoneContent(html)) return 0;
+    const width = Math.round(PageLayout.getContentWidthMm() * MM_TO_PX * 100) / 100;
+    const key = width + '|' + html;
+    if (heights.has(key)) return heights.get(key);
+    const host = document.createElement('div');
+    host.className = 'v2-hf-zone-body';
+    host.style.cssText = 'position:absolute; left:-99999px; top:0; visibility:hidden; max-height:none; overflow:visible; width:' + width + 'px;';
+    Dom.setMarkup(host, PageLayout.resolvePageNumberBadges(html, 1, 1));
+    document.body.appendChild(host);
+    const px = host.getBoundingClientRect().height;
+    const pending = Array.from(host.querySelectorAll('img')).filter(img => !img.complete);
+    host.remove();
+    if (pending.length) {
+      if (onLate) pending.forEach(img => img.addEventListener('load', onLate, { once: true }));
+      return px;
+    }
+    heights.set(key, px);
+    if (heights.size > 200) heights.delete(heights.keys().next().value);
+    return px;
+  }
+
+  // Les bandes d'un document « comme Word » : null quand il ne l'est pas. `data` : les fragments d'en-tête et de pied ({ enabled, differentFirstPage, header: { default, first }, footer: { ... } }).
+  // - `headerTopPx` : le haut du contenu de l'en-tête depuis le haut de la feuille ; `footerBottomPx` : le bas du contenu du pied depuis le bas de la feuille ;
+  // - `topExtraPx` et `bottomExtraPx` : de combien l'en-tête et le pied dépassent la marge, ce que le corps de la page perd en haut et en bas (zéro quand ils tiennent dans la marge) ;
+  // - `headerHeightPx` et `footerHeightPx` : la hauteur du plus haut de leurs fragments (la même sur toutes les pages : « première page différente » ne change que le contenu, comme dans le PDF).
+  function bands(data, onLate) {
+    const word = typeof PageLayout !== 'undefined' ? PageLayout.getWordLayout() : null;
+    if (!word) return null;
+    const enabled = !!(data && data.enabled);
+    const variants = enabled && data.differentFirstPage ? ['default', 'first'] : ['default'];
+    const tallest = zone => (enabled ? Math.max(0, ...variants.map(v => zoneHeightPx(data[zone] && data[zone][v], onLate))) : 0);
+    const margins = PageLayout.getMarginsPx();
+    const headerHeightPx = tallest('header');
+    const footerHeightPx = tallest('footer');
+    const headerTopPx = word.header * MM_TO_PX;
+    const footerBottomPx = word.footer * MM_TO_PX;
+    return {
+      headerHeightPx, footerHeightPx, headerTopPx, footerBottomPx,
+      topExtraPx: headerHeightPx ? Math.max(0, headerTopPx + headerHeightPx - margins.top) : 0,
+      bottomExtraPx: footerHeightPx ? Math.max(0, footerBottomPx + footerHeightPx - margins.bottom) : 0,
+    };
+  }
+  // Où le contenu du pied commence, sous le bas du corps de la page : la marge du bas et la bande moins la distance du pied au bord et sa hauteur (jamais négatif).
+  function footerOffsetPx(band) {
+    const margins = PageLayout.getMarginsPx();
+    return Math.max(0, margins.bottom + band.bottomExtraPx - band.footerBottomPx - band.footerHeightPx);
+  }
+
+  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, markup, boundedSize, boundedFont, zoneHeightPx, bands, footerOffsetPx, MM_TO_PX };
+})();

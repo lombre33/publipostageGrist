@@ -1,0 +1,380 @@
+// Le BANC de fidélité de l'import Word (dev-tests/word-bench/run-bench.mjs) : les modèles .docx, ÉCRITS ici avec les briques de dev-tests/scenarios-docx-import.js (window.DocxFixtures : un paquet OPC fait avec JSZip,
+// du XML comme Word l'écrit) ; aucun fichier binaire dans le dépôt. Chaque modèle isole un trait de mise en page (police, interligne, marges, retraits, listes, tableaux, en-têtes et pieds, tabulations, cadres,
+// images, colonnes...) ou reprend un document de bureau réel (lettre, convention, note de cadrage, compte rendu, facture...), sur une à quatre pages, avec un texte français fabriqué sans hasard (le même à chaque passe).
+// Un modèle : { id, family, title, build(F) } ; `build` rend les options de F.docx(...). `window.WordBench.models` les liste, `window.WordBench.write(id)` rend le paquet en base64.
+(function () {
+  const rngOf = (seed) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const LEX = ('le projet la convention de reversement université bordeaux institut polytechnique fonds amorçage étudiants entrepreneurs jeunes diplômés dispositif comité sélection dossiers ' +
+    'dotations non dilutives innovation partenariat recherche direction développement service pôle responsable mission budget financement subvention programme évaluation objectifs actions ' +
+    'calendrier réunion décision proposition engagement signature article contrat avenant durée modalités versement montant euros année exercice rapport bilan analyse conclusion ' +
+    'perspectives enjeux stratégie gouvernance pilotage indicateurs résultats coût dépenses recettes équipe partenaires établissement formation accompagnement soutien valorisation ' +
+    'entreprise création transfert technologie propriété intellectuelle brevet licence incubateur accélérateur territoire régional national européen').split(' ');
+  const sentence = (rand, min = 8, max = 20) => {
+    const n = min + Math.floor(rand() * (max - min + 1));
+    const words = [];
+    for (let i = 0; i < n; i++) words.push(LEX[Math.floor(rand() * LEX.length)]);
+    const text = words.join(' ');
+    return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  };
+  const paragraphText = (rand, sentences) => Array.from({ length: sentences }, () => sentence(rand)).join(' ');
+
+  const SECT = ({ w = 11906, h = 16838, top = 1417, right = 1417, bottom = 1417, left = 1417, header = 708, footer = 708, landscape = false, refs = '', cols = '', extra = '' } = {}) =>
+    `<w:sectPr>${refs}<w:pgSz w:w="${landscape ? h : w}" w:h="${landscape ? w : h}"${landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${header}" w:footer="${footer}" w:gutter="0"/>${cols}${extra}</w:sectPr>`;
+
+  // Les styles d'un document : police, corps (demi-points), interligne et espaces (valeurs de w:spacing), plus les styles courants.
+  const styles = ({ font = 'Arial', size = 22, after = 0, before = 0, line = 240, rule = 'auto', jc = '', widow = true, extra = '' } = {}) => {
+    const F = window.DocxFixtures;
+    const rf = `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>`;
+    return `${F.HEAD}<w:styles ${F.NS}><w:docDefaults><w:rPrDefault><w:rPr>${rf}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault>`
+      + `<w:pPrDefault><w:pPr>${widow ? '' : '<w:widowControl w:val="0"/>'}<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="${rule}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}</w:pPr></w:pPrDefault></w:docDefaults>`
+      + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+      + '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/></w:style>'
+      + '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
+      + `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="360" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="${size + 10}"/></w:rPr></w:style>`
+      + `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="${size + 4}"/></w:rPr></w:style>`
+      + `<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:i/><w:sz w:val="${size + 2}"/></w:rPr></w:style>`
+      + '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>'
+      + '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders>'
+      + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + `</w:tblBorders></w:tblPr></w:style>${extra}</w:styles>`;
+  };
+
+  // Les briques du corps, au-dessus de celles de DocxFixtures.
+  const brick = () => {
+    const F = window.DocxFixtures;
+    const { p, r, tbl, tr, tc, esc, emu } = F;
+    const para = (text, pPr = '', rPr = '') => p(r(text, rPr), pPr);
+    const fld = (instr, shown, rPr = '') => `<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:fldChar w:fldCharType="separate"/></w:r>${r(shown, rPr)}<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:fldChar w:fldCharType="end"/></w:r>`;
+    const tab = '<w:r><w:tab/></w:r>';
+    const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    // Une image flottante sans habillage (comme un logo d'en-tête de lettre) ; `from` / `x` et `fromV` / `y` en points.
+    const loose = ({ rid = 'rIdImg1', w = 100, h = 50, from = 'column', x = 0, fromV = 'paragraph', y = 0, wrap = '<wp:wrapNone/>', behind = false } = {}) => F.drawing({ rid, w, h, anchor: true })
+      .replace('behindDoc="0"', `behindDoc="${behind ? 1 : 0}"`)
+      .replace('<wp:simplePos x="0" y="0"/>', `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${fromV}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`)
+      .replace('<wp:docPr', `${wrap}<wp:docPr`);
+    const logo = (label, w, h, color) => F.png(w, h, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = color; g.fillRect(4, 4, h - 8, h - 8); g.fillStyle = '#222'; g.font = `bold ${Math.round(h / 3)}px sans-serif`; g.fillText(label, h, h * 0.62); });
+    const frame = (color = 'auto', sz = 4, space = 4) => `<w:pBdr>${['top', 'left', 'bottom', 'right'].map(s => `<w:${s} w:val="single" w:sz="${sz}" w:space="${s === 'top' || s === 'bottom' ? 1 : space}" w:color="${color}"/>`).join('')}</w:pBdr>`;
+    const cellBorders = (sides = ['top', 'left', 'bottom', 'right'], sz = 4, color = 'auto') => `<w:tcBorders>${sides.map(s => `<w:${s} w:val="single" w:sz="${sz}" w:space="0" w:color="${color}"/>`).join('')}</w:tcBorders>`;
+    const noBorders = '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
+    return { F, p, r, tbl, tr, tc, esc, emu, para, fld, tab, pageBreak, loose, logo, frame, cellBorders, noBorders };
+  };
+
+  const models = [];
+  const add = (id, family, title, build) => models.push({ id, family, title, build });
+  // Un corps de `n` paragraphes de texte courant (le même pour une même graine).
+  const flow = (B, seed, n, sentences = [2, 5], pPr = '', rPr = '') => {
+    const rand = rngOf(seed);
+    let out = '';
+    for (let i = 0; i < n; i++) out += B.para(paragraphText(rand, sentences[0] + Math.floor(rand() * (sentences[1] - sentences[0] + 1))), pPr, rPr);
+    return out;
+  };
+  const doc = (opts) => Object.assign({}, opts);
+
+  // ============================================================================================================================================================================================
+  // A. Typographie et mise en page : un trait à la fois, sur du texte courant (3 pages environ)
+  // ============================================================================================================================================================================================
+  const TEXT_PAGES = 14;
+  add('a01-arial11-gauche', 'texte', 'Arial 11, aligné à gauche, interligne simple, A4 25 mm', () => { const B = brick(); return { body: flow(B, 1, TEXT_PAGES), styles: styles(), sect: SECT() }; });
+  add('a02-times12-justifie', 'texte', 'Times New Roman 12, justifié', () => { const B = brick(); return { body: flow(B, 2, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: styles({ font: 'Times New Roman', size: 24 }), sect: SECT() }; });
+  add('a03-calibri11-word-moderne', 'texte', 'Calibri 11, interligne 1,08, 8 pt après (défaut Word récent)', () => { const B = brick(); return { body: flow(B, 3, TEXT_PAGES), styles: styles({ font: 'Calibri', size: 22, after: 160, line: 259 }), sect: SECT() }; });
+  add('a04-courier10', 'texte', 'Courier New 10', () => { const B = brick(); return { body: flow(B, 4, 10), styles: styles({ font: 'Courier New', size: 20 }), sect: SECT() }; });
+  add('a05-arial10-interligne-1-5', 'texte', 'Arial 10, interligne 1,5', () => { const B = brick(); return { body: flow(B, 5, TEXT_PAGES), styles: styles({ size: 20, line: 360 }), sect: SECT() }; });
+  add('a06-times11-double', 'texte', 'Times 11, interligne double, justifié', () => { const B = brick(); return { body: flow(B, 6, 8, [2, 4], '<w:jc w:val="both"/>'), styles: styles({ font: 'Times New Roman', size: 22, line: 480 }), sect: SECT() }; });
+  add('a07-arial11-exact-14pt', 'texte', 'Arial 11, interligne exact 14 pt', () => { const B = brick(); return { body: flow(B, 7, TEXT_PAGES), styles: styles({ line: 280, rule: 'exact' }), sect: SECT() }; });
+  add('a08-arial11-au-moins-18pt', 'texte', 'Arial 11, interligne « au moins » 18 pt', () => { const B = brick(); return { body: flow(B, 8, TEXT_PAGES), styles: styles({ line: 360, rule: 'atLeast' }), sect: SECT() }; });
+  add('a09-calibri12-avant-apres', 'texte', 'Calibri 12, 6 pt avant et 6 pt après, justifié', () => { const B = brick(); return { body: flow(B, 9, TEXT_PAGES, [2, 4], '<w:jc w:val="both"/>'), styles: styles({ font: 'Calibri', size: 24, before: 120, after: 120 }), sect: SECT() }; });
+  add('a10-lettre-us', 'page', 'Page Lettre US, marges 1 pouce', () => { const B = brick(); return { body: flow(B, 10, TEXT_PAGES), styles: styles({ font: 'Times New Roman', size: 24 }), sect: SECT({ w: 12240, h: 15840, top: 1440, right: 1440, bottom: 1440, left: 1440 }) }; });
+  add('a11-marges-etroites', 'page', 'Marges étroites (1,27 cm)', () => { const B = brick(); return { body: flow(B, 11, TEXT_PAGES), styles: styles({ size: 20 }), sect: SECT({ top: 720, right: 720, bottom: 720, left: 720 }) }; });
+  add('a12-marges-asymetriques', 'page', 'Marges asymétriques (gauche 3 cm, droite 2 cm, haut 2,5, bas 3)', () => { const B = brick(); return { body: flow(B, 12, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: styles(), sect: SECT({ top: 1417, right: 1134, bottom: 1701, left: 1701 }) }; });
+  add('a13-paysage', 'page', 'A4 paysage', () => { const B = brick(); return { body: flow(B, 13, 10), styles: styles(), sect: SECT({ landscape: true }) }; });
+  add('a14-retrait-premiere-ligne', 'texte', 'Retrait de première ligne 1,25 cm, justifié', () => { const B = brick(); return { body: flow(B, 14, TEXT_PAGES, [2, 5], '<w:ind w:firstLine="709"/><w:jc w:val="both"/>'), styles: styles({ font: 'Times New Roman', size: 24 }), sect: SECT() }; });
+  add('a15-retrait-suspendu', 'texte', 'Retrait suspendu (gauche 2 cm, suspendu 1 cm)', () => { const B = brick(); return { body: flow(B, 15, 10, [2, 4], '<w:ind w:left="1134" w:hanging="567"/>'), styles: styles(), sect: SECT() }; });
+  add('a16-retraits-citation', 'texte', 'Retraits gauche 2 cm et droite 2 cm', () => { const B = brick(); return { body: flow(B, 16, 10, [2, 4], '<w:ind w:left="1134" w:right="1134"/><w:jc w:val="both"/>'), styles: styles(), sect: SECT() }; });
+  add('a17-alignements-mixtes', 'texte', 'Paragraphes centrés, à droite, justifiés, à gauche en alternance', () => {
+    const B = brick(); const rand = rngOf(17); const jcs = ['left', 'center', 'right', 'both'];
+    let body = '';
+    for (let i = 0; i < 16; i++) body += B.para(paragraphText(rand, 2 + (i % 3)), `<w:jc w:val="${jcs[i % 4]}"/><w:spacing w:after="120"/>`);
+    return { body, styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('a18-mises-en-forme-en-ligne', 'texte', 'Gras, italique, souligné, exposant, indice, tailles et couleurs dans le fil du texte', () => {
+    const B = brick(); const rand = rngOf(18); let body = '';
+    for (let i = 0; i < 14; i++) {
+      const parts = [B.r(sentence(rand, 4, 8) + ' '), B.r(sentence(rand, 2, 5).replace('.', '') + ' ', '<w:b/>'), B.r(sentence(rand, 2, 5).replace('.', '') + ' ', '<w:i/>'), B.r('souligné ', '<w:u w:val="single"/>'), B.r('2', '<w:vertAlign w:val="superscript"/>'), B.r(' H'), B.r('2', '<w:vertAlign w:val="subscript"/>'), B.r('O '), B.r('grand ', '<w:sz w:val="32"/>'), B.r('rouge ', '<w:color w:val="C00000"/>'), B.r(sentence(rand, 6, 14))];
+      body += B.p(parts.join(''), '<w:spacing w:after="100"/>');
+    }
+    return { body, styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('a19-titres-et-corps', 'texte', 'Titres 1 à 3 (gardés avec le suivant) et corps de texte', () => {
+    const B = brick(); const rand = rngOf(19); let body = B.para('Rapport d’activité', '<w:pStyle w:val="Title"/>');
+    for (let i = 0; i < 6; i++) { body += B.para(`${i + 1}. ${sentence(rand, 3, 6).replace('.', '')}`, '<w:pStyle w:val="Heading1"/>'); body += B.para(paragraphText(rand, 4), '<w:spacing w:after="120"/>'); body += B.para(sentence(rand, 3, 5).replace('.', ''), '<w:pStyle w:val="Heading2"/>'); body += B.para(paragraphText(rand, 3), '<w:spacing w:after="120"/>'); }
+    return { body, styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('a20-sauts-et-gardes', 'texte', 'Saut de page forcé, « saut avant », lignes gardées ensemble', () => {
+    const B = brick(); const rand = rngOf(20);
+    let body = flow(B, 201, 4) + B.pageBreak + flow(B, 202, 3);
+    body += B.para(sentence(rand, 3, 5).replace('.', ''), '<w:pageBreakBefore/><w:pStyle w:val="Heading1"/>') + flow(B, 203, 4);
+    body += B.para(paragraphText(rand, 7), '<w:keepLines/>') + flow(B, 204, 6) + B.para(paragraphText(rand, 8), '<w:keepLines/><w:keepNext/>') + flow(B, 205, 3);
+    return { body, styles: styles(), sect: SECT() };
+  });
+  add('a21-veuves-et-orphelines', 'texte', 'Contrôle des veuves et orphelines coupé puis actif (même texte)', () => {
+    const B = brick();
+    return { body: flow(B, 21, TEXT_PAGES, [3, 6]), styles: styles({ after: 120, widow: false }), sect: SECT() };
+  });
+  add('a22-veuves-actives', 'texte', 'Veuves et orphelines actives, paragraphes de 3 à 6 phrases', () => { const B = brick(); return { body: flow(B, 21, TEXT_PAGES, [3, 6]), styles: styles({ after: 120 }), sect: SECT() }; });
+
+  // ============================================================================================================================================================================================
+  // B. Listes
+  // ============================================================================================================================================================================================
+  const lvl = (level, fmt, text, left, hanging, extra = '') => `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr>${extra}</w:lvl>`;
+  const LISTS = '<w:abstractNum w:abstractNumId="0">' + [lvl(0, 'bullet', '•', 720, 360, '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr>'), lvl(1, 'bullet', '-', 1440, 360), lvl(2, 'bullet', '▪', 2160, 360)].join('') + '</w:abstractNum>'
+    + '<w:abstractNum w:abstractNumId="1">' + [lvl(0, 'decimal', '%1.', 720, 360), lvl(1, 'lowerLetter', '%2)', 1440, 360), lvl(2, 'lowerRoman', '%3.', 2160, 360)].join('') + '</w:abstractNum>'
+    + '<w:abstractNum w:abstractNumId="2">' + [lvl(0, 'decimal', 'Article %1', 0, 0, ''), lvl(1, 'decimal', '%1.%2', 567, 567)].join('') + '</w:abstractNum>'
+    + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num>';
+  const item = (B, text, id, level = 0, pPr = '') => B.para(text, `<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>${pPr}`);
+  add('b01-puces', 'liste', 'Liste à puces sur trois niveaux', () => {
+    const B = brick(); const rand = rngOf(31); let body = B.para('Les points clés', '<w:pStyle w:val="Heading1"/>');
+    for (let i = 0; i < 22; i++) body += item(B, sentence(rand, 6, 16), 1, i % 5 === 2 ? 1 : i % 7 === 5 ? 2 : 0, '<w:spacing w:after="60"/>');
+    return { body, styles: styles({ font: 'Calibri' }), numbering: LISTS, sect: SECT() };
+  });
+  add('b02-numerotee-imbriquee', 'liste', 'Liste numérotée 1. a) i. imbriquée', () => {
+    const B = brick(); const rand = rngOf(32); let body = '';
+    for (let i = 0; i < 24; i++) body += item(B, sentence(rand, 6, 18), 2, i % 4 === 1 ? 1 : i % 6 === 4 ? 2 : 0, '<w:spacing w:after="80"/>');
+    return { body, styles: styles(), numbering: LISTS, sect: SECT() };
+  });
+  add('b03-articles-numerotes', 'liste', 'Articles numérotés « Article 1 » avec sous-points 1.1 (contrat)', () => {
+    const B = brick(); const rand = rngOf(33); let body = B.para('CONVENTION', '<w:pStyle w:val="Title"/>');
+    for (let a = 0; a < 6; a++) { body += B.para(sentence(rand, 2, 4).replace('.', ''), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr><w:keepNext/><w:spacing w:before="240" w:after="80"/>', '<w:b/>'); for (let k = 0; k < 3; k++) body += B.para(paragraphText(rand, 2), '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="3"/></w:numPr><w:spacing w:after="80"/><w:jc w:val="both"/>'); }
+    return { body, styles: styles({ font: 'Times New Roman', size: 22 }), numbering: LISTS, sect: SECT() };
+  });
+
+  // ============================================================================================================================================================================================
+  // C. Tableaux
+  // ============================================================================================================================================================================================
+  const grid = (B, rows, cols, rand, { widths, style = 'TableGrid', header = false, shade = '', words = [2, 6], pad = '' } = {}) => {
+    const total = 9072; const w = widths || Array.from({ length: cols }, () => Math.floor(total / cols));
+    const trs = [];
+    for (let i = 0; i < rows; i++) trs.push(B.tr(Array.from({ length: cols }, (_, j) => B.tc(B.para(i === 0 && header ? `Colonne ${j + 1}` : sentence(rand, words[0], words[1]), '', i === 0 && header ? '<w:b/>' : ''), `<w:tcW w:w="${w[j]}" w:type="dxa"/>${i === 0 && header && shade ? `<w:shd w:val="clear" w:color="auto" w:fill="${shade}"/>` : ''}`)), i === 0 && header ? '<w:tblHeader/>' : '<w:cantSplit/>'));
+    return B.tbl(trs, { grid: w, style, tblPr: `<w:tblW w:w="${w.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${pad}` });
+  };
+  add('c01-tableau-simple', 'tableau', 'Tableau quadrillé 3 colonnes entre deux paragraphes', () => { const B = brick(); const rand = rngOf(41); return { body: flow(B, 411, 3) + grid(B, 8, 3, rand) + flow(B, 412, 3), styles: styles({ after: 120 }), sect: SECT() }; });
+  add('c02-tableau-entete-fond', 'tableau', 'Tableau avec ligne d’en-tête grisée et colonnes inégales', () => { const B = brick(); const rand = rngOf(42); return { body: flow(B, 421, 2) + grid(B, 12, 4, rand, { widths: [1800, 3200, 2400, 1672], header: true, shade: 'D9E2F3' }) + flow(B, 422, 2), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() }; });
+  add('c03-tableau-long', 'tableau', 'Tableau de 40 lignes qui traverse plusieurs pages (ligne d’en-tête répétée)', () => { const B = brick(); const rand = rngOf(43); return { body: B.para('Annexe financière', '<w:pStyle w:val="Heading1"/>') + grid(B, 40, 3, rand, { header: true, shade: 'EDEDED', words: [3, 9] }), styles: styles({ font: 'Calibri', after: 0 }), sect: SECT() }; });
+  add('c04-tableau-sans-bordure', 'tableau', 'Tableau de mise en page sans bordure (deux colonnes de texte)', () => {
+    const B = brick(); const rand = rngOf(44); const w = [4536, 4536];
+    const row = () => B.tr([B.tc(B.para(paragraphText(rand, 3)) + B.para(sentence(rand, 4, 8)), `<w:tcW w:w="4536" w:type="dxa"/>`), B.tc(B.para(paragraphText(rand, 4)), `<w:tcW w:w="4536" w:type="dxa"/>`)]);
+    return { body: B.tbl([row(), row(), row(), row()], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` }) + flow(B, 441, 6), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('c05-tableau-fusions', 'tableau', 'Cellules fusionnées horizontalement et verticalement, fonds', () => {
+    const B = brick(); const rand = rngOf(45); const w = [2268, 2268, 2268, 2268];
+    const rows = [
+      B.tr([B.tc(B.para('Titre fusionné sur quatre colonnes', '<w:jc w:val="center"/>', '<w:b/>'), '<w:tcW w:w="9072" w:type="dxa"/><w:gridSpan w:val="4"/><w:shd w:val="clear" w:color="auto" w:fill="BDD7EE"/>')]),
+      B.tr([B.tc(B.para('Fusion verticale'), '<w:tcW w:w="2268" w:type="dxa"/><w:vMerge w:val="restart"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>')]),
+      B.tr([B.tc(B.para(''), '<w:tcW w:w="2268" w:type="dxa"/><w:vMerge/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="4536" w:type="dxa"/><w:gridSpan w:val="2"/><w:shd w:val="clear" w:color="auto" w:fill="FFF2CC"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>')]),
+      B.tr([B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 6)), '<w:tcW w:w="2268" w:type="dxa"/>')]),
+    ];
+    return { body: flow(B, 451, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 452, 2), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
+  });
+  add('c06-tableau-marges-cellules', 'tableau', 'Marges de cellule larges (0,3 cm) et alignements verticaux', () => {
+    const B = brick(); const rand = rngOf(46);
+    const pad = '<w:tblCellMar><w:top w:w="170" w:type="dxa"/><w:left w:w="170" w:type="dxa"/><w:bottom w:w="170" w:type="dxa"/><w:right w:w="170" w:type="dxa"/></w:tblCellMar>';
+    const w = [3024, 3024, 3024];
+    const row = (v) => B.tr(w.map((x, j) => B.tc(B.para(j === 0 ? sentence(rand, 12, 22) : sentence(rand, 2, 4)), `<w:tcW w:w="${x}" w:type="dxa"/><w:vAlign w:val="${j === 1 ? 'center' : j === 2 ? 'bottom' : 'top'}"/>`)));
+    return { body: flow(B, 461, 2) + B.tbl([row(), row(), row(), row()], { grid: w, style: 'TableGrid', tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${pad}` }) + flow(B, 462, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+
+  // ============================================================================================================================================================================================
+  // D. En-têtes et pieds de page
+  // ============================================================================================================================================================================================
+  const refs = (h, f, first = false) => `${h ? '<w:headerReference w:type="default" r:id="rIdH1"/>' : ''}${f ? '<w:footerReference w:type="default" r:id="rIdF1"/>' : ''}${first ? '<w:headerReference w:type="first" r:id="rIdH2"/><w:footerReference w:type="first" r:id="rIdF2"/>' : ''}${first ? '<w:titlePg/>' : ''}`;
+  add('d01-pied-numero-centre', 'entete-pied', 'Pied de page : numéro de page centré', () => { const B = brick(); return { body: flow(B, 51, TEXT_PAGES), styles: styles(), footers: { 1: B.para('', '<w:jc w:val="center"/>').replace('<w:r><w:t xml:space="preserve"></w:t></w:r>', B.fld('PAGE', '1')) }, sect: SECT({ refs: refs(false, true) }) }; });
+  add('d02-pied-texte-et-page-droite', 'entete-pied', 'Pied : texte à gauche et « Page n / total » à droite par tabulation', () => {
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>';
+    return { body: flow(B, 52, TEXT_PAGES), styles: styles(), footers: { 1: B.p(B.r('Convention de reversement - version finale') + B.tab + B.r('Page ') + B.fld('PAGE', '1') + B.r(' / ') + B.fld('NUMPAGES', '3'), `${tabs}`) }, sect: SECT({ refs: refs(false, true) }) };
+  });
+  add('d03-entete-texte-et-ligne', 'entete-pied', 'En-tête : titre à droite avec filet dessous', () => {
+    const B = brick();
+    return { body: flow(B, 53, TEXT_PAGES), styles: styles(), headers: { 1: B.p(B.r('Note fonds d’amorçage UB', '<w:i/><w:color w:val="595959"/><w:sz w:val="18"/>'), '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="A6A6A6"/></w:pBdr><w:jc w:val="right"/>') }, sect: SECT({ refs: refs(true, false) }) };
+  });
+  add('d04-entete-pied-complets', 'entete-pied', 'En-tête et pied sur chaque page (texte, numéro, filets)', () => {
+    const B = brick();
+    return { body: flow(B, 54, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: styles({ font: 'Calibri', after: 120 }),
+      headers: { 1: B.p(B.r('Université de Bordeaux', '<w:color w:val="E36C0A"/><w:sz w:val="18"/>') + B.tab + B.r('DiPSI - Direction de la planification', '<w:color w:val="E36C0A"/><w:sz w:val="18"/>'), '<w:pBdr><w:bottom w:val="dotted" w:sz="4" w:space="4" w:color="A6A6A6"/></w:pBdr>') },
+      footers: { 1: B.p(B.r('Note fonds d’amorçage UB', '<w:i/><w:color w:val="A6A6A6"/><w:sz w:val="18"/>') + B.tab + B.tab + B.fld('PAGE', '1', '<w:sz w:val="18"/>'), '<w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="A6A6A6"/></w:pBdr><w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>') },
+      sect: SECT({ refs: refs(true, true), header: 567, footer: 567 }) };
+  });
+  add('d05-premiere-page-differente', 'entete-pied', 'Première page différente (en-tête de couverture, pied seulement ensuite)', () => {
+    const B = brick();
+    return { body: B.para('Titre du document', '<w:pStyle w:val="Title"/>') + flow(B, 55, TEXT_PAGES), styles: styles(), headers: { 1: B.para('En-tête courant', '<w:jc w:val="right"/>'), 2: B.para('En-tête de première page', '<w:jc w:val="center"/>', '<w:b/>') }, footers: { 1: B.para('', '<w:jc w:val="center"/>').replace('<w:r><w:t xml:space="preserve"></w:t></w:r>', B.fld('PAGE', '1')), 2: B.para('') }, sect: SECT({ refs: refs(true, true, true) }) };
+  });
+  add('d06-pied-haut-3-lignes', 'entete-pied', 'Pied de page de trois lignes (plus haut que la marge)', () => {
+    const B = brick();
+    return { body: flow(B, 56, TEXT_PAGES), styles: styles(), footers: { 1: B.para('Université de Bordeaux - Direction du développement', '<w:jc w:val="center"/>', '<w:sz w:val="16"/>') + B.para('351 cours de la libération 33405 Talence Cedex', '<w:jc w:val="center"/>', '<w:sz w:val="16"/>') + B.para('SIRET 130 018 351 00010 - APE 8542 Z', '<w:jc w:val="center"/>', '<w:sz w:val="16"/>') }, sect: SECT({ bottom: 1134, footer: 454, refs: refs(false, true) }) };
+  });
+  add('d07-entete-logo-image', 'entete-pied', 'En-tête avec un logo en image (en ligne) et un titre à droite', () => {
+    const B = brick();
+    return { body: flow(B, 57, TEXT_PAGES), styles: styles(), media: { 'logo.png': B.logo('UNIV', 220, 60, '#0b9ad6') }, docRels: [], headers: { 1: B.p(B.F.drawing({ rid: 'rIdLogo', w: 110, h: 30 }) + B.tab + B.tab + B.r('Direction')) }, parts: {}, sect: SECT({ refs: refs(true, false) }), headerRels: [{ id: 'rIdLogo', type: 'image', target: 'media/logo.png' }] };
+  });
+
+  // ============================================================================================================================================================================================
+  // E. Tabulations
+  // ============================================================================================================================================================================================
+  add('e01-tabulations-gauche', 'tabulation', 'Taquets à gauche (4 cm, 8 cm) : colonnes de texte par tabulation', () => {
+    const B = brick(); const rand = rngOf(61); let body = B.para('Équipe projet', '<w:pStyle w:val="Heading1"/>');
+    for (let i = 0; i < 14; i++) body += B.p(B.r(`Personne ${i + 1}`) + B.tab + B.r(LEX[(i * 7) % LEX.length]) + B.tab + B.r(sentence(rand, 2, 4)), '<w:tabs><w:tab w:val="left" w:pos="2268"/><w:tab w:val="left" w:pos="4536"/></w:tabs><w:spacing w:after="60"/>');
+    return { body, styles: styles(), sect: SECT() };
+  });
+  add('e02-tabulation-droite-points', 'tabulation', 'Sommaire : taquet à droite avec points de conduite', () => {
+    const B = brick(); const rand = rngOf(62); let body = B.para('Sommaire', '<w:pStyle w:val="Title"/>');
+    for (let i = 0; i < 20; i++) body += B.p(B.r(`${i + 1}. ${sentence(rand, 2, 5).replace('.', '')}`) + B.tab + B.r(String(3 + i * 2)), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9072"/></w:tabs><w:spacing w:after="80"/>');
+    return { body, styles: styles({ font: 'Times New Roman', size: 24 }), sect: SECT() };
+  });
+  add('e03-tabulation-centre-droite', 'tabulation', 'Taquets centré et à droite sur une même ligne (en-tête de lettre, signatures)', () => {
+    const B = brick(); const rand = rngOf(63); let body = flow(B, 631, 3);
+    body += B.p(B.r('Fait à Talence') + B.tab + B.r('Le directeur') + B.tab + B.r('Le président'), '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9072"/></w:tabs><w:spacing w:before="480"/>');
+    body += B.p(B.r('Dean LEWIS') + B.tab + B.r('Guillaume FERRÉ') + B.tab + B.r('Alexandre SAVIN'), '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9072"/></w:tabs>');
+    return { body, styles: styles(), sect: SECT() };
+  });
+  add('e04-tabulations-par-defaut', 'tabulation', 'Tabulations de largeur par défaut (1,25 cm) dans le texte', () => {
+    const B = brick(); const rand = rngOf(64); let body = '';
+    for (let i = 0; i < 16; i++) body += B.p(B.r(`Poste ${i + 1}`) + B.tab + B.tab + B.r(sentence(rand, 3, 7)) + B.tab + B.r('montant'), '<w:spacing w:after="80"/>');
+    return { body, styles: styles(), sect: SECT() };
+  });
+
+  // ============================================================================================================================================================================================
+  // F. Cadres, filets et fonds de paragraphe
+  // ============================================================================================================================================================================================
+  add('f01-cadre-titre', 'cadre', 'Titre dans un cadre (quatre traits, centré, gras)', () => { const B = brick(); return { body: B.para('NOTE DE CADRAGE', `${B.frame()}<w:jc w:val="center"/><w:spacing w:before="240" w:after="240"/>`, '<w:b/><w:sz w:val="32"/>') + flow(B, 71, 8), styles: styles({ after: 120 }), sect: SECT() }; });
+  add('f02-filet-sous-titre', 'cadre', 'Titres avec un filet dessous', () => { const B = brick(); const rand = rngOf(72); let body = ''; for (let i = 0; i < 5; i++) body += B.para(sentence(rand, 3, 6).replace('.', ''), '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="2" w:color="1F4E79"/></w:pBdr><w:spacing w:before="240" w:after="120"/>', '<w:b/><w:color w:val="1F4E79"/><w:sz w:val="28"/>') + flow(B, 720 + i, 3); return { body, styles: styles(), sect: SECT() }; });
+  add('f03-paragraphe-ombre', 'cadre', 'Paragraphes sur fond grisé et barre à gauche', () => { const B = brick(); const rand = rngOf(73); let body = ''; for (let i = 0; i < 8; i++) body += B.para(paragraphText(rand, 3), i % 2 ? '<w:shd w:val="clear" w:color="auto" w:fill="E7E6E6"/><w:spacing w:after="120"/>' : '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="2E74B5"/></w:pBdr><w:ind w:left="284"/><w:spacing w:after="120"/>'); return { body, styles: styles(), sect: SECT() }; });
+  add('f04-cadre-multi-paragraphes', 'cadre', 'Plusieurs paragraphes dans le même cadre', () => { const B = brick(); const rand = rngOf(74); const fr = B.frame(); return { body: flow(B, 741, 2) + B.para('Encadré', `${fr}<w:jc w:val="center"/>`, '<w:b/>') + B.para(paragraphText(rand, 4), `${fr}<w:jc w:val="both"/>`) + B.para(paragraphText(rand, 3), `${fr}<w:jc w:val="both"/>`) + flow(B, 742, 4), styles: styles({ after: 120 }), sect: SECT() }; });
+
+  // ============================================================================================================================================================================================
+  // G. Images
+  // ============================================================================================================================================================================================
+  add('g01-image-en-ligne', 'image', 'Image en ligne (240 × 100 pt) entre des paragraphes', () => {
+    const B = brick();
+    return { body: flow(B, 81, 3) + B.p(B.F.drawing({ rid: 'rIdImg1', w: 240, h: 100, descr: 'Schéma' }), '<w:jc w:val="center"/><w:spacing w:before="120" w:after="120"/>') + flow(B, 82, 4), styles: styles(), media: { 'image1.png': B.logo('SCHEMA', 480, 200, '#70AD47') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+  add('g02-logos-en-tete-de-lettre', 'image', 'Deux logos en tête de lettre (un flottant sans habillage, un en ligne), titre encadré', () => {
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="clear" w:pos="520"/></w:tabs>';
+    return { body: B.p(B.loose({ x: 18, y: -2, w: 200, h: 80 }) + B.tab + B.tab + B.tab + B.tab + B.tab + B.F.drawing({ rid: 'rIdImg2', w: 118, h: 70 }), `${tabs}<w:ind w:firstLine="708"/>`)
+      + B.para('') + B.para('Avenant n° 1', `${B.frame()}<w:jc w:val="center"/>`, '<w:b/><w:sz w:val="28"/>') + B.para('à la convention de reversement du 3/10/2024', `${B.frame()}<w:jc w:val="center"/>`, '<w:b/><w:sz w:val="28"/>') + B.para('', `${B.frame()}<w:jc w:val="center"/>`) + B.para('') + flow(B, 91, 7, [2, 4], '<w:jc w:val="both"/>'),
+    styles: styles(), media: { 'image1.png': B.logo('UNIV', 400, 160, '#0b9ad6'), 'image2.png': B.logo('INP', 236, 140, '#1f2a4a') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png'), B.F.IMAGE_REL('rIdImg2', 'image2.png')], sect: SECT() };
+  });
+  add('g03-image-derriere-le-texte', 'image', 'Image derrière le texte (filigrane de page)', () => {
+    const B = brick();
+    return { body: B.p(B.loose({ from: 'page', x: 150, fromV: 'page', y: 250, w: 300, h: 300, behind: true })) + flow(B, 92, 10), styles: styles(), media: { 'image1.png': B.logo('COPIE', 300, 300, '#d9d9d9') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+  add('g04-image-habillage-carre', 'image', 'Image avec habillage carré (texte autour) à droite', () => {
+    const B = brick(); const sq = '<wp:wrapSquare wrapText="bothSides"/>';
+    return { body: B.p(B.loose({ from: 'margin', x: 0, w: 140, h: 100, wrap: sq }).replace('positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset>', 'positionH relativeFrom="margin"><wp:align>right</wp:align>') + B.r(paragraphText(rngOf(93), 4)), '<w:jc w:val="both"/>') + flow(B, 94, 8, [2, 4], '<w:jc w:val="both"/>'), styles: styles(), media: { 'image1.png': B.logo('PHOTO', 280, 200, '#c55a11') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+
+  // ============================================================================================================================================================================================
+  // H. Documents de bureau réels
+  // ============================================================================================================================================================================================
+  add('h01-lettre-administrative', 'document', 'Lettre : expéditeur à gauche, destinataire à droite (tableau), objet, corps, signature', () => {
+    const B = brick(); const rand = rngOf(101); const w = [4536, 4536];
+    const head = B.tbl([B.tr([B.tc(B.para('Université de Bordeaux', '', '<w:b/>') + B.para('Direction du développement') + B.para('351 cours de la Libération') + B.para('33405 Talence Cedex'), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para('Monsieur Guillaume FERRÉ') + B.para('Directeur général') + B.para('Bordeaux INP') + B.para('1 avenue du Docteur Albert Schweitzer'), '<w:tcW w:w="4536" w:type="dxa"/>')])], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` });
+    return { body: head + B.para('', '') + B.para('Talence, le 10 novembre 2026', '<w:jc w:val="right"/><w:spacing w:before="240" w:after="240"/>') + B.para('Objet : proposition de fonds d’amorçage', '<w:spacing w:after="240"/>', '<w:b/>') + B.para('Monsieur le Directeur,', '<w:spacing w:after="160"/>') + flow(B, 1011, 6, [3, 5], '<w:jc w:val="both"/><w:spacing w:after="160"/>') + B.para('Je vous prie d’agréer, Monsieur le Directeur, l’expression de mes salutations distinguées.', '<w:spacing w:before="240"/>') + B.para('Le président', '<w:ind w:left="5670"/><w:spacing w:before="480"/>') + B.para('Dean LEWIS', '<w:ind w:left="5670"/>'), styles: styles({ font: 'Arial', size: 22 }), sect: SECT() };
+  });
+  add('h02-convention-avenant', 'document', 'Convention : parties, articles numérotés, signatures', () => {
+    const B = brick(); const rand = rngOf(102); let body = B.para('Avenant n° 1', `${B.frame()}<w:jc w:val="center"/>`, '<w:b/><w:sz w:val="28"/>') + B.para('à la convention de reversement', `${B.frame()}<w:jc w:val="center"/>`, '<w:b/><w:sz w:val="28"/>') + B.para('');
+    body += B.para('Entre', '') + B.para('') + B.para('L’UNIVERSITE DE BORDEAUX,', '', '<w:b/>') + B.para(paragraphText(rand, 2), '<w:jc w:val="both"/>') + B.para('') + B.para('D’une part,') + B.para('') + B.para('Et') + B.para('') + B.para('L’INSTITUT POLYTECHNIQUE DE BORDEAUX,', '', '<w:b/>') + B.para(paragraphText(rand, 2), '<w:jc w:val="both"/>') + B.para('') + B.para('D’autre part,') + B.para('');
+    body += B.para('PREAMBULE', '', '<w:b/><w:u w:val="single"/>') + B.para('');
+    for (let a = 1; a <= 4; a++) { body += B.para(`ARTICLE ${a} - ${sentence(rand, 2, 4).replace('.', '').toUpperCase()}`, '<w:keepNext/><w:spacing w:before="240" w:after="120"/>', '<w:b/>') + B.para(paragraphText(rand, 4), '<w:jc w:val="both"/><w:spacing w:after="120"/>') + B.para(paragraphText(rand, 3), '<w:jc w:val="both"/><w:spacing w:after="120"/>'); }
+    body += B.p(B.r('Fait à Talence, le 10/11/2026'), '<w:spacing w:before="360"/>') + B.p(B.r('Pour l’Université') + B.tab + B.r('Pour Bordeaux INP'), '<w:tabs><w:tab w:val="left" w:pos="5103"/></w:tabs><w:spacing w:before="240"/>') + B.p(B.r('Dean LEWIS') + B.tab + B.r('Guillaume FERRÉ'), '<w:tabs><w:tab w:val="left" w:pos="5103"/></w:tabs><w:spacing w:before="720"/>');
+    return { body, styles: styles(), footers: { 1: B.p(B.r('Avenant 1 à la convention de reversement', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="20"/>') + B.tab + B.tab + B.fld('PAGE', '1', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>') + B.r(' / ', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>') + B.fld('NUMPAGES', '3', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'), '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9072"/></w:tabs>') }, sect: SECT({ refs: refs(false, true), top: 1134, bottom: 1134, left: 1134, right: 1134, w: 12240, h: 15840 }) };
+  });
+  add('h03-note-de-cadrage', 'document', 'Note de cadrage : en-tête à deux colonnes (tableau), titre encadré, intitulés numérotés', () => {
+    const B = brick(); const rand = rngOf(103); const w = [4536, 4536];
+    const brown = '<w:color w:val="3F2E26"/>';
+    const head = B.tbl([B.tr([B.tc(B.para('Pôle / Direction / Service :', '', `<w:b/>${brown}<w:sz w:val="16"/>`) + B.para('Pôle Recherche, International, Partenariats et Innovation (RIPI)', '', `${brown}<w:sz w:val="16"/>`) + B.para('Direction du Développement par l’Innovation, l’Entrepreneuriat et le lien avec les acteurs Socio-Economiques (DIESE)', '', `${brown}<w:sz w:val="16"/>`) + B.para('', '', '<w:sz w:val="16"/>') + B.para('Nom du responsable du projet : Alexandre Savin', '', `${brown}<w:sz w:val="16"/>`), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para('Service Dev Entrepreneuriat', '', `${brown}<w:sz w:val="16"/>`), '<w:tcW w:w="4536" w:type="dxa"/>')])], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` });
+    let body = B.p(B.F.drawing({ rid: 'rIdImg1', w: 160, h: 60 }) + B.tab + B.tab + B.r('note de cadrage', '<w:sz w:val="44"/><w:color w:val="999999"/>'), '<w:tabs><w:tab w:val="left" w:pos="3402"/><w:tab w:val="left" w:pos="5103"/></w:tabs><w:spacing w:after="240"/>') + head + B.para('') + B.para('Note de cadrage pour la création d’un fonds d’amorçage pour étudiants entrepreneurs et jeunes alumni', `${B.frame()}<w:jc w:val="center"/><w:spacing w:before="240" w:after="240"/>`, '<w:sz w:val="28"/>') + B.para('');
+    for (let a = 1; a <= 4; a++) { body += B.para(`${a}  ${sentence(rand, 2, 4).replace('.', '').toUpperCase()}`, '<w:pStyle w:val="Heading1"/><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="A6A6A6"/></w:pBdr>', `${brown}`) + B.para(paragraphText(rand, 4), '<w:ind w:left="709"/><w:jc w:val="both"/><w:spacing w:after="120"/>') + B.para(paragraphText(rand, 3), '<w:ind w:left="709"/><w:jc w:val="both"/><w:spacing w:after="120"/>'); }
+    return { body, styles: styles({ font: 'Calibri', size: 22 }), media: { 'image1.png': B.logo('UNIV BDX', 320, 120, '#0b9ad6') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], footers: { 1: B.p(B.r('Note fonds d’amorçage UB', '<w:i/><w:color w:val="A6A6A6"/><w:sz w:val="16"/>'), '<w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="A6A6A6"/></w:pBdr>') }, sect: SECT({ refs: refs(false, true) }) };
+  });
+  add('h04-compte-rendu', 'document', 'Compte rendu : titres, ordre du jour en puces, décisions en tableau', () => {
+    const B = brick(); const rand = rngOf(104); let body = B.para('Compte rendu de réunion', '<w:pStyle w:val="Title"/>') + B.para('Date : 12 novembre 2026 - Lieu : Talence', '<w:jc w:val="center"/><w:spacing w:after="240"/>', '<w:i/>');
+    body += B.para('Ordre du jour', '<w:pStyle w:val="Heading1"/>'); for (let i = 0; i < 5; i++) body += item(B, sentence(rand, 4, 9), 1, 0, '<w:spacing w:after="60"/>');
+    body += B.para('Discussion', '<w:pStyle w:val="Heading1"/>') + flow(B, 1041, 4, [3, 5], '<w:jc w:val="both"/><w:spacing w:after="120"/>');
+    body += B.para('Décisions', '<w:pStyle w:val="Heading1"/>') + grid(B, 6, 3, rand, { widths: [4000, 2536, 2536], header: true, shade: 'D9E2F3' });
+    body += B.para('Actions', '<w:pStyle w:val="Heading1"/>'); for (let i = 0; i < 6; i++) body += item(B, sentence(rand, 5, 12), 2, 0, '<w:spacing w:after="60"/>');
+    return { body, styles: styles({ font: 'Calibri', after: 80 }), numbering: LISTS, sect: SECT() };
+  });
+  add('h05-facture', 'document', 'Facture : coordonnées, tableau des lignes, totaux à droite', () => {
+    const B = brick(); const rand = rngOf(105); const w = [4200, 1200, 1700, 1972];
+    const rows = [B.tr(['Désignation', 'Quantité', 'Prix unitaire', 'Total HT'].map((t, j) => B.tc(B.para(t, '<w:jc w:val="' + (j ? 'right' : 'left') + '"/>', '<w:b/>'), `<w:tcW w:w="${w[j]}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>`)))];
+    for (let i = 0; i < 12; i++) rows.push(B.tr([B.tc(B.para(sentence(rand, 3, 7)), `<w:tcW w:w="${w[0]}" w:type="dxa"/>`), B.tc(B.para(String(1 + (i % 4)), '<w:jc w:val="right"/>'), `<w:tcW w:w="${w[1]}" w:type="dxa"/>`), B.tc(B.para(`${(50 + i * 13).toFixed(2).replace('.', ',')} €`, '<w:jc w:val="right"/>'), `<w:tcW w:w="${w[2]}" w:type="dxa"/>`), B.tc(B.para(`${((1 + (i % 4)) * (50 + i * 13)).toFixed(2).replace('.', ',')} €`, '<w:jc w:val="right"/>'), `<w:tcW w:w="${w[3]}" w:type="dxa"/>`)]));
+    return { body: B.para('FACTURE n° 2026-0412', '', '<w:b/><w:sz w:val="32"/>') + B.para('Université de Bordeaux - SIRET 130 018 351 00010', '<w:spacing w:after="240"/>') + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + B.para('Total HT : 1 842,00 €', '<w:jc w:val="right"/><w:spacing w:before="240"/>', '<w:b/>') + B.para('TVA 20 % : 368,40 €', '<w:jc w:val="right"/>') + B.para('Total TTC : 2 210,40 €', '<w:jc w:val="right"/>', '<w:b/>'), styles: styles({ font: 'Calibri', after: 60 }), sect: SECT() };
+  });
+  add('h06-rapport-sommaire-chapitres', 'document', 'Rapport : sommaire à points de conduite, chapitres sur des pages séparées', () => {
+    const B = brick(); const rand = rngOf(106); let body = B.para('RAPPORT D’ACTIVITÉ 2026', '<w:pStyle w:val="Title"/><w:spacing w:before="1800" w:after="600"/>') + B.pageBreak + B.para('Sommaire', '<w:pStyle w:val="Heading1"/>');
+    for (let i = 1; i <= 5; i++) body += B.p(B.r(`${i}. ${sentence(rand, 2, 4).replace('.', '')}`) + B.tab + B.r(String(i + 2)), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9072"/></w:tabs><w:spacing w:after="100"/>');
+    for (let i = 1; i <= 5; i++) body += B.para(`${i}. ${sentence(rand, 2, 4).replace('.', '')}`, `<w:pStyle w:val="Heading1"/>${i === 1 ? '<w:pageBreakBefore/>' : ''}`) + flow(B, 1060 + i, 3, [3, 5], '<w:jc w:val="both"/><w:spacing w:after="120"/>');
+    return { body, styles: styles({ font: 'Times New Roman', size: 24 }), footers: { 1: B.para('', '<w:jc w:val="center"/>').replace('<w:r><w:t xml:space="preserve"></w:t></w:r>', B.fld('PAGE', '1')) }, sect: SECT({ refs: refs(false, true) }) };
+  });
+  add('h07-cv-deux-colonnes', 'document', 'CV : colonne étroite grisée et colonne large (tableau sans bordure)', () => {
+    const B = brick(); const rand = rngOf(107); const w = [2835, 6237];
+    const left = B.para('Léa MARTIN', '', '<w:b/><w:sz w:val="28"/>') + B.para('Chargée de projets') + B.para('lea.martin@exemple.fr') + B.para('06 12 34 56 78') + B.para('Compétences', '<w:spacing w:before="240"/>', '<w:b/>') + B.para('Gestion de projet') + B.para('Montage de budgets') + B.para('Animation de réseaux');
+    let right = B.para('Expérience', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="808080"/></w:pBdr><w:spacing w:after="120"/>', '<w:b/><w:sz w:val="26"/>');
+    for (let i = 0; i < 5; i++) right += B.para(`${2026 - i * 2} - ${2024 - i * 2}  ${sentence(rand, 3, 6).replace('.', '')}`, '<w:keepNext/><w:spacing w:before="160"/>', '<w:b/>') + B.para(paragraphText(rand, 2), '<w:jc w:val="both"/>');
+    return { body: B.tbl([B.tr([B.tc(left, `<w:tcW w:w="2835" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="EDEDED"/>`), B.tc(right, '<w:tcW w:w="6237" w:type="dxa"/>')])], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` }), styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('h08-ordre-du-jour-formulaire', 'document', 'Formulaire : cases à cocher, champs à points, tableau de saisie', () => {
+    const B = brick(); const rand = rngOf(108); const w = [3000, 6072];
+    let body = B.para('FORMULAIRE DE DEMANDE', '<w:pStyle w:val="Title"/>');
+    const rows = ['Nom', 'Prénom', 'Service', 'Adresse', 'Téléphone', 'Courriel'].map(t => B.tr([B.tc(B.para(t, '', '<w:b/>'), `<w:tcW w:w="3000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>`), B.tc(B.para(''), '<w:tcW w:w="6072" w:type="dxa"/>')], '<w:trHeight w:val="454" w:hRule="atLeast"/>'));
+    body += B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + B.para('');
+    for (let i = 0; i < 8; i++) body += B.para(`☐ ${sentence(rand, 5, 10)}`, '<w:spacing w:after="80"/>');
+    body += B.para('Fait à ........................................ le ........../........../..........', '<w:spacing w:before="360"/>') + B.para('Signature :', '<w:spacing w:before="240"/>');
+    return { body, styles: styles({ font: 'Arial', size: 21, after: 60 }), sect: SECT() };
+  });
+
+  // ============================================================================================================================================================================================
+  // I. Colonnes, notes, champs
+  // ============================================================================================================================================================================================
+  add('i01-deux-colonnes', 'section', 'Section en deux colonnes (journal)', () => { const B = brick(); const cols = '<w:cols w:num="2" w:space="567"/>'; return { body: B.para('Lettre d’information', '<w:pStyle w:val="Title"/>') + flow(B, 111, 14, [2, 5], '<w:jc w:val="both"/><w:spacing w:after="100"/>'), styles: styles({ font: 'Calibri', size: 21 }), sect: SECT({ cols }) }; });
+  add('i02-notes-de-bas-de-page', 'note', 'Notes de bas de page numérotées', () => {
+    const B = brick(); const rand = rngOf(112); let body = ''; let notes = '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>';
+    for (let i = 1; i <= 8; i++) { body += B.p(B.r(paragraphText(rand, 3)) + `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${i}"/></w:r>` + B.r(' ' + sentence(rand, 5, 10)), '<w:jc w:val="both"/><w:spacing w:after="120"/>'); notes += `<w:footnote w:id="${i}"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>${B.r(' ' + sentence(rand, 6, 12), '<w:sz w:val="18"/>')}</w:p></w:footnote>`; }
+    return { body, styles: styles({ font: 'Times New Roman', size: 22 }), footnotes: notes, sect: SECT() };
+  });
+  add('i03-champs-et-liens', 'texte', 'Champs date, liens hypertexte, petites capitales, majuscules, espacement des lettres', () => {
+    const B = brick(); const rand = rngOf(113); let body = '';
+    for (let i = 0; i < 10; i++) body += B.p(B.r('Le ') + B.fld('DATE \\@ "dd/MM/yyyy"', '10/11/2026') + B.r(' : ') + B.r(sentence(rand, 4, 8) + ' ', '<w:smallCaps/>') + B.r(sentence(rand, 3, 6).replace('.', '') + ' ', '<w:caps/>') + B.r(sentence(rand, 3, 6).replace('.', '') + ' ', '<w:spacing w:val="40"/>') + B.r(sentence(rand, 6, 12)), '<w:spacing w:after="100"/><w:jc w:val="both"/>');
+    return { body, styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+
+  window.WordBench = {
+    models,
+    sentence, paragraphText, rngOf,
+    // Le paquet du modèle `id`, en base64.
+    async write(id) {
+      const F = window.DocxFixtures;
+      const model = models.find(m => m.id === id);
+      const options = model.build(F);
+      // Les relations d'une zone (image d'en-tête) : ajoutées au paquet par `parts`.
+      const headerRels = options.headerRels; delete options.headerRels;
+      const buffer = await F.docx(options);
+      // Le paquet de DocxFixtures est le plus court que l'import lise ; LibreOffice (et Word) veulent en plus les types de contenu de chaque partie.
+      const zip = await JSZip.loadAsync(buffer);
+      if (headerRels && headerRels.length) zip.file('word/_rels/header1.xml.rels', F.rels(headerRels));
+      const MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+      const kind = { document: 'document.main', styles: 'styles', numbering: 'numbering', settings: 'settings', footnotes: 'footnotes', endnotes: 'endnotes', comments: 'comments' };
+      const overrides = [];
+      zip.forEach((name) => {
+        let m = /^word\/(document|styles|numbering|settings|footnotes|endnotes|comments)\.xml$/.exec(name);
+        if (m) overrides.push(`<Override PartName="/${name}" ContentType="${MAIN}${kind[m[1]]}+xml"/>`);
+        m = /^word\/(header|footer)\d+\.xml$/.exec(name);
+        if (m) overrides.push(`<Override PartName="/${name}" ContentType="${MAIN}${m[1]}+xml"/>`);
+      });
+      zip.file('[Content_Types].xml', `${F.HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>${overrides.join('')}</Types>`);
+      const out = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+      const bytes = new Uint8Array(out);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(binary);
+    },
+  };
+})();

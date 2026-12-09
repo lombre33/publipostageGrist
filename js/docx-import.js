@@ -24,11 +24,9 @@ const DocxImport = (function () {
   const PX_PER_TWIP = 96 / 1440;
   const PX_PER_EMU = 1 / 9525;
   const MM_PER_TWIP = 25.4 / 1440;
-  const EDITOR_BODY_PT = ExportCommon.EDITOR_STYLE.bodyPt;
-  // Un paragraphe vide : sans rien, ou avec la ligne qui lui garde la taille de sa marque (un espace insécable à cette taille, écrit par `paragraphItems`).
+  // Un paragraphe vide : sans rien (sa ligne a la taille et la police de sa marque, `markSize` et `markFont`), ou, dans un fichier importé avant, avec un espace insécable à la taille de la marque.
   const EMPTY_LINE = /<p[^>]*>(?:<span style="font-size: [\d.]+pt">\u00a0<\/span>)?<\/p>/g;
   const EDITOR_HEADING_PT = ExportCommon.EDITOR_STYLE.headingPt;
-  const NATURAL_LINE = ExportCommon.EDITOR_STYLE.naturalLine;
   const { EDITOR_TEXT, EDITOR_FONTS, IMAGE_TYPES } = ExportCommon.Ooxml;
   const SAME_FAMILY = /^(?:calibri|carlito|arial(?! (?:black|narrow|rounded|unicode))|arimo|helvetica|times|tinos|georgia|gelasio|courier|cousine|roboto)/;
   const REPORT_KEYS = [
@@ -867,8 +865,16 @@ const DocxImport = (function () {
   const twipsToPt = value => Number(value) * PT_PER_TWIP;
   // Les réglages de « Paragraphe… » (js/paragraph-format.js) d'un paragraphe de Word : interligne (multiple de la ligne simple, ou hauteur fixée en points ramenée à la taille du texte), espaces
   // avant et après, retraits.
-  function formatOf(p, sizePt, inList, st) {
+  // `attrs` (le texte que rend ParagraphFormat.markup : ` data-... style="..."`) avec, en plus, ces déclarations de style.
+  function withStyle(attrs, declarations) {
+    if (!declarations.length) return attrs;
+    const extra = declarations.join('; ');
+    return /\sstyle="/.test(attrs) ? attrs.replace(/\sstyle="([^"]*)"/, (m, css) => ' style="' + (css ? css + '; ' : '') + extra + '"') : attrs + ' style="' + extra + '"';
+  }
+  function formatOf(p, sizePt, inList, st, markFont) {
     const out = {};
+    // L'interligne simple de la police de la marque (Arial 1,149, Calibri 1,22) : ce que Word compte pour « 240 », pas celui de Roboto.
+    const natural = WordLayout.naturalLineOf(markFont);
     const spacing = p.spacing;
     if (spacing) {
       const auto = value => (value === '1' || value === 'true' ? 280 : null);
@@ -878,13 +884,14 @@ const DocxImport = (function () {
       if (after !== null && Number.isFinite(after)) out.spaceAfter = twipsToPt(after);
       const line = spacing.line !== undefined ? Number(spacing.line) : NaN;
       if (Number.isFinite(line) && line > 0) {
-        if (!spacing.lineRule || spacing.lineRule === 'auto') out.lineHeight = (line / 240) * NATURAL_LINE;
+        if (!spacing.lineRule || spacing.lineRule === 'auto') out.lineHeight = (line / 240) * natural;
+        else if (spacing.lineRule === 'atLeast') out.lineHeight = Math.max(twipsToPt(line) / Math.max(1, sizePt), natural);
         else out.lineHeight = twipsToPt(line) / Math.max(1, sizePt);
       }
     }
     // Aucun interligne dans les valeurs par défaut, le style ni le paragraphe (un fichier dont `w:pPrDefault` est vide : les vieux documents, ceux que LibreOffice écrit) : Word prend la ligne SIMPLE (240),
     // pas l'interligne d'origine de l'éditeur (1,42, plus lâche d'un cinquième) ; sans cela chaque paragraphe grandit et la page se coupe bien plus tôt qu'à l'ouverture dans Word.
-    if (out.lineHeight === undefined) out.lineHeight = NATURAL_LINE;
+    if (out.lineHeight === undefined) out.lineHeight = natural;
     const ind = p.ind;
     if (ind && !inList) {
       const left = ind.left !== undefined ? ind.left : ind.start;
@@ -999,7 +1006,12 @@ const DocxImport = (function () {
       return [{ raw: '<div class="toc-marker"></div>', toc: true }];
     }
     const level = headingLevel(resolved);
-    const baseSize = level ? EDITOR_HEADING_PT['H' + level] : EDITOR_BODY_PT;
+    // La marque du paragraphe : sa taille et sa police sont celles de la ligne que Word compte (une ligne vide a la hauteur de sa marque ; un texte plus petit que la marque tient dans la ligne de la marque) : le paragraphe de l'éditeur les prend
+    // (js/word-layout.js, `markSize` et `markFont`), le texte qui ne dit rien d'autre aussi.
+    const markRun = resolveRun(ctx, resolved.r, kid(pPr, 'rPr'));
+    const sizePt = markRun.sz ? Number(markRun.sz.val) / 2 : 10;
+    const markFont = level ? null : fontOf(ctx, markRun);
+    const baseSize = level ? EDITOR_HEADING_PT['H' + level] : sizePt;
     const st = newState(ctx, part, resolved, baseSize, depth);
     st.heading = !!level;
     st.quote = !level && isQuote(resolved);
@@ -1010,10 +1022,7 @@ const DocxImport = (function () {
     const props = resolved.p;
     const rtl = isOn(props.bidi);
     const list = level ? null : listOf(ctx, props);
-    // La taille du paragraphe : celle de sa marque de paragraphe (une ligne vide a la hauteur de son texte).
-    const markRun = resolveRun(ctx, resolved.r, kid(pPr, 'rPr'));
-    const sizePt = markRun.sz ? Number(markRun.sz.val) / 2 : EDITOR_BODY_PT;
-    const format = formatOf(props, sizePt, !!list, st);
+    const format = formatOf(props, sizePt, !!list, st, markFont);
     // Le retrait d'une citation (celui de l'export de l'éditeur, 20 pt) est celui de `blockquote` : il n'est pas posé en plus.
     if (st.quote) delete format.indentLeft;
     // Les tabulations ne comptent que dans un paragraphe qui en contient une : un style qui en déclare sans qu'on s'en serve ne change rien à ce qu'on voit.
@@ -1043,10 +1052,9 @@ const DocxImport = (function () {
       } else if (level) {
         block = '<h' + level + direction + (align ? ' style="text-align: ' + align + '"' : '') + '>' + html + '</h' + level + '>';
       } else {
-        const attrs = direction + ParagraphFormat.markup(format, align, rtl) + keep;
-        // Une ligne vide a la hauteur de sa marque de paragraphe (Word) : l'éditeur n'a pas de taille pour un paragraphe vide, la ligne prend celle d'un espace insécable (un espace simple est retiré à la lecture du HTML).
-        const filler = empty && sizePt > EDITOR_BODY_PT + 0.04 && !list ? '<span style="font-size: ' + fixed(sizePt) + 'pt">\u00a0</span>' : '';
-        block = '<p' + attrs + '>' + html + filler + '</p>';
+        const mark = WordLayout.markup(sizePt, markFont);
+        const attrs = direction + withStyle(ParagraphFormat.markup(format, align, rtl), mark.style) + mark.attrs + keep;
+        block = '<p' + attrs + '>' + html + '</p>';
       }
       const entry = { html: block };
       if (box) entry.box = box;
@@ -1333,6 +1341,8 @@ const DocxImport = (function () {
     return {
       top: tenth(mm('top', 1440)), right: tenth(mm('right', 1440)), bottom: tenth(mm('bottom', 1440)), left: tenth(mm('left', 1440)),
       orientation: landscape ? PageLayout.LANDSCAPE : PageLayout.PORTRAIT, format,
+      // Le document se met en page comme Word (js/word-layout.js) ; l'en-tête et le pied sont à `w:header` et `w:footer` du bord de la feuille (708 twips = 12,5 mm par défaut).
+      wordLayout: { header: Math.abs(numAttr(margin, 'header', 708)) * MM_PER_TWIP, footer: Math.abs(numAttr(margin, 'footer', 708)) * MM_PER_TWIP },
     };
   }
   const samePage = (a, b) => ['top', 'right', 'bottom', 'left'].every(k => Math.abs(a[k] - b[k]) < 0.6) && a.orientation === b.orientation && a.format === b.format;

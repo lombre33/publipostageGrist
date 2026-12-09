@@ -1,0 +1,307 @@
+#!/usr/bin/env node
+// Le BANC de fidélité de l'import Word : pour chaque modèle de dev-tests/word-bench/models.js (un .docx écrit dans la page), il
+//  1. rend la RÉFÉRENCE : le fichier ouvert par LibreOffice (soffice → PDF, `pdftotext -bbox` : chaque mot, sa page, sa place) - LibreOffice coupe les pages comme Word sur ces fichiers (vérifié sur une convention de 3 pages,
+//     même dernière ligne de la page 1) ; le vrai Word n'est pas dans le bac à sable ;
+//  2. IMPORTE le fichier dans le vrai widget par le vrai menu « Importer un Word… » (vrai sélecteur de fichier) et lit, dans le DOM, chaque mot posé (sa page par les coutures, sa place) ;
+//  3. RÉ-EXPORTE le document importé en Word (DocxExport, comme le bouton) et le fait rendre à son tour par LibreOffice ;
+//  4. compare mot à mot : le texte, le nombre de pages, où chaque page commence (écart en mots), la place des mots (écart en px à gauche, écart vertical depuis la première ligne de leur page), les retours à la ligne.
+// Sortie : un tableau (une ligne par modèle) et `report.json` dans le dossier de sortie ; `--images` garde, pour les modèles hors tolérance, la page de référence et celle de l'éditeur côte à côte.
+// Usage : node dev-tests/word-bench/run-bench.mjs [--out <dossier>] [--only id,id] [--family nom] [--no-export] [--images] [--tolerance px]
+// (a besoin de `soffice` et de `pdftotext` ; sans eux le banc le dit et s'arrête : ce n'est pas un échec des groupes d'essais.) Lancé seul, jamais par run-headless.mjs : plusieurs minutes.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { start, seedModels } from '../gfs-page.mjs';
+import { clickHoverRow } from '../load-lib.mjs';
+
+const args = process.argv.slice(2);
+const flag = name => args.includes('--' + name);
+const option = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] ? args[i + 1] : fallback; };
+const OUT = resolve(option('out', process.env.WORD_BENCH_OUT || '/tmp/word-bench-out'));
+const ONLY = (option('only', '') || '').split(',').filter(Boolean);
+const FAMILY = option('family', '');
+const TOL = Number(option('tolerance', 4));
+const WIDTH = 1320;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const have = cmd => { try { execFileSync('which', [cmd], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
+if (!have('soffice') || !have('pdftotext')) { console.log('Le banc a besoin de soffice (LibreOffice) et de pdftotext (poppler) : absents, rien à comparer.'); process.exit(0); }
+
+for (const dir of ['docx', 'ref', 'reexport', 'img']) mkdirSync(join(OUT, dir), { recursive: true });
+
+// ---- LibreOffice : le rendu de référence --------------------------------------------------------------------------------------------------------------------------------------------------------
+function render(dir, ids, outDir) {
+  const files = ids.map(id => join(dir, id + '.docx')).filter(existsSync);
+  if (!files.length) return;
+  for (let i = 0; i < files.length; i += 12) {
+    try { execFileSync('soffice', ['--headless', '-env:UserInstallation=file:///tmp/word-bench-lo-profile', '--convert-to', 'pdf', '--outdir', outDir, ...files.slice(i, i + 12)], { stdio: 'ignore', timeout: 240000 }); } catch (e) { console.log('soffice : ' + String(e.message).slice(0, 120)); }
+  }
+}
+// Les mots d'un PDF : { page, x, y, w, h, t } en px (96 dpi), et la taille des pages.
+function wordsOfPdf(pdf) {
+  if (!existsSync(pdf)) return null;
+  const html = execFileSync('pdftotext', ['-bbox', pdf, '-'], { maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
+  const words = [];
+  const pages = [];
+  const K = 96 / 72;
+  let page = 0;
+  for (const m of html.matchAll(/<page width="([\d.]+)" height="([\d.]+)">|<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+    if (m[1]) { page++; pages.push({ w: Number(m[1]) * K, h: Number(m[2]) * K }); continue; }
+    const text = m[7].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    words.push({ page, x: Number(m[3]) * K, y: Number(m[4]) * K, w: (Number(m[5]) - Number(m[3])) * K, h: (Number(m[6]) - Number(m[4])) * K, t: text });
+  }
+  return { words, pages };
+}
+// La page du fichier : taille et marges en px, lues dans le XML (la dernière `w:sectPr` du corps).
+function pageOfDocx(file) {
+  const xml = execFileSync('unzip', ['-p', file, 'word/document.xml'], { maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
+  const all = [...xml.matchAll(/<w:pgMar [^>]*>/g)];
+  const mar = all.length ? all[0][0] : '';
+  const get = (src, name, d) => { const m = new RegExp(name + '="(-?\\d+)"').exec(src); return m ? Number(m[1]) : d; };
+  const sz = (/<w:pgSz [^>]*>/.exec(xml) || [''])[0];
+  const K = 96 / 1440;
+  return { w: get(sz, 'w:w', 11906) * K, h: get(sz, 'w:h', 16838) * K, top: get(mar, 'w:top', 1417) * K, bottom: get(mar, 'w:bottom', 1417) * K, left: get(mar, 'w:left', 1417) * K, right: get(mar, 'w:right', 1417) * K };
+}
+
+const norm = t => t.normalize('NFKC').replace(/[   ]/g, ' ').replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[­​]/g, '').trim();
+// Les mots du CORPS d'un rendu de référence : ceux qui ne sont pas tout entiers dans une marge (en-tête, pied de page).
+function bodyWords(ref, geometry) {
+  const sheet = ref.pages[0] || { h: geometry.h };
+  return ref.words.filter((w) => { const top = geometry.top - 2; const bottom = sheet.h - geometry.bottom + 2; return norm(w.t) && w.y + w.h / 2 > top && w.y + w.h / 2 < bottom; });
+}
+
+// ---- La comparaison ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Appariement des mots par plus longue sous-suite commune (les textes sont presque toujours identiques).
+function align(a, b) {
+  const n = a.length, m = b.length;
+  if (n * m > 9e6) return null;
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const pairs = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { pairs.push([i, j]); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  return pairs;
+}
+function stats(values) {
+  if (!values.length) return { mean: 0, p95: 0, max: 0 };
+  const abs = values.map(Math.abs).sort((x, y) => x - y);
+  return { mean: abs.reduce((s, v) => s + v, 0) / abs.length, p95: abs[Math.min(abs.length - 1, Math.floor(abs.length * 0.95))], max: abs[abs.length - 1] };
+}
+const r1 = v => Math.round(v * 10) / 10;
+// `refWords` : les mots de LibreOffice (corps) ; `edWords` : ceux de l'éditeur (DOM, avec `first` = premier mot de son bloc) ou du ré-export rendu par LibreOffice ; `refStarts` : les rangs, dans refWords, des premiers mots de paragraphe
+// (null : on les lit dans `edWords[].first`) ; `textWidth` : la largeur de ligne en px (pour reconnaître une coupure « à égalité »).
+// Les retours à la ligne se jouent parfois à moins d'un demi-pixel (LibreOffice et Chromium n'ont pas exactement les mêmes largeurs de mots) : un paragraphe dont une ligne tient à 3 px près de la marge est dit « à égalité »
+// (`ties`), ses lignes en plus ou en moins ne comptent pas comme un défaut de mise en page ; tout le reste est un écart réel.
+function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth) {
+  const a = refWords.map(w => norm(w.t));
+  const b = edWords.map(w => norm(w.t));
+  const pairs = align(a, b);
+  if (!pairs) return { error: 'texte trop long pour l\'appariement' };
+  const out = { words: refWords.length, edWords: edWords.length, matched: pairs.length, pagesRef, pagesEd };
+  out.textRatio = r1(100 * pairs.length / Math.max(1, Math.max(refWords.length, edWords.length)));
+  const rows = (words) => { const m = {}; words.forEach((w) => { const p = m[w.page] || (m[w.page] = []); p.push(w); }); return m; };
+  const refPages = rows(refWords), edPages = rows(edWords);
+  const firstLineY = (list) => Math.min(...list.map(w => w.y + w.h / 2));
+  const refFirstRow = {}, edFirstRow = {};
+  Object.keys(refPages).forEach((p) => { refFirstRow[p] = firstLineY(refPages[p]); });
+  Object.keys(edPages).forEach((p) => { edFirstRow[p] = firstLineY(edPages[p]); });
+  // Les coupures : pour chaque page k > 1, le rang (dans le texte apparié) du premier mot de la page, côté référence et côté éditeur.
+  const cut = {}, cutEd = {};
+  pairs.forEach(([i, j], k) => { const pr = refWords[i].page, pe = edWords[j].page; if (!(pr in cut)) cut[pr] = k; if (!(pe in cutEd)) cutEd[pe] = k; });
+  const cutDeltas = [];
+  for (let p = 2; p <= Math.max(pagesRef, pagesEd); p++) cutDeltas.push((cutEd[p] === undefined ? pairs.length : cutEd[p]) - (cut[p] === undefined ? pairs.length : cut[p]));
+  out.cutDeltas = cutDeltas;
+  out.cutMax = cutDeltas.length ? Math.max(...cutDeltas.map(Math.abs)) : 0;
+  const mid = w => w.y + w.h / 2;
+  const isLineStart = (words, idx) => idx === 0 || words[idx - 1].page !== words[idx].page || Math.abs(mid(words[idx - 1]) - mid(words[idx])) > words[idx].h * 0.6;
+  // Les rangs d'appariement qui ouvrent un paragraphe.
+  const starts = new Set();
+  pairs.forEach(([i, j], k) => { if (refStarts ? refStarts.has(i) : edWords[j].first) starts.add(k); });
+  starts.add(0);
+  const startRanks = [...starts].sort((x, y) => x - y);
+  out.refStarts = refStarts || new Set(startRanks.map(k => pairs[k][0]));
+  // Chaque paragraphe : ses lignes de chaque côté ; où elles diffèrent la première fois, et si c'est « à égalité ».
+  const dxs = [], dys = [], lineDx = [];
+  let samePage = 0, lineParas = 0, ties = 0, real = 0, tieShift = 0, lastPage = 0;
+  const paras = startRanks.length;
+  startRanks.forEach((k0, n) => {
+    const k1 = n + 1 < startRanks.length ? startRanks[n + 1] : pairs.length;
+    const refIdx = [], edIdx = [];
+    for (let k = k0; k < k1; k++) { refIdx.push(pairs[k][0]); edIdx.push(pairs[k][1]); }
+    const lines = (words, idx) => { const out2 = []; idx.forEach((w, q) => { if (q === 0 || isLineStart(words, w)) out2.push([]); out2[out2.length - 1].push(w); }); return out2; };
+    const lr = lines(refWords, refIdx), le = lines(edWords, edIdx);
+    const w0r = refWords[refIdx[0]], w0e = edWords[edIdx[0]];
+    if (w0r.page !== lastPage) { tieShift = 0; lastPage = w0r.page; }
+    // Place du début du paragraphe, depuis la première ligne de sa page.
+    if (w0r.page === w0e.page) {
+      samePage++;
+      dxs.push(w0e.x - w0r.x);
+      dys.push((mid(w0e) - edFirstRow[w0e.page]) - (mid(w0r) - refFirstRow[w0r.page]) - tieShift);
+    }
+    // Lignes : même contenu (mêmes mots de début et de fin) → écarts à gauche et à droite.
+    const ends = (ls, idx) => ls.map(l => idx.indexOf(l[l.length - 1]));
+    const er = ends(lr, refIdx), ee = ends(le, edIdx);
+    for (let q = 0; q < Math.min(lr.length, le.length); q++) {
+      if (er[q] !== ee[q] || (q > 0 && er[q - 1] !== ee[q - 1])) continue;
+      const wr1 = refWords[lr[q][0]], we1 = edWords[le[q][0]], wr2 = refWords[lr[q][lr[q].length - 1]], we2 = edWords[le[q][le[q].length - 1]];
+      if (wr1.page !== we1.page) continue;
+      lineDx.push(we1.x - wr1.x);
+      if (lr[q].length > 1) lineDx.push((we2.x + we2.w) - (wr2.x + wr2.w));
+    }
+    if (lr.length === le.length) return;
+    lineParas++;
+    let q = 0; while (q < er.length && q < ee.length && er[q] === ee[q]) q++;
+    // La ligne la plus longue (en mots) à l'endroit où elles divergent : sa largeur naturelle touche-t-elle la marge ?
+    const refLonger = (er[q] === undefined ? -1 : er[q]) > (ee[q] === undefined ? -1 : ee[q]);
+    const longerLine = (refLonger ? lr : le)[q];
+    const longerWords = refLonger ? refWords : edWords;
+    if (longerLine && textWidth) {
+      const sizePx = longerWords[longerLine[0]].h / 1.149;
+      const natural = longerLine.reduce((s2, w) => s2 + longerWords[w].w, 0) + (longerLine.length - 1) * 0.278 * sizePx;
+      const narrow = textWidth - natural < 3;
+      if (narrow) { ties++; tieShift += (le.length - lr.length) * (lr.length > 1 ? (mid(refWords[lr[1][0]]) - mid(refWords[lr[0][0]])) : 17); return; }
+    }
+    real++;
+  });
+  out.paragraphs = paras; out.samePage = r1(100 * samePage / Math.max(1, paras));
+  out.lineParas = lineParas; out.ties = ties; out.real = real;
+  out.dx = Object.fromEntries(Object.entries(stats(dxs)).map(([k, v]) => [k, r1(v)]));
+  out.dy = Object.fromEntries(Object.entries(stats(dys)).map(([k, v]) => [k, r1(v)]));
+  out.paraDy = dys.slice(0, 80).map(r1);
+  out.lineDx = Object.fromEntries(Object.entries(stats(lineDx)).map(([k, v]) => [k, r1(v)]));
+  out.firstLine = refPages[1] && edPages[1] ? r1(Math.min(...edPages[1].map(w => w.y)) - Math.min(...refPages[1].map(w => w.y))) : null;
+  return out;
+}
+
+// ---- Le widget : import par le vrai menu, lecture des mots dans le DOM, ré-export ------------------------------------------------------------------------------------------------------------------
+const t = await start({ name: 'word-bench', port: Number(process.env.WORD_BENCH_PORT || 9441) });
+const { page } = await t.openPage({ hosted: true, stub: { extensions: [] }, seed: seedModels(), lang: 'fr', colorScheme: 'light', width: WIDTH, height: 1400, storage: { pp_autosave_enabled: 'false' } });
+if (option('css', '')) await page.addStyleTag({ content: option('css', '') });
+await page.addScriptTag({ url: '/dev-tests/scenarios-docx-import.js' });
+await page.addScriptTag({ url: '/dev-tests/word-bench/models.js' });
+const allModels = await page.evaluate(() => window.WordBench.models.map(m => ({ id: m.id, family: m.family, title: m.title })));
+const models = allModels.filter(m => (!ONLY.length || ONLY.includes(m.id)) && (!FAMILY || m.family === FAMILY));
+console.log(`${models.length} modèle(s) sur ${allModels.length} ; sortie : ${OUT}`);
+
+for (const m of models) {
+  const b64 = await page.evaluate(id => window.WordBench.write(id), m.id);
+  writeFileSync(join(OUT, 'docx', m.id + '.docx'), Buffer.from(b64, 'base64'));
+}
+render(join(OUT, 'docx'), models.map(m => m.id), join(OUT, 'ref'));
+
+// Les mots posés de l'éditeur (dans la page) : { words: [{ t, x, y, w, h, page }], pages, seams }, positions en px depuis le coin haut gauche de la feuille.
+const readEditor = () => page.evaluate(() => {
+  const tip = document.querySelector('#editor-container .tiptap');
+  const sheet = tip.getBoundingClientRect();
+  const left = sheet.left;
+  const dividers = Array.from(document.querySelectorAll('.v2-page-seam-divider')).map(e => e.getBoundingClientRect()).map(r => (r.top + r.bottom) / 2 - sheet.top).sort((a, b) => a - b);
+  const walker = document.createTreeWalker(tip, NodeFilter.SHOW_TEXT);
+  const words = [];
+  let node, lastBlock = null;
+  while ((node = walker.nextNode())) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('.v2-page-band, [class*="seam"], .v2-hf-zone, .page-number-badge, [data-pp-ignore]')) continue;
+    const text = node.nodeValue;
+    for (const m of text.matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+      const rects = range.getClientRects();
+      if (!rects.length) continue;
+      const r = rects[0];
+      if (r.width === 0 && r.height === 0) continue;
+      const y = r.top - sheet.top;
+      const block = parent.closest('p, h1, h2, h3, h4, h5, h6, pre');
+      const first = !!block && block !== lastBlock; lastBlock = block;
+      words.push({ t: m[0], x: r.left - left, y, w: r.width, h: r.height, page: 1 + dividers.filter(d => d < y + r.height / 2).length, first });
+    }
+  }
+  const cs = getComputedStyle(tip);
+  return { words, pages: dividers.length + 1, dividers, tiptapWidth: sheet.width, box: { padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), font: cs.fontFamily, size: cs.fontSize, kerning: cs.fontKerning, rendering: cs.textRendering, ligatures: cs.fontVariantLigatures, spacing: cs.letterSpacing } };
+});
+// Le ré-export du document ouvert, en base64.
+const reexport = () => page.evaluate(async () => {
+  await ExportEngines.ensure('docx');
+  const blob = (await DocxExport.getDocxBlobForRecord(Editor.getHTML(), null, {}, '', Editor.getHeaderFooterData(), PageLayout.getMarginsTwip())).blob;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+});
+
+// Le PDF du document ouvert (le vrai export PDF du widget), en base64 : sa copie de la mise en page de l'éditeur est mesurée comme le reste.
+const pdfOfEditor = () => page.evaluate(async () => {
+  await ExportEngines.ensure('pdf');
+  const blob = (await PdfExport.getNativePdfBlobForRecord(Editor.getHTML(), null, {}, '', Editor.getHeaderFooterData(), PageLayout.getMarginsPt(), null, undefined)).blob;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+});
+
+async function importFile(file) {
+  const waiting = page.waitForEvent('filechooser', { timeout: 20000 });
+  await clickHoverRow(page, '#btn-new', '#v2-btn-import-docx');
+  const chooser = await waiting;
+  await chooser.setFiles(file);
+  // Une question « Modifications non enregistrées » éventuelle : on n'enregistre pas.
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    const state = await page.evaluate(() => {
+      const ov = document.getElementById('pp-dialog-modal');
+      const shown = !!ov && getComputedStyle(ov).display !== 'none';
+      return { shown, title: shown ? (ov.querySelector('.pp-dialog-title, h2, h3') || {}).textContent || ov.innerText.slice(0, 60) : '', done: /Word importé/.test(document.getElementById('status-msg').textContent) };
+    });
+    if (state.shown && /non enregistrées/.test(state.title)) { await page.evaluate(() => { const b = Array.from(document.querySelectorAll('#pp-dialog-modal button')).find(x => /Ne pas enregistrer/.test(x.textContent)); if (b) b.click(); }); continue; }
+    if (state.done) break;
+  }
+  await sleep(1200);
+  const report = await page.evaluate(() => { const ov = document.getElementById('pp-dialog-modal'); const shown = ov && getComputedStyle(ov).display !== 'none'; const text = shown ? ov.innerText : ''; if (shown) { const b = ov.querySelector('.pp-modal-actions button, .var-modal-actions button'); if (b) b.click(); } return text; });
+  await sleep(900);
+  return report;
+}
+
+const results = [];
+for (const m of models) {
+  const docxFile = join(OUT, 'docx', m.id + '.docx');
+  const entry = { id: m.id, family: m.family, title: m.title };
+  try {
+    const geometry = pageOfDocx(docxFile);
+    const ref = wordsOfPdf(join(OUT, 'ref', m.id + '.pdf'));
+    if (!ref) throw new Error('LibreOffice n\'a pas rendu le fichier');
+    const refBody = bodyWords(ref, geometry);
+    entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
+    await sleep(600);
+    const ed = await readEditor();
+    const textWidth = geometry.w - geometry.left - geometry.right;
+    entry.import = compare(refBody, ed.words, ref.pages.length, ed.pages, null, textWidth);
+    const starts = entry.import.refStarts; delete entry.import.refStarts;
+    if (flag('debug')) writeFileSync(join(OUT, 'img', m.id + '-words.json'), JSON.stringify({ ref: refBody, ed: ed.words }));
+    if (flag('debug')) entry.sample = { ref: refBody.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), ed: ed.words.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), width: ed.tiptapWidth, box: ed.box, dividers: ed.dividers };
+    if (!flag('no-export')) {
+      writeFileSync(join(OUT, 'reexport', m.id + '.docx'), Buffer.from(await reexport(), 'base64'));
+      render(join(OUT, 'reexport'), [m.id], join(OUT, 'reexport'));
+      const again = wordsOfPdf(join(OUT, 'reexport', m.id + '.pdf'));
+      if (again) { const g2 = pageOfDocx(join(OUT, 'reexport', m.id + '.docx')); entry.export = compare(refBody, bodyWords(again, g2), ref.pages.length, again.pages.length, starts, textWidth); delete entry.export.refStarts; } else entry.export = { error: 'LibreOffice n\'a pas rendu le ré-export' };
+    }
+    if (!flag('no-pdf')) {
+      try {
+        writeFileSync(join(OUT, 'reexport', m.id + '-editor.pdf'), Buffer.from(await pdfOfEditor(), 'base64'));
+        const pdfWords = wordsOfPdf(join(OUT, 'reexport', m.id + '-editor.pdf'));
+        entry.pdf = pdfWords ? compare(refBody, bodyWords(pdfWords, geometry), ref.pages.length, pdfWords.pages.length, starts, textWidth) : { error: 'PDF illisible' };
+        delete entry.pdf.refStarts;
+      } catch (e) { entry.pdf = { error: String(e.message || e).slice(0, 160) }; }
+    }
+    if (flag('images')) {
+      await page.screenshot({ path: join(OUT, 'img', m.id + '-editor.png'), fullPage: true });
+    }
+  } catch (e) { entry.error = String(e.message || e).slice(0, 200); }
+  results.push(entry);
+  const i = entry.import;
+  console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95} lignes réelles ${entry.pdf.real}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95} lignes réelles ${entry.export.real}` : '')}`);
+}
+writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 1));
+const good = (x) => x && x.pagesRef === x.pagesEd && (x.cutMax === 0 || (x.real === 0 && x.ties > 0)) && x.real === 0 && x.dx.p95 <= TOL && x.dy.p95 <= TOL && x.lineDx.p95 <= TOL && x.textRatio >= 98;
+const ok = r => !r.error && good(r.import);
+const pdfOk = r => !r.error && !!r.pdf && !r.pdf.error && good(r.pdf);
+const exportOk = r => !r.error && !!r.export && !r.export.error && good(r.export);
+console.log(`\nImport fidèle (pages, coupures, p95 des écarts <= ${TOL} px) : ${results.filter(ok).length}/${results.length}` + (flag('no-pdf') ? '' : ` ; PDF fidèle : ${results.filter(pdfOk).length}/${results.length}`) + (flag('no-export') ? '' : ` ; ré-export fidèle : ${results.filter(exportOk).length}/${results.length}`));
+await t.finish();

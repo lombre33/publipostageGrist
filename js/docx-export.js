@@ -47,6 +47,9 @@ const DocxExport = (function () {
   // Marges de page (twip), variables de module réglées par setPageMarginsTwip() une fois par export à partir des marges du modèle courant
   // (js/page-layout.js) ; une marge absente prend le défaut de PageLayout (28 pt, 560 twip).
   const DEFAULT_MARGIN_TWIP = PageLayout.DEFAULT_MARGIN_PT * TWIPS_PER_PT;
+  // « Comme Word » (PageLayout `wordLayout`, js/word-layout.js) : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en twips, ou null. Le Word écrit alors les marges du document telles quelles et ces distances, sans bande
+  // en plus : Word pose le corps sous la marge, ou sous l'en-tête s'il est plus bas, comme à l'ouverture du fichier d'origine.
+  let wordDistancesTwip = null;
   let marginTopTwip = DEFAULT_MARGIN_TWIP, marginRightTwip = DEFAULT_MARGIN_TWIP, marginBottomTwip = DEFAULT_MARGIN_TWIP, marginLeftTwip = DEFAULT_MARGIN_TWIP;
   // Bande réservée au-dessus du corps par un en-tête (0 sans en-tête), posée par buildDocxDocument avant de construire les blocs : l'ancrage d'une
   // image en calque la compte.
@@ -86,6 +89,8 @@ const DocxExport = (function () {
     documentOrientation = m.orientation === 'landscape' ? 'landscape' : 'portrait';
     applyPage(documentOrientation);
     pageWatermark = PageLayout.normalizeWatermark(m.watermark);
+    const word = PageLayout.normalizeWordLayout(m.wordLayout);
+    wordDistancesTwip = word ? { header: Math.round(word.header * PageLayout.MM_TO_TWIP), footer: Math.round(word.footer * PageLayout.MM_TO_TWIP) } : null;
   }
   const STYLE = ExportCommon.EDITOR_STYLE;
   const { hexOf, cssColorHex } = ExportCommon;
@@ -2178,7 +2183,7 @@ const DocxExport = (function () {
     const differentFirstPage = enabled && !!headerFooterData.differentFirstPage;
     const variants = differentFirstPage ? ['default', 'first'] : ['default'];
     const html = (zone, variant) => (enabled && headerFooterData[zone] && headerFooterData[zone][variant]) || '';
-    const bandTwip = zone => (variants.some(v => PageLayout.hasZoneContent(html(zone, v))) ? HF_BAND_TWIP : 0);
+    const bandTwip = zone => (!wordDistancesTwip && variants.some(v => PageLayout.hasZoneContent(html(zone, v))) ? HF_BAND_TWIP : 0);
     return { enabled, differentFirstPage, variants, html, bandTwip };
   }
 
@@ -2209,10 +2214,10 @@ const DocxExport = (function () {
     const heights = {};
     for (const v of zones.variants) heights[v] = zoneFileHeightTwip(measured[v]);
     const heightTwip = Math.max(0, ...Object.values(heights));
-    const distanceTwip = bottomBandTwip ? Math.max(0, marginBottomTwip + bottomBandTwip - heightTwip) : Math.round(marginBottomTwip / 2);
+    const distanceTwip = wordDistancesTwip ? wordDistancesTwip.footer : (bottomBandTwip ? Math.max(0, marginBottomTwip + bottomBandTwip - heightTwip) : Math.round(marginBottomTwip / 2));
     async function blocksFor(variant) {
       const blocks = await headerFooterBlocksFrom(zones.html('footer', variant), ctx, zoneOverflows(measured[variant] || 0));
-      const pad = heightTwip - (heights[variant] || 0);
+      const pad = wordDistancesTwip ? 0 : heightTwip - (heights[variant] || 0);
       if (blocks.length && pad >= TWIPS_PER_PT) blocks.push(new docx.Paragraph({ spacing: { before: 0, after: 0, line: pad, lineRule: 'exact' } }));
       return blocks;
     }
@@ -2226,7 +2231,7 @@ const DocxExport = (function () {
         // docx.js échange largeur et hauteur de lui-même quand l'orientation vaut LANDSCAPE : lui donner les dimensions déjà échangées les
         // ré-échangerait (page portrait étiquetée paysage). Toujours le portrait du format ici, l'orientation seule dit le sens.
         size: Object.assign(PageLayout.pageSizeTwipFor('portrait', pageFormat), pageOrientation === 'landscape' ? { orientation: docx.PageOrientation.LANDSCAPE } : {}),
-        margin: { top: marginTopTwip + topBandTwip, bottom: marginBottomTwip + bottomBandTwip, left: marginLeftTwip, right: marginRightTwip, header: Math.round(marginTopTwip / 2), footer: footerDistanceTwip },
+        margin: { top: marginTopTwip + topBandTwip, bottom: marginBottomTwip + bottomBandTwip, left: marginLeftTwip, right: marginRightTwip, header: wordDistancesTwip ? wordDistancesTwip.header : Math.round(marginTopTwip / 2), footer: footerDistanceTwip },
       },
       titlePage: zones.differentFirstPage && firstSection !== false,
     };

@@ -117,6 +117,9 @@ const PdfExport = (function () {
     cachedSpaceWidthPt = Math.max(1, (withSpace - withoutSpace) * PX_TO_PT);
     return cachedSpaceWidthPt;
   }
+  // Ce que le PDF retranche de la largeur de coupure d'un texte pour couper où le navigateur coupe : une espace avec `break-spaces`, rien dans un document « comme Word » (`pre-wrap`, js/word-layout.js : l'espace de fin de
+  // ligne dépasse sans compter, et une ligne justifiée va jusqu'au bord).
+  function wrapSpacePt() { return PageLayout.isWordLayout() ? 0 : spaceWidthPt(); }
   let CONTENT_WIDTH_PT = pageWidthPt - marginLeftPt - marginRightPt;
   let CONTENT_WIDTH_PX = CONTENT_WIDTH_PT / PX_TO_PT;
   // Ce que l'en-tête, le pied et les marges prennent en plus de la hauteur d'une page (pt), posé par resolveNativePdfContent ; null tant qu'il ne l'est pas.
@@ -869,7 +872,7 @@ const PdfExport = (function () {
     const column = { width: markerWidthPt(marker, look.sizePt), text: markerRuns(marker, look), noWrap: true, lineHeight: LINE_HEIGHT_RATIO };
     return [
       column,
-      { width: '*', text: runs, alignment: align, lineHeight: LINE_HEIGHT_RATIO, margin: [0, 0, spaceWidthPt(), 0] },
+      { width: '*', text: runs, alignment: align, lineHeight: LINE_HEIGHT_RATIO, margin: [0, 0, wrapSpacePt(), 0] },
     ];
   }
 
@@ -935,7 +938,7 @@ const PdfExport = (function () {
     const { top, width } = taskBoxGeometry(style);
     // Un point de droite à gauche (js/text-direction.js) a sa case à droite, le texte à sa gauche, rangé à droite par défaut.
     const rtl = !!node.closest('[data-dir="rtl"]');
-    const textCol = { width: '*', text: runs, lineHeight: LINE_HEIGHT_RATIO, margin: rtl ? [spaceWidthPt(), 0, 0, 0] : [0, 0, spaceWidthPt(), 0] };
+    const textCol = { width: '*', text: runs, lineHeight: LINE_HEIGHT_RATIO, margin: rtl ? [wrapSpacePt(), 0, 0, 0] : [0, 0, wrapSpacePt(), 0] };
     if (align || rtl) textCol.alignment = align || 'right';
     const box = { width, margin: [0, top, 0, 0], canvas: taskCheckboxCanvas(checked, style, rtl) };
     return rtl ? [textCol, box] : [box, textCol];
@@ -1075,7 +1078,7 @@ const PdfExport = (function () {
   function inlineCellObject(line, cellAlign, cellBaseStyle, images, rootRect, nestedPending) {
     const before = images.length;
     const runs = trimEdgeWhitespace(stripImageMarkers(line.inline.flatMap(n => inlineRuns(n, cellBaseStyle, images))));
-    const obj = { text: runs.length ? runs : ' ', margin: [0, 0, runs.length ? spaceWidthPt() : 0, 0] };
+    const obj = { text: runs.length ? runs : ' ', margin: [0, 0, runs.length ? wrapSpacePt() : 0, 0] };
     if (cellAlign) obj.alignment = cellAlign;
     attributeNestedPendingImages(images, before, obj, line.inline[0].parentElement || line.inline[0], rootRect, nestedPending);
     return obj;
@@ -1123,22 +1126,24 @@ const PdfExport = (function () {
   // ses lignes ne se lisent pas comme des coupures du navigateur : aucune ne doit se recouper, la plus large décide (négative quand elle touche le bord, jamais plus d'une espace).
   function edgeAlignedMarginPt(node) {
     const spacePt = spaceWidthPt();
-    if (!node.isConnected || node.querySelector('ul, ol, table')) return spacePt;
+    const fallbackPt = wrapSpacePt();
+    if (!node.isConnected || node.querySelector('ul, ol, table')) return fallbackPt;
     const widthPt = browserTextWidthPt(node);
-    if (!(widthPt > 0)) return spacePt;
+    if (!(widthPt > 0)) return fallbackPt;
     if (!node.querySelector('br')) return cellWrapMarginPt(node, widthPt);
     const lines = groupWordsIntoLines(collectWords(node));
-    if (!lines.length) return spacePt;
+    if (!lines.length) return fallbackPt;
     const widestPt = Math.max(...lines.map(line => line.reduce((sum, w) => sum + w.right - w.left, 0) * PX_TO_PT + (line.length - 1) * spacePt));
     return Math.max(-WRAP_NOISE_PT, Math.min(0, widthPt - widestPt - WRAP_NOISE_PT));
   }
   function cellWrapMarginPt(node, cellWidthPt) {
     const spacePt = spaceWidthPt();
-    if (!(cellWidthPt > 0) || !node.isConnected || node.querySelector('br, ul, ol, table')) return spacePt;
+    const fallbackPt = wrapSpacePt();
+    if (!(cellWidthPt > 0) || !node.isConnected || node.querySelector('br, ul, ol, table')) return fallbackPt;
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     const insetPx = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, property) => sum + (parseFloat(style[property]) || 0), 0);
-    if (cellWidthPt < (rect.width - insetPx) * PX_TO_PT - 1) return spacePt;
+    if (cellWidthPt < (rect.width - insetPx) * PX_TO_PT - 1) return fallbackPt;
     const range = document.createRange();
     range.selectNodeContents(node);
     // Une seule ligne dans le navigateur : rien à y couper, sauf à ne pas la recouper quand elle touche le bord.
@@ -1160,7 +1165,7 @@ const PdfExport = (function () {
     if (floorPt <= ceilingPt) wrapPt = Math.min(Math.max(cellWidthPt, floorPt), ceilingPt);
     else wrapPt = narrowestWithNextPt > widestPt ? (widestPt + narrowestWithNextPt) / 2 : floorPt;
     // Jamais plus de débord que l'écart de mesure, jamais plus de retrait qu'une espace : le navigateur n'en a pas davantage.
-    wrapPt = Math.min(Math.max(wrapPt, cellWidthPt - spacePt), cellWidthPt + WRAP_NOISE_PT);
+    wrapPt = Math.min(Math.max(wrapPt, cellWidthPt - fallbackPt), cellWidthPt + WRAP_NOISE_PT);
     return cellWidthPt - wrapPt;
   }
 
@@ -1180,7 +1185,7 @@ const PdfExport = (function () {
     const indentPt = isLi ? measureIndentPt(node, 'box') : (isQuote ? measureIndentPt(node, 'text') : 0);
     // Une citation centrée, à droite ou justifiée se place par son bord droit : elle prend, comme un point de liste, la marge d'une espace qui compense `break-spaces`,
     // et non celle (nulle quand rien ne presse) qui ne sert qu'à couper les lignes là où le navigateur les coupe.
-    const wrapMarginPt = !runs.length ? 0 : (isLi || hasRuleChild(node) || (isQuote && align && align !== 'left') ? spaceWidthPt() : cellWrapMarginPt(node, cellWidthPt - indentPt));
+    const wrapMarginPt = !runs.length ? 0 : (isLi || hasRuleChild(node) || (isQuote && align && align !== 'left') ? wrapSpacePt() : cellWrapMarginPt(node, cellWidthPt - indentPt));
     const quoteGapPt = isQuote && !rulePart ? 4 : 0;
     if (marker && runs.length && align && align !== 'left') return { columns: listMarkerColumns(marker, runs, align, look), columnGap: 0, margin: [indentPt - markerWidthPt(marker, look.sizePt), 0, 0, 0] };
     const obj = { text, margin: [indentPt, quoteGapPt, wrapMarginPt, quoteGapPt] };
@@ -1296,8 +1301,10 @@ const PdfExport = (function () {
   // de faire couper un long tableau une ligne plus haut ou plus bas que l'éditeur : tableFrom donne à chaque ligne la hauteur qu'elle a à l'écran (`rowHeightsPt`),
   // et la marge du haut rend ce que le trait du haut a de moins qu'à l'écran. La marge du bas est celle de l'écran : la dernière ligne a déjà sa hauteur entière.
   const SCREEN_TABLE_LINE_PT = 0.75;
-  const TABLE_MARGIN_PT = 4.5;
-  const TABLE_MARGIN_TOP_PT = TABLE_MARGIN_PT + (SCREEN_TABLE_LINE_PT - TABLE_LINE_PT);
+  const SCREEN_TABLE_MARGIN_PT = 4.5;
+  // Un document « comme Word » (js/word-layout.js) n'a pas la marge de 6 px de l'éditeur autour d'un tableau : Word pose le tableau contre le paragraphe qui le précède et celui qui le suit.
+  const tableMarginPt = () => (PageLayout.isWordLayout() ? 0 : SCREEN_TABLE_MARGIN_PT);
+  const tableMarginTopPt = () => tableMarginPt() + (SCREEN_TABLE_LINE_PT - TABLE_LINE_PT);
   const MIN_COLUMN_WIDTH_PT = 12;
   // Ce qui contient un tableau sans que celui-ci passe d'une page à l'autre : une case, une liste, une citation, un encadré, une colonne.
   const PAGE_FLOW_BREAKERS = 'td, th, li, blockquote, .callout, .two-columns-column';
@@ -1567,7 +1574,7 @@ const PdfExport = (function () {
     const table = {
       table: Object.assign({ headerRows: plan.headerRows, widths, body: plan.rows.length ? plan.rows : emptyRow }, plan.heights && body.length ? { heights: plan.heights } : {}, plan.dontBreakRows ? { dontBreakRows: true } : {}),
       layout: t.layout,
-      margin: [t.indentPt, TABLE_MARGIN_TOP_PT, 0, TABLE_MARGIN_PT],
+      margin: [t.indentPt, tableMarginTopPt(), 0, tableMarginPt()],
     };
     if (pageBreakBefore) table.pageBreak = 'before';
     if (t.nestedPending.length) table._nestedPending = t.nestedPending;
@@ -1602,11 +1609,11 @@ const PdfExport = (function () {
     // Les lignes de titres restent au premier morceau (jamais toutes les lignes de lui : pdfmake ne reprend rien au-dessus de rien) ; la dernière
     // ligne, seule, n'en reprend pas.
     const heights = table.table.heights;
-    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [0, TABLE_MARGIN_TOP_PT, 0, 0] });
+    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [0, tableMarginTopPt(), 0, 0] });
     const baseLayout = table.layout;
     const tail = Object.assign({}, table, {
       table: Object.assign({}, table.table, { body: body.slice(-1), headerRows: 0 }, heights ? { heights: heights.slice(-1) } : {}),
-      margin: [0, 0, 0, TABLE_MARGIN_PT],
+      margin: [0, 0, 0, tableMarginPt()],
       layout: Object.assign({}, baseLayout, { hLineWidth: (i, tableNode) => (i === 0 && tableNode.pageBreak !== 'before' ? 0 : baseLayout.hLineWidth(i, tableNode)) }),
       _keepTail: true,
       _keepUnitPt: tailPt,
@@ -2670,7 +2677,7 @@ const PdfExport = (function () {
       const left = indentPt + shiftLeftPt + lead;
       const margin = last && trailsNoSpace
         ? [left - LAST_LINE_ROOM_PT, 0, shiftRightPt - slackPt - (textAlign === 'center' ? LAST_LINE_ROOM_PT : 0), 0]
-        : [left, 0, (trailsNoSpace ? trailPtOf(li) : (stretched ? spaceWidthPt() : -LEFT_LINE_ROOM_PT)) + shiftRightPt - slackPt, 0];
+        : [left, 0, (trailsNoSpace ? trailPtOf(li) : (stretched ? wrapSpacePt() : -LEFT_LINE_ROOM_PT)) + shiftRightPt - slackPt, 0];
       const block = { text: runs.length ? runs : ' ', margin, lineHeight: LINE_HEIGHT_RATIO };
       if (textAlign) block.alignment = textAlign;
       if (runs.stretch) { block._stretch = runs.stretch; stretchedBlocks.push(block); }
@@ -2683,7 +2690,7 @@ const PdfExport = (function () {
       const lead = li === from ? leadPt : 0;
       const stretch = justify && !(endsParagraph && li === to);
       const runs = stretch
-        ? buildJustifiedLine(node, lines[li], cuts.before(startOf(li)), cuts.after(endOf(li)), widthPt - spaceWidthPt() - lead, baseStyle)
+        ? buildJustifiedLine(node, lines[li], cuts.before(startOf(li)), cuts.after(endOf(li)), widthPt - wrapSpacePt() - lead, baseStyle)
         : extractRunsBetween(node, cuts.before(startOf(li)), cuts.after(endOf(li)), baseStyle);
       out.push(blockOf(runs, lead, endsParagraph && li === to, stretch, li));
     }
@@ -2763,7 +2770,7 @@ const PdfExport = (function () {
   // Un bloc de texte du flux : `text` (des runs, ou ' ' pour une ligne vide), son retrait à gauche, et la largeur d'une espace retranchée à droite
   // (cf. spaceWidthPt).
   function flowTextBlock(text, leftPt = 0) {
-    return { text, margin: [leftPt, 0, spaceWidthPt(), 0], lineHeight: LINE_HEIGHT_RATIO };
+    return { text, margin: [leftPt, 0, wrapSpacePt(), 0], lineHeight: LINE_HEIGHT_RATIO };
   }
 
   // Le décalage du texte à côté d'une image habillée : du côté de l'image, de sa largeur et de sa marge (`shiftPt`).
@@ -3298,7 +3305,7 @@ const PdfExport = (function () {
       const endCut = li === beforeLines.length - 1 ? besideStartCut : cutAtStart(beforeLines[li + 1][0]);
       // Retranche la marge droite (spaceWidthPt()) posée juste dessous : sans elle, l'étirement calculé dépasse le bloc réel et pdfmake recoupe
       // un mot sur une ligne en trop.
-      const lineRuns = buildJustifiedLine(node, line, cursor, endCut, f.pageWidthPt - spaceWidthPt());
+      const lineRuns = buildJustifiedLine(node, line, cursor, endCut, f.pageWidthPt - wrapSpacePt());
       const block = flowTextBlock(lineRuns.length ? lineRuns : ' ');
       if (li === 0 && f.pageBreakBefore) block.pageBreak = 'before';
       cursor = endCut;
@@ -3407,7 +3414,7 @@ const PdfExport = (function () {
     }
     if (hasAfter) {
       const afterRuns = extractRunsBetween(node, { textNode: words[besideEnd].textNode, offset: words[besideEnd].start }, null);
-      const afterBlock = { text: afterRuns.length ? afterRuns : ' ', margin: [0, 0, spaceWidthPt(), 0], lineHeight: LINE_HEIGHT_RATIO };
+      const afterBlock = { text: afterRuns.length ? afterRuns : ' ', margin: [0, 0, wrapSpacePt(), 0], lineHeight: LINE_HEIGHT_RATIO };
       if (textAlign) afterBlock.alignment = textAlign;
       blocks.push(afterBlock);
     }
@@ -3887,7 +3894,7 @@ const PdfExport = (function () {
     // bouge rien quand rien ne presse, lui convient (cellWrapMarginPt).
     const align = alignment(node);
     const edgeAligned = (align === 'right' || align === 'center') && (tag === 'P' || isHeading);
-    const rightMarginPt = edgeAligned && runs.length ? edgeAlignedMarginPt(node) : spaceWidthPt();
+    const rightMarginPt = edgeAligned && runs.length ? edgeAlignedMarginPt(node) : wrapSpacePt();
     const block = { text: runs.length ? runs : ' ', margin: [indentPt, 0, rightMarginPt, 0], lineHeight: LINE_HEIGHT_RATIO };
     if (align) block.alignment = align;
     // Une légende vide garde sa hauteur de petite ligne, comme dans l'éditeur (le bloc de repli `text: ' '` n'a aucun run qui porte la taille).
@@ -3895,7 +3902,7 @@ const PdfExport = (function () {
     if (isHeading) headingFields(block, node, tag, runs, headingMarkerOf(headingMarkers, node));
     const { continued, beforeRule } = rulePart || {};
     if (tag === 'LI' && !continued) listItemFields(block, node, runs, align);
-    if (tag === 'BLOCKQUOTE') { block.italics = true; block.margin = [indentPt, continued ? 0 : 4, spaceWidthPt(), beforeRule ? 0 : 4]; }
+    if (tag === 'BLOCKQUOTE') { block.italics = true; block.margin = [indentPt, continued ? 0 : 4, wrapSpacePt(), beforeRule ? 0 : 4]; }
     if (tag === 'LI' || tag === 'BLOCKQUOTE') applyParagraphFormat(block, node, rulePart);
     return block;
   }
@@ -5118,7 +5125,7 @@ const PdfExport = (function () {
       const page = wholePageOf(run, currentPage);
       const chunk = chunkForPage(hf, zonesFor(hf, pageSize, format).header, page);
       if (!chunk) return null;
-      const startPt = marginTopPt * 0.5;
+      const startPt = hf.headerTopPt != null ? hf.headerTopPt : marginTopPt * 0.5;
       const nodes = resolvePageNumberPlaceholders(chunk, page, wholeCountOf(run, pageCount));
       const parts = chunk._clipped ? clippedZoneParts(nodes, pageMarginsPt(hf, false).topMarginPt - startPt).parts : nodes;
       return { margin: [marginLeftPt, startPt, marginRightPt, 0], stack: parts.concat(zoneFloatNodes(chunk, marginLeftPt, startPt)) };
@@ -5135,6 +5142,8 @@ const PdfExport = (function () {
       // Le pied part du haut de la marge du bas de la page, bande des notes comprise : pdfmake lui donne cette boîte (pageMargins.bottom).
       const boxPt = pageMarginsPt(hf, (content._footnoteBlocks || []).length > 0).bottomMarginPt;
       let zoneParts = chunk ? resolvePageNumberPlaceholders(chunk, page, wholeCountOf(run, pageCount)) : [];
+      // « Comme Word » : le contenu du pied descend sous le bas du corps jusqu'à sa distance du bord de la feuille.
+      if (chunk && hf.footerOffsetPt > 0.01) zoneParts = [{ stack: zoneParts, margin: [0, hf.footerOffsetPt, 0, 0] }];
       let notesParts = footnoteBandFor(footnoteByPage[page]);
       if (chunk && chunk._clipped) {
         const { skipPt, parts } = clippedZoneParts(zoneParts, boxPt);
@@ -5976,14 +5985,19 @@ const PdfExport = (function () {
     // que le contenu - le plus grand des deux fragments dimensionne la marge des deux variantes.
     const headerHeightPt = (headerDefault.content || headerFirst.content) ? HF_MAX_ZONE_HEIGHT_PT : 0;
     const footerHeightPt = (footerDefault.content || footerFirst.content) ? HF_MAX_ZONE_HEIGHT_PT : 0;
+    // Un document « comme Word » (js/word-layout.js) : l'en-tête et le pied dans la marge, les mêmes bandes (celles de l'éditeur et de la Lecture, mesurées une fois) ; `headerTopPt` : le haut du contenu de l'en-tête
+    // depuis le haut de la feuille, `footerOffsetPt` : de combien le contenu du pied descend sous le bas du corps de la page.
+    const word = WordLayout.bands(headerFooterData);
     return {
       enabled: true,
       differentFirstPage,
       header: { default: headerDefault.content, first: headerFirst.content },
       footer: { default: footerDefault.content, first: footerFirst.content },
       variants,
-      topExtraPt: headerHeightPt ? headerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0,
-      bottomExtraPt: footerHeightPt ? footerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0,
+      topExtraPt: word ? word.topExtraPx * PX_TO_PT : (headerHeightPt ? headerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
+      bottomExtraPt: word ? word.bottomExtraPx * PX_TO_PT : (footerHeightPt ? footerHeightPt + PageLayout.HEADER_FOOTER_GAP_PT : 0),
+      headerTopPt: word ? word.headerTopPx * PX_TO_PT : null,
+      footerOffsetPt: word ? WordLayout.footerOffsetPx(word) * PX_TO_PT : 0,
     };
   }
 
