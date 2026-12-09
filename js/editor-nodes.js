@@ -678,7 +678,14 @@ const EditorNodes = (function () {
           super(node, cellMinWidth);
           this.syncCellPadding(node);
         }
+        // L'espace avant et après un tableau de Word (`marginBefore`, `marginAfter`, js/word-layout.js) : la vue de la bibliothèque ne recopie pas non plus ces attributs.
+        syncMargins(node) {
+          const set = (name, value) => { if (value == null) this.table.style.removeProperty(name); else this.table.style.setProperty(name, value + 'pt'); };
+          set('margin-top', node.attrs.marginBefore);
+          set('margin-bottom', node.attrs.marginAfter);
+        }
         syncCellPadding(node) {
+          this.syncMargins(node);
           const level = CellPadding.normalize(node.attrs.cellPadding);
           if (level) { if (this.table.getAttribute(CellPadding.ATTR) !== level) this.table.setAttribute(CellPadding.ATTR, level); } else if (this.table.hasAttribute(CellPadding.ATTR)) this.table.removeAttribute(CellPadding.ATTR);
         }
@@ -1020,7 +1027,11 @@ const EditorNodes = (function () {
       // En mode mm, --layout-left porte la longueur elle-même : le CSS suit seul les changements de marges de page. Un pourcentage dérivé
       // resterait figé, car Editor.refreshLayout() dispatche une transaction vide qui ne réconcilie aucune NodeView : l'écran garderait l'ancien
       // ratio pendant que getHTML() sérialise déjà le nouveau.
-      const applyLayout = attrs => wrap.style.setProperty('--layout-left', leftTrack(attrs));
+      const applyLayout = (attrs) => {
+        wrap.style.setProperty('--layout-left', leftTrack(attrs));
+        // L'intervalle d'une section de Word (`zoneGap`, js/word-layout.js) : lu par les règles de la zone et de ses colonnes (css/editor-v2.css).
+        if (attrs.zoneGap != null) { wrap.style.setProperty('--pp-zone-gap', attrs.zoneGap + 'px'); contentDOM.setAttribute('data-zone-gap', String(attrs.zoneGap)); } else { wrap.style.removeProperty('--pp-zone-gap'); contentDOM.removeAttribute('data-zone-gap'); }
+      };
       applyLayout(node.attrs);
       const drag = twoColumnsGripDrag(wrap, grip, nodeEditor, getPos);
       const popover = twoColumnsMmPopover(wrap, mmButton, node, nodeEditor, getPos);

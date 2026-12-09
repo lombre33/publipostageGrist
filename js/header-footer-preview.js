@@ -1591,6 +1591,72 @@ const HeaderFooterPreview = (function () {
     return changed;
   }
 
+  // Les images flottantes d'un fichier Word (`wp:anchor` sans habillage, importées en calques : js/docx-import.js, `anchors`) prennent LEUR place de Word une fois le document posé et mis en page : le repère que Word donne
+  // (la page, la marge, la colonne, le paragraphe...) se lit sur la page où est le paragraphe qui porte l'image, comme Word (`wp:anchor` suit son paragraphe). `specs` : un repère par calque, dans l'ordre du document
+  // ({ h, v : { rel, off | align } en px de mise en page ; width, height }). Le calque reçoit sa grille de page (le PDF et le Word la lisent) et son `left` / `top`, hors historique. Rend true si le document a changé.
+  function settleImportedAnchors(specs) {
+    if (!specs || !specs.length || !editor || hfMode || !isA4Preview() || !tiptapShowsLayout(editor.view.dom)) return false;
+    const images = layeredImages(() => true);
+    if (images.length !== specs.length) return false;
+    const pass = {};
+    const patches = [];
+    const scale = EditorCore.pageScale(editor);
+    try {
+      scale.measure(() => {
+        renderPaginationOverlay();
+        if (!lastPageLayout) return;
+        const margins = PageLayout.getMarginsPx();
+        const sheet = PageLayout.getPageSizePx();
+        const textWidth = sheet.width - margins.left - margins.right;
+        const textHeight = sheet.height - margins.top - margins.bottom;
+        const spansH = { page: { from: 0, size: sheet.width }, margin: { from: margins.left, size: textWidth }, column: { from: margins.left, size: textWidth }, leftMargin: { from: 0, size: margins.left }, rightMargin: { from: sheet.width - margins.right, size: margins.right } };
+        const along = (spec, spans, size, fallback) => {
+          const span = spans[spec.rel] || spans[fallback];
+          if (!span) return null;
+          if (spec.align) return spec.align === 'center' ? span.from + (span.size - size) / 2 : (spec.align === 'right' || spec.align === 'bottom') ? span.from + span.size - size : span.from;
+          return span.from + spec.off;
+        };
+        images.forEach(({ pos, attrs }, i) => {
+          const spec = specs[i];
+          const $pos = editor.state.doc.resolve(pos);
+          const host = $pos.depth > 0 ? editor.view.nodeDOM($pos.before($pos.depth)) : null;
+          const grid = host && computePageGridPosition(host, pass);
+          if (!grid || !spec || !spec.h || !spec.v) return;
+          const page = lastPageLayout.pages[grid.pageIndex];
+          if (!page) return;
+          // Le haut du corps de la page (la marge du haut, plus la bande de son en-tête quand elle en a une : celle de la première page n'est pas celle des autres) depuis le haut de la feuille, d'où la grille compte,
+          // puis le haut du paragraphe.
+          const origin = page.bodyTop - page.top;
+          const paragraphTop = origin + grid.pageTopPt * PT_TO_PX;
+          const spansV = { page: { from: 0, size: sheet.height }, margin: { from: margins.top, size: textHeight }, topMargin: { from: 0, size: margins.top }, bottomMargin: { from: sheet.height - margins.bottom, size: margins.bottom }, paragraph: { from: paragraphTop, size: 0 }, line: { from: paragraphTop, size: 0 } };
+          const x = along(spec.h, spansH, spec.width, 'margin');
+          const y = along(spec.v, spansV, spec.height, 'paragraph');
+          if (x === null || y === null) return;
+          const leftPt = (x - margins.left) / PT_TO_PX;
+          const topPt = (y - origin) / PT_TO_PX;
+          // Un calque dans une case de tableau (la case est `position: relative`) se compte depuis le coin de SA case, non depuis celui du texte : on retranche la place de la case dans le texte.
+          const wrapper = editor.view.nodeDOM(pos);
+          const holder = wrapper && wrapper.offsetParent;
+          let shiftX = 0;
+          let shiftY = 0;
+          if (holder && holder !== editor.view.dom) {
+            const zoom = layoutZoom(editor.view.dom);
+            const rootRect = editor.view.dom.getBoundingClientRect();
+            const holderRect = holder.getBoundingClientRect();
+            shiftX = (holderRect.left - rootRect.left) / zoom + holder.clientLeft;
+            shiftY = (holderRect.top - rootRect.top) / zoom + holder.clientTop;
+          }
+          const left = Math.round(margins.left + leftPt * PT_TO_PX - shiftX);
+          const top = Math.round(page.bodyTop - lastPageLayout.tiptapTop + topPt * PT_TO_PX - shiftY);
+          patches.push({ pos, attrs: Object.assign({}, attrs, { left, top, pageIndex: grid.pageIndex, pageLeftPt: roundPt(leftPt), pageTopPt: roundPt(topPt) }) });
+        });
+      });
+    } finally {
+      if (scale.close()) renderPaginationOverlay();
+    }
+    return applyImagePatches(patches);
+  }
+
   // Le verdict de cette relecture, gardé par personne (PersonStore : `pp_layer_checks`, une courte liste de signatures, jamais le contenu d'un modèle ; chez GFS, l'espace de l'app). La signature est celle
   // de tout ce dont la mesure dépend : le texte chargé, la page du modèle (PageLayout.snapshot), son en-tête et son pied, les versions de tous les fichiers de js/ et css/ de la page (une version de l'app
   // qui met la page autrement fait relire), la densité de l'écran et le navigateur. Un verdict n'est gardé que si la mesure a eu lieu en entier et n'a rien corrigé ; absent, illisible ou refusé par le
@@ -2140,7 +2206,7 @@ const HeaderFooterPreview = (function () {
     setEditor, setEmailMode, getHfMode, mainDocumentHtml, scheduleZoneCheck, refreshZoneOverflow, shrinkZoneImage, createEscapeExtension,
     enterHeaderFooterMode, exitHeaderFooterModeIfActive, isEditingHeaderFooter, listStories, openStory, onStoriesChange,
     getHeaderFooterData, setHeaderFooterData, snapshot, restore, stashHistory, restoreHistory,
-    schedulePaginationRecompute, schedulePaginationAfterEdit, paginationHolds, renderPaginationOverlay, computePageGridPosition, migrateLegacyImagePositions, reconcileLayerImagesWithGrid, recaptureLayeredImageGrids,
+    schedulePaginationRecompute, schedulePaginationAfterEdit, paginationHolds, renderPaginationOverlay, computePageGridPosition, migrateLegacyImagePositions, reconcileLayerImagesWithGrid, settleImportedAnchors, recaptureLayeredImageGrids,
     rowPadOf, pageBreaks, pageIndexOf, pageIndexResolver, watchPageNumber, paintPageNumbers, pageBodyTops, onPaginated, scrollToPage, pageScreenTop, breaksOf,
   };
 })();

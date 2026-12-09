@@ -593,6 +593,8 @@ const MainImport = (function () {
       // Les modifications suivies du fichier (auteur et date) restent en attente de validation ; ses commentaires sont marqués dans le texte, leurs messages attendent le premier enregistrement (ils vont dans la table
       // des fils, qui a besoin du numéro du modèle : adoptStaged, plus bas).
       loadTemplateIntoEditor({ id: null, nom: name || '', contenu: imported.html, typeModele: 'document', marginsMm: imported.page, suiviModifications: imported.suiviModifications || null, headerFooter: imported.headerFooter }, 'document');
+      // Les images flottantes de Word prennent leur place sur la page une fois le texte posé et paginé (leur repère est celui de Word : la page, la marge, le paragraphe...).
+      if (imported.anchors && imported.anchors.length) HeaderFooterPreview.settleImportedAnchors(imported.anchors);
       Comments.stageImported(imported.comments);
       markAutosaveDirty();
       const text = I18n.t(statusKey || 'status.docxImported');

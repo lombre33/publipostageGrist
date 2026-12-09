@@ -6,10 +6,11 @@
 //  3. RÉ-EXPORTE le document importé en Word (DocxExport, comme le bouton) et le fait rendre à son tour par LibreOffice ;
 //  4. compare mot à mot : le texte, le nombre de pages, où chaque page commence (écart en mots), la place des mots (écart en px à gauche, écart vertical depuis la première ligne de leur page), les retours à la ligne.
 // Sortie : un tableau (une ligne par modèle) et `report.json` dans le dossier de sortie ; `--images` garde, pour les modèles hors tolérance, la page de référence et celle de l'éditeur côte à côte.
-// Usage : node dev-tests/word-bench/run-bench.mjs [--out <dossier>] [--only id,id] [--family nom] [--no-export] [--images] [--tolerance px]
+// Usage : node dev-tests/word-bench/run-bench.mjs [--out <dossier>] [--only id,id] [--family nom] [--no-export] [--images] [--tolerance px] [--external <dossier de .docx>]
+// `--external` ajoute au banc les vrais .docx d'un dossier (documents d'Antoine, modèles trouvés) : id `ext-<nom du fichier>`, famille `externe`.
 // (a besoin de `soffice` et de `pdftotext` ; sans eux le banc le dit et s'arrête : ce n'est pas un échec des groupes d'essais.) Lancé seul, jamais par run-headless.mjs : plusieurs minutes.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { start, seedModels } from '../gfs-page.mjs';
 import { clickHoverRow } from '../load-lib.mjs';
@@ -179,10 +180,14 @@ if (option('css', '')) await page.addStyleTag({ content: option('css', '') });
 await page.addScriptTag({ url: '/dev-tests/scenarios-docx-import.js' });
 await page.addScriptTag({ url: '/dev-tests/word-bench/models.js' });
 const allModels = await page.evaluate(() => window.WordBench.models.map(m => ({ id: m.id, family: m.family, title: m.title })));
+const EXTERNAL = option('external', '');
+const externals = EXTERNAL ? readdirSync(resolve(EXTERNAL)).filter(f => /\.docx$/i.test(f)).map(f => ({ id: 'ext-' + f.replace(/\.docx$/i, '').replace(/[^\w.-]+/g, '_'), family: 'externe', title: f, file: join(resolve(EXTERNAL), f) })) : [];
+for (const m of externals) allModels.push(m);
 const models = allModels.filter(m => (!ONLY.length || ONLY.includes(m.id)) && (!FAMILY || m.family === FAMILY));
 console.log(`${models.length} modèle(s) sur ${allModels.length} ; sortie : ${OUT}`);
 
 for (const m of models) {
+  if (m.file) { copyFileSync(m.file, join(OUT, 'docx', m.id + '.docx')); continue; }
   const b64 = await page.evaluate(id => window.WordBench.write(id), m.id);
   writeFileSync(join(OUT, 'docx', m.id + '.docx'), Buffer.from(b64, 'base64'));
 }

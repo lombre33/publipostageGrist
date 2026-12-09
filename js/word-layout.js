@@ -48,6 +48,59 @@ const WordLayout = (function () {
       name: 'ppWordLayout',
       addGlobalAttributes() {
         return [{
+          // Le retrait d'une liste de Word (le texte de ses points commence à tant de points du bord, `w:ind w:left` du niveau de numérotation) : `listLeft` (pt) d'une liste à puces ou numérotée, rendu en
+          // `padding-left` de la liste elle-même (la Lecture, l'impression et le PDF, qui mesure le DOM, le lisent tel quel). `null` : le retrait de l'éditeur.
+          types: ['bulletList', 'orderedList'],
+          attributes: {
+            listLeft: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-list-left')); return Number.isFinite(n) && n >= 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.listLeft == null ? {} : { 'data-list-left': String(attrs.listLeft), style: 'padding-left: ' + attrs.listLeft + 'pt' }),
+            },
+          },
+        }, {
+          // L'intervalle entre les deux colonnes d'une section de Word (`zoneGap`, px) : `--pp-zone-gap` de la zone, que lisent ses règles (css/editor-v2.css) ; `null` : l'intervalle de l'éditeur.
+          types: ['twoColumnsZone'],
+          attributes: {
+            zoneGap: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-zone-gap')); return Number.isFinite(n) && n >= 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.zoneGap == null ? {} : { 'data-zone-gap': String(attrs.zoneGap), style: '--pp-zone-gap: ' + attrs.zoneGap + 'px' }),
+            },
+          },
+        }, {
+          // L'espace avant et après un tableau (`marginBefore`, `marginAfter`, pt) : celui d'un paragraphe encadré de Word, dont l'espace avant et après est HORS du cadre ; rendu en `margin-top` et `margin-bottom` du tableau,
+          // que les exports lisent sur le tableau mesuré. `null` : la marge du tableau de l'éditeur (nulle dans un document Word).
+          types: ['table'],
+          attributes: {
+            marginBefore: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-margin-before')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.marginBefore == null ? {} : { 'data-margin-before': String(attrs.marginBefore), style: 'margin-top: ' + attrs.marginBefore + 'pt' }),
+            },
+            marginAfter: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-margin-after')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.marginAfter == null ? {} : { 'data-margin-after': String(attrs.marginAfter), style: 'margin-bottom: ' + attrs.marginAfter + 'pt' }),
+            },
+          },
+        }, {
+          // Un titre que la numérotation des titres du document (js/heading-numbering.js) ne numérote pas : celui d'un Word dont le paragraphe a ôté le numéro (`w:numId` à 0). Ni numéro, ni compte (css/editor-v2.css).
+          types: ['heading'],
+          attributes: {
+            // La place que Word garde au numéro d'un titre (la suspension du retrait, pt) : le texte du titre commence au retrait, le numéro est à sa gauche (`--pp-num-hang`, css/editor-v2.css).
+            numHang: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-num-hang')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.numHang == null ? {} : { 'data-num-hang': String(attrs.numHang), style: '--pp-num-hang: ' + attrs.numHang + 'pt' }),
+            },
+            unnumbered: {
+              default: false,
+              parseHTML: node => node.getAttribute('data-unnumbered') === 'true',
+              renderHTML: attrs => (attrs.unnumbered ? { 'data-unnumbered': 'true' } : {}),
+            },
+          },
+        }, {
           types: ['paragraph', 'heading'],
           attributes: {
             markSize: {

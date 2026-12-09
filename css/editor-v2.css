@@ -146,7 +146,7 @@
    boîte de contenu de la grille, donc à la base du `calc(100% - ...)` de la colonne droite. Invisible tant que les colonnes sont en %, mais dès
    qu'une largeur est réglée en mm ces 2 px faussent le chiffre affiché, et l'éditeur (22 px de chrome) et la Lecture (2 px) ne tombent plus sur la
    même largeur. */
-#reader-container .two-columns-zone { --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - 16px - 10mm))); display: grid; grid-template-columns: var(--pp-col-left) calc(100% - var(--pp-col-left) - 16px); gap: 16px; margin: 6px 0; padding: 0; border: 0; }
+#reader-container .two-columns-zone { --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - var(--pp-zone-gap, 16px) - 10mm))); display: grid; grid-template-columns: var(--pp-col-left) calc(100% - var(--pp-col-left) - var(--pp-zone-gap, 16px)); gap: var(--pp-zone-gap, 16px); margin: 6px 0; padding: 0; border: 0; }
 /* `border: 1px dashed transparent` et non `none` : `.tiptap` réserve cette largeur de bordure, visible seulement au survol en édition ; `none`
    retirerait 1 px à la boîte, assez pour décaler la coupure de ligne. Jamais survolable en Lecture, mais la largeur réservée doit rester la même. */
 #reader-container .two-columns-column { min-width: 0; padding: 4px; border: 1px dashed transparent; }
@@ -207,13 +207,13 @@
 /* `padding: 0; border: 0` : sinon la zone hérite de `padding: 16px 10px 4px` et `border: 1px dashed` de css/style.css, soit 22 px pris sur la
    boîte de contenu de la grille. Une colonne réglée à 60 mm mesurerait alors 57,7 mm à l'écran et dans le PDF (qui mesure le rendu) mais 60 mm
    dans le Word (qui convertit le mm directement). Le liseré est repris à l'identique en `outline`, qui ne compte pas dans la mise en page. */
-.tiptap .two-columns-zone { --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - 16px - 10mm))); display: grid; grid-template-columns: var(--pp-col-left) calc(100% - var(--pp-col-left) - 16px); gap: 16px; margin: 6px 0; padding: 0; border: 0; outline: 1px dashed #8b98a5; outline-offset: -1px; }
+.tiptap .two-columns-zone { --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - var(--pp-zone-gap, 16px) - 10mm))); display: grid; grid-template-columns: var(--pp-col-left) calc(100% - var(--pp-col-left) - var(--pp-zone-gap, 16px)); gap: var(--pp-zone-gap, 16px); margin: 6px 0; padding: 0; border: 0; outline: 1px dashed #8b98a5; outline-offset: -1px; }
 .tiptap .two-columns-column { min-width: 0; padding: 4px; border: 1px dashed transparent; }
 .tiptap .two-columns-zone:hover .two-columns-column { border-color: #d0d7de; }
 .tiptap .two-columns-column > *:first-child { margin-top: 0; }
 /* Wrapper de la NodeView (js/editor.js) : `position: relative` ancre la poignée en absolu. `--layout-left` est posée ici et non sur
    `.two-columns-zone`, son enfant : une variable CSS n'hérite que vers le bas, et la poignée (sa sœur) doit aussi pouvoir la lire. */
-.tiptap .two-columns-zone-outer { position: relative; --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - 16px - 10mm))); }
+.tiptap .two-columns-zone-outer { position: relative; --pp-col-left: max(10mm, min(var(--layout-left, 50%), calc(100% - var(--pp-zone-gap, 16px) - 10mm))); }
 .tiptap .two-columns-resize-grip { position: absolute; top: 50%; left: var(--pp-col-left, var(--layout-left, 50%)); width: 14px; height: 32px; transform: translate(-50%, -50%); border-radius: 4px; background: var(--accent, #2f6fed); cursor: ew-resize; opacity: 0; transition: opacity .15s ease; z-index: 5; }
 .tiptap .two-columns-zone-outer:hover .two-columns-resize-grip { opacity: 1; }
 /* Bouton « mm » : séparé de la poignée de glisser (aucune ambiguïté clic ou glisser à détecter), juste au-dessus d'elle, avec le même
@@ -632,6 +632,18 @@
 .tiptap[data-heading-style="article"] > h4::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) " "; }
 .tiptap[data-heading-style="article"] > h5::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) "." counter(h5c, decimal) " "; }
 .tiptap[data-heading-style="article"] > h6::before { content: counter(h1c, decimal) "." counter(h2c, lower-alpha) "." counter(h3c, decimal) "." counter(h4c, lower-alpha) "." counter(h5c, decimal) "." counter(h6c, lower-alpha) " "; }
+/* « Légale » : « 1 », « 1.1 », « 1.1.1 »... (le chemin des compteurs en chiffres), comme js/heading-numbering.js (PATH_SCHEMES.legal). */
+.tiptap[data-heading-style="legal"] > h1::before { content: counter(h1c, decimal) " "; }
+.tiptap[data-heading-style="legal"] > h2::before { content: counter(h1c, decimal) "." counter(h2c, decimal) " "; }
+.tiptap[data-heading-style="legal"] > h3::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) " "; }
+.tiptap[data-heading-style="legal"] > h4::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) " "; }
+.tiptap[data-heading-style="legal"] > h5::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) "." counter(h5c, decimal) " "; }
+.tiptap[data-heading-style="legal"] > h6::before { content: counter(h1c, decimal) "." counter(h2c, decimal) "." counter(h3c, decimal) "." counter(h4c, decimal) "." counter(h5c, decimal) "." counter(h6c, decimal) " "; }
+/* Un titre sans numéro (`data-unnumbered`) : ni le numéro, ni le compte (le titre suivant ne saute pas un numéro). */
+.tiptap[data-heading-style] > [data-unnumbered] { counter-increment: none; }
+.tiptap[data-heading-style] > [data-unnumbered]::before { content: none; }
+/* Le numéro d'un titre de Word occupe la suspension du retrait (`data-num-hang`) : le texte du titre reste à son retrait, comme dans Word. */
+.tiptap[data-heading-style] > [data-num-hang]:not([data-unnumbered])::before { display: inline-block; min-width: var(--pp-num-hang); }
 
 /* Aperçu vivant du sommaire dans l'éditeur (Toc.addNodeView), purement visuel. */
 .tiptap .toc-entry-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1051,6 +1063,9 @@ html.pp-word-nokern #reader-container.a4-preview .v2-page-edge-spacer, html.pp-w
 html.pp-word-layout .v2-hf-zone-body, html.pp-word-layout .v2-hf-clip { max-height: none; }
 /* « Comme Word » : pas de marge de 6 px autour d'un tableau (Word le pose contre les paragraphes voisins) ; le PDF en fait autant (tableMarginPt). */
 html.pp-word-layout .tiptap table, html.pp-word-layout #reader-container table, html.pp-word-layout .v2-hf-zone-body table { margin: 0; }
+/* Les colonnes d'une section de Word (zone « 2 colonnes » posée par l'import, `data-zone-gap`) : pas de marge autour de la zone ni de remplissage dans ses colonnes, l'intervalle est celui de la section (`--pp-zone-gap`). */
+html.pp-word-layout .tiptap .two-columns-zone[data-zone-gap], html.pp-word-layout #reader-container .two-columns-zone[data-zone-gap] { margin: 0; }
+html.pp-word-layout .tiptap .two-columns-zone[data-zone-gap] > .two-columns-column, html.pp-word-layout #reader-container .two-columns-zone[data-zone-gap] > .two-columns-column { padding: 0; border-width: 0; }
 /* « Comme Word » : la page se coupe entre deux lignes d'un paragraphe (js/line-cut.js). L'espaceur de coupure est un flottant de toute la largeur, posé à la fin du dernier mot de la ligne qui finit la page :
    il passe sous cette ligne et repousse les suivantes de la hauteur que lui donne la pagination (le bas de la page et la couture). Caché tant que la pagination ne l'a pas posé (display: none, style en ligne). */
 .pp-line-cut { display: none; float: left; width: 100%; height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; pointer-events: none; user-select: none; }

@@ -450,10 +450,12 @@
     // Des paragraphes vides avant restent « le haut de la première page » ; du texte avant, un habillage, une case : l'image reste dans le texte et comptée.
     const afterEmpty = await imported({ body: '<w:p/>' + p(loose({ x: 5, fromV: 'page', y: 20 })), media, docRels });
     expect('après un paragraphe vide, « depuis la page » : toujours le haut de la première page', imgsOf(afterEmpty)[0].getAttribute('data-layer') === 'front' && countOf(afterEmpty.report, 'floatingImages') === 0, afterEmpty.html.slice(0, 300));
+    // Après un paragraphe vide ou du texte, « depuis le paragraphe » : la place dépend de la page où tombe le paragraphe, que seule la mise en page de l'éditeur sait : l'image est un calque (posé provisoirement)
+    // et son repère part dans `anchors` pour que l'éditeur le pose sur sa page (HeaderFooterPreview.settleImportedAnchors) ; plus rien n'est compté.
     const lowered = await imported({ body: '<w:p/>' + p(loose({ x: 5, y: 0 })), media, docRels });
-    expect('après un paragraphe vide, « depuis le paragraphe » : le paragraphe est plus bas que le haut de la page, la place ne se sait pas : dans le texte et comptée', !imgsOf(lowered)[0].hasAttribute('data-layer') && countOf(lowered.report, 'floatingImages') === 1, lowered.html.slice(0, 300));
+    expect('après un paragraphe vide, « depuis le paragraphe » : un calque, son repère gardé pour l\'éditeur, rien de compté', imgsOf(lowered)[0].getAttribute('data-layer') === 'front' && countOf(lowered.report, 'floatingImages') === 0 && lowered.anchors.length === 1 && lowered.anchors[0].v.rel === 'paragraph' && near(lowered.anchors[0].h.off, px(5), 0.8), [lowered.anchors, lowered.report]);
     const afterText = await imported({ body: p('Avant') + p(loose({ x: 5, y: 0 })), media, docRels });
-    expect('après du texte : « depuis le paragraphe » ne se sait pas, l\'image reste dans le texte et comptée', !imgsOf(afterText)[0].hasAttribute('data-layer') && countOf(afterText.report, 'floatingImages') === 1, afterText.html.slice(0, 300));
+    expect('après du texte : un calque aussi, son repère « depuis le paragraphe » gardé', imgsOf(afterText)[0].getAttribute('data-layer') === 'front' && countOf(afterText.report, 'floatingImages') === 0 && afterText.anchors.length === 1 && afterText.anchors[0].v.rel === 'paragraph', [afterText.anchors, afterText.report]);
     const wrapped = await imported({ body: p(loose({ wrap: '<wp:wrapSquare wrapText="bothSides"/>' })), media, docRels });
     expect('avec habillage du texte : posée dans le texte et comptée', !imgsOf(wrapped)[0].hasAttribute('data-layer') && countOf(wrapped.report, 'floatingImages') === 1, wrapped.html.slice(0, 300));
     const inCell = await imported({ body: tbl([tr([tc(p(loose({ x: 5, y: 0 })))])], { grid: [4000] }), media, docRels });
@@ -1113,9 +1115,159 @@
     const last = '<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/><w:cols w:num="2" w:space="708"/><w:pgBorders><w:top w:val="single" w:sz="4"/></w:pgBorders></w:sectPr>';
     const body = p('Section un') + `<w:p><w:pPr>${first}</w:pPr>${r('Fin de la section un')}</w:p>` + p('Section deux');
     const out = await imported({ body, sect: last });
-    expect('un saut de page sépare les sections', /Fin de la section un<\/span><\/p><div class="page-break-marker"><\/div><p[^>]*>.*Section deux/.test(out.html.replace(/\n/g, '')), out.html);
+    expect('un saut de page sépare les sections', /Fin de la section un<\/span><\/p><div class="page-break-marker"><\/div>.*Section deux/.test(out.html.replace(/\n/g, '')), out.html);
+    // Les deux colonnes de la dernière section sont celles de l'éditeur (une zone « 2 colonnes » : le paragraphe reste dans la colonne de gauche, l'intervalle est celui de Word : 708 twips = 47,2 px).
+    expect('la section à deux colonnes devient une zone 2 colonnes, son texte dans la colonne de gauche', /two-columns-zone[^>]*data-zone-gap="47\.2"><div class="two-columns-column"><p[^>]*>.*Section deux.*<\/p><\/div><div class="two-columns-column"><p><\/p><\/div>/.test(out.html.replace(/\n/g, '')), out.html);
     expect('la page est celle de la première section (A4 portrait) : la dernière, en paysage, est annoncée', out.page && out.page.orientation === 'portrait' && out.page.format === 'A4', out.page);
-    expect('la deuxième section est comptée, avec ses colonnes et sa bordure', countOf(out.report, 'sections') === 1 && countOf(out.report, 'columns') === 1 && countOf(out.report, 'pageBorders') === 1, out.report);
+    expect('la deuxième section est comptée, avec sa bordure : ses colonnes sont reprises (rien de compté)', countOf(out.report, 'sections') === 1 && countOf(out.report, 'columns') === 0 && countOf(out.report, 'pageBorders') === 1, out.report);
+    return result(bad);
+  });
+
+  // ============================================================================================================================================================================================
+  // 8bis. La fidélité de la mise en page (demande du 09/12 : « fidèle à 100 % » ; mesures du banc dev-tests/word-bench, référence LibreOffice)
+  // ============================================================================================================================================================================================
+  const COMPAT = mode => `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat>`;
+  const paragraphOf = (root, text) => Array.from(root.querySelectorAll('p, h1, h2, h3')).find(el => el.textContent === text);
+
+  add('docxImport_in_word_2013_mode_the_space_between_paragraphs_is_the_larger_of_the_two', 'les Word récents (mode de compatibilité 15) mettent entre deux paragraphes le PLUS GRAND de l\'espace après le premier et de l\'espace avant le second (l\'éditeur les additionne : l\'espace avant est réduit de ce que le paragraphe d\'avant garde déjà) ; sans ce mode, ou avant Word 2013, c\'est leur somme', async () => {
+    const { bad, expect } = checker();
+    const body = p('Un', '<w:spacing w:after="160"/>') + p('Deux', '<w:spacing w:before="480"/>') + p('Trois', '<w:spacing w:after="480"/>') + p('Quatre', '<w:spacing w:before="160"/>');
+    const recent = sectionOf(await imported({ body, settings: COMPAT(15) }));
+    const before = (root, text) => Number(paragraphOf(root, text).getAttribute('data-space-before') || 0);
+    expect('mode 15 : 8 pt après « Un », 24 pt avant « Deux » : 24 pt entre eux, donc 16 pt avant « Deux » (8 + 16)', near(before(recent, 'Deux'), 16, 0.05), paragraphOf(recent, 'Deux').outerHTML);
+    expect('mode 15 : 24 pt après « Trois », 8 pt avant « Quatre » : 24 pt entre eux, rien en plus avant « Quatre »', near(before(recent, 'Quatre'), 0, 0.05), paragraphOf(recent, 'Quatre').outerHTML);
+    const old = sectionOf(await imported({ body, settings: COMPAT(14) }));
+    expect('mode 14 (Word 2010) : la somme, 24 pt avant « Deux »', near(before(old, 'Deux'), 24, 0.05), paragraphOf(old, 'Deux').outerHTML);
+    expect('et 8 pt avant « Quatre »', near(before(old, 'Quatre'), 8, 0.05), paragraphOf(old, 'Quatre').outerHTML);
+    const none = sectionOf(await imported({ body }));
+    expect('sans réglage de compatibilité : la somme aussi', near(before(none, 'Deux'), 24, 0.05), paragraphOf(none, 'Deux').outerHTML);
+    return result(bad);
+  });
+
+  add('docxImport_the_space_around_a_framed_paragraph_is_outside_the_frame', 'l\'espace avant et après un paragraphe encadré de Word est HORS du cadre (marge du tableau d\'une case : `data-margin-before` et `data-margin-after`, en points) ; l\'écart du trait au texte (`w:space`) est dans la case ; l\'éditeur réel garde ces marges', async () => {
+    const { bad, expect } = checker();
+    const border = ['top', 'left', 'bottom', 'right'].map(side => `<w:${side} w:val="single" w:sz="4" w:space="${side === 'top' || side === 'bottom' ? 30 : 4}" w:color="auto"/>`).join('');
+    const out = await imported({ body: p('Titre cadré', `<w:pBdr>${border}</w:pBdr><w:spacing w:before="400" w:after="800"/><w:jc w:val="center"/>`) + p('Suite') });
+    const root = sectionOf(out);
+    const table = root.querySelector('table');
+    expect('le cadre est un tableau d\'une case', !!table, out.html);
+    expect('l\'espace avant (400 twips = 20 pt) est la marge du haut du tableau', table && table.getAttribute('data-margin-before') === '20' && /margin-top:\s*20pt/.test(table.getAttribute('style') || ''), table && table.outerHTML.slice(0, 260));
+    expect('l\'espace après (800 twips = 40 pt) est la marge du bas', table && table.getAttribute('data-margin-after') === '40' && /margin-bottom:\s*40pt/.test(table.getAttribute('style') || ''), table && table.outerHTML.slice(0, 260));
+    const inner = table && table.querySelector('p');
+    expect('dans la case : 30 pt du trait au texte (moins le pt de marge de la case), non les 20 et 40 pt de l\'espace', inner && near(Number(inner.getAttribute('data-space-before')), 29.25, 0.05) && near(Number(inner.getAttribute('data-space-after')), 29.25, 0.05), inner && inner.outerHTML.slice(0, 260));
+    const back = dom(await inEditor(out.html));
+    const kept = back.querySelector('table');
+    expect('l\'éditeur réel garde les deux marges du tableau', kept && kept.getAttribute('data-margin-before') === '20' && kept.getAttribute('data-margin-after') === '40', kept && kept.outerHTML.slice(0, 300));
+    return result(bad);
+  });
+
+  // La numérotation des titres de Word : le niveau 1 écrit « 1 », le niveau 2 « 1.1 », le numéro est suspendu dans le retrait.
+  const HEADING_NUMBERS = '<w:abstractNum w:abstractNumId="7">'
+    + '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="432" w:hanging="432"/></w:pPr></w:lvl>'
+    + '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="576" w:hanging="576"/></w:pPr></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="7"><w:abstractNumId w:val="7"/></w:num>';
+  add('docxImport_numbered_headings_keep_their_numbers_and_unnumbered_ones_do_not', 'les titres numérotés « 1 », « 1.1 » de Word donnent la numérotation « légale » du document (`heading-numbering-config`), le numéro occupe la suspension du retrait (`data-num-hang`) ; un titre dont le paragraphe ôte la numérotation (`w:numId` 0) est marqué `data-unnumbered` : sans numéro ni compte, dans l\'éditeur comme dans les marqueurs du PDF et du Word', async () => {
+    const { bad, expect } = checker();
+    const body = p('Premier', pStyle('Heading1') + numPr(7, 0)) + p('Sous-titre', pStyle('Heading2') + numPr(7, 1)) + p('Sans numéro', pStyle('Heading2') + numPr(0, 1)) + p('Deuxième', pStyle('Heading1') + numPr(7, 0));
+    const out = await imported({ body, numbering: HEADING_NUMBERS });
+    expect('le document porte la numérotation « légale »', /^<div class="heading-numbering-config" data-style="legal"><\/div>/.test(out.html), out.html.slice(0, 200));
+    const root = sectionOf(out);
+    const first = root.querySelector('h1');
+    expect('le titre 1 garde 21,6 pt (432 twips) de place pour son numéro', first && first.getAttribute('data-num-hang') === '21.6' && first.getAttribute('data-indent-first') === '-21.6' && first.getAttribute('data-indent-left') === '21.6', first && first.outerHTML.slice(0, 300));
+    const plain = paragraphOf(root, 'Sans numéro');
+    expect('le titre dont le numéro est ôté est marqué sans numéro', plain && plain.getAttribute('data-unnumbered') === 'true' && !plain.hasAttribute('data-unnumbered-candidate'), plain && plain.outerHTML.slice(0, 300));
+    expect('un titre numéroté ne l\'est pas', !paragraphOf(root, 'Sous-titre').hasAttribute('data-unnumbered'), paragraphOf(root, 'Sous-titre').outerHTML.slice(0, 200));
+    expect('rien n\'est compté pour une numérotation que l\'éditeur écrit', !countOf(out.report, 'numbering'), out.report);
+    const markers = HeadingNumbering.markersFor(Array.from(root.querySelectorAll('h1, h2')), 'legal');
+    expect('les marqueurs : 1, 1.1, aucun, puis 2 (le titre sans numéro ne fait avancer aucun compteur)', JSON.stringify(markers) === JSON.stringify(['1 ', '1.1 ', '', '2 ']), markers);
+    const html = await inEditor(out.html);
+    const back = dom(html);
+    expect('l\'éditeur réel garde la numérotation, la place du numéro et le titre sans numéro', /data-style="legal"/.test(html) && back.querySelector('h1[data-num-hang="21.6"]') && back.querySelector('h2[data-unnumbered="true"]'), html.slice(0, 500));
+    expect('et la racine de l\'éditeur écrit « légale »', document.querySelector('#editor-container .tiptap').dataset.headingStyle === 'legal', document.querySelector('#editor-container .tiptap').dataset.headingStyle);
+    return result(bad);
+  });
+
+  add('docxImport_a_black_font_is_bold_and_a_heading_in_it_is_a_bold_heading', 'une police « noire » de Word (Arial Black) n\'existe pas dans l\'éditeur : sa plus proche est la police de base en GRAS (un titre ne devient pas un titre léger : pas de `data-mark-bold="false"`)', async () => {
+    const { bad, expect } = checker();
+    const black = '<w:rFonts w:ascii="Arial Black" w:hAnsi="Arial Black"/>';
+    const out = await imported({ body: p(r('Texte noir', black)) + p(r('Titre noir', black), pStyle('Heading1') + `<w:rPr>${black}</w:rPr>`) + p(r('Titre léger'), pStyle('Heading1')) });
+    const root = sectionOf(out);
+    expect('le texte en Arial Black est en gras', !!paragraphOf(root, 'Texte noir').querySelector('strong, b'), paragraphOf(root, 'Texte noir').outerHTML);
+    const heading = paragraphOf(root, 'Titre noir');
+    expect('un titre en Arial Black reste gras (la feuille de l\'éditeur) sans balise en plus', heading && !heading.hasAttribute('data-mark-bold') && !heading.querySelector('strong, b'), heading && heading.outerHTML);
+    expect('un titre qui n\'est pas en gras dans Word garde son poids normal', paragraphOf(root, 'Titre léger').getAttribute('data-mark-bold') === 'false', paragraphOf(root, 'Titre léger').outerHTML.slice(0, 200));
+    return result(bad);
+  });
+
+  // Une zone de texte (`wps:wsp` dans `mc:AlternateContent`) : un fond jaune, un trait bleu, un texte rouge centré.
+  const textBoxRun = ({ w = 120, h = 30, x = 100, y = 50, content = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr><w:t>Date</w:t></w:r></w:p>', wrap = '<wp:wrapNone/>' } = {}) =>
+    '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="0"><wp:simplePos x="0" y="0"/>'
+    + `<wp:positionH relativeFrom="page"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`
+    + `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${wrap}<wp:docPr id="1" name="Zone de texte"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">`
+    + '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:ln w="25400"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></wps:spPr>'
+    + `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>`;
+  const pixelsOfImage = src => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const g = canvas.getContext('2d');
+      g.drawImage(img, 0, 0);
+      resolve({ w: img.width, h: img.height, at: (x, y) => Array.from(g.getImageData(x, y, 1, 1).data), data: g.getImageData(0, 0, img.width, img.height).data });
+    };
+    img.onerror = () => reject(new Error('image illisible'));
+    img.src = src;
+  });
+  add('docxImport_a_text_box_is_drawn_as_an_image_at_its_place', 'une zone de texte de Word (`wps:wsp` avec du texte) est dessinée (fond, trait, texte mis en forme) et reprise comme une image posée à sa place de Word (calque, `anchors` pour la mise en page) ; le compte rendu la dit (`textBoxes`), sans la compter parmi les formes perdues ; une forme sans texte reste comptée parmi les formes', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(textBoxRun()) + p('Le texte') });
+    const img = sectionOf(out).querySelector('img.editor-image');
+    expect('la zone devient une image', !!img && /^data:image\/png;base64,/.test(img.getAttribute('src') || ''), out.html.slice(0, 300));
+    expect('posée en calque devant le texte, à sa place de la page (100 pt, 50 pt)', img && img.getAttribute('data-layer') === 'front' && /left:\s*133\.33px/.test(img.getAttribute('style')) && /top:\s*66\.67px/.test(img.getAttribute('style')) && /width:\s*160px/.test(img.getAttribute('style')), img && img.getAttribute('style'));
+    expect('son repère de page est gardé pour la mise en page', out.anchors && out.anchors.length === 1 && out.anchors[0].width === 160, out.anchors);
+    expect('le compte rendu la dit, sans la compter parmi les formes', countOf(out.report, 'textBoxes') === 1 && !countOf(out.report, 'shapes'), out.report);
+    const pixels = img && await pixelsOfImage(img.getAttribute('src'));
+    expect('l\'image fait le double de la zone (320 x 80), pour rester nette', pixels && pixels.w === 320 && pixels.h === 80, pixels && [pixels.w, pixels.h]);
+    const is = (px, rgb, slack = 40) => px && px.length && px.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= slack) && px[3] > 200;
+    expect('le fond est jaune', pixels && is(pixels.at(40, 40), [255, 255, 0]), pixels && pixels.at(40, 40));
+    expect('le trait (2 pt) est bleu au bord', pixels && is(pixels.at(1, 40), [0, 0, 255]), pixels && pixels.at(1, 40));
+    let red = 0;
+    if (pixels) for (let i = 0; i < pixels.data.length; i += 4) if (pixels.data[i] > 200 && pixels.data[i + 1] < 60 && pixels.data[i + 2] < 60 && pixels.data[i + 3] > 200) red += 1;
+    expect('le texte rouge est dessiné', red > 40, red);
+    const plain = await imported({ body: p(`<w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="1" name="Forme"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"/></a:graphic></wp:inline></w:drawing></w:r>`) + p('Du texte') });
+    expect('une forme sans texte reste comptée parmi les formes perdues', countOf(plain.report, 'shapes') === 1 && !countOf(plain.report, 'textBoxes'), plain.report);
+    return result(bad);
+  });
+
+  add('docxImport_a_list_keeps_the_indent_word_gives_its_levels', 'le retrait d\'une liste de Word (`w:ind w:left` de son niveau de numérotation) est celui de la liste de l\'éditeur (`data-list-left`, en points, depuis la liste qui l\'enveloppe pour un sous-niveau), et l\'éditeur réel le garde', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p('Un', pStyle('ListParagraph') + numPr(2, 0)) + p('Deux', pStyle('ListParagraph') + numPr(2, 1)), numbering: NUMBERING });
+    const root = sectionOf(out);
+    const outer = root.querySelector('ol');
+    const inner = outer && outer.querySelector('ol');
+    expect('la liste de premier niveau : 720 twips = 36 pt', outer && outer.getAttribute('data-list-left') === '36', outer && outer.outerHTML.slice(0, 200));
+    expect('la sous-liste : 1 440 - 720 twips = 36 pt de plus que sa liste', inner && inner.getAttribute('data-list-left') === '36', inner && inner.outerHTML.slice(0, 200));
+    const html = await inEditor(out.html);
+    expect('l\'éditeur réel garde le retrait de chaque liste', (html.match(/data-list-left="36"/g) || []).length === 2, html.slice(0, 400));
+    return result(bad);
+  });
+
+  add('docxImport_two_columns_become_a_balanced_zone_with_the_word_gap', 'une section à deux colonnes de Word devient une zone 2 colonnes de l\'éditeur : les paragraphes se partagent pour que les colonnes aient à peu près la même hauteur (jamais la colonne de gauche vide), l\'intervalle de Word est gardé (`data-zone-gap`) et l\'éditeur réel le garde', async () => {
+    const { bad, expect } = checker();
+    const cols = '<w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417"/><w:cols w:num="2" w:space="567"/></w:sectPr>';
+    // Une section se termine au paragraphe qui porte sa mise en page : « Avant » est seul dans la première, les quatre suivants dans celle à deux colonnes.
+    const one = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417"/></w:sectPr>';
+    const body = `<w:p><w:pPr>${one}</w:pPr>${r('Avant')}</w:p>` + p('Un') + p('Deux') + p('Trois') + `<w:p><w:pPr>${cols}</w:pPr>${r('Quatre')}</w:p>` + p('Après');
+    const out = await imported({ body, sect: SECT_A4 });
+    const zone = sectionOf(out).querySelector('.two-columns-zone');
+    expect('une zone 2 colonnes, avec l\'intervalle de Word (567 twips = 37,8 px)', zone && zone.getAttribute('data-zone-gap') === '37.8', out.html.slice(0, 500));
+    const columns = zone ? Array.from(zone.querySelectorAll(':scope > .two-columns-column')) : [];
+    const texts = columns.map(c => Array.from(c.querySelectorAll('p')).map(el => el.textContent));
+    expect('quatre paragraphes de même hauteur : deux de chaque côté', texts.length === 2 && texts[0].length === 2 && texts[1].length === 2 && texts[0][0] === 'Un' && texts[1][1] === 'Quatre', texts);
+    expect('« Avant » et « Après » restent hors de la zone', paragraphOf(sectionOf(out), 'Avant') && !zone.contains(paragraphOf(sectionOf(out), 'Avant')) && !zone.contains(paragraphOf(sectionOf(out), 'Après')), out.html.slice(0, 300));
+    const html = await inEditor(out.html);
+    expect('l\'éditeur réel garde l\'intervalle', /data-zone-gap="37\.8"/.test(html), html.slice(0, 500));
     return result(bad);
   });
 

@@ -14,6 +14,8 @@ const HeadingNumbering = (function () {
   // l'alternance continue (« 1.a.1.a »). Le mot est le même en français et en anglais.
   const PATH_SCHEMES = {
     article: { word: 'Article ', counters: ['decimal', 'lower-alpha', 'decimal', 'lower-alpha', 'decimal', 'lower-alpha'] },
+    // « Légale » (la numérotation des titres d'un Word : « 1 », « 1.1 », « 1.1.1 »...) : le chemin des compteurs, tous en chiffres, sans mot ni parenthèse.
+    legal: { word: '', counters: ['decimal', 'decimal', 'decimal', 'decimal', 'decimal', 'decimal'] },
   };
 
   function formatCounterValue(n, counterStyle) {
@@ -55,6 +57,8 @@ const HeadingNumbering = (function () {
     if (!scheme && !path) return headingEls.map(() => '');
     const counters = [0, 0, 0, 0, 0, 0];
     return headingEls.map(h => {
+      // Un titre sans numéro (`data-unnumbered`, un Word dont le paragraphe l'ôte) n'a pas de marqueur et ne fait avancer aucun compteur.
+      if (h.getAttribute && h.getAttribute('data-unnumbered') === 'true') return '';
       const level = levelOf(h);
       counters[level - 1] += 1;
       for (let i = level; i < 6; i += 1) counters[i] = 0;
