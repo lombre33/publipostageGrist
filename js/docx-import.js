@@ -1233,6 +1233,84 @@ const DocxImport = (function () {
   const TOC_STYLE = /^(?:toc\s*\d|toc heading|table of contents|contents heading|tm\s*\d|en-t[eê]te de table des mati[eè]res|table des mati[eè]res|sommaire|titre de table des mati[eè]res)/i;
   const isTocParagraph = resolved => resolved.chain.some(style => TOC_STYLE.test(style.name) || /^TOC\d?$|^TOCHeading$/i.test(style.id));
 
+  // --- Tabulations en colonnes ---------------------------------------------------------------------------------------------------------------------------------------------------------
+  // L'éditeur n'a pas de taquets de tabulation : un paragraphe « gauche \t droite » (l'en-tête et le pied de Word, une ligne de signature) ne s'y aligne que sur des crans réguliers. Quand les crans de Word
+  // sont à droite ou centrés (et sans points de conduite), le paragraphe devient un tableau sans trait d'une ligne, sans marge (`flush`) : une colonne par morceau de texte, alignée comme le cran le dit.
+  // Les crans d'un paragraphe : ceux des valeurs par défaut, du tableau, du style et ses parents, puis les siens (Word les ajoute les uns aux autres, `clear` en retire un) : [{ pos (pt), type, leader }], par position.
+  function tabStopsOf(ctx, resolved, pPr, layers) {
+    const stops = new Map();
+    const holders = [ctx.styles.defaults.p].concat((layers || []).map(l => l.p), resolved.chain.map(style => style.p), [null]);
+    holders.forEach((holder, at) => {
+      const box = at === holders.length - 1 ? kid(pPr, 'tabs') : holder && holder.tabs && holder.tabs.el;
+      kids(box, 'tab').forEach((tab) => {
+        const pos = Number(attr(tab, 'pos'));
+        if (!Number.isFinite(pos)) return;
+        if (attr(tab, 'val') === 'clear') stops.delete(pos);
+        else stops.set(pos, { pos: twipsToPt(pos), type: attr(tab, 'val') || 'left', leader: attr(tab, 'leader') || 'none' });
+      });
+    });
+    return Array.from(stops.values()).sort((a, b) => a.pos - b.pos);
+  }
+  // La largeur approchée d'un texte, en points (rien n'est mesuré à l'import : une chasse moyenne par sorte de caractère, un peu large). Elle ne sert qu'à garder la place du texte dans sa colonne : un texte à droite
+  // ou centré tombe où le cran le dit, quelle que soit la largeur réelle.
+  function guessWidthPt(text, sizePt) {
+    let em = 0;
+    for (const ch of String(text)) {
+      if (ch === ' ') em += 0.25;
+      else if (/[iIljtf.,;:!|'’]/.test(ch)) em += 0.31;
+      else if (/[mwMW@]/.test(ch)) em += 0.84;
+      else if (/[A-ZÀ-ÖØ-Þ]/.test(ch)) em += 0.64;
+      else if (/[0-9]/.test(ch)) em += 0.54;
+      else em += 0.52;
+    }
+    return em * sizePt * 1.18 + 2;
+  }
+  // Les colonnes d'une ligne « texte \t texte … » : { cols: [{ start, end (pt), align }] } ou null quand les crans ne s'y prêtent pas (cran à gauche ou décimal seul, points de conduite, plus de crans que de tabulations,
+  // textes qui se chevauchent, ligne plus large que la page).
+  function tabColumns(stops, widths, textWidthPt) {
+    const tabs = widths.length - 1;
+    const used = [];
+    let at = 0;
+    let x = widths[0];
+    for (let k = 1; k <= tabs; k++) {
+      while (at < stops.length && stops[at].pos <= x + 0.5) at++;
+      const stop = stops[at];
+      if (!stop || !/^(left|start|right|end|center)$/.test(stop.type) || (stop.leader && stop.leader !== 'none')) return null;
+      used.push(stop);
+      at++;
+      x = /^(right|end)$/.test(stop.type) ? stop.pos : /^center$/.test(stop.type) ? stop.pos + widths[k] / 2 : stop.pos + widths[k];
+    }
+    if (!used.some(stop => !/^(left|start)$/.test(stop.type))) return null;
+    const cols = [{ start: 0, end: null, align: 'left', need: widths[0] }];
+    for (let k = 1; k <= tabs; k++) {
+      const stop = used[k - 1];
+      const need = widths[k];
+      const prev = cols[k - 1];
+      let start;
+      let end;
+      let align;
+      if (/^(left|start)$/.test(stop.type)) { align = 'left'; start = stop.pos; end = start + need; } else if (/^(right|end)$/.test(stop.type)) { align = 'right'; end = stop.pos; start = end - need; } else { align = 'center'; start = stop.pos - need / 2; end = stop.pos + need / 2; }
+      if (prev.end === null || prev.align === 'left') {
+        // Le texte qui précède, à gauche, prend toute la place jusqu'à celui-ci.
+        prev.end = start;
+      } else if (align === 'left') {
+        if (Math.abs(start - prev.end) > 0.5) return null;
+      } else if (align === 'right') {
+        start = prev.end;
+      } else {
+        const half = stop.pos - prev.end;
+        if (half < need / 2 - 0.01) return null;
+        start = prev.end;
+        end = stop.pos + half;
+      }
+      cols.push({ start, end, align, need });
+    }
+    // Chaque texte doit tenir dans sa colonne, et la ligne dans la page.
+    for (const col of cols) if (!(col.end - col.start >= col.need - 0.01) || col.start < -0.01) return null;
+    if (cols[cols.length - 1].end > textWidthPt + 0.5) return null;
+    return cols;
+  }
+
   // Les blocs d'un paragraphe (un ou plusieurs : un saut de page au milieu le coupe), chacun { html, list?, quote?, raw? }.
   function paragraphItems(ctx, part, p, layers, depth) {
     const pPr = kid(p, 'pPr');
@@ -1279,7 +1357,6 @@ const DocxImport = (function () {
     // Les tabulations ne comptent que dans un paragraphe qui en contient une : un style qui en déclare sans qu'on s'en serve ne change rien à ce qu'on voit.
     const hasTab = st.items.some(item => item.text && item.text.indexOf('\t') >= 0);
     if (ctx.tabStop && hasTab) format.tabSize = ctx.tabStop;
-    if (hasTab && hasCustomTabs(props)) lose(st, 'tabs');
     // Un paragraphe vide qui n'est qu'un filet en dessous (ce que l'export de l'éditeur écrit pour un trait horizontal) : le trait horizontal de l'éditeur.
     const rule = !level && !list && !st.items.some(item => item.text) && isRuleParagraph(props);
     // Hors d'une case (l'éditeur n'a pas de tableau dans un tableau), un cadre devient un tableau d'une case (`blocksOf` regroupe les paragraphes qui le partagent) ; ailleurs il reste compté.
@@ -1288,6 +1365,44 @@ const DocxImport = (function () {
     const align = alignOf(props, rtl);
     const direction = TextDirection.markup(rtl);
     const keep = isOn(props.keepNext) && !level ? ' data-keep-next="true"' : '';
+    // Un paragraphe à tabulations dont les crans sont à droite ou centrés : un tableau sans trait, une colonne par morceau de texte (voir `tabColumns`). Le cadre du paragraphe (trait au bas d'un en-tête) passe sur les cases.
+    let tabTable = null;
+    if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && ctx.firstSect) {
+      const stops = tabStopsOf(ctx, resolved, pPr, layers);
+      const pieces = [[]];
+      st.items.forEach((item) => {
+        if (typeof item.text !== 'string' || item.text.indexOf('\t') < 0) { pieces[pieces.length - 1].push(item); return; }
+        item.text.split('\t').forEach((text, at) => { if (at > 0) pieces.push([]); if (text) pieces[pieces.length - 1].push(Object.assign({}, item, { text })); });
+      });
+      const unknown = st.items.some(item => item.raw !== undefined && /<img/.test(item.raw));
+      if (stops.length && !unknown && pieces.length >= 2 && pieces.length <= 4) {
+        const widths = pieces.map(list => list.reduce((sum, item) => sum + (item.raw !== undefined ? 12 : guessWidthPt(item.text, sizePt)), 0));
+        const page = firstPageBox(ctx);
+        const cols = tabColumns(stops, widths, (page.width - page.left - page.right) * 0.75);
+        if (cols) {
+          const toPx = pt => pt * 96 / 72;
+          let used = 0;
+          const px = cols.map((col) => { const end = Math.round(toPx(col.end)); const width = Math.max(1, end - used); used += width; return width; });
+          const inner = box ? { spaceBefore: Math.max(0, (box.space.top || 0) - 0.75), spaceAfter: Math.max(0, (box.space.bottom || 0) - 0.75) } : {};
+          const fmt = Object.assign({}, format, inner);
+          delete fmt.tabSize;
+          const spacing = props.spacing || {};
+          const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: null });
+          const outer = box ? { before: format.spaceBefore || 0, after: format.spaceAfter || 0 } : { before: 0, after: 0 };
+          const cells = cols.map((col, at) => {
+            const sides = { top: box ? box.sides.top : 'none', bottom: box ? box.sides.bottom : 'none', left: at === 0 && box ? box.sides.left : 'none', right: at === cols.length - 1 && box ? box.sides.right : 'none' };
+            const borders = ['top', 'right', 'bottom', 'left'].map(side => ' data-border-' + side + '="' + sides[side] + '"').join('');
+            const style = box && box.fill ? ' style="background-color: #' + box.fill + '"' : '';
+            const attrs = direction + withStyle(ParagraphFormat.markup(fmt, col.align === 'left' ? align : col.align, rtl), mark.style) + mark.attrs + keep;
+            return '<td colwidth="' + px[at] + '"' + style + borders + '><p' + attrs + '>' + itemsHtml(pieces[at]) + '</p></td>';
+          });
+          tabTable = '<table data-cell-padding="flush"' + (outer.before ? ' data-margin-before="' + outer.before + '"' : '') + (outer.after ? ' data-margin-after="' + outer.after + '"' : '')
+            + ' style="width: ' + used + 'px' + (outer.before ? '; margin-top: ' + outer.before + 'pt' : '') + (outer.after ? '; margin-bottom: ' + outer.after + 'pt' : '') + '"><colgroup>' + px.map(width => '<col style="width: ' + width + 'px">').join('')
+            + '</colgroup><tbody><tr>' + cells.join('') + '</tr></tbody></table>';
+        }
+      }
+    }
+    if (hasTab && !tabTable && hasCustomTabs(props)) lose(st, 'tabs');
     if (isOn(props.pageBreakBefore)) out.push({ raw: '<div class="page-break-marker"></div>' });
     // Les segments entre les sauts de page.
     const segments = [[]];
@@ -1297,6 +1412,7 @@ const DocxImport = (function () {
       const html = itemsHtml(items);
       const empty = !html;
       if (empty && segments.length > 1) return;
+      if (tabTable) { out.push({ raw: tabTable }); return; }
       // Le bloc en balisage pour une mise en forme donnée : `blocksOf` le refait avec d'autres espaces avant et après (`spacingOf`) quand le voisin le demande.
       const render = (fmt) => {
         if (rule) return '<hr>';
