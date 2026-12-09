@@ -33,7 +33,7 @@ const SlidesEntry = (function () {
   const RETRY_AFTER_FAILURE_MS = 30000;
   const SLIDE_BREAK_ATTR = 'data-slide-break';
 
-  let hooks = { startNew: () => {}, relayout: () => {}, status: () => {} };
+  let hooks = { startNew: () => {}, relayout: () => {}, status: () => {}, exportSlides: async () => false };
   // Posé par js/main.js : ce que l'écran montre ({ type, editing }) ; `editing` est vrai quand l'éditeur est visible en Édition et modifiable.
   let context = () => ({ type: 'document', editing: false });
   let strip = null;            // la bande, que l'extension pose une fois chargée (register)
@@ -48,7 +48,8 @@ const SlidesEntry = (function () {
   const reason = () => (isAvailable() ? '' : I18n.t('template.unavailable.extension', { name: Extensions.nameOf(ID) }));
 
   // Posé par js/main.js : `startNew(type)` ouvre un modèle vierge de ce type, avec la question « Enregistrer / Abandonner / Annuler » quand des modifications attendent ; `relayout()` refait
-  // l'ajustement de la page et sa pagination quand la bande prend ou rend sa place à gauche du document ; `status(message, isError)` écrit dans le coin d'état (« Diapositive 3 copiée. »).
+  // l'ajustement de la page et sa pagination quand la bande prend ou rend sa place à gauche du document ; `status(message, isError)` écrit dans le coin d'état (« Diapositive 3 copiée. ») ; `exportSlides(kind, html, name)`
+  // exporte ces diapositives en PowerPoint ou en PDF (js/main-export.js).
   function setHooks(next) { hooks = Object.assign(hooks, next); }
   function setContext(fn) { context = fn; }
 
@@ -428,6 +429,12 @@ const SlidesEntry = (function () {
   // Un geste grisé de la bande, l'extension éteinte : hébergé par GFS, sa fenêtre d'installation ; seul, la fenêtre qui dit qu'il faut passer par GFS.
   const explainOff = () => Extensions.explain(ID, FEATURE_KEY);
   const relayout = () => hooks.relayout();
+  // Les diapositives choisies en PowerPoint (`kind` : 'pptx') ou en PDF ('pdf') : `html` est celui de ces seules diapositives (SlideStrip.exportHtml), `name` ce que son nom de fichier ajoute à celui de la
+  // présentation (« diapositives 2-4 »). Le même export que celui de la ligne, par le même chemin (js/main-export.js:exportSlides) : la page, les fonds, les transitions et les notes sont ceux de la présentation.
+  // Rend vrai quand le fichier est parti, faux quand l'export n'a pas eu lieu (un autre est en cours, l'export n'est pas permis).
+  const exportSlides = (kind, html, name) => hooks.exportSlides(kind, html, name);
+  // Qui exporte peut exporter (js/access-rights.js) ; faux : la bande grise son bouton et ses lignes, avec la raison.
+  const canExport = () => AccessRights.get().canExport;
   const status = (message, isError) => hooks.status(message, isError);
 
   Templates.declareExtensionType(TYPE, Extensions.nameOf(ID), isAvailable);
@@ -435,7 +442,7 @@ const SlidesEntry = (function () {
 
   return {
     ID, TYPE, FEATURE_KEY, SLIDE_BREAK_ATTR, setHooks, setContext, isAvailable, isPresentation, reason, startNew, ensureFor, unavailableReason, pageFor, pageSizeOf, onChange: Extensions.onChange,
-    changed: sync, register, explainOff, relayout, status, showsEveryPage, presentationShown, seamLabel, outputHtml, resolveSlideNumbers, TEXT_SIZE, HEADING_SIZES, createTextExtension, textMarks,
+    changed: sync, register, explainOff, relayout, status, exportSlides, canExport, showsEveryPage, presentationShown, seamLabel, outputHtml, resolveSlideNumbers, TEXT_SIZE, HEADING_SIZES, createTextExtension, textMarks,
     registerTextImport, registerBlockRaster, blockSnapshot, openTextImport, editInserted, pastedInDocument, registerTheme, openTheme, shownSlide, showSlide,
   };
 })();

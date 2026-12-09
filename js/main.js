@@ -858,7 +858,8 @@
   // Une présentation marque ses sauts de page pour la Lecture et les exports (SlidesEntry.outputHtml : la page de sa dernière diapositive s'ouvre même vide). `options` : { keepProps } garde le repère
   // de chaque diapositive (transition, fond, notes de l'intervenant), que seul le PowerPoint reprend ; { anchors } (la Lecture) laisse à une diapositive que vise un lien son bloc d'adresse.
   async function currentDocumentHtml(tableId, record, options) {
-    if (currentTypeModele !== 'macro') return SlidesEntry.outputHtml(currentTypeModele, Editor.getHTML(), Object.assign({ theme: PageLayout.getTheme() }, options));
+    // `options.html` : le texte à sortir quand ce n'est pas tout celui de l'éditeur (les diapositives choisies d'une présentation, SlideStrip.exportHtml).
+    if (currentTypeModele !== 'macro') return SlidesEntry.outputHtml(currentTypeModele, options && options.html != null ? options.html : Editor.getHTML(), Object.assign({ theme: PageLayout.getTheme() }, options, { html: undefined }));
     if (!record || !tableId) return '';
     return MacroTemplates.buildConcatenatedHtml(getCurrentMacroSlots(), tableId, record, LinkedTable.resolveTemplates(EditorCore.getEditor(), Templates.getCached()), Object.assign(perModelOption(), { anchors: !!(options && options.anchors) }));
   }
@@ -914,7 +915,7 @@
   const { forgetOriginUnless: forgetEmailLinkOriginUnless, sync: syncLinkedEmailButton, wire: wireLinkedEmailButton } = MainEmailLink.create({ onTemplateSelectChange, refreshTemplateList, setStatus, templateSelect });
 
   // Les exports (le verrou, l'export d'une ligne, les menus d'export, les exports en lot) sont dans js/main-export.js ; ce qu'il tire d'ici lui est donné, le type du modèle et la table à l'écran en lecture.
-  const { isExportRunning, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, renderStored, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock } = MainExport.create({
+  const { isExportRunning, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, exportSlides, renderStored, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock } = MainExport.create({
     buildMailtoForRecord, describeMailForRecord, currentDocumentHtml, getCurrentMacroSlots, getPdfFilenameTemplate, perModelOption, setStatus, templateNameInput,
     getCurrentTableId: () => currentTableId, getCurrentTypeModele: () => currentTypeModele, getEmailFields: () => getEmailFieldsFromInputs(),
   });
@@ -948,7 +949,7 @@
     scheduleEmailLengthGauge, templateNameInput, updateSaveStatus, wireCciToggle,
   });
   const { keepSlide, slideToKeep, wireSlides } = MainSlides.create({
-    applyPageFitZoomTo, editorContainer, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, isReadOnly, readerContainer,
+    applyPageFitZoomTo, editorContainer, exportSlides, getCurrentMode: () => currentMode, getCurrentTypeModele: () => currentTypeModele, isReadOnly, readerContainer,
     renderReader, renderTemplateOptions, setStatus, startNewTemplate, templateSelect,
   });
 

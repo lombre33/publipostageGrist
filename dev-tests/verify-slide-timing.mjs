@@ -172,7 +172,7 @@ async function run(lang, colorScheme, full) {
   await menuOf(0);
   const rows = await menuRows(page);
   const hideRow = await rowText(page, 'hide');
-  check(tag + `la ligne « ${T.hide} » suit « Notes… » et précède « Supprimer », séparée de lui par un filet`, /notes,hide,-,section,-,delete/.test(rows || '') && !!hideRow && hideRow.text === T.hide && hideRow.disabled === 'false', { rows, hideRow });
+  check(tag + `la ligne « ${T.hide} » suit « Notes… » et précède « Supprimer », séparée de lui par un filet`, /notes,hide,-,section,-,exportPptx,exportPdf,-,delete/.test(rows || '') && !!hideRow && hideRow.text === T.hide && hideRow.disabled === 'false', { rows, hideRow });
   await page.keyboard.press('Escape');
   await sleep(200);
   await open(9, 3);

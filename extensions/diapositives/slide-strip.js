@@ -68,7 +68,9 @@ const SlideStrip = (function () {
   const DRAG_SCROLL_PX = 14;       // ce défilement, au plus, à chaque image
   const PT_TO_PX = PageLayout.MM_TO_PX / PageLayout.MM_TO_PT;
   // Les lignes du menu d'une diapositive, dans l'ordre ; null : un filet.
-  const MENU = ['addAfter', 'duplicate', null, 'moveUp', 'moveDown', null, 'transition', 'background', 'notes', 'hide', null, 'section', null, 'delete'];
+  const MENU = ['addAfter', 'duplicate', null, 'moveUp', 'moveDown', null, 'transition', 'background', 'notes', 'hide', null, 'section', null, 'exportPptx', 'exportPdf', null, 'delete'];
+  // Les lignes d'export (« Exporter en PowerPoint », « Exporter en PDF », du menu d'une diapositive et du bouton de l'en-tête) et ce qu'elles écrivent (js/main-export.js : SINGLE_EXPORTS).
+  const EXPORTS = { exportPptx: 'pptx', exportPdf: 'pdf' };
   // Le menu de la SECTION d'une diapositive (la ligne « Section… » ci-dessus, ou un clic droit sur l'en-tête d'une section) : il prend la place des lignes de la diapositive dans le même panneau.
   const SECTION_MENU = ['sectionNew', 'sectionRename', 'sectionFold', 'sectionUp', 'sectionDown', 'sectionRemove'];
   const SECTION_KEYS = { sectionNew: 'new', sectionRename: 'rename', sectionUp: 'up', sectionDown: 'down', sectionRemove: 'remove' };
@@ -95,6 +97,8 @@ const SlideStrip = (function () {
   let guest = null;                // la vue d'ensemble ouverte (SlideOverview.open la déclare : bande.overview.attach) : elle emprunte les gestes de la bande, le clavier lui revient
   let menu = null;                // le menu d'une diapositive : { panel, index, open, pointer }
   let layoutMenu = null;           // le menu des mises en page de « Ajouter » : { panel, open, pointer }
+  let exportButton = null;         // « Exporter », dans l'en-tête, à côté de « Présenter » : les diapositives choisies en PowerPoint ou en PDF
+  let exportMenu = null;           // son menu : { panel, open, pointer }
   let drag = null;                 // la miniature glissée (onDragStart), de l'appui au relâchement
   let dragJustEnded = false;       // le clic qui suit un glisser ne va pas à la miniature lâchée
   let editor = null;               // l'éditeur suivi tant que la bande est montrée
@@ -342,12 +346,20 @@ const SlideStrip = (function () {
     overviewButton.setAttribute('aria-expanded', 'false');
     hideIcon(overviewButton);
     actionsRow.append(addButton, importButton, overviewButton);
+    // « Exporter » : dans l'en-tête, après « Présenter » (que slide-show.js y pose ensuite : `order` les range), pour ne rien changer aux trois boutons du bas.
+    exportButton = Dom.button('pp-slide-export-open');
+    Dom.setMarkup(exportButton, Icons.svg('slideExport'));
+    exportButton.setAttribute('aria-haspopup', 'menu');
+    exportButton.setAttribute('aria-expanded', 'false');
+    hideIcon(exportButton);
+    headRow.append(exportButton);
     strip.append(headRow, list, actionsRow);
     document.body.appendChild(strip);
     wireList();
     wireAddButton();
     wireImportButton();
     wireOverviewButton();
+    wireExportButton();
   }
   const hideIcon = button => { const svg = button.querySelector('svg'); if (svg) svg.setAttribute('aria-hidden', 'true'); };
 
@@ -1100,6 +1112,7 @@ const SlideStrip = (function () {
       r.item.setAttribute('aria-selected', set.includes(i) ? 'true' : 'false');
       r.item.tabIndex = i === current ? 0 : -1;
     });
+    syncExport();
     if (moved || current !== before) keepInView(rows[current]);
   }
   // Les diapositives sur lesquelles un geste agit : le choix de plusieurs, ou celle du curseur.
@@ -1132,6 +1145,25 @@ const SlideStrip = (function () {
     overviewButton.title = I18n.t('slides.overview.buttonTip');
     // « Présenter » (slide-show.js), dans l'en-tête de la bande : montré avec elle, grisé avec elle, et son info-bulle dit la diapositive du curseur.
     if (typeof SlideShow !== 'undefined') SlideShow.sync(true, off);
+    syncExport();
+  }
+  // Pourquoi « Exporter » est grisé, '' quand il ne l'est pas : l'extension est éteinte, ou l'export n'est pas permis à la personne dans ce document.
+  const exportReason = () => (off ? SlidesEntry.reason() : (SlidesEntry.canExport() ? '' : I18n.t('lock.noExport')));
+  // L'info-bulle et le nom accessible du bouton « Exporter » disent ce qu'il exporte : la diapositive du curseur ou le choix ; grisé, ils disent pourquoi. Écrits quand ils changent.
+  let exportSaid = '';
+  function syncExport() {
+    if (!exportButton) return;
+    const many = chosen().length;
+    const tip = I18n.t(many > 1 ? 'slides.export.buttonTipMany' : 'slides.export.buttonTip', { n: many > 1 ? many : current + 1 });
+    const why = exportReason();
+    const text = why ? tip + ' : ' + why : tip;
+    if (text === exportSaid) return;
+    exportSaid = text;
+    exportButton.setAttribute('aria-disabled', why ? 'true' : 'false');
+    exportButton.setAttribute('aria-label', text);
+    exportButton.title = text;
+    // « Présenter » se pose dans l'en-tête après coup : « Exporter » reste le dernier.
+    if (headRow.lastElementChild !== exportButton) headRow.appendChild(exportButton);
   }
 
   // Aller à une diapositive
@@ -1527,6 +1559,7 @@ const SlideStrip = (function () {
   // Pourquoi la ligne `action` du menu de la diapositive `index` (et du choix dont elle fait partie) est grisée, '' quand elle ne l'est pas.
   function unavailable(action, index) {
     if (off) return SlidesEntry.reason();
+    if (EXPORTS[action]) return exportReason();
     if (action === 'notes') return setFor(index).length > 1 ? I18n.t('slides.menu.notesMany') : '';
     if (action === 'addAfter' || planOf(action, setFor(index))) return '';
     const many = setFor(index).length > 1;
@@ -1805,6 +1838,7 @@ const SlideStrip = (function () {
     ensureMenu();
     closeMenu(false);
     closeLayoutMenu(false);
+    closeExportMenu(false);
     setMenuMode('slide');
     menu.head = null;
     // Le menu d'une miniature hors du choix : le choix revient à elle seule (ce que fait tout éditeur de diapositives au clic droit).
@@ -1815,7 +1849,7 @@ const SlideStrip = (function () {
     menu.panel.el.querySelectorAll('[data-action]:not([data-mode])').forEach((button) => {
       const action = button.dataset.action;
       const key = action === 'hide' ? 'slides.menu.' + (allHidden(setFor(index)) ? 'show' : 'hide') + (many > 1 ? 'Many' : '')
-        : many > 1 && (action === 'duplicate' || action === 'delete') ? 'slides.menu.' + action + 'Many' : 'slides.menu.' + action;
+        : many > 1 && (action === 'duplicate' || action === 'delete' || EXPORTS[action]) ? 'slides.menu.' + action + 'Many' : 'slides.menu.' + action;
       button.textContent = I18n.t(key, { n: many });
       const why = unavailable(action, index);
       button.setAttribute('aria-disabled', why ? 'true' : 'false');
@@ -1911,6 +1945,12 @@ const SlideStrip = (function () {
       if (changed > 0) SlidesEntry.status(I18n.t(hide ? 'slides.hidden.set' : 'slides.hidden.cleared', { n: changed }));
       return;
     }
+    // « Exporter en PowerPoint » et « Exporter en PDF » : la diapositive visée, ou tout le choix dont elle fait partie.
+    if (EXPORTS[action]) {
+      giveFocus(index, !pointer);
+      exportSlides(EXPORTS[action], setFor(index));
+      return;
+    }
     // « Transition… », « Fond… » et « Notes… » : la fenêtre de réglage (slide-transitions-ui.js, slide-background-ui.js, slide-notes-ui.js), pour la diapositive visée ou tout le choix dont elle fait
     // partie (les notes, pour la seule diapositive visée) ; le clavier revient où il était.
     if (action === 'transition' || action === 'background' || action === 'notes') {
@@ -1929,6 +1969,7 @@ const SlideStrip = (function () {
     ensureMenu();
     closeMenu(false);
     closeLayoutMenu(false);
+    closeExportMenu(false);
     refresh(false);
     const k = SlideProps.sectionIndexAt(sectionList, index);
     const section = sectionList[k];
@@ -2027,6 +2068,7 @@ const SlideStrip = (function () {
   function openLayoutMenu(byKeyboard) {
     ensureLayoutMenu();
     closeMenu(false);
+    closeExportMenu(false);
     Object.assign(layoutMenu, { open: true, pointer: !byKeyboard });
     addButton.setAttribute('aria-expanded', 'true');
     layoutMenu.panel.show(actionsRow, { placement: 'right-end', offset: 6 });
@@ -2068,6 +2110,175 @@ const SlideStrip = (function () {
     const { pointer } = layoutMenu;
     closeLayoutMenu(false);
     act('addAfter', current, !pointer, layout);
+  }
+
+  // Exporter les diapositives choisies (demande du 09/12 : « quand je sélectionne une ou plusieurs diapos, un bouton d'exporter, et le choix PowerPoint ou PDF »). Le bouton « Exporter » de l'en-tête, à côté de
+  // « Présenter », ouvre un menu de deux lignes (PowerPoint, PDF) ; les mêmes deux lignes sont dans le menu d'une diapositive (⋯, clic droit, la bande comme la grille). Elles agissent sur le choix quand la
+  // diapositive visée en fait partie, sur elle seule sinon, sur celle du curseur quand rien n'est choisi. L'export est celui de la ligne (js/main-export.js : même page, mêmes fonds, mêmes transitions et notes),
+  // sur le seul texte de ces diapositives (exportHtml) ; le nom du fichier dit lesquelles (« diapositives 2-4 »).
+  function ensureExportMenu() {
+    if (exportMenu) return exportMenu;
+    const html = Object.keys(EXPORTS).map(action => '<button type="button" role="menuitem" data-action="' + action + '"></button>').join('');
+    const panel = EditorCore.createFloatingPanel('pp-slide-exports', html, onExportAction);
+    panel.el.setAttribute('role', 'menu');
+    panel.el.addEventListener('mousedown', () => { exportMenu.pointer = true; }, true);
+    panel.el.addEventListener('keydown', (event) => { exportMenu.pointer = false; onExportMenuKey(event); });
+    exportMenu = { panel, open: false, pointer: true };
+    return exportMenu;
+  }
+  const exportButtons = () => Array.from(exportMenu.panel.el.querySelectorAll('[data-action]'));
+  function openExportMenu(byKeyboard) {
+    ensureExportMenu();
+    closeMenu(false);
+    closeLayoutMenu(false);
+    refresh(false);
+    const many = chosen().length;
+    exportMenu.panel.el.setAttribute('aria-label', I18n.t(many > 1 ? 'slides.export.menuLabelMany' : 'slides.export.menuLabel', { n: many > 1 ? many : current + 1 }));
+    const why = exportReason();
+    exportButtons().forEach((button) => {
+      button.textContent = I18n.t('slides.menu.' + button.dataset.action + (many > 1 ? 'Many' : ''), { n: many });
+      button.setAttribute('aria-disabled', why ? 'true' : 'false');
+      if (why) button.title = why; else button.removeAttribute('title');
+    });
+    Object.assign(exportMenu, { open: true, pointer: !byKeyboard });
+    exportButton.setAttribute('aria-expanded', 'true');
+    exportMenu.panel.show(exportButton, { placement: 'right-start', offset: 6 });
+    if (byKeyboard) exportButtons()[0].focus();
+    document.addEventListener('mousedown', onPressOutsideExportMenu, true);
+  }
+  function closeExportMenu(returnFocus) {
+    if (!exportMenu || !exportMenu.open) return;
+    exportMenu.open = false;
+    exportMenu.panel.hide();
+    exportButton.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', onPressOutsideExportMenu, true);
+    if (returnFocus) exportButton.focus();
+  }
+  // Un appui hors du menu le referme ; celui du bouton est laissé à son clic, qui ouvre ou referme.
+  function onPressOutsideExportMenu(event) {
+    if (exportMenu.panel.el.contains(event.target) || exportButton.contains(event.target)) return;
+    closeExportMenu(false);
+  }
+  function onExportMenuKey(event) {
+    const buttons = exportButtons();
+    const at = buttons.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      buttons[at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length].focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      buttons[event.key === 'Home' ? 0 : buttons.length - 1].focus();
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeExportMenu(true);
+    }
+  }
+  function onExportAction(action) {
+    if (!exportMenu || !exportMenu.open) return;
+    const button = exportMenu.panel.el.querySelector('[data-action="' + action + '"]');
+    if (button && button.getAttribute('aria-disabled') === 'true') { closeExportMenu(false); explainExport(); return; }
+    const { pointer } = exportMenu;
+    closeExportMenu(false);
+    if (!pointer) focusItem(current); else editor.view.focus();
+    exportSlides(EXPORTS[action], chosen().slice());
+  }
+  // « Exporter » grisé : un clic dit pourquoi, dans le coin d'état.
+  function explainExport() {
+    if (off) { SlidesEntry.explainOff(); return; }
+    SlidesEntry.status(exportReason(), true);
+  }
+  // `detail` vaut 0 pour un clic du clavier (Entrée, Espace) : le clavier va alors dans le menu.
+  function wireExportButton() {
+    exportButton.addEventListener('mousedown', event => event.preventDefault());
+    exportButton.addEventListener('click', (event) => {
+      if (exportReason()) { explainExport(); return; }
+      if (exportMenu && exportMenu.open) closeExportMenu(false); else openExportMenu(event.detail === 0);
+    });
+  }
+  // Les diapositives `set` (leurs indices) en PowerPoint ('pptx') ou en PDF ('pdf') : leur texte (exportHtml), puis l'export de la ligne (SlidesEntry.exportSlides). Un texte qui ne se découpe pas comme la bande
+  // le lit (une diapositive qu'une autre extension aurait faite autrement) n'exporte rien et le dit : jamais un fichier avec d'autres diapositives que celles choisies.
+  async function exportSlides(kind, set) {
+    if (off) { SlidesEntry.explainOff(); return false; }
+    if (exportReason()) { explainExport(); return false; }
+    Editor.exitHeaderFooterModeIfActive();
+    refresh(false);
+    const html = exportHtml(set);
+    if (!html) { SlidesEntry.status(I18n.t('slides.export.failed'), true); return false; }
+    const done = await SlidesEntry.exportSlides(kind, html, exportName(set));
+    // Rien n'est parti : un autre export est en cours (les droits et l'extension éteinte sont dits plus haut).
+    if (!done) SlidesEntry.status(I18n.t('slides.export.busy'), true);
+    return done;
+  }
+  // Ce que le nom du fichier ajoute à celui de la présentation : « diapositive 3 », « diapositives 2-4, 7 » (rangs de la bande, à partir de 1).
+  function exportName(set) {
+    const ranks = Array.from(new Set(set)).filter(i => slides[i]).sort((a, b) => a - b);
+    const parts = [];
+    ranks.forEach((index, i) => {
+      if (i && index === ranks[i - 1] + 1) parts[parts.length - 1][1] = index + 1; else parts.push([index + 1, index + 1]);
+    });
+    const list = parts.map(([from, to]) => (from === to ? String(from) : from + '-' + to)).join(', ');
+    return I18n.t(ranks.length > 1 ? 'slides.export.fileMany' : 'slides.export.fileOne', { list });
+  }
+  // Le texte des seules diapositives `set` (leurs indices) : celui de l'éditeur, découpé à ses sauts de page, rangé dans l'ordre de la présentation, séparé par les sauts qui précédaient chacune. Les images en
+  // calque (devant ou derrière le texte) passent sur la page de leur nouvelle place, au même rang qu'avant sur les pages de leur diapositive (d'après la dernière pagination, comme un collage : placePastedLayers) ;
+  // celles que la présentation répète sur toutes ses pages, et qui n'étaient que dans une diapositive laissée, suivent les diapositives gardées : le fond de ses pages est à toutes. Rend '' quand le texte n'a pas
+  // autant de diapositives que la bande (rien ne s'exporte alors).
+  function exportHtml(set) {
+    const ranks = Array.from(new Set(set)).filter(i => slides[i]).sort((a, b) => a - b);
+    if (!ranks.length) return '';
+    const body = HtmlSanitize.parseInert(Editor.getHTML());
+    const groups = [[]];
+    const breaks = [];
+    Array.from(body.children).forEach((block) => {
+      if (block.classList.contains('page-break-marker')) { breaks.push(block); groups.push([]); } else groups[groups.length - 1].push(block);
+    });
+    if (groups.length !== slides.length) return '';
+    const known = layout && layout.first.length === slides.length ? layout : null;
+    const firstOf = k => (known ? known.first[k] : k);
+    const pagesOf = k => (known ? Math.max(1, (k + 1 < slides.length ? known.first[k + 1] : known.tops.length) - known.first[k]) : 1);
+    const kept = new Set(ranks);
+    const repeated = [];
+    const seen = new Set();
+    const keyOf = img => [img.getAttribute('src'), img.getAttribute('data-page-left-pt'), img.getAttribute('data-page-top-pt'), img.style.width, img.style.height].join('|');
+    groups.forEach((group, k) => group.forEach((block) => {
+      const images = block.tagName === 'IMG' ? [block] : Array.from(block.querySelectorAll('img'));
+      images.filter(img => PageLayer.isRepeatedEl(img)).forEach((img) => {
+        if (kept.has(k)) seen.add(keyOf(img)); else repeated.push(img);
+      });
+    }));
+    let next = 0;
+    const parts = [];
+    ranks.forEach((k, j) => {
+      groups[k].forEach((block) => {
+        const images = block.tagName === 'IMG' ? [block] : Array.from(block.querySelectorAll('img[data-page-index]'));
+        images.forEach((img) => {
+          const layer = img.getAttribute('data-layer');
+          if ((layer !== 'front' && layer !== 'behind') || PageLayer.isRepeatedEl(img)) return;
+          const was = parseInt(img.getAttribute('data-page-index'), 10);
+          if (Number.isFinite(was)) img.setAttribute('data-page-index', String(next + Math.max(0, was - firstOf(k))));
+        });
+      });
+      next += pagesOf(k);
+      parts.push({ blocks: groups[k], mark: j ? breaks[k - 1] : null });
+    });
+    // Les images répétées d'une diapositive laissée vont dans la première gardée, au bout de son premier bloc de texte (une image en calque ne prend aucune place) ; une seule fois chacune.
+    const host = parts[0].blocks.find(block => /^(P|H[1-6])$/.test(block.tagName)) || null;
+    repeated.forEach((img) => {
+      if (seen.has(keyOf(img))) return;
+      seen.add(keyOf(img));
+      const copy = img.cloneNode(true);
+      copy.setAttribute('data-page-index', '0');
+      if (host) host.appendChild(copy);
+      else { const holder = body.ownerDocument.createElement('p'); holder.appendChild(copy); parts[0].blocks.push(holder); }
+    });
+    const out = body.ownerDocument.createElement('div');
+    parts.forEach((part) => {
+      if (part.mark) out.appendChild(part.mark);
+      part.blocks.forEach(block => out.appendChild(block));
+    });
+    return out.innerHTML;
   }
 
   // La souris et le clavier
@@ -2355,12 +2566,19 @@ const SlideStrip = (function () {
   }
 
   // L'éditeur et la page
+  // Une transaction que le widget écrit de lui-même, sans geste de la personne : la taille d'une image qui vient de se charger, un tableau remis d'aplomb, une diapositive liée qui se
+  // synchronise (hors historique), ce qu'écrit une autre personne du direct. Un Ctrl+Z (la clé de prosemirror-history) est un geste de la personne, hors historique lui aussi.
+  const isBackground = tr => !tr.getMeta('history$') && (tr.getMeta('addToHistory') === false || !!tr.getMeta('appendedTransaction') || (typeof LiveEntry !== 'undefined' && LiveEntry.isRemote(tr)));
   function onTransaction({ transaction }) {
     if (!shown || held || editingHeaderFooter()) return;
-    // Une transaction qui n'est pas d'un geste de la bande (une frappe, un Ctrl+Z, un collage) : le choix revient à la diapositive du curseur.
-    if (transaction.docChanged && !transaction.getMeta(STRIP_META) && !transaction.getMeta(LAYERS_META)) picked = [];
+    // Une transaction qui n'est pas d'un geste de la bande (une frappe, un Ctrl+Z, un collage) : le choix revient à la diapositive du curseur. Pas celle que le widget écrit de lui-même :
+    // une image qui se charge entre le Maj+clic et le Ctrl+C ne doit pas réduire le choix à une seule diapositive (le copier, le glisser, Suppr s'y appliqueraient) ; il ne le perd que si
+    // le nombre de diapositives a changé (les indices ne disent plus les mêmes).
+    const quiet = transaction.docChanged && !transaction.getMeta(STRIP_META) && !transaction.getMeta(LAYERS_META) && isBackground(transaction);
+    if (transaction.docChanged && !transaction.getMeta(STRIP_META) && !transaction.getMeta(LAYERS_META) && !quiet) picked = [];
     const count = slides.length;
     refresh(false);
+    if (quiet && picked.length && slides.length !== count) { picked = []; syncCurrent(false); }
     // Le thème ou la page ont changé (la transaction vide de SlideTheme.createExtension) : le décor des miniatures est à refaire, et celui des vues de diapositive (js/slide-view.js), qui copient la diapositive montrée avec le sien.
     if (!transaction.docChanged && transaction.getMeta(SlideTheme.DECOR_META)) {
       scheduleThumbs();
@@ -2491,6 +2709,7 @@ const SlideStrip = (function () {
     shown = false;
     closeMenu(false);
     closeLayoutMenu(false);
+    closeExportMenu(false);
     if (drag) endDrag();
     // Le volet d'import se ferme avec la bande, qui refait la page une seule fois, plus bas ; « Présenter » se cache avec elle.
     if (typeof SlideImport !== 'undefined') SlideImport.close(false, true);
@@ -2620,5 +2839,5 @@ const SlideStrip = (function () {
 
   SlidesEntry.register({ show, hide, shownSlide, showSlide });
 
-  return { show, hide, hold, overview, slidesOf, pageCopy, redrawViews, importAfterCurrent, settleLinked, syncLinks: () => syncLinks(false), current: () => current, shownSlide, showSlide, isOff: () => off, isShown: () => shown, showSlot: () => headRow };
+  return { show, hide, hold, overview, exportHtml, exportSlides, slidesOf, pageCopy, redrawViews, importAfterCurrent, settleLinked, syncLinks: () => syncLinks(false), current: () => current, shownSlide, showSlide, isOff: () => off, isShown: () => shown, showSlot: () => headRow };
 })();

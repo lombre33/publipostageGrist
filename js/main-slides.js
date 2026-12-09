@@ -3,7 +3,7 @@
 const MainSlides = (function () {
   function create(api) {
     const {
-      applyPageFitZoomTo, editorContainer, getCurrentMode, getCurrentTypeModele, isReadOnly, readerContainer, renderReader, renderTemplateOptions, setStatus,
+      applyPageFitZoomTo, editorContainer, exportSlides, getCurrentMode, getCurrentTypeModele, isReadOnly, readerContainer, renderReader, renderTemplateOptions, setStatus,
       startNewTemplate, templateSelect,
     } = api;
 
@@ -28,7 +28,7 @@ const MainSlides = (function () {
     // document, la page se réajuste à la largeur qui reste et sa pagination se refait (relayoutForSlides).
     function wireSlides() {
       SlidesEntry.setContext(() => ({ type: getCurrentTypeModele(), editing: getCurrentMode() === 'edit' && editorContainer.style.display !== 'none' && !isReadOnly() }));
-      SlidesEntry.setHooks({ startNew: startNewTemplate, relayout: relayoutForSlides, status: (msg, isError) => setStatus(msg, !!isError) });
+      SlidesEntry.setHooks({ startNew: startNewTemplate, relayout: relayoutForSlides, status: (msg, isError) => setStatus(msg, !!isError), exportSlides });
       HeaderFooterPreview.onPaginated(() => { slidesRelayoutPending = false; });
       SlidesEntry.onChange(() => {
         const shown = templateSelect.value;

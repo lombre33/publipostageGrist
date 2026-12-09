@@ -15,6 +15,13 @@ body.pp-slide-strip-on #editor-container .tiptap > .page-break-marker:not(.Prose
    miniatures de la bande à 700 x 400 tiennent toujours entières sans défiler (essai slidesStrip : 181 px de liste pour 3 miniatures, la bande en fait 249 moins les trois boutons du bas et cet en-tête). */
 .pp-slide-head { flex: none; display: flex; align-items: center; justify-content: center; padding: 2px 6px 0; }
 .pp-slide-head + .pp-slide-list { padding-top: 4px; }
+/* « Exporter » (l'en-tête, après « Présenter » que slide-show.js pose ensuite : `order` les range) : la hauteur et l'allure du ▶ de « Présenter » (extensions/diapositives/slide-show.css), un carré de 24 px. */
+.pp-slide-export-open { order: 1; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; width: 24px; height: 24px; margin: 0 0 0 4px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); cursor: pointer; }
+.pp-slide-export-open svg { flex: none; width: 16px; height: 16px; }
+.pp-slide-export-open:hover, .pp-slide-export-open[aria-expanded="true"] { background: var(--surface-sunken); }
+.pp-slide-export-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pp-slide-export-open[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; opacity: .6; }
+.pp-slide-export-open[aria-disabled="true"]:hover { background: var(--surface); }
 .pp-slide-list { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 6px; overflow-x: hidden; overflow-y: auto; }
 .pp-slide-row { position: relative; flex: none; }
 
@@ -120,13 +127,13 @@ body.pp-slide-strip-on #editor-container .tiptap > .page-break-marker:not(.Prose
 
 /* Le menu d'une diapositive et celui des mises en page de « Ajouter » (EditorCore.createFloatingPanel ; js/layers.js les pose au-dessus de l'existant). Une ligne grisée garde sa raison
    en info-bulle. */
-.pp-slide-menu, .pp-slide-layouts { display: none; position: absolute; top: 0; left: 0; z-index: var(--z-menu); flex-direction: column; min-width: 180px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); box-shadow: 0 4px 16px rgba(20, 28, 46, .18); font-family: var(--font-ui); }
-.pp-slide-menu.visible, .pp-slide-layouts.visible { display: flex; }
-.pp-slide-menu button, .pp-slide-layouts button { display: block; margin: 0; padding: 6px 9px; border: none; border-radius: var(--radius-xs, 5px); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
-.pp-slide-menu button:hover, .pp-slide-layouts button:hover { background: var(--surface-sunken); }
-.pp-slide-menu button:focus-visible, .pp-slide-layouts button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.pp-slide-menu button[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; }
-.pp-slide-menu button[aria-disabled="true"]:hover { background: transparent; }
+.pp-slide-menu, .pp-slide-layouts, .pp-slide-exports { display: none; position: absolute; top: 0; left: 0; z-index: var(--z-menu); flex-direction: column; min-width: 180px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); box-shadow: 0 4px 16px rgba(20, 28, 46, .18); font-family: var(--font-ui); }
+.pp-slide-menu.visible, .pp-slide-layouts.visible, .pp-slide-exports.visible { display: flex; }
+.pp-slide-menu button, .pp-slide-layouts button, .pp-slide-exports button { display: block; margin: 0; padding: 6px 9px; border: none; border-radius: var(--radius-xs, 5px); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
+.pp-slide-menu button:hover, .pp-slide-layouts button:hover, .pp-slide-exports button:hover { background: var(--surface-sunken); }
+.pp-slide-menu button:focus-visible, .pp-slide-layouts button:focus-visible, .pp-slide-exports button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pp-slide-menu button[aria-disabled="true"], .pp-slide-exports button[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; }
+.pp-slide-menu button[aria-disabled="true"]:hover, .pp-slide-exports button[aria-disabled="true"]:hover { background: transparent; }
 .pp-slide-menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
 .pp-slide-menu [hidden] { display: none; }
 /* Les lignes du lien d'une diapositive liée (slide-links-ui.js) : la note qui dit à quoi elle est liée, puis ses sens, celui du lien coché. */
@@ -144,8 +151,8 @@ body.pp-slide-strip-on #editor-container .tiptap > .page-break-marker:not(.Prose
    ne s'applique pas). Filet de sécurité : un menu plus haut que la fenêtre garde toutes ses lignes et défile, au lieu d'en perdre le bas, quel que soit le nombre de lignes à venir. 26 px = les
    8 px que floating-ui (shift) laisse au-dessus et au-dessous, le rembourrage (2 x 4) et la bordure (2 x 1) du menu, en content-box. Les traits (1 px, sans contenu) ne rétrécissent pas
    sous la contrainte : sans cela, un menu plafonné les perdrait. Un menu qui tient ne change pas. */
-.pp-slide-menu, .pp-slide-layouts { max-height: calc(100vh - 26px); overflow-y: auto; overscroll-behavior: contain; }
-.pp-slide-menu > *, .pp-slide-layouts > * { flex-shrink: 0; }
+.pp-slide-menu, .pp-slide-layouts, .pp-slide-exports { max-height: calc(100vh - 26px); overflow-y: auto; overscroll-behavior: contain; }
+.pp-slide-menu > *, .pp-slide-layouts > *, .pp-slide-exports > * { flex-shrink: 0; }
 /* Le menu des mises en page de « Ajouter », du même dessin (plus haut) : chaque ligne a le dessin de sa page avant son nom. */
 .pp-slide-layouts button { display: flex; align-items: center; gap: 8px; }
 .pp-slide-layouts svg { flex: none; width: 24px; height: 24px; color: var(--text-muted); }
@@ -159,6 +166,6 @@ body.pp-slide-strip-on #editor-container .tiptap > .page-break-marker:not(.Prose
   .pp-slide-ghost-count { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 @media print {
-  .pp-slide-strip, .pp-slide-menu, .pp-slide-layouts, .pp-slide-ghost { display: none; }
+  .pp-slide-strip, .pp-slide-menu, .pp-slide-layouts, .pp-slide-exports, .pp-slide-ghost { display: none; }
   body.pp-slide-strip-on #editor-container { padding-left: 14px; }
 }

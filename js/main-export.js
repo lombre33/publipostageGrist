@@ -7,7 +7,12 @@ const MainExport = (function () {
     const { buildMailtoForRecord, describeMailForRecord, currentDocumentHtml, getCurrentMacroSlots, getCurrentTableId, getCurrentTypeModele, getEmailFields, getPdfFilenameTemplate, perModelOption, setStatus, templateNameInput } = api;
     // Le nom de fichier d'une ligne exportée : celui que le modèle règle (« Nom du fichier PDF »), à défaut le nom du modèle puis celui de la ligne
     // (ReaderMode.autoName : « Facture - Dupont »). Un modèle email garde l'objet de l'email, qui le nomme déjà (js/eml-export.js).
-    const exportFilenameTemplate = () => getPdfFilenameTemplate() || (getCurrentTypeModele() === 'email' ? '' : ReaderMode.autoName(templateNameInput ? templateNameInput.value : ''));
+    // Les diapositives choisies d'une présentation (exportSlides) ajoutent à ce nom ce qui les dit (« diapositives 2-4 ») : le fichier n'est pas celui de la présentation entière, et ne le remplace pas.
+    let nameSuffix = '';
+    const exportFilenameTemplate = () => {
+      const base = getPdfFilenameTemplate() || (getCurrentTypeModele() === 'email' ? '' : ReaderMode.autoName(templateNameInput ? templateNameInput.value : ''));
+      return base && nameSuffix ? base + nameSuffix : base;
+    };
 
     // Verrou anti-double-export : pdf-export.js numérote les notes de bas de page dans un état de module partagé, que deux exports en parallèle
     // corrompraient en silence. Tous les contrôles d'export (EXPORT_CONTROL_IDS) sont désactivés pendant toute opération, pas seulement celui cliqué.
@@ -225,10 +230,23 @@ const MainExport = (function () {
     }
 
     // Le plan des polices du PDF (js/pdf-font-plan.js) ne vaut que pour l'export qui l'a demandé : remis à zéro à sa fin, quelle que soit la sortie.
-    async function exportRecordAs(kind) {
-      try { return await runRecordExport(kind); } finally { if (typeof PdfFontPlan !== 'undefined') PdfFontPlan.reset(); }
+    // `options.html` : le texte à exporter quand ce n'est pas tout celui de l'éditeur (les diapositives choisies, exportSlides).
+    async function exportRecordAs(kind, options) {
+      try { return await runRecordExport(kind, options); } finally { if (typeof PdfFontPlan !== 'undefined') PdfFontPlan.reset(); }
     }
-    async function runRecordExport(kind) {
+    // Les diapositives choisies d'une présentation en PowerPoint ('pptx') ou en PDF ('pdf'), par le chemin de l'export de la ligne : `html` est le texte de ces seules diapositives (SlideStrip.exportHtml), `name` ce que le
+    // nom du fichier ajoute à celui de la présentation. Rend vrai quand l'export a eu lieu, faux quand il n'est pas permis ou qu'un autre est en cours (js/slides-entry.js:exportSlides).
+    async function exportSlides(kind, html, name) {
+      if (!SINGLE_EXPORTS[kind] || !html || exportOperationInProgress || !AccessRights.get().canExport) return false;
+      nameSuffix = name ? ' - ' + name : '';
+      try {
+        await withExportLock(() => exportRecordAs(kind, { html }))();
+      } finally {
+        nameSuffix = '';
+      }
+      return true;
+    }
+    async function runRecordExport(kind, options) {
       const spec = SINGLE_EXPORTS[kind];
       Editor.exitHeaderFooterModeIfActive();
       const record = GristAPI.getCurrentRecord();
@@ -244,7 +262,7 @@ const MainExport = (function () {
       try {
         // « Un par ligne » : le mot de passe de CETTE ligne, lu maintenant ; sa cellule inutilisable arrête l'export avant tout travail (jamais un PDF sans le mot de passe attendu).
         if (protection) protection = await protectionForRecord(protection, tableId, record);
-        const doc = await currentRecordDocument(tableId, record, { keepProps: !!spec.keepProps, anchors: writesSlideAnchors(spec) });
+        const doc = await currentRecordDocument(tableId, record, { keepProps: !!spec.keepProps, anchors: writesSlideAnchors(spec), html: options && options.html });
         if (doc.split) { await onExportBatch(spec.batch, doc.split, { protection }); return; }
         await ExportEngines.ensure(spec.engines);
         // Les polices du PDF : la fenêtre « Polices du document » quand une police du modèle ne peut pas y entrer (ou qu'il est écrit en Marianne) ; y renoncer ne lance rien.
@@ -1305,7 +1323,7 @@ const MainExport = (function () {
 
     const isExportRunning = () => exportOperationInProgress;
 
-    return { isExportRunning, renderStored, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock };
+    return { isExportRunning, exportSlides, renderStored, onCreateEmail, onCreateEmails, onExport, onExportBatch, onExportDocx, onExportPdf, onExportXlsx, selectedExportType, syncExportMenus, syncExportRowsForModelType, withExportLock };
   }
 
   return { create };

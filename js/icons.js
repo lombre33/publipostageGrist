@@ -278,6 +278,7 @@ const Icons = (function () {
       slideAdd: '<rect x="2.5" y="5" width="19" height="13" rx="1.5"/><path d="M12 8.5v6M9 11.5h6"/>',
       slideImport: '<rect x="2.5" y="5" width="19" height="13" rx="1.5"/><path d="M12 8v6.5"/><path d="m9.2 11.8 2.8 2.8 2.8-2.8"/>',
       // « Vue d'ensemble » (extensions/diapositives/slide-overview.js), au bas de la bande : quatre diapositives en grille.
+      slideExport: '<rect x="2.5" y="5" width="19" height="13" rx="1.5"/><path d="M12 14.5V8"/><path d="m9.2 10.7 2.8-2.8 2.8 2.8"/>',
       slideOverview: '<rect x="3" y="4.5" width="8" height="6" rx="1"/><rect x="13" y="4.5" width="8" height="6" rx="1"/><rect x="3" y="13.5" width="8" height="6" rx="1"/><rect x="13" y="13.5" width="8" height="6" rx="1"/>',
       // Les mises en page de « Ajouter » (extensions/diapositives/slide-strip.js) : la page, puis ses titres et ses lignes de texte.
       slideLayoutBlank: '<rect x="2.5" y="5" width="19" height="13" rx="1.5"/>',
