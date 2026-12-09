@@ -425,6 +425,48 @@ console.log('\n== Un PDF renommé garde ses fils (la clé est l’identifiant de
 }
 
 // ==================================================================================================================================================================================================
+console.log('\n== Une pièce jointe de Grist (consigne GFS 125) : `lecture.id` est un texte négatif (« -12 »), gardé tel quel comme clé ; deux pièces de même nom n’ont pas les mêmes fils ==');
+{
+  // GFS lit une pièce jointe de Grist comme un PDF qu'il garde : le même appel, mais `lecture.id` est le numéro de la pièce chez Grist, en négatif, écrit comme un TEXTE, et `dossier` vaut « ».
+  const A = { LectureId: '-12', CommentId: 'cm-a', Auteur: 'ana@exemple.fr', Texte: 'À vérifier', CreeLe: '2026-11-02T09:00:00.000Z', Resolu: false, ...anchorIn(text1, 'Garantie 12 mois', 1) };
+  const o = await open('facture', { id: '-12', seed: seedRows([A]) });
+  const page = o.page;
+  await idle(page);
+  const idNow = () => page.evaluate(() => { const i = PdfReading.info(); return i && { id: i.id, isText: typeof i.id === 'string', name: i.name }; });
+  const idsNow = async () => (await threadsNow(page)).map(x => x.id).sort();
+  const reopen = async (id) => {
+    await page.evaluate(({ src, id }) => window.__gfsStub.call('ouvrir', { fichier: null, type: 'pdf', dossier: '', raison: 'lire', lecture: { id, fichier: window.__makeFile(src) } }), { src: kit.src('facture'), id });
+    await page.waitForFunction(id => PdfReading.info() && PdfReading.info().id === id && PdfView.pagesShown().includes(1), id, { timeout: 30000 });
+    await sleep(700);
+    await idle(page);
+    await page.evaluate(() => document.querySelector('#reader-container .pp-pdf-page[data-page="1"]').scrollIntoView({ block: 'center' }));
+    await sleep(500);
+  };
+  const first = await idNow();
+  check('la pièce s’ouvre dans la Lecture : son identifiant est le texte « -12 », ni un nombre ni sans son signe', !!first && first.id === '-12' && first.isText && first.name === 'facture.pdf', first);
+  check('… le fil qu’une autre personne a posé sous cette clé est là, avec sa marque', same(await idsNow(), ['cm-a']) && (await marksOf(page, 'cm-a')).length === 1, await threadsNow(page));
+  // La personne commente à son tour la même pièce : la ligne écrite porte la clé telle quelle (un texte, jamais un nombre).
+  await commentSelection(page, 1, 'Client', 0.0, 0.5);
+  await publish(page, 'Mon message');
+  const mine = (await threadsNow(page)).map(x => x.id).find(id => id !== 'cm-a');
+  const rows = await rowsOf(page);
+  check('un fil publié sur la pièce : sa ligne porte la clé « -12 » telle quelle, en texte', rows.length === 2 && rows.every(r => r.LectureId === '-12' && typeof r.LectureId === 'string') && !!mine && rows.some(r => r.CommentId === mine && r.Texte === 'Mon message'), rows);
+  await closeThread(page);
+  // Deux pièces de même nom : une autre clé, un autre ensemble de fils (le signe compte, rien n'est arrondi ni retourné).
+  await reopen('-13');
+  const other = await idNow();
+  check('une autre pièce du même nom (« -13 ») : son identifiant est lu tel quel et elle n’a aucun fil, aucune marque', !!other && other.id === '-13' && other.isText && (await threadsNow(page)).length === 0 && (await marksOf(page)).length === 0, { other, threads: await threadsNow(page) });
+  await reopen('12');
+  check('le même numéro sans son signe (« 12 ») n’est pas la pièce « -12 » : aucun fil, aucune marque', (await idNow()).id === '12' && (await threadsNow(page)).length === 0 && (await marksOf(page)).length === 0, await threadsNow(page));
+  await reopen('-012');
+  check('un zéro de tête fait une autre clé (« -012 ») : le texte n’est jamais lu comme un nombre', (await idNow()).id === '-012' && (await threadsNow(page)).length === 0 && (await marksOf(page)).length === 0, await threadsNow(page));
+  // La même pièce rouverte plus tard : ses deux fils reviennent.
+  await reopen('-12');
+  check('la même pièce rouverte (« -12 ») : ses deux fils sont là, avec leurs marques', same(await idsNow(), ['cm-a', mine].sort()) && (await marksOf(page, 'cm-a')).length === 1 && (await marksOf(page, mine)).length === 1, { threads: await idsNow(), marks: await seenMarks(page) });
+  await o.context.close();
+}
+
+// ==================================================================================================================================================================================================
 console.log('\n== Une sélection qui déborde de la page : coupée, et le coin d’état le dit ==');
 {
   const o = await open('small', { init: RECORD_CALLS });
