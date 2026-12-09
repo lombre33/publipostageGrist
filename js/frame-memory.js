@@ -12,6 +12,11 @@
 // Ce qui ne rouvre rien : un ordre de GFS (un double-clic, un « Nouveau », un import, une lecture de PDF : la personne vient de demander autre chose) ; un marqueur trop vieux (une autre visite : le départ habituel) ;
 // celui d'un AUTRE document de Grist ; un document sans ligne (un « Nouveau » que personne n'a touché : rien n'est perdu, rien à rouvrir) ; une page sans espace chez GFS (seule, ou GFS d'avant la consigne 024 : le cadre
 // n'a nulle part où garder quoi que ce soit, et un F5 de la page seule garde son départ habituel).
+// Un fichier que GFS désigne pourtant, REJOUÉ : la « Table de travail » de GFS ferme puis rouvre l'app avec l'ouverture de la PREMIÈRE ouverture (jamais effacée de son côté), donc un fichier qui n'est plus celui de
+// l'écran quand la personne a ouvert un autre document depuis la liste de l'app. Le marqueur garde pour cela le fichier que GFS a désigné au départ de la chaîne de cadres (`o`) : une ouverture qui désigne ce même
+// fichier, quand le marqueur dit un AUTRE document et date de moins de cinq minutes, est tenue pour un rejeu et le document de l'écran passe devant ; une ouverture d'un autre fichier, ou un marqueur plus vieux, est un
+// ordre de la personne. Limite : un vrai double-clic sur ce même fichier dans les cinq minutes qui suivent un départ du cadre, alors que l'app était fermée, est pris pour un rejeu (l'app déjà ouverte, elle, reçoit
+// `ouvrir` et n'est pas touchée) ; GFS peut la lever en disant qu'il rejoue (voir la demande pour GFS du 09/12).
 // Ce que le marqueur ne fait pas : écrire le document (c'est l'enregistrement automatique, js/main-autosave.js ; coupé pour ce document, rien n'est écrit et la fenêtre « Enregistrement automatique coupé » revient à
 // la réouverture) ni garder un texte non enregistré.
 //   FrameMemory.take() -> Promise<string | null> : le numéro du document à rouvrir, ou null ; à appeler une fois le contexte de GFS arrivé (après `GfsLink.ready`). Ne retire rien : un second rechargement de suite le rouvre aussi.
@@ -24,12 +29,15 @@ const FrameMemory = (function () {
   const KEEP_MAX = 8;               // au plus huit documents de Grist à la fois : l'espace que GFS garde pour l'app est borné
   const AGAIN_AWAY_MS = 2 * 60000;  // « partie » déjà écrit pour ce document : pas avant deux minutes
   const AGAIN_BACK_MS = 20000;      // « de retour » déjà écrit pour ce document : pas avant vingt secondes
+  const REPLAY_MS = 5 * 60000;      // une ouverture qui désigne le fichier du départ, rejouée dans les cinq minutes qui suivent le marqueur, est un rejeu de GFS
+  const PLAIN_ONLY = ['importer', 'importer-en-coulisse', 'lire', 'modele'];   // les raisons qui portent autre chose qu'un fichier à ouvrir : jamais rejouées, jamais écartées
   const ID = /^\d{1,15}$/;
 
   let readId = null;
+  let origin = null;                // le fichier que GFS a désigné au départ de la chaîne de cadres (un numéro de ligne) ; gardé sous `o`
   let keyKnown = false;             // la clé du document de Grist est lue : avant, une écriture irait sous une clé qui ne sera pas celle du démarrage suivant
 
-  // { "<hôte/document de Grist>": { i: "<numéro de ligne>", t: <heure, en millisecondes>, a: 1 si la personne était partie } } ; un texte illisible vaut « rien ».
+  // { "<hôte/document de Grist>": { i: "<numéro de ligne>", t: <heure, en millisecondes>, a: 1 si la personne était partie, o: "<le fichier que GFS a désigné au départ>" (facultatif) } } ; un texte illisible vaut « rien ».
   function readMap() {
     try {
       const map = JSON.parse(PersonStore.get(KEY) || '{}');
@@ -42,15 +50,33 @@ const FrameMemory = (function () {
   // GFS désigne quelque chose : un fichier, un type de document vierge, ou une raison (importer, lire, modèle de départ…). Une `ouverture` vide ou nulle ne désigne rien.
   const orders = opening => !!opening && !!(opening.fichier || opening.type || opening.raison);
 
+  // Le numéro de ligne d'un fichier simple que GFS désigne (un double-clic, « Ouvrir »), ou null : ni « Nouveau », ni importer, lire ou modèle de départ.
+  const fileOf = (opening) => {
+    const file = opening && !opening.type && PLAIN_ONLY.indexOf(opening.raison) < 0 && opening.fichier ? opening.fichier : null;
+    return file && ID.test(String(file.id)) ? String(file.id) : null;
+  };
+
   async function take() {
-    if (!PersonStore.shared() || orders(GfsLink.opening())) return null;
+    if (!PersonStore.shared()) return null;
+    const opening = GfsLink.opening();
+    const given = fileOf(opening);
+    origin = given;
+    if (orders(opening) && given == null) return null;
     const map = readMap();
     if (!Object.keys(map).length) return null;
     const key = await AutosaveCut.documentKey();
     if (!has(map, key) || !isEntry(map[key])) return null;
     const entry = map[key];
     const age = Date.now() - entry.t;
-    return age > -SKEW_MS && age < (entry.a === 1 ? AWAY_MS : FRESH_MS) ? String(entry.i) : null;
+    const span = entry.a === 1 ? AWAY_MS : FRESH_MS;
+    if (given != null) {
+      // Le même fichier que celui du départ, alors que l'écran en montre un autre : GFS rejoue sa première ouverture.
+      if (String(entry.o) !== given || String(entry.i) === given) return null;
+      return age > -SKEW_MS && age < Math.min(span, REPLAY_MS) ? String(entry.i) : null;
+    }
+    if (!(age > -SKEW_MS && age < span)) return null;
+    origin = ID.test(String(entry.o)) ? String(entry.o) : null;
+    return String(entry.i);
   }
 
   // Écrit le document de l'écran pour ce document de Grist (sa ligne remplace celle d'avant) ; sans ligne, celle d'avant s'efface (le document a été quitté, ou il n'a jamais eu de ligne).
@@ -64,9 +90,10 @@ const FrameMemory = (function () {
     const kept = {};
     Object.keys(before).filter(name => name !== key && isEntry(before[name]) && now - before[name].t < AWAY_MS).slice(-(KEEP_MAX - 1)).forEach((name) => { kept[name] = before[name]; });
     if (id != null && ID.test(String(id))) {
-      const again = mine && String(mine.i) === String(id) && (mine.a === 1) === away && now - mine.t < (away ? AGAIN_AWAY_MS : AGAIN_BACK_MS);
+      const again = mine && String(mine.i) === String(id) && (mine.a === 1) === away && (mine.o == null ? null : String(mine.o)) === origin && now - mine.t < (away ? AGAIN_AWAY_MS : AGAIN_BACK_MS);
       if (again) return;
       kept[key] = { i: String(id), t: now, a: away ? 1 : 0 };
+      if (origin != null) kept[key].o = origin;
     } else if (!mine) return;
     if (Object.keys(kept).length) PersonStore.set(KEY, JSON.stringify(kept));
     else PersonStore.remove(KEY);

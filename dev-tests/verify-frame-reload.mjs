@@ -13,6 +13,8 @@
 //     celui qui revient ; un cadre rechargé pendant que la personne y a le clavier le rouvre aussi.
 //  2. CE QUI PASSE DEVANT : un fichier que GFS désigne au même moment (un double-clic) ; un « Nouveau » ; un marqueur trop vieux (une minute, vingt s'il était « parti ») ; un marqueur d'un AUTRE document de Grist ;
 //     un marqueur illisible ou mal formé ; un document qui n'a pas de ligne (un « Nouveau » que personne n'a touché : rien à perdre, rien à rouvrir, l'ancien marqueur est retiré).
+//  2 bis. LA « TABLE DE TRAVAIL » DE GFS rejoue l'ouverture du PREMIER fichier (c.opening jamais effacé) : le marqueur garde ce fichier (`o`) ; la même ouverture, un marqueur qui dit un autre document et a moins de cinq
+//     minutes : le document de l'écran passe devant ; un autre fichier, un marqueur plus vieux, sans `o` ou d'un autre document de Grist, un « Nouveau » : l'ordre de GFS.
 //  3. UN GFS SANS ESPACE pour l'app : rien n'est écrit, rien n'est rouvert.
 //  4. L'ENREGISTREMENT AUTOMATIQUE COUPÉ pour ce document, en français clair puis en anglais sombre : le document revient, tenu coupé derrière la fenêtre « Enregistrement automatique coupé », rien n'est écrit par-dessus.
 // Lancé par run-headless.mjs (groupe Node "frameReload", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-frame-reload.mjs
@@ -60,7 +62,7 @@ const dialogOf = app => app.evaluate(() => {
 const centerOf = (app, selector) => app.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; }, selector);
 
 // Ce que GFS a gardé pour l'app sous `pp_frame_open`, posé à la main : le document `i`, vieux de `age` millisecondes, « partie » (a: 1) ou pas (a: 0) ; sous la clé de ce document de Grist, ou une autre.
-const setMarker = (i, age, a, key = DOC_KEY) => p => p.evaluate(([k, d, id, ago, away]) => { window.__gfsStub.stockage[k] = JSON.stringify({ [d]: { i: id, t: Date.now() - ago, a: away } }); }, [KEY, key, i, age, a]);
+const setMarker = (i, age, a, key = DOC_KEY, o = null) => p => p.evaluate(([k, d, id, ago, away, first]) => { const entry = { i: id, t: Date.now() - ago, a: away }; if (first != null) entry.o = first; window.__gfsStub.stockage[k] = JSON.stringify({ [d]: entry }); }, [KEY, key, i, age, a, o]);
 const setRaw = text => p => p.evaluate(([k, raw]) => { window.__gfsStub.stockage[k] = raw; }, [KEY, text]);
 
 // La personne quitte le cadre pour la page de GFS (l'outil de sélection d'une table ou d'une ligne) : un vrai clic à droite du cadre, que le navigateur compte comme la perte du clavier du cadre (`blur`).
@@ -218,6 +220,54 @@ console.log('\n2) Ce qui passe devant le document gardé, et ce qui ne le rouvre
     await hostReloadsFrame(page, app, { between });
     check(`un marqueur ${label} : la page démarre, l’ordre habituel (le ★)`, (await shown(app)).current === '1', await shown(app));
   }
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n2 bis) La « Table de travail » de GFS rejoue l\u2019ouverture du PREMIER fichier : le document de l\u2019écran passe devant');
+{
+  const { page, app } = await openGfs();
+  check('départ : « Départ B » ouvert par GFS', (await shown(app)).current === '2', await shown(app));
+  const first = await entryOf(page);
+  check('le marqueur garde le fichier que GFS a désigné au départ (`o` = 2) avec le document de l’écran', !!first && first.o === '2' && first.i === '2', first);
+  await backInFrame(page, app);
+  await app.evaluate(() => { const s = document.getElementById('template-select'); s.value = '3'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(900);
+  await leaveFrame(page);
+  const moved = await entryOf(page);
+  check('la personne a ouvert « Départ C » depuis la liste de l’app puis quitté le cadre : le marqueur dit C (3) et garde `o` = 2', !!moved && moved.i === '3' && moved.o === '2' && moved.a === 1, moved);
+
+  // GFS ferme puis rouvre l'app avec l'ouverture du premier fichier (jamais effacée de son côté).
+  await hostReloadsFrame(page, app, { ouverture: WHAT(2) });
+  const replayed = await shown(app);
+  check('l’ouverture rejouée désigne « Départ B », le fichier du départ : le document de l’écran (« Départ C ») passe devant', replayed.current === '3' && replayed.name === 'Départ C', replayed);
+  const carried = await entryOf(page);
+  check('le marqueur garde `o` = 2 pour le rejeu suivant', !!carried && carried.i === '3' && carried.o === '2', carried);
+  await hostReloadsFrame(page, app, { ouverture: WHAT(2) });
+  check('un second rejeu rouvre « Départ C » aussi', (await shown(app)).current === '3', await shown(app));
+
+  // Un AUTRE fichier désigné est un ordre de la personne (un double-clic) : il passe devant, et devient le départ de la chaîne.
+  await hostReloadsFrame(page, app, { ouverture: WHAT(1) });
+  const another = await shown(app);
+  check('une ouverture d’un autre fichier (« Départ A défaut ») est un ordre : c’est lui qui s’ouvre', another.current === '1', another);
+  const newFirst = await entryOf(page);
+  check('le fichier du départ devient celui-là (`o` = 1)', !!newFirst && newFirst.o === '1' && newFirst.i === '1', newFirst);
+
+  const cases = [
+    ['plus vieux que cinq minutes (« partie », 6 minutes)', setMarker('3', 6 * MIN, 1, DOC_KEY, '2'), '2'],
+    ['sans `o` (un marqueur d’avant ce correctif)', setMarker('3', 1000, 1, DOC_KEY, null), '2'],
+    ['d’un AUTRE document de Grist', setMarker('3', 1000, 1, 'autre.exemple/zzzzzzzz', '2'), '2'],
+    ['dont le document de l’écran est déjà le fichier ordonné', setMarker('2', 1000, 1, DOC_KEY, '2'), '2'],
+    ['de quatre minutes (« partie »), dans le temps d’un rejeu', setMarker('3', 4 * MIN, 1, DOC_KEY, '2'), '3'],
+  ];
+  for (const [label, between, expected] of cases) {
+    await hostReloadsFrame(page, app, { ouverture: WHAT(2), between });
+    const now = await shown(app);
+    check(`ouverture du fichier 2 et marqueur ${label} : ${expected === '3' ? 'le document de l’écran (« Départ C ») passe devant' : 'l’ordre de GFS (« Départ B »)'}`, now.current === expected, now);
+  }
+  await hostReloadsFrame(page, app, { ouverture: NEW_DOCUMENT, between: setMarker('3', 1000, 1, DOC_KEY, '2') });
+  const blank = await shown(app);
+  check('un « Nouveau » de GFS n’est jamais un rejeu : il s’ouvre vierge, même avec ce marqueur', blank.current === 'null', blank);
   await page.context().close();
 }
 
