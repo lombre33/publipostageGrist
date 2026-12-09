@@ -999,7 +999,6 @@ const HtmlExport = (function () {
   // Le fichier du contenu à coller porte « -fragment » : les deux fichiers d'une même ligne ne s'écrasent pas.
   const fileExtension = options => (options && options.fragment ? '-fragment.html' : '.html');
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, options) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportHtml')); return; }
     const { blob, filename } = await getHtmlBlobForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, options);
     ExportCommon.downloadBlob(blob, (filename || 'publipostage') + fileExtension(options));
   }

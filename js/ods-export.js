@@ -370,7 +370,6 @@ const OdsExport = (function () {
     return { blob: built.blob, filename: added.filename, report: built.report };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, options) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportOdf')); return null; }
     const made = await getOdsBlobForRecord(htmlContent, tableId, record, filenameTemplate, options);
     ExportCommon.downloadBlob(made.blob, (made.filename || 'publipostage') + '.ods');
     return made;

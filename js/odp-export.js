@@ -727,7 +727,6 @@ const OdpExport = (function () {
     return { blob: built.blob, filename, report: built.report };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportOdf')); return null; }
     const made = await getOdpBlobForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt);
     ExportCommon.downloadBlob(made.blob, (made.filename || 'publipostage') + '.odp');
     return made;

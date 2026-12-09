@@ -76,7 +76,6 @@ const PngExport = (function () {
   }
 
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportPng')); return { pages: 0 }; }
     const { blobs, filename, pages } = await getPngBlobsForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData);
     const base = filename || 'publipostage';
     if (blobs.length === 1) {

@@ -121,7 +121,7 @@ Ta liste de la consigne 124 (règle 17 du guide des apps) : une ligne par état 
 
 **Une phrase qui explique pourquoi un élément est vide : pas une impasse** (règle 17 h, décision du porteur du 04/12 : ni bouton ni lien « Ouvrir dans Grist », GFS ne pose aucun appel du kit pour elles ; la table est à côté du widget). Rien n'est codé pour elles.
 
-- Aucun graphique dans les pages (`chart.pick.none`) ; aucune ligne sélectionnée (`alert.noRecordForExport`, `…ExportDocx`, `…ExportPng`, `…ExportPptx`, `…ExportOdf`, `…ExportMd`, `…ExportHtml`, `alert.noRecordForEmail`, `alert.noRecordForExportEml`, `readingLine.noRowHint`, `condStyle.debug.noRecord`, `pivot.zone.noRow`, `pivot.window.noRow`).
+- Aucun graphique dans les pages (`chart.pick.none`) ; aucune ligne sélectionnée (`readingLine.noRowHint`, `condStyle.debug.noRecord`, `pivot.zone.noRow`, `pivot.window.noRow` ; depuis le 09/12 un export et « Créer l'email » se font sans ligne, plus d'alerte : `status.exportNoRow` dit au coin d'état que les champs de fusion sont vides, `status.pdfPasswordProblem.noRow` pour un mot de passe pris dans la colonne d'une ligne, `status.emailNeedsAccess`).
 - Des tables créées vides, à remplir ou à lier dans Grist (`status.packCreated`, `status.tableCreatedSummary`).
 - Une colonne qui manque ou qui ne convient pas : `lockBubble.loop.fixColumn`, `lockBubble.loop.fixAttach`, `lockBubble.bar.fix.rowNoSource`, `lockBubble.fix.tableGone`, `settings.exportDate.status.noColumns`, `attach.problem.unusableEmpty` (la cause est une limite de `GfsLink.attach` : « GFS ne la prend pas encore » une colonne vide).
 

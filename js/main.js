@@ -860,7 +860,9 @@
   async function currentDocumentHtml(tableId, record, options) {
     // `options.html` : le texte à sortir quand ce n'est pas tout celui de l'éditeur (les diapositives choisies d'une présentation, SlideStrip.exportHtml).
     if (currentTypeModele !== 'macro') return SlidesEntry.outputHtml(currentTypeModele, options && options.html != null ? options.html : Editor.getHTML(), Object.assign({ theme: PageLayout.getTheme() }, options, { html: undefined }));
-    if (!record || !tableId) return '';
+    // Sans ligne choisie dans Grist (`record` nul) l'assemblage se fait quand même, même quand Grist n'a encore dit aucune table (une table neuve sans ligne : aucune ligne ne l'a nommée) : les positions fixes y sont, une
+    // condition ou une règle lit des valeurs vides (le modèle par défaut, ou rien) - comme les champs de fusion de la Lecture et des exports. Une ligne sans table, elle, n'a rien à lire.
+    if (record && !tableId) return '';
     return MacroTemplates.buildConcatenatedHtml(getCurrentMacroSlots(), tableId, record, LinkedTable.resolveTemplates(EditorCore.getEditor(), Templates.getCached()), Object.assign(perModelOption(), { anchors: !!(options && options.anchors) }));
   }
 

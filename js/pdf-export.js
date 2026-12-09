@@ -6240,12 +6240,11 @@ const PdfExport = (function () {
     return { blankPages: rendered.blankPages, save: name => ExportCommon.downloadBlob(blob, name), blob: () => Promise.resolve(blob) };
   }
 
-  // Résout à `false` quand la personne renonce à l'export à cause d'une page blanche (rien n'est enregistré) ; `undefined` quand il n'y avait pas de ligne.
+  // Résout à `false` quand la personne renonce à l'export à cause d'une page blanche (rien n'est enregistré), `true` sinon. Sans ligne choisie dans Grist (`record` nul) le PDF se fait quand même, champs de fusion vides comme à la Lecture ; il n'est alors joint à aucune ligne.
   // `everyPageWanted` : le PDF d'une présentation, qui ne pose pas la question (renderOnce).
   // Où part le PDF (js/pdf-delivery.js) : téléchargé comme avant, rangé dans GFS, ou les deux - et joint à sa ligne Grist quand la case « Joindre à la ligne » est cochée. Rangé ou joint, il est mis en Blob une seule fois (le téléchargement de « les deux » reprend ce Blob) et l'appelant reprend le rapport du rangement
   // (PdfDelivery.takeReport) pour le dire et pour ne dater la ligne que si le fichier est parti quelque part.
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt, gridModel, quality, docFields, everyPageWanted) {
-    if (!record) { alert(I18n.t('alert.noRecordForExport')); return; }
     const { docDefinition, filename } = await prepareRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt, gridModel, quality, docFields);
     const rendered = await renderDocument(docDefinition, everyPageWanted);
     if (rendered.blankPages.length && !(await BatchFailures.confirmBlankPages(rendered.blankPages))) return false;
@@ -6253,7 +6252,7 @@ const PdfExport = (function () {
     const how = PdfDelivery.plan();
     if (!how.shelve && !how.attach) { rendered.save(name); return true; }
     const blob = await rendered.blob();
-    PdfDelivery.keep(await PdfDelivery.deliver([{ name, blob, rowId: record.id }], () => ExportCommon.downloadBlob(blob, name), { plan: how, table: tableId }));
+    PdfDelivery.keep(await PdfDelivery.deliver([{ name, blob, rowId: record ? record.id : undefined }], () => ExportCommon.downloadBlob(blob, name), { plan: how, table: tableId }));
     return true;
   }
 

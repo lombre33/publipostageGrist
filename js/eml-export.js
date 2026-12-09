@@ -439,7 +439,6 @@ const EmlExport = (function () {
 
   // La ligne affichée en un fichier téléchargé.
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, fields) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportEml')); return null; }
     const result = await getEmlBlobForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, fields);
     ExportCommon.downloadBlob(result.blob, (result.filename || 'publipostage').replace(/[\\/:*?"<>|]+/g, '_') + '.eml');
     return result;

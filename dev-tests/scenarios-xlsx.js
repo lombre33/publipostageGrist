@@ -1068,9 +1068,10 @@
     },
   });
 
+  // Sans ligne choisie dans Grist (demande d'Antoine du 09/12) : l'export se fait quand même, jamais d'alerte native. Le détail (tous les formats, le coin d'état, l'email) est dans la suite « exportNoRow ».
   cases.push({
-    id: 'xlsx_menu_row_without_a_selected_row_says_so_in_excel_words',
-    description: '« Exporter en Excel… » sans ligne sélectionnée dans Grist affiche une alerte qui parle d\'Excel (jamais de PDF), dans les deux langues, et ne télécharge rien',
+    id: 'xlsx_menu_row_without_a_selected_row_exports_the_workbook_without_an_alert',
+    description: '« Exporter en Excel… » sans ligne sélectionnée dans Grist exporte quand même le classeur (un seul fichier « .xlsx »), dans les deux langues, sans aucune alerte native',
     run: async (h) => {
       await seed(h);
       await enterGrid(h);
@@ -1087,13 +1088,13 @@
         for (const lang of ['fr', 'en']) {
           await inLang(lang, async () => {
             messages.length = 0;
+            downloads.length = 0;
             document.getElementById(ROWS.xlsx).click();
-            await sleep(250);
-            if (messages.length !== 1) bad.push(lang + ' : alertes=' + JSON.stringify(messages));
-            else if (!/Excel/.test(messages[0]) || /PDF/i.test(messages[0]) || messages[0] !== I18n.t('alert.noRecordForExportXlsx')) bad.push(lang + ' : texte=' + messages[0]);
+            await sleep(600);
+            if (messages.length) bad.push(lang + ' : alertes=' + JSON.stringify(messages));
+            if (downloads.length !== 1 || !/\.xlsx$/.test(downloads[0])) bad.push(lang + ' : téléchargements=' + JSON.stringify(downloads));
           });
         }
-        if (downloads.length) bad.push('téléchargements=' + JSON.stringify(downloads));
       } finally {
         window.alert = origAlert;
         ExportCommon.downloadBlob = origDownload;
@@ -1107,8 +1108,8 @@
   });
 
   cases.push({
-    id: 'xlsx_menu_word_row_without_a_selected_row_says_so_in_word_words',
-    description: '« Exporter en Word… » sans ligne sélectionnée dans Grist affiche une alerte qui parle de Word (jamais de PDF), dans les deux langues, et ne télécharge rien ; l\'appel direct de DocxExport.exportCurrentRecord dit la même chose',
+    id: 'xlsx_menu_word_row_without_a_selected_row_exports_the_document_without_an_alert',
+    description: '« Exporter en Word… » sans ligne sélectionnée dans Grist exporte quand même le document (un fichier « .docx »), dans les deux langues, sans aucune alerte native ; l\'appel direct de DocxExport.exportCurrentRecord sans ligne en fait autant',
     run: async (h) => {
       await seed(h);
       await leaveGrid(h);
@@ -1118,7 +1119,6 @@
       const origDownload = ExportCommon.downloadBlob;
       window.alert = message => { messages.push(String(message)); };
       ExportCommon.downloadBlob = (blob, filename) => { downloads.push(filename); };
-      const EXPECTED = { fr: 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en Word.', en: 'No row is selected. Click a row in Grist, then export to Word.' };
       const bad = [];
       try {
         window.__gristStub.fireRecord(null, TABLE);
@@ -1126,13 +1126,14 @@
         for (const lang of ['fr', 'en']) {
           await inLang(lang, async () => {
             messages.length = 0;
+            downloads.length = 0;
             document.getElementById(ROWS.docx).click();
-            await sleep(250);
+            await sleep(600);
             await DocxExport.exportCurrentRecord('<p>x</p>', TABLE, null, '', null, 0);
-            if (messages.length !== 2 || messages.some(message => message !== EXPECTED[lang])) bad.push(lang + ' : alertes=' + JSON.stringify(messages));
+            if (messages.length) bad.push(lang + ' : alertes=' + JSON.stringify(messages));
+            if (downloads.length !== 2 || downloads.some(name => !/\.docx$/.test(name))) bad.push(lang + ' : téléchargements=' + JSON.stringify(downloads));
           });
         }
-        if (downloads.length) bad.push('téléchargements=' + JSON.stringify(downloads));
       } finally {
         window.alert = origAlert;
         ExportCommon.downloadBlob = origDownload;

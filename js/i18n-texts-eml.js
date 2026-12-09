@@ -13,7 +13,6 @@ const I18nTextsEml = {
   'email.pj.aria': { fr: 'Pièces jointes', en: 'Attachments' },
 
   // --- Un email (.eml), une ligne ---
-  'alert.noRecordForExportEml': { fr: 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez l’email (.eml).', en: 'No row is selected. Click a row in Grist, then export the email (.eml).' },
   'status.emlGenerating': { fr: 'Préparation de l’email (.eml) en cours…', en: 'Preparing the email (.eml)…' },
   'status.emlGenerated': { fr: 'Email (.eml) généré : ouvrez-le dans votre messagerie pour le relire et l’envoyer.', en: 'Email (.eml) generated: open it in your mail client to review and send it.' },
   'status.emlGeneratedSkipped': { fr: 'Email (.eml) généré. {count|Une adresse n’en est pas une et a été laissée de côté|{count} adresses n’en sont pas et ont été laissées de côté} : {list}.', en: 'Email (.eml) generated. {count|One address is not an address and was left out|{count} addresses are not addresses and were left out}: {list}.' },

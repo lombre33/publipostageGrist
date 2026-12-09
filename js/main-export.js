@@ -98,7 +98,8 @@ const MainExport = (function () {
     async function currentRecordDocument(tableId, record, options) {
       const html = await currentDocumentHtml(tableId, record, options);
       const headerFooterData = Editor.getHeaderFooterData();
-      const plan = await ListSplit.plan(ListSplit.partsOf(html, headerFooterData), tableId, record);
+      // Sans ligne choisie dans Grist (`record` nul) il n'y a aucune valeur à découper : un seul document, celui du modèle, sans épingle.
+      const plan = record ? await ListSplit.plan(ListSplit.partsOf(html, headerFooterData), tableId, record) : { variants: [{ pins: {}, label: '' }] };
       if (plan.variants.length > 1) return { split: { record, plan, html } };
       return { html: ListSplit.pin(html, plan.variants[0]), headerFooterData: ListSplit.pinHeaderFooter(headerFooterData, plan.variants[0]) };
     }
@@ -117,7 +118,7 @@ const MainExport = (function () {
       if (GridEditor.isGridType(type)) return 'odsZip';
       return type === 'presentation' ? 'odpZip' : 'odfZip';
     };
-    // Les exports d'une seule ligne : le lot que prend son document quand « Un document par valeur » le découpe, l'alerte sans ligne, les textes du
+    // Les exports d'une seule ligne : le lot que prend son document quand « Un document par valeur » le découpe, les textes du
     // coin d'état et l'export lui-même (`doc` : { html, headerFooterData }, cf. currentRecordDocument), et `stampsExportDate` pour le PDF seul : la date de son dernier
     // export s'écrit dans la colonne choisie (js/export-date.js). Word n'a ni sélecteur de qualité ni autre mode
     // (cf. en-tête de js/docx-export.js). Le type choisi dans le menu « Type d'export » (selectedExportType) décide lequel part au bouton Exporter. Excel exporte le tableau d'une grille, sans en-tête ni pied de page ni marges du document : la feuille
@@ -126,7 +127,7 @@ const MainExport = (function () {
     const SINGLE_EXPORTS = {
       pdf: {
         engines: ['pdf'],
-        batch: 'pdfZip', noRecord: 'alert.noRecordForExport', generating: 'status.pdfGenerating', generated: 'status.pdfGenerated', failed: 'status.pdfGenerationError',
+        batch: 'pdfZip', generating: 'status.pdfGenerating', generated: 'status.pdfGenerated', failed: 'status.pdfGenerationError',
         stampsExportDate: true,
         run: (doc, tableId, record) => PdfExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsPt(), undefined, pdfImageQuality(), undefined, SlidesEntry.showsEveryPage(getCurrentTypeModele())),
       },
@@ -135,7 +136,7 @@ const MainExport = (function () {
       // la qualité « Léger » seule s'applique. Un document découpé « Un document par valeur » reste un lot protégé (une archive ZIP).
       pdfProtected: {
         engines: ['pdf'], protect: true,
-        batch: 'pdfProtectedZip', noRecord: 'alert.noRecordForExport', generating: 'status.pdfGenerating', generated: 'status.pdfProtectedGenerated', failed: 'status.pdfGenerationError',
+        batch: 'pdfProtectedZip', generating: 'status.pdfGenerating', generated: 'status.pdfProtectedGenerated', failed: 'status.pdfGenerationError',
         stampsExportDate: true,
         run: (doc, tableId, record, protection) => PdfExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsPt(), undefined, pdfImageQuality(), PdfProtection.docFields(protection), SlidesEntry.showsEveryPage(getCurrentTypeModele())),
       },
@@ -143,7 +144,7 @@ const MainExport = (function () {
       // navigateur » n'a pas de sens ici (le navigateur imprime un PDF ordinaire) ; « Léger » s'applique. Un PDF/A ne se chiffre pas : « PDF protégé » reste un type à part. Un document découpé « Un document par valeur » reste un lot (une archive ZIP).
       pdfArchive: {
         engines: ['pdf', 'archive'],
-        batch: 'pdfArchiveZip', noRecord: 'alert.noRecordForExport', generating: 'status.pdfGenerating', generated: 'status.pdfArchiveGenerated', failed: 'status.pdfGenerationError',
+        batch: 'pdfArchiveZip', generating: 'status.pdfGenerating', generated: 'status.pdfArchiveGenerated', failed: 'status.pdfGenerationError',
         stampsExportDate: true,
         run: (doc, tableId, record) => PdfExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsPt(), undefined, pdfImageQuality(), ARCHIVE_DOC_FIELDS, SlidesEntry.showsEveryPage(getCurrentTypeModele())),
       },
@@ -151,12 +152,12 @@ const MainExport = (function () {
       // découpé « Un document par valeur » reste un lot : le lot PDF (archive ZIP), une impression ne faisant qu'un document.
       print: {
         engines: [], slideAnchors: true,
-        batch: 'pdfZip', noRecord: 'alert.noRecordForExport', generating: 'status.printPreparing', generated: 'status.printStarted', failed: 'status.printFailed',
+        batch: 'pdfZip', generating: 'status.printPreparing', generated: 'status.printStarted', failed: 'status.printFailed',
         run: (doc, tableId, record) => PrintExport.printRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData),
       },
       docx: {
         engines: ['docx'],
-        batch: 'docxZip', noRecord: 'alert.noRecordForExportDocx', generating: 'status.docxGenerating', generated: 'status.docxGenerated', failed: 'status.docxGenerationError',
+        batch: 'docxZip', generating: 'status.docxGenerating', generated: 'status.docxGenerated', failed: 'status.docxGenerationError',
         run: (doc, tableId, record) => DocxExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsTwip()),
       },
       // OpenDocument (LibreOffice, OnlyOffice, Collabora...), écrit sans bibliothèque de plus : le document en .odt (js/odt-export.js) ou la grille en .ods (js/ods-export.js, qui lit la grille comme l'export Excel, d'où le moteur `xlsx`) ;
@@ -166,7 +167,7 @@ const MainExport = (function () {
         get batch() { return odfBatch(); },
         // Une présentation garde le repère de chaque diapositive (transition, fond, notes), comme pour PowerPoint : le .odp les écrit.
         get keepProps() { return getCurrentTypeModele() === 'presentation'; },
-        noRecord: 'alert.noRecordForExportOdf', generating: 'status.odfGenerating', generated: 'status.odfGenerated', failed: 'status.odfGenerationError',
+        generating: 'status.odfGenerating', generated: 'status.odfGenerated', failed: 'status.odfGenerationError',
         run: (doc, tableId, record) => {
           if (GridEditor.isGridType(getCurrentTypeModele())) return OdsExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate());
           if (getCurrentTypeModele() === 'presentation') return OdpExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsPt());
@@ -176,38 +177,38 @@ const MainExport = (function () {
       },
       xlsx: {
         engines: ['xlsx'],
-        batch: 'xlsxZip', noRecord: 'alert.noRecordForExportXlsx', generating: 'status.xlsxGenerating', generated: 'status.xlsxGenerated', failed: 'status.xlsxGenerationError',
+        batch: 'xlsxZip', generating: 'status.xlsxGenerating', generated: 'status.xlsxGenerated', failed: 'status.xlsxGenerationError',
         run: (doc, tableId, record) => XlsxExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate()),
       },
       // PowerPoint (js/pptx-export.js) : la présentation, une diapositive du fichier par diapositive, objets modifiables ; `keepProps` : le HTML garde le repère de chaque diapositive, d'où viennent sa transition, son fond et ses notes.
       pptx: {
         engines: ['pptx'], keepProps: true,
-        batch: 'pptxZip', noRecord: 'alert.noRecordForExportPptx', generating: 'status.pptxGenerating', generated: 'status.pptxGenerated', failed: 'status.pptxGenerationError',
+        batch: 'pptxZip', generating: 'status.pptxGenerating', generated: 'status.pptxGenerated', failed: 'status.pptxGenerationError',
         run: (doc, tableId, record) => PptxExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, PageLayout.getMarginsPt()),
       },
       // Markdown (js/markdown-export.js) : le texte du document, sans marges ni pages ; comme le Word, il est fait pour un document, pas pour une grille.
       md: {
         engines: ['md'],
-        batch: 'mdZip', noRecord: 'alert.noRecordForExportMd', generating: 'status.mdGenerating', generated: 'status.mdGenerated', failed: 'status.mdGenerationError',
+        batch: 'mdZip', generating: 'status.mdGenerating', generated: 'status.mdGenerated', failed: 'status.mdGenerationError',
         run: (doc, tableId, record) => MarkdownExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData),
       },
       // HTML (js/html-export.js) : le texte du document qui coule comme une page web, ni pages ni marges. `html` : le fichier complet à déposer sur un site ; `htmlFragment` : le contenu
       // seul à coller dans un bloc de page (`fragment`). Comme le Word et le Markdown, ils ne font que des documents.
       html: {
         engines: ['html'],
-        batch: 'htmlZip', noRecord: 'alert.noRecordForExportHtml', generating: 'status.htmlGenerating', generated: 'status.htmlGenerated', failed: 'status.htmlGenerationError',
+        batch: 'htmlZip', generating: 'status.htmlGenerating', generated: 'status.htmlGenerated', failed: 'status.htmlGenerationError',
         run: (doc, tableId, record) => HtmlExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData),
       },
       htmlFragment: {
         engines: ['html'],
-        batch: 'htmlFragmentZip', noRecord: 'alert.noRecordForExportHtml', generating: 'status.htmlGenerating', generated: 'status.htmlGenerated', failed: 'status.htmlGenerationError',
+        batch: 'htmlFragmentZip', generating: 'status.htmlGenerating', generated: 'status.htmlGenerated', failed: 'status.htmlGenerationError',
         run: (doc, tableId, record) => HtmlExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, { fragment: true }),
       },
       // Email (.eml) (js/eml-export.js) : un modèle email écrit en fichier de message à ouvrir dans la messagerie - la mise en forme du modèle, ses images et les pièces jointes du champ PJ -, en brouillon à relire
       // et à envoyer. `describe` : la phrase de fin quand des adresses n'en sont pas (laissées de côté).
       eml: {
         engines: ['html'],
-        batch: 'emlZip', noRecord: 'alert.noRecordForExportEml', generating: 'status.emlGenerating', generated: 'status.emlGenerated', failed: 'status.emlGenerationError',
+        batch: 'emlZip', generating: 'status.emlGenerating', generated: 'status.emlGenerated', failed: 'status.emlGenerationError',
         run: (doc, tableId, record) => EmlExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData, getEmailFields()),
         describe: result => (result && result.skipped && result.skipped.length ? I18n.t('status.emlGeneratedSkipped', { count: result.skipped.length, list: result.skipped.join(', ') }) : ''),
       },
@@ -215,7 +216,7 @@ const MainExport = (function () {
       // la Lecture (js/print-export.js : mêmes coupures de page que l'éditeur et le PDF). `describe` : la phrase de fin d'un document de plusieurs pages.
       png: {
         engines: ['domRaster', 'png'],
-        batch: 'pngZip', noRecord: 'alert.noRecordForExportPng', generating: 'status.pngGenerating', generated: 'status.pngGenerated', failed: 'status.pngGenerationError',
+        batch: 'pngZip', generating: 'status.pngGenerating', generated: 'status.pngGenerated', failed: 'status.pngGenerationError',
         run: (doc, tableId, record) => PngExport.exportCurrentRecord(doc.html, tableId, record, exportFilenameTemplate(), doc.headerFooterData),
         describe: result => (result && result.pages > 1 ? I18n.t('status.pngGeneratedZip', { n: result.pages }) : ''),
       },
@@ -226,8 +227,16 @@ const MainExport = (function () {
     // PdfProtection.settingsForRow (`passwordProblem`, `column`) quand la cellule ne donne pas un mot de passe utilisable.
     async function protectionForRecord(protection, tableId, record) {
       if (protection.mode !== 'column') return protection;
+      // Sans ligne choisie dans Grist, il n'y a pas de cellule où lire le mot de passe : l'export s'arrête (jamais un PDF sans le mot de passe attendu), et la phrase le dit.
+      if (!record) throw Object.assign(new Error('Mot de passe par ligne : aucune ligne n’est sélectionnée.'), { passwordProblem: 'noRow', column: protection.passwordColumn });
       return PdfProtection.settingsForRow(protection, await GristAPI.fetchRowById(tableId, record.id, true));
     }
+
+    // Le document lit-il des valeurs de la ligne ? Une bulle de variable ou de calcul (`.var-badge`, `.calc-badge` : la valeur d'une zone répétée, d'un « Un document par valeur » ou d'une condition vient d'une bulle ou d'un
+    // attribut `data-condition`), une image qui vient d'une colonne (`data-var-table`), dans le corps ou dans les en-têtes et pieds. Sans ligne choisie dans Grist, seul un tel document a des champs vides à signaler :
+    // « Aucune ligne n'est sélectionnée » n'a rien à dire d'un document qui n'en a pas besoin.
+    const ROW_DATA_MARKS = /\b(?:var-badge|calc-badge)\b|\bdata-var-table=|\bdata-condition=/;
+    const usesRowData = doc => ROW_DATA_MARKS.test(String(doc.html || '') + JSON.stringify(doc.headerFooterData || ''));
 
     // Le plan des polices du PDF (js/pdf-font-plan.js) ne vaut que pour l'export qui l'a demandé : remis à zéro à sa fin, quelle que soit la sortie.
     // `options.html` : le texte à exporter quand ce n'est pas tout celui de l'éditeur (les diapositives choisies, exportSlides).
@@ -249,8 +258,9 @@ const MainExport = (function () {
     async function runRecordExport(kind, options) {
       const spec = SINGLE_EXPORTS[kind];
       Editor.exitHeaderFooterModeIfActive();
+      // Aucune ligne choisie dans Grist (`record` nul) : l'export se fait quand même - un document ou des diapositives n'ont pas besoin de ligne, et Grist Factory Suite en est un vrai
+      // « drive » -, les champs de fusion restent vides comme dans la Lecture (js/reader-mode.js:render), et le coin d'état le dit quand le document en a (`usesRowData`). Jamais d'alert().
       const record = GristAPI.getCurrentRecord();
-      if (!record) { alert(exportText(spec.noRecord)); return; }
       // « PDF protégé » : la fenêtre du mot de passe d'abord, avant « Génération en cours… » - y renoncer ne lance rien. Elle vaut aussi pour le lot que découpe « Un document par valeur ».
       const tableId = getCurrentTableId() || GristAPI.getCurrentTableId();
       let protection;
@@ -275,8 +285,10 @@ const MainExport = (function () {
         const delivery = PdfDelivery.takeReport();
         const said = PdfDelivery.describe(delivery);
         const gone = !delivery || !delivery.shelved || delivery.delivered.size > 0;
-        const problem = spec.stampsExportDate && gone ? await stampExportDate(tableId, [record.id]) : '';
-        const generated = (spec.describe && spec.describe(saved)) || I18n.t(spec.generated);
+        // Sans ligne, aucune ligne à dater non plus.
+        const problem = spec.stampsExportDate && gone && record ? await stampExportDate(tableId, [record.id]) : '';
+        const noRow = !record && usesRowData(doc) ? ' ' + I18n.t('status.exportNoRow') : '';
+        const generated = ((spec.describe && spec.describe(saved)) || I18n.t(spec.generated)) + noRow;
         setExportDoneStatus(said.text ? (delivery.downloaded ? said.text + ' ' + generated : said.text) : generated, [said.note, problem].filter(Boolean).join(' '));
       } catch (e) {
         // « Annuler » sur la fenêtre des images d'un site externe (js/external-images.js) : un choix, pas une erreur.
@@ -418,8 +430,10 @@ const MainExport = (function () {
     // #reader-container, jamais visible tant que currentMode reste 'edit' (cf. switchMode).
     async function onCreateEmail() {
       Editor.exitHeaderFooterModeIfActive();
+      // Aucune ligne choisie dans Grist (`record` nul) : le brouillon s'ouvre quand même, destinataires et champs de fusion vides, comme l'export d'une ligne (runRecordExport) ; jamais d'alert().
+      // Seule exception : sans l'accès complet, la Lecture montre la carte de l'accès à la place du document (js/reader-mode.js:render) - l'email en reprendrait le texte : rien n'est ouvert, la phrase le dit.
       const record = GristAPI.getCurrentRecord();
-      if (!record) { alert(I18n.t('alert.noRecordForEmail')); return; }
+      if (!record && ReaderGuide.editorLacksAccess()) { setStatus(I18n.t('status.emailNeedsAccess'), true); return; }
       const tableId = getCurrentTableId() || GristAPI.getCurrentTableId();
       setStatus(I18n.t('status.emailGenerating'));
       try {
@@ -499,7 +513,6 @@ const MainExport = (function () {
       'status.mergedExportDoneWithFailures': 'status.mergedExportDoneWithFailuresGrid',
       'status.sheetsExportDone': 'status.sheetsExportDoneGrid',
       'status.sheetsExportDoneWithFailures': 'status.sheetsExportDoneWithFailuresGrid',
-      'alert.noRecordForExport': 'alert.noRecordForExportGrid',
     };
     function exportText(key, vars) {
       return I18n.t(GridEditor.isGridType(getCurrentTypeModele()) && GRID_WORDING[key] ? GRID_WORDING[key] : key, vars);

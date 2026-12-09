@@ -784,7 +784,6 @@ const MarkdownExport = (function () {
     return { blob: new Blob([text], { type: 'text/markdown;charset=utf-8' }), filename };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportMd')); return; }
     const { blob, filename } = await getMarkdownBlobForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData);
     ExportCommon.downloadBlob(blob, (filename || 'publipostage') + '.md');
   }

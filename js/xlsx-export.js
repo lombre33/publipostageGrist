@@ -1038,7 +1038,6 @@ const XlsxExport = (function () {
     return { blob: await workbookToBlob(workbook), filename };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, options) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportXlsx')); return; }
     const { blob, filename } = await getXlsxBlobForRecord(htmlContent, tableId, record, filenameTemplate, options);
     ExportCommon.downloadBlob(blob, (filename || 'publipostage') + '.xlsx');
   }

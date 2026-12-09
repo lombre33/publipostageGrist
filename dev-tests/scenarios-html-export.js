@@ -5,7 +5,7 @@
 // numéros de page, ni filigrane ; en-tête et pied écrits une fois), « Document rempli » (les valeurs de la ligne ; plusieurs lignes = un ZIP d'un fichier par ligne). Chaque scénario part d'un
 // HTML d'éditeur, passe par le chemin du bouton Exporter (ExportCommon.resolveRecord : variables remplacées, blocs conditionnels tranchés) et lit le texte du fichier.
 //  - le fichier : un document complet (doctype, UTF-8, titre, une feuille de style, `.pp-doc`) ou le contenu à coller (commentaire, `<style>` et `.pp-doc` seuls, chaque règle bornée à `.pp-doc`,
-//    aucune typographie de page), nom de la ligne + « .html » ou « -fragment.html », variables = valeurs de la ligne, message sans ligne ;
+//    aucune typographie de page), nom de la ligne + « .html » ou « -fragment.html », variables = valeurs de la ligne, le fichier part aussi sans ligne choisie ;
 //  - le texte : gras, italique, souligné, barré, exposant, indice, surlignage, couleur, taille, police (avec polices de repli), alignement, liens sûrs seulement, tabulations ;
 //  - les blocs : titres (numérotation écrite, cibles, sommaire en liens), listes (puces, numéros, lettres, cases), citations, code, filet, tableaux (colonnes, fusions, traits, quadrillage,
 //    alignement vertical), encadrés, deux colonnes, images (largeur, alignement, pièce jointe de Grist en data URI, illisible dite, derrière le texte non écrite), légendes, notes de bas de page ;
@@ -83,7 +83,7 @@
 
   // --- Le fichier -------------------------------------------------------------------------------------------------------------------------------------
   add('html_file_is_a_complete_page_named_after_the_row',
-    'Le fichier à déposer est une page complète (doctype, langue, UTF-8, fenêtre adaptée au téléphone, titre, une seule feuille de style, le contenu dans `.pp-doc`), de type text/html en UTF-8, nommée d\'après le modèle de nom de la ligne (« publipostage » sans modèle) ; son titre est celui du premier titre du document, à défaut le nom du fichier ; un document vide donne une page vide ; sans ligne le bouton le dit',
+    'Le fichier à déposer est une page complète (doctype, langue, UTF-8, fenêtre adaptée au téléphone, titre, une seule feuille de style, le contenu dans `.pp-doc`), de type text/html en UTF-8, nommée d\'après le modèle de nom de la ligne (« publipostage » sans modèle) ; son titre est celui du premier titre du document, à défaut le nom du fichier ; un document vide donne une page vide ; sans ligne le fichier part quand même (sans alerte)',
     async (h) => {
       await seed(h);
       const bad = [];
@@ -102,7 +102,7 @@
       const empty = await html(h, '', { record: RECORD, tableId: TABLE });
       if (markup(empty) !== '') bad.push('document vide=' + JSON.stringify(markup(empty)));
       if (markup(await html(h, '<p></p><p>  </p><p><br></p>')) !== '') bad.push('paragraphes vides en fin de document=' + JSON.stringify(markup(await html(h, '<p></p><p>  </p><p><br></p>'))));
-      // Ce que fait le bouton : télécharge « nom.html » (ou « nom-fragment.html »), ou dit qu'il n'y a pas de ligne.
+      // Ce que fait le bouton : télécharge « nom.html » (ou « nom-fragment.html »), avec ou sans ligne choisie dans Grist (sans ligne : le fichier part quand même, jamais d'alerte).
       const downloads = [];
       const alerts = [];
       const dialogs = h.stubDialogs({ confirm: true });
@@ -116,9 +116,10 @@
         await HtmlExport.exportCurrentRecord('<p>Bonjour</p>', TABLE, null, '', null);
       } finally { ExportCommon.downloadBlob = realDownload; window.alert = realAlert; dialogs.restore(); }
       const names = downloads.map(d => d.name).join();
-      if (names !== 'Courrier_Lyon.html,Courrier_Lyon-fragment.html') bad.push('téléchargements=' + names);
+      if (names !== 'Courrier_Lyon.html,Courrier_Lyon-fragment.html,publipostage.html') bad.push('téléchargements=' + names);
       if (downloads.length === 2 && markup({ text: await downloads[0].blob.text() }) !== '<p>Bonjour</p>') bad.push('contenu téléchargé=' + JSON.stringify(markup({ text: await downloads[0].blob.text() })));
-      if (alerts.length !== 1 || alerts[0] !== 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en HTML.') bad.push('message sans ligne=' + JSON.stringify(alerts));
+      if (alerts.length) bad.push('alertes sans ligne=' + JSON.stringify(alerts));
+      if (downloads.length === 3 && markup({ text: await downloads[2].blob.text() }) !== '<p>Bonjour</p>') bad.push('contenu sans ligne=' + JSON.stringify(markup({ text: await downloads[2].blob.text() })));
       return result(bad);
     });
 

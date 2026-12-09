@@ -1383,7 +1383,6 @@ const PptxExport = (function () {
     return { blob, filename };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt) {
-    if (!record) { alert(I18n.t('alert.noRecordForExportPptx')); return; }
     const { blob, filename } = await getPptxBlobForRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsPt);
     ExportCommon.downloadBlob(blob, (filename || 'publipostage') + '.pptx');
   }

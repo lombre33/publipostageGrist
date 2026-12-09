@@ -4,7 +4,7 @@
 // en Markdown, ce qu'il ne sait pas écrire s'écrit en HTML en ligne plutôt que d'être perdu. Chaque scénario part d'un HTML d'éditeur, passe par le chemin du bouton Exporter
 // (ExportCommon.resolveRecord : variables remplacées, blocs conditionnels tranchés) et compare le texte du fichier à l'écriture attendue, caractère pour caractère : la bonne écriture d'un gras
 // collé à une lettre, d'un « # » en début de ligne ou d'une liste voisine d'une autre est justement ce qui fait qu'un lecteur Markdown relit le même document.
-//  - le fichier : texte Markdown, nom de la ligne + « .md », variables = valeurs de la ligne, un seul saut de ligne final, rien pour un document vide, message sans ligne ;
+//  - le fichier : texte Markdown, nom de la ligne + « .md », variables = valeurs de la ligne, un seul saut de ligne final, rien pour un document vide, le fichier part aussi sans ligne choisie ;
 //  - le texte : gras, italique, barré en Markdown ; souligné, exposant, indice, surlignage, couleur, taille et police en HTML ; une marque que le Markdown ne peut pas ouvrir ou fermer à cet endroit
 //    (contre une lettre, un blanc, une autre marque) passe en HTML ; ce qui ressemble à du Markdown est protégé (\*, \_, \#, 1\., \>...) ; sauts de ligne ; liens et adresses ;
 //  - les blocs : titres (numérotation écrite, sommaire en liens), listes (imbriquées, numérotées, à cases, voisines), citations et encadrés (alertes GitHub), tableaux (GFM ou HTML), code,
@@ -52,7 +52,7 @@
 
   // --- Le fichier -------------------------------------------------------------------------------------------------------------------------------------
   add('markdown_file_is_a_md_text_named_after_the_row',
-    'Le fichier est un texte Markdown (text/markdown, UTF-8) nommé d\'après le modèle de nom de la ligne, avec « .md » (« publipostage.md » sans modèle), il finit par un seul saut de ligne, un document vide donne un fichier vide, et sans ligne le bouton le dit sans rien télécharger',
+    'Le fichier est un texte Markdown (text/markdown, UTF-8) nommé d\'après le modèle de nom de la ligne, avec « .md » (« publipostage.md » sans modèle), il finit par un seul saut de ligne, un document vide donne un fichier vide, et sans ligne le fichier part quand même (sans alerte)',
     async (h) => {
       await seed(h);
       const bad = [];
@@ -64,7 +64,7 @@
       if ((await md(h, '<p>x</p>', null, record, TABLE, '')).filename !== 'publipostage') bad.push('nom sans modèle');
       if ((await md(h, '', null, record, TABLE)).text !== '') bad.push('document vide non vide');
       if ((await md(h, '<p></p><p>  </p>', null, record, TABLE)).text !== '') bad.push('paragraphes vides non vides');
-      // Ce que fait le bouton : télécharge « nom.md », ou dit qu'il n'y a pas de ligne.
+      // Ce que fait le bouton : télécharge « nom.md », avec ou sans ligne choisie dans Grist (sans ligne : le fichier part quand même, jamais d'alerte).
       const downloads = [];
       const alerts = [];
       const realDownload = ExportCommon.downloadBlob;
@@ -75,8 +75,9 @@
         await MarkdownExport.exportCurrentRecord('<p>Bonjour</p>', TABLE, record, `Courrier_#${TABLE}.Ville`, null);
         await MarkdownExport.exportCurrentRecord('<p>Bonjour</p>', TABLE, null, '', null);
       } finally { ExportCommon.downloadBlob = realDownload; window.alert = realAlert; }
-      if (downloads.length !== 1 || downloads[0].name !== 'Courrier_Lyon.md' || (await downloads[0].blob.text()) !== 'Bonjour\n') bad.push('téléchargement=' + JSON.stringify(downloads.map(d => d.name)));
-      if (alerts.length !== 1 || alerts[0] !== 'Aucune ligne n’est sélectionnée. Cliquez sur une ligne dans Grist, puis exportez en Markdown.') bad.push('message sans ligne=' + JSON.stringify(alerts));
+      if (downloads.length !== 2 || downloads[0].name !== 'Courrier_Lyon.md' || (await downloads[0].blob.text()) !== 'Bonjour\n') bad.push('téléchargement=' + JSON.stringify(downloads.map(d => d.name)));
+      if (downloads.length === 2 && (downloads[1].name !== 'publipostage.md' || (await downloads[1].blob.text()) !== 'Bonjour\n')) bad.push('téléchargement sans ligne=' + JSON.stringify(downloads.map(d => d.name)));
+      if (alerts.length) bad.push('alertes sans ligne=' + JSON.stringify(alerts));
       return result(bad);
     });
 
