@@ -10,6 +10,8 @@
 //   AutosaveCut.nameOf(id)             rien ; voir js/main-autosave.js.
 //   AutosaveCut.settleLegacy()         une promesse, la même à chaque appel : la reprise de l'ancien réglage global (ci-dessous), faite dès que l'espace de la personne est là (js/main.js, au démarrage).
 //   AutosaveCut.init()                 une promesse, la même à chaque appel : la lecture du document (son adresse dans Grist, une fois Grist prêt) et la reprise de l'ancien réglage, faites quand elle se résout.
+//   AutosaveCut.documentKey()          une promesse : le document dans Grist (`hôte/identifiant`, '' quand Grist ne le dit pas), la même lecture que pour la liste ci-dessus ; js/frame-memory.js s'en sert pour ne rouvrir que le document d'ici.
+//   AutosaveCut.knownKey()             le même, tout de suite : '' tant que `init()` n'a pas fini (un document est alors ouvert, il a fini).
 // L'ANCIEN réglage global (`pp_autosave_enabled` = 'false', posé par les versions d'avant) vaut encore pour toute cette session, sur tous les documents, puis il est effacé : la personne qui l'avait posé retrouve l'enregistrement
 // automatique allumé à sa prochaine visite, ce que la règle d'aujourd'hui demande, et un essai qui part « coupé » le reste le temps de sa page. Cette version ne l'écrit plus ; s'il reparaît pendant la séance (un autre onglet
 // d'une version d'avant), il vaut de la même façon jusqu'à « réactiver ».
@@ -106,5 +108,8 @@ const AutosaveCut = (function () {
   const wasCut = id => id != null && readList().indexOf(entryOf(id)) !== -1;
   function hold(id) { if (id != null) cutEntry = entryOf(id); }
 
-  return { init, settleLegacy, isEnabled, cut, reenable, wasCut, hold };
+  const documentKey = () => init().then(() => docKey);
+  const knownKey = () => docKey;
+
+  return { init, settleLegacy, isEnabled, cut, reenable, wasCut, hold, documentKey, knownKey };
 })();

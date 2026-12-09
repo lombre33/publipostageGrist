@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+// Le cadre de l'app rechargé par son hôte rouvre le MÊME document (js/frame-memory.js, `FrameMemory`, demande d'Antoine du 09/12 : « je suis sur un document, j'utilise l'outil de sélection de GFS pour aller choisir
+// une table/ligne, ça force un reload et je reviens sur un document vide »). Hébergée, l'app reçoit de GFS l'`ouverture` UNE fois (contrats 5.2 point 3) : un cadre que GFS ou Grist recharge ensuite repart sans
+// rien qui désigne le document, et l'ordre habituel (la ligne, le modèle de la vue, le ★, sinon rien) ouvrait un autre document, ou un document vide. Le cadre garde maintenant le document de l'écran dans l'espace
+// de l'app chez GFS (`pp_frame_open`, une entrée par document de Grist), PENDANT qu'il vit : dès que le document est à l'écran, quand la personne quitte le cadre pour l'interface de GFS (`blur` : un vrai clic hors du
+// cadre, l'outil de sélection d'une table ou d'une ligne) et quand elle y revient (`focus`) ; jamais à la frappe. Un cadre qui part n'a pas de voix (un message de `pagehide` arrive sans `event.source`, qu'un hôte qui
+// vérifie son cadre refuse) : rien ne s'écrit au départ. Le cadre qui repart sans rien qui le désigne rouvre ce document : dans la minute qui suit l'écriture, ou dans les vingt minutes quand la personne était « partie ».
+// Un GFS simulé (dev-tests/gfs-stub.js, page parente) joue l'hôte : il rend l'`ouverture` au premier contexte seulement, garde l'espace de l'app, et recharge le cadre comme il le ferait (`src` remis). Le cadre est
+// rétréci pour laisser à la page de GFS un bout où cliquer (la souris est réelle : le `blur` et le `focus` du cadre viennent du navigateur). Le faux Grist reprend ses lignes à chaque rechargement du cadre : ce que
+// l'enregistrement automatique a écrit se lit AVANT le rechargement, jamais après.
+//  1. LE CADRE RECHARGÉ SANS RIEN QUI DÉSIGNE LE DOCUMENT : le document ouvert depuis l'explorateur (« Départ B », pas le ★) revient, en Édition ; le marqueur est écrit dès le départ (« partie » : la personne n'a pas
+//     touché le cadre), au clic dans le document (« de retour »), à la sortie du cadre (« partie »), jamais à la frappe ; un second rechargement de suite le rouvre aussi ; un autre document ouvert dans l'app est
+//     celui qui revient ; un cadre rechargé pendant que la personne y a le clavier le rouvre aussi.
+//  2. CE QUI PASSE DEVANT : un fichier que GFS désigne au même moment (un double-clic) ; un « Nouveau » ; un marqueur trop vieux (une minute, vingt s'il était « parti ») ; un marqueur d'un AUTRE document de Grist ;
+//     un marqueur illisible ou mal formé ; un document qui n'a pas de ligne (un « Nouveau » que personne n'a touché : rien à perdre, rien à rouvrir, l'ancien marqueur est retiré).
+//  3. UN GFS SANS ESPACE pour l'app : rien n'est écrit, rien n'est rouvert.
+//  4. L'ENREGISTREMENT AUTOMATIQUE COUPÉ pour ce document, en français clair puis en anglais sombre : le document revient, tenu coupé derrière la fenêtre « Enregistrement automatique coupé », rien n'est écrit par-dessus.
+// Lancé par run-headless.mjs (groupe Node "frameReload", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-frame-reload.mjs
+import { start, seedModels } from './gfs-page.mjs';
+
+const t = await start({ name: 'verify-frame-reload', port: Number(process.env.FRAME_RELOAD_PORT || 9832) });
+const { check } = t;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const SEED = seedModels();
+const DOC_ID = 'framedoc00001';
+const SAME_DOC = `window.__stubDocId = '${DOC_ID}';`;
+const DOC_KEY = 'localhost/' + DOC_ID;
+const KEY = 'pp_frame_open';
+const SEEN = { pp_news_seen: '1.0' };   // la fenêtre des nouveautés déjà vue : elle ne s'ouvre pas toute seule
+const READY = /prêt|ready|ouvert|opened|non enregistré|not saved|enregistré|saved/i;
+const WHAT = id => ({ fichier: { id: String(id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' });
+const NEW_DOCUMENT = { fichier: null, type: 'document', dossier: '', raison: 'nouveau' };
+const MIN = 60 * 1000;
+const FRAME_WIDTH = 520;                 // le cadre laisse à droite un bout de la page de GFS, où la personne clique pour aller choisir une table ou une ligne
+const T = {
+  fr: { title: 'Enregistrement automatique coupé', keepOff: 'Le laisser coupé', cut: 'Enregistrement automatique désactivé pour ce document.' },
+  en: { title: 'Auto-save turned off', keepOff: 'Keep it off', cut: 'Auto-save turned off for this document.' },
+};
+
+// Ce que la personne voit : le document ouvert (liste, texte), le mode, le coin d'état, et ce que Grist a de ce document.
+const shown = app => app.evaluate(() => ({
+  current: String(Templates.getCurrentId()), name: document.getElementById('template-name').value, text: (document.querySelector('#editor-container .tiptap') || {}).textContent || '',
+  reading: (() => { const r = document.getElementById('reader-container'); return !!r && r.getClientRects().length > 0; })(),
+  status: document.getElementById('status-msg').textContent,
+  cutOff: typeof AutosaveCut !== 'undefined' && !AutosaveCut.isEnabled(Templates.getCurrentId(), 0),
+}));
+const stored = (app, id) => app.evaluate((n) => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.id.findIndex(x => String(x) === String(n)); return i < 0 ? null : String(m.Contenu[i] || ''); }, id);
+const space = page => page.evaluate(() => Object.assign({}, window.__gfsStub.stockage || {}));
+const writesOf = page => page.evaluate((key) => window.__gfsStub.calls.filter(c => c.nom === 'stockage.ecrire' && c.args && c.args.cle === key).map(c => c.args.valeur), KEY);
+const allWrites = page => page.evaluate(() => window.__gfsStub.calls.filter(c => c.nom === 'stockage.ecrire').length);
+// Le dernier `pp_frame_open` écrit, lu : { "<hôte/document>": { i, t, a } } ou null (rien d'écrit, ou retiré).
+const lastMarker = async (page) => { const w = await writesOf(page); if (!w.length || w[w.length - 1] == null) return null; try { return JSON.parse(w[w.length - 1]); } catch (e) { return null; } };
+const entryOf = async (page) => { const m = await lastMarker(page); return m ? m[DOC_KEY] || null : null; };
+const dialogOf = app => app.evaluate(() => {
+  const ov = document.getElementById('pp-dialog-modal');
+  if (!ov || getComputedStyle(ov).display === 'none') return { open: false };
+  return { open: true, title: ov.querySelector('h3').textContent, buttons: Array.from(ov.querySelectorAll('.pp-modal-actions button, .var-modal-actions button')).filter(b => b.offsetWidth > 0).map(b => { const r = b.getBoundingClientRect(); return { label: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }) };
+});
+const centerOf = (app, selector) => app.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; }, selector);
+
+// Ce que GFS a gardé pour l'app sous `pp_frame_open`, posé à la main : le document `i`, vieux de `age` millisecondes, « partie » (a: 1) ou pas (a: 0) ; sous la clé de ce document de Grist, ou une autre.
+const setMarker = (i, age, a, key = DOC_KEY) => p => p.evaluate(([k, d, id, ago, away]) => { window.__gfsStub.stockage[k] = JSON.stringify({ [d]: { i: id, t: Date.now() - ago, a: away } }); }, [KEY, key, i, age, a]);
+const setRaw = text => p => p.evaluate(([k, raw]) => { window.__gfsStub.stockage[k] = raw; }, [KEY, text]);
+
+// La personne quitte le cadre pour la page de GFS (l'outil de sélection d'une table ou d'une ligne) : un vrai clic à droite du cadre, que le navigateur compte comme la perte du clavier du cadre (`blur`).
+async function leaveFrame(page) { await page.mouse.click(FRAME_WIDTH + 90, 200); await sleep(450); }
+// Elle revient dans le cadre : un vrai clic dans le texte du document, qui lui rend le clavier (`focus`).
+async function backInFrame(page, app) {
+  const para = await centerOf(app, '#editor-container .tiptap p');
+  await page.mouse.click(para.right - 3, para.y);
+  await sleep(450);
+}
+
+// La page de GFS recharge le cadre : l'`ouverture` n'est rendue qu'une fois (elle est vide au second contexte, sauf si le test en pose une), le cadre repart de son adresse, comme quand GFS ou Grist le recrée.
+async function hostReloadsFrame(page, app, { ouverture = null, between = null } = {}) {
+  await app.evaluate(() => { window.__old = true; });
+  await page.evaluate((o) => { window.__gfsStub.ouverture = o; }, ouverture);
+  if (between) {
+    await page.evaluate(() => { const f = document.querySelector('iframe[name="app"]'); window.__appSrc = f.src; f.src = 'about:blank'; });   // le cadre part : il n'écrit plus rien
+    await sleep(500);
+    await between(page);
+    await page.evaluate(() => { document.querySelector('iframe[name="app"]').src = window.__appSrc; });
+  } else {
+    await page.evaluate(() => { const f = document.querySelector('iframe[name="app"]'); f.src = f.src; });
+  }
+  // Prêt : « Widget prêt. » (ou une autre phrase du départ), ou un document neuf que personne n'a touché, qui ne dit rien (consigne GFS 120) une fois l'écran d'attente parti.
+  await app.waitForFunction((re) => {
+    if (window.__old === true || typeof EditorCore === 'undefined' || !EditorCore.getEditor || !EditorCore.getEditor()) return false;
+    const text = document.getElementById('status-msg').textContent || '';
+    if (re.test(text)) return true;
+    return !document.documentElement.classList.contains('pp-opening') && typeof Templates !== 'undefined' && Templates.getCurrentId() == null && !text.trim();
+  }, READY, { timeout: 60000 });
+  await sleep(700);
+}
+
+async function openGfs(options = {}) {
+  const { lang = 'fr', colorScheme = 'light', ouverture = WHAT(2), stockage = { ...SEEN } } = options;
+  const opened = await t.openPage({ hosted: true, framed: true, lang, colorScheme, seed: SEED, init: SAME_DOC, stub: { stockage, ouverture, langue: lang } });
+  // Le cadre laisse à droite un bout de la page de GFS (où il y a de quoi cliquer pour « aller choisir une table »).
+  await opened.page.evaluate((w) => { document.querySelector('iframe[name="app"]').style.width = w + 'px'; }, FRAME_WIDTH);
+  await sleep(600);
+  return opened;
+}
+
+async function typeAtEnd(page, app, text) {
+  const para = await centerOf(app, '#editor-container .tiptap p');
+  await page.mouse.click(para.right - 3, para.y);
+  await page.keyboard.press('End');
+  await page.keyboard.type(text, { delay: 25 });
+}
+async function waitSaved(app, id, text, ms = 12000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) { if ((await stored(app, id) || '').includes(text)) return true; await sleep(150); }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n1) Le cadre rechargé sans rien qui désigne le document le rouvre, avec son texte');
+{
+  const { page, app } = await openGfs();
+  const first = await shown(app);
+  check('au départ, GFS désigne « Départ B » (pas le ★) : c’est lui qui est ouvert', first.current === '2' && /Contenu B/.test(first.text), first);
+  const start = await entryOf(page);
+  const startKeys = Object.keys((await lastMarker(page)) || {});
+  check('dès que le document est à l’écran il est gardé chez GFS : ce document de Grist, la ligne 2, l’heure', !!start && startKeys.join() === DOC_KEY && start.i === '2' && Math.abs(Date.now() - start.t) < MIN, await writesOf(page));
+  check('la personne n’a pas encore touché le cadre (elle vient de choisir le fichier chez GFS) : le marqueur la dit « partie » (a: 1), valable vingt minutes', !!start && start.a === 1, start);
+
+  await backInFrame(page, app);
+  check('elle clique dans le document : le marqueur la dit de retour (a: 0), même document', (await entryOf(page) || {}).a === 0 && (await entryOf(page)).i === '2', await writesOf(page));
+  const before = await allWrites(page);
+  await typeAtEnd(page, app, ' ajout du 09 décembre');
+  check('l’enregistrement automatique écrit ce qui est tapé dans le document', await waitSaved(app, 2, 'ajout du 09 décembre'), await stored(app, 2));
+  check('taper n’écrit rien chez GFS : aucun appel `stockage.ecrire` de plus pendant la frappe (le marqueur ne suit pas les touches)', (await allWrites(page)) === before, { before, after: await allWrites(page) });
+
+  await leaveFrame(page);
+  const away = await entryOf(page);
+  check('elle va choisir une table dans l’outil de GFS (clic hors du cadre) : le marqueur la dit « partie » (a: 1), document 2', !!away && away.a === 1 && away.i === '2' && Math.abs(Date.now() - away.t) < MIN, await writesOf(page));
+
+  await hostReloadsFrame(page, app);
+  const back = await shown(app);
+  check('le cadre rechargé (GFS ne rend plus l’`ouverture`) rouvre « Départ B », pas le ★ « Départ A »', back.current === '2' && back.name === 'Départ B' && /Contenu B/.test(back.text) && !/Contenu A/.test(back.text), back);
+  check('le document n’est pas vide : son texte est à l’écran, en Édition', back.text.trim().length > 0 && back.reading === false, back);
+
+  // Un second rechargement tout de suite (le cadre n’a pas fini de démarrer, ou GFS le recrée deux fois) : le marqueur tient, le même document revient.
+  await hostReloadsFrame(page, app);
+  check('un second rechargement de suite rouvre le même document', (await shown(app)).current === '2', await shown(app));
+
+  // Un autre document ouvert dans l’app avant d’aller chez GFS : c’est lui qui revient.
+  await backInFrame(page, app);
+  await app.evaluate(() => { const s = document.getElementById('template-select'); s.value = '3'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(900);
+  check('la personne a ouvert « Départ C » dans l’app (pas par GFS)', (await shown(app)).current === '3', await shown(app));
+  await leaveFrame(page);
+  check('elle quitte le cadre : le marqueur dit « Départ C » (ligne 3)', (await entryOf(page) || {}).i === '3', await writesOf(page));
+  await hostReloadsFrame(page, app);
+  const other = await shown(app);
+  check('le cadre rechargé rouvre « Départ C », le dernier document de l’écran, pas celui que GFS avait désigné au départ', other.current === '3' && other.name === 'Départ C', other);
+
+  // Un cadre que Grist recharge pendant que la personne est dedans (elle y a le clavier) : une minute de validité suffit.
+  await backInFrame(page, app);
+  const inside = await entryOf(page);
+  check('la personne est dans le cadre : marqueur de retour (a: 0), « Départ C »', !!inside && inside.a === 0 && inside.i === '3', inside);
+  await hostReloadsFrame(page, app);
+  check('rechargé pendant qu’elle y est, le cadre rouvre le même document', (await shown(app)).current === '3', await shown(app));
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n2) Ce qui passe devant le document gardé, et ce qui ne le rouvre pas');
+{
+  const { page, app } = await openGfs();
+  check('départ : « Départ B » ouvert', (await shown(app)).current === '2', await shown(app));
+
+  // a) un fichier que GFS désigne au même moment (un double-clic dans l’explorateur) passe devant.
+  await hostReloadsFrame(page, app, { ouverture: WHAT(3), between: setMarker('2', 1000, 0) });
+  const desig = await shown(app);
+  check('GFS désigne « Départ C » au même moment : c’est lui qui s’ouvre, pas le document gardé', desig.current === '3', desig);
+
+  // b) un « Nouveau » de GFS passe devant aussi, et rien n’est écrit tant que personne n’y touche : au rechargement suivant il n’y a rien à rouvrir.
+  await hostReloadsFrame(page, app, { ouverture: NEW_DOCUMENT, between: setMarker('2', 1000, 0) });
+  const fresh = await shown(app);
+  check('un « Nouveau » de GFS s’ouvre vierge (sans ligne), le document gardé ne passe pas devant', fresh.current === 'null' && fresh.text.trim() === '', fresh);
+  check('le « Nouveau » n’a pas de ligne : le marqueur de l’ancien document est retiré, il n’y a plus rien à rouvrir', !(KEY in (await space(page))), await space(page));
+  await hostReloadsFrame(page, app);
+  const afterFresh = await shown(app);
+  check('au rechargement suivant : l’ordre habituel (le ★ « Départ A »)', afterFresh.current === '1', afterFresh);
+
+  // c) la durée de vie du marqueur : une minute quand la personne était dans le cadre, vingt quand elle l’avait quitté pour GFS.
+  const cases = [
+    ['« de retour » (a: 0), écrit il y a 20 s', setMarker('2', 20 * 1000, 0), '2'],
+    ['« de retour » (a: 0), écrit il y a 90 s : une autre visite', setMarker('2', 90 * 1000, 0), '1'],
+    ['« partie » (a: 1), écrit il y a 5 minutes : le temps de choisir une table chez GFS', setMarker('2', 5 * MIN, 1), '2'],
+    ['« partie » (a: 1), écrit il y a 15 minutes', setMarker('2', 15 * MIN, 1), '2'],
+    ['« partie » (a: 1), écrit il y a 25 minutes : une autre visite', setMarker('2', 25 * MIN, 1), '1'],
+    ['écrit dans dix minutes (une horloge qui ne va pas)', setMarker('2', -10 * MIN, 1), '1'],
+  ];
+  for (const [label, between, expected] of cases) {
+    await hostReloadsFrame(page, app, { between });
+    const now = await shown(app);
+    check(`marqueur ${label} : ${expected === '2' ? 'le cadre rouvre « Départ B »' : 'rien n’est rouvert, l’ordre habituel (le ★)'}`, now.current === expected, now);
+  }
+
+  // d) un marqueur d’un AUTRE document de Grist ne vaut pas pour celui-ci.
+  await hostReloadsFrame(page, app, { between: setMarker('2', 1000, 1, 'autre.exemple/zzzzzzzz') });
+  const otherDoc = await shown(app);
+  check('un marqueur d’un autre document de Grist ne rouvre rien ici : l’ordre habituel (le ★)', otherDoc.current === '1', otherDoc);
+
+  // e) un marqueur illisible ou mal formé n’empêche rien.
+  const broken = [
+    ['illisible (pas du JSON)', setRaw('{pas du json')],
+    ['une liste au lieu d’une table', setRaw('[1,2]')],
+    ['une ligne qui n’est pas un nombre', setRaw(JSON.stringify({ [DOC_KEY]: { i: 'abc', t: Date.now(), a: 1 } }))],
+    ['une ligne qui n’est pas un objet', setRaw(JSON.stringify({ [DOC_KEY]: 'oups' }))],
+    ['sans heure', setRaw(JSON.stringify({ [DOC_KEY]: { i: '2', a: 1 } }))],
+  ];
+  for (const [label, between] of broken) {
+    await hostReloadsFrame(page, app, { between });
+    check(`un marqueur ${label} : la page démarre, l’ordre habituel (le ★)`, (await shown(app)).current === '1', await shown(app));
+  }
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n3) Un GFS sans espace pour l’app (d’avant la consigne 024) : rien n’est écrit, rien n’est rouvert, rien ne casse');
+{
+  const { page, app } = await openGfs({ stockage: null });
+  check('départ : « Départ B » ouvert', (await shown(app)).current === '2', await shown(app));
+  await backInFrame(page, app);
+  await leaveFrame(page);
+  await hostReloadsFrame(page, app);
+  const back = await shown(app);
+  check('le cadre rechargé suit l’ordre habituel (le ★) : sans espace, le cadre isolé n’a nulle part où garder le document', back.current === '1', back);
+  check('aucun appel `stockage.ecrire` : GFS ne le connaît pas', (await allWrites(page)) === 0, await allWrites(page));
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+for (const [lang, scheme] of [['fr', 'light'], ['en', 'dark']]) {
+  console.log(`\n4) Enregistrement automatique coupé pour ce document (${lang}, ${scheme}) : le document revient, tenu coupé, rien n’est écrit par-dessus`);
+  const words = T[lang];
+  const { page, app } = await openGfs({ lang, colorScheme: scheme });
+  check('départ : « Départ B » ouvert', (await shown(app)).current === '2', await shown(app));
+  // La ligne « Enregistrement automatique » du menu d’Enregistrer, à la vraie souris (le menu s’ouvre au survol).
+  const save = await centerOf(app, '#btn-save');
+  await page.mouse.move(save.x - 8, save.y, { steps: 2 });
+  await page.mouse.move(save.x, save.y, { steps: 3 });
+  await sleep(450);
+  const row = await centerOf(app, '#v2-btn-autosave');
+  await page.mouse.move(save.x, row.y, { steps: 8 });
+  await page.mouse.move(row.x, row.y, { steps: 4 });
+  await page.mouse.click(row.x, row.y);
+  await sleep(500);
+  await page.mouse.move(save.x + 140, save.y + 120, { steps: 4 });
+  await sleep(250);
+  check('l’enregistrement automatique est coupé pour ce document', (await shown(app)).cutOff === true && (await shown(app)).status === words.cut, await shown(app));
+  await typeAtEnd(page, app, ' non enregistré');
+  await sleep(3500);
+  check('coupé : ce qui est tapé n’est PAS écrit dans le document', !((await stored(app, 2)) || '').includes('non enregistré'), await stored(app, 2));
+
+  await leaveFrame(page);
+  await hostReloadsFrame(page, app);
+  const back = await shown(app);
+  check('le cadre rechargé rouvre « Départ B », pas le ★', back.current === '2' && back.name === 'Départ B', back);
+  const dlg = await dialogOf(app);
+  check('la fenêtre « ' + words.title + ' » est là, avec « ' + words.keepOff + ' » : le document est tenu coupé', dlg.open && dlg.title === words.title && dlg.buttons.some(b => b.label === words.keepOff), dlg);
+  check('derrière la fenêtre rien n’est écrit : ni le texte non enregistré, ni une réécriture du document', back.cutOff === true && !((await stored(app, 2)) || '').includes('non enregistré'), { back, stored: await stored(app, 2) });
+  await page.context().close();
+}
+
+await t.finish();

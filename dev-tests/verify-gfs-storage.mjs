@@ -96,8 +96,12 @@ async function clickZoomIn(page, app) {
   await realClick(page, app, '#pp-page-zoom-in');
 }
 
-const gfsWrites = page => page.evaluate(() => window.__gfsStub.calls.filter(c => c.nom === 'stockage.ecrire').map(c => ({ args: c.args, id: c.id })));
-const gfsSpace = page => page.evaluate(() => (window.__gfsStub.stockage ? Object.assign({}, window.__gfsStub.stockage) : null));
+// Ce que la personne a CHOISI : le marqueur `pp_frame_open` (le document que le cadre montre, pour le rouvrir si GFS ou Grist recharge le cadre : js/frame-memory.js, essayé par le groupe frameReload) n'est pas une
+// préférence, il s'écrit tout seul dès que le document est à l'écran et à chaque sortie ou retour du clavier : ni `gfsWrites` ni `gfsSpace` ne le comptent, `frameWrites` et `frameSpace` le disent à part.
+const FRAME_KEY = 'pp_frame_open';
+const gfsWrites = page => page.evaluate((frame) => window.__gfsStub.calls.filter(c => c.nom === 'stockage.ecrire' && !(c.args && c.args.cle === frame)).map(c => ({ args: c.args, id: c.id })), FRAME_KEY);
+const frameWrites = page => page.evaluate((frame) => window.__gfsStub.calls.filter(c => c.nom === 'stockage.ecrire' && c.args && c.args.cle === frame).map(c => ({ args: c.args, id: c.id })), FRAME_KEY);
+const gfsSpace = page => page.evaluate((frame) => { if (!window.__gfsStub.stockage) return null; const space = Object.assign({}, window.__gfsStub.stockage); delete space[frame]; return space; }, FRAME_KEY);
 const gfsRefused = page => page.evaluate(() => window.__gfsStub.refus.slice());
 const gfsContexts = page => page.evaluate(() => window.__gfsStub.calls.filter(c => c.nom === 'contexte').length);
 
@@ -234,6 +238,8 @@ if (wanted(1)) {
 
   const writes = await gfsWrites(page);
   check('lire n’écrit jamais : aucun appel `stockage.ecrire` du démarrage à la fin du parcours', writes.length === 0, writes);
+  const frameSaid = await frameWrites(page);
+  check('le seul mot de la page chez GFS est le marqueur du document montré (`pp_frame_open`) : aucune préférence n’est écrite, le marqueur dit le seul document de ce Grist, sans `id` (aucune réponse attendue)', frameSaid.length >= 1 && frameSaid.every(w => w.id === undefined && Object.keys(JSON.parse(w.args.valeur)).join() === 'localhost/' + DOC_ID), frameSaid);
   check('le contexte n’a été demandé qu’une fois', (await gfsContexts(page)) === 1, await gfsContexts(page));
   await page.context().close();
 }

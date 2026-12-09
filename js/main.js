@@ -1511,7 +1511,9 @@
     // (une présentation ne s'ouvre que si « diapositives » est active) : on l'attend d'abord, comme js/gfs-open.js. Modèle supprimé entre-temps ou que ce widget ne sait pas ouvrir : l'ordre habituel, sans message.
     await GfsLink.ready;
     PerfTrace.mark('démarrage : GFS prête');
-    const reopenId = Settings.takeReopenId();
+    // Un cadre que GFS ou Grist recharge (un changement de table ou de ligne de la page, un réglage de la vue) repart sans rien qui désigne le document : GFS ne rend l'`ouverture` qu'une fois. Le document que le cadre
+    // d'avant montrait, gardé pendant qu'il vivait (js/frame-memory.js), se rouvre alors comme après un rechargement voulu ; un fichier que GFS désigne, ou un marqueur trop vieux, n'a pas ce droit (demande du 09/12).
+    const reopenId = Settings.takeReopenId() || await FrameMemory.take();
     const reopenedTemplate = reopenId == null ? undefined : Templates.openableById(reopenId);
     const reopenTemplateId = reopenedTemplate ? reopenedTemplate.id : null;
     // Hébergé par GFS : le modèle qu'il désigne (un double-clic dans son explorateur) passe avant tout l'ordre ci-dessous ; null seul, sans réponse de GFS ou quand ce modèle ne s'ouvre pas. Un modèle rouvert après
@@ -1557,6 +1559,7 @@
     // `importing` : un fichier ou un modèle de départ que GFS donne va s'ouvrir juste après (« Nouveau > Importer », « Nouveau > Depuis un modèle ») : il se pose dans l'éditeur, le départ est en Édition.
     await switchMode(startMode({ blank: gfsBlankOpened || gfsBlankType !== null, importing: !!opening && (opening.raison === 'importer' || opening.raison === 'modele'), hasTemplate: startupTemplateId !== undefined }));
     FirstContact.ready();
+    FrameMemory.wire({ currentId: () => Templates.getCurrentId() });   // dès ici, le cadre qui part garde le document de l'écran (js/frame-memory.js)
     PerfTrace.mark('démarrage : widget prêt');
     // Le document s'est ouvert depuis sa seule ligne : la table entière se lit maintenant, en fond (js/early-open.js). Un PDF à lire passe avant elle : elle se lit quand le PDF est à l'écran (readPdfAtStartup).
     if (!pdfFirst) EarlyOpen.finish();
