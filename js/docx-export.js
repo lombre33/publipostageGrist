@@ -1266,8 +1266,12 @@ const DocxExport = (function () {
   function closeSmallGap(colWidthsTwip, availableTwip) {
     const total = colWidthsTwip.reduce((sum, w) => sum + w, 0);
     if (!availableTwip || total >= availableTwip || total < availableTwip * NARROW_TABLE_RATIO) return colWidthsTwip;
+    // Chaque colonne en prend sa part (au prorata de sa largeur) : l'éditeur arrondit chaque colonne au pixel (3 colonnes de 3024 twips = 201,6 px reviennent à 201 px), et donner tout le reste à la plus large la rendait
+    // 27 twips plus large que les autres : une ligne de plus ou de moins dans ses cases, des coupures de page ailleurs que dans le fichier d'origine. Le reste de l'arrondi va à la plus large.
     const widest = colWidthsTwip.indexOf(Math.max(...colWidthsTwip));
-    return colWidthsTwip.map((w, i) => (i === widest ? w + (availableTwip - total) : w));
+    const scaled = colWidthsTwip.map(w => Math.round(w * availableTwip / total));
+    scaled[widest] += availableTwip - scaled.reduce((sum, w) => sum + w, 0);
+    return scaled;
   }
 
   // Le plancher du contenu d'une colonne, celui du PDF (12 pt).

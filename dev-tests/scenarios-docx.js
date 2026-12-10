@@ -493,6 +493,19 @@
       return { pass: ratio > 2.5 && ratio < 4.5, notes: JSON.stringify({ gridCols: t.gridCols, ratio }) };
     });
 
+  add('docx_table_equal_columns_stay_equal_when_the_small_gap_to_the_margin_is_closed',
+    'Trois colonnes égales qui n\'atteignent pas tout à fait la marge se partagent le petit reste : aucune ne devient plus large que les autres (sinon une ligne de plus ou de moins dans ses cases, d\'autres coupures de page)',
+    async (h) => {
+      // Un tableau aux marges de Word (`data-cell-padding="word"`) dont 3 colonnes de 229 px, marges comprises, tombent un peu (< 2 %) sous la largeur utile : la page entière.
+      // Avant, tout le reste allait à la colonne la plus large (3 590 / 3 590 / 3 606 sur une page de 10 786 twips).
+      const parts = await h.exportDocxParts('<table data-cell-padding="word"><colgroup><col style="width: 229px"><col style="width: 229px"><col style="width: 229px"></colgroup><tbody><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr></tbody></table>');
+      const t = h.docxTables(parts.doc)[0];
+      const [a, b, c] = t.gridCols;
+      const somme = a + b + c;
+      const ecart = Math.max(a, b, c) - Math.min(a, b, c);
+      return { pass: t.gridCols.length === 3 && ecart <= 2 && somme > 10000, notes: JSON.stringify({ gridCols: t.gridCols, somme, ecart }) };
+    });
+
   add('docx_table_colspan',
     'Un colspan devient <w:gridSpan> et la cellule occupe la largeur cumulée des colonnes fusionnées',
     async (h) => {
