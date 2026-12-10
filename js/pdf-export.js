@@ -2766,9 +2766,14 @@ const PdfExport = (function () {
     };
     const blockOf = (runs, lead, last, stretched, li) => {
       const left = indentPt + shiftLeftPt + lead;
+      // « Comme Word » : l'espace qui finit une ligne coupée dépasse sans compter (`pre-wrap`, css/editor-v2.css) : le texte d'une ligne centrée ou à droite est au vrai centre, ou au bord droit, comme celui de la dernière. La
+      // marge d'une espace n'y a pas lieu d'être, et elle ne laissait pas tenir une ligne que le navigateur garde de justesse (une espace de moins de place libre) : son dernier mot passait à la ligne suivante dans le PDF.
+      const trail = PageLayout.isWordLayout() ? 0 : trailPtOf(li);
       const margin = last && trailsNoSpace
         ? [left - LAST_LINE_ROOM_PT, 0, shiftRightPt - slackPt - (textAlign === 'center' ? LAST_LINE_ROOM_PT : 0), 0]
-        : [left, 0, (trailsNoSpace ? trailPtOf(li) : (stretched ? wrapSpacePt() : -LEFT_LINE_ROOM_PT)) + shiftRightPt - slackPt, 0];
+        : trailsNoSpace
+          ? [left - LAST_LINE_ROOM_PT, 0, trail + shiftRightPt - slackPt - (textAlign === 'center' ? LAST_LINE_ROOM_PT : 0), 0]
+          : [left, 0, (stretched ? wrapSpacePt() : -LEFT_LINE_ROOM_PT) + shiftRightPt - slackPt, 0];
       const block = { text: runs.length ? runs : ' ', margin, lineHeight: LINE_HEIGHT_RATIO };
       if (textAlign) block.alignment = textAlign;
       if (runs.stretch) { block._stretch = runs.stretch; stretchedBlocks.push(block); }
@@ -5460,7 +5465,7 @@ const PdfExport = (function () {
     if (hasFootnotes || hasFloatOverlays || anchorRunCount(content) > 0 || (content._tocBlocks || []).length > 0 || (content._pendingImages || []).length > 0 || (content._frames || []).length > 0 || runsOf(content) || pageBadgesOf(content).length > 0) {
       // Marges de cette passe : identiques à celles de la passe réelle, pour que la pagination mesurée ici corresponde exactement au document final.
       const { topMarginPt, bottomMarginPt } = pageMarginsPt(headerFooterChunks, hasFootnotes);
-      content = await relocateMeasured(content, { buildContent, measure, floatBreaks, anchorPlans, columnAnchorPlans, hasFloatOverlays, topMarginPt, bottomMarginPt });
+      content = await relocateMeasured(content, { buildContent, measure, floatBreaks, anchorPlans, columnAnchorPlans, hasFloatOverlays, topMarginPt, bottomMarginPt, firstTopShiftPt: (headerFooterChunks && headerFooterChunks.firstTopShiftPt) || 0 });
     }
     // Filet de sécurité résiduel : une image dont ni bracket ni container n'a pu être résolu garderait sinon son absolutePosition placeholder (0,0)
     // indéfiniment, coincée au coin de la page. Repli : aucune position absolue, rendue en flux normal - pas au pixel près, mais visible au bon
@@ -5472,7 +5477,7 @@ const PdfExport = (function () {
   // La passe de mesure : pdfmake met `content` en page (jamais montrée), le contenu est reconstruit puis reçoit ce que la mesure a appris : page des
   // titres et des notes, images à côté de leur ancre.
   async function relocateMeasured(content, pass) {
-    const { buildContent, measure, hasFloatOverlays, topMarginPt, bottomMarginPt } = pass;
+    const { buildContent, measure, hasFloatOverlays, topMarginPt, bottomMarginPt, firstTopShiftPt = 0 } = pass;
     await measure(content);
     if (hasFloatOverlays) content = await settleFloatBreaks(content, pass);
     if (anchorRunCount(content)) content = await settleAnchorRuns(content, pass);
@@ -5480,7 +5485,7 @@ const PdfExport = (function () {
     const runPages = content._runPages;
     content = await buildContent();
     if (runPages) content._runPages = runPages;
-    placeMeasured(content, measured, topMarginPt, bottomMarginPt);
+    placeMeasured(content, measured, topMarginPt, bottomMarginPt, firstTopShiftPt);
     return content;
   }
 
@@ -5767,7 +5772,7 @@ const PdfExport = (function () {
 
   // Place dans le contenu reconstruit ce que la mesure a appris : numéros de page du sommaire, notes au pied de leur page, images habillées et images
   // en calque à leur place.
-  function placeMeasured(content, measured, topMarginPt, bottomMarginPt) {
+  function placeMeasured(content, measured, topMarginPt, bottomMarginPt, firstTopShiftPt = 0) {
     const { headingPageNumbers, footnotePageNumbers, resolvedAnchors, blockPageNumbers, blockEndPages, floatPositions, framePageNumbers } = measured;
     // Les blocs d'origine, dans l'ordre de `blockPageNumbers` : chaque image insérée plus bas décale les indices de `content`, et un indice relu après
     // coup désignerait un autre bloc (une image de la page 2 serait ancrée en page 1).
@@ -5783,7 +5788,7 @@ const PdfExport = (function () {
     // peint en fond de chacune.
     const repeatedLayer = [];
     content._repeatedLayer = repeatedLayer;
-    const ctx = { content, originalBlocks, blockPageNumbers, blockEndPages, pageCount: measured.pageCount, slotStartPages, slotPageRange: slotPageRangeFn(slotStartPages), behindByPage, repeatedLayer, topMarginPt, bottomMarginPt, frontImages: [], frontByPage: {} };
+    const ctx = { content, originalBlocks, blockPageNumbers, blockEndPages, pageCount: measured.pageCount, slotStartPages, slotPageRange: slotPageRangeFn(slotStartPages), behindByPage, repeatedLayer, topMarginPt, bottomMarginPt, firstTopShiftPt, frontImages: [], frontByPage: {} };
     (content._pendingImages || []).forEach((p, i) => placePendingImage(ctx, p, resolvedAnchors[i]));
     placeFrames(content, framePageNumbers, behindByPage);
     liftFrontImages(content, ctx.frontImages);
@@ -5927,7 +5932,10 @@ const PdfExport = (function () {
     // Position connue directement (capturée dans l'éditeur, Aperçu A4) : ni ancrage ni interpolation, rendu identique à l'éditeur. Reste à savoir sur
     // quelle page ce document (peut-être modifié depuis) place ce contenu aujourd'hui : trouvée par blockPageNumbers, jamais en reconstruisant une
     // position depuis un ancrage textuel.
-    p.image.absolutePosition = PageLayer.pagePositionPt({ leftPt: pageGrid.pageLeftPt, topPt: pageGrid.pageTopPt }, marginLeftPt, ctx.topMarginPt);
+    // La grille est comptée depuis le haut du CORPS de la page où l'image est : un document « comme Word » dont la première page a une bande d'en-tête différente (la note de cadrage : en-tête vide en page 1, trois lignes
+    // ensuite) commence son corps plus haut ou plus bas en page 1 (`firstTopShiftPt`, le même écart que la pile vide qui ouvre le texte, buildNativeDocDefinition) : une image de la page 1 se peignait de cet écart trop bas (16 pt).
+    const onFirstPage = pageGrid.pageIndex === 0 && !(ctx.slotStartPages[pageGrid.macroSlot] > 0);
+    p.image.absolutePosition = PageLayer.pagePositionPt({ leftPt: pageGrid.pageLeftPt, topPt: pageGrid.pageTopPt }, marginLeftPt, ctx.topMarginPt + (onFirstPage ? ctx.firstTopShiftPt || 0 : 0));
     if (repeat) placeRepeatedImage(ctx, p, pageGrid);
     else placeOnGridPage(ctx, p, layer, pageGrid);
   }
