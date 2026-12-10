@@ -288,7 +288,7 @@
       + p('Interruption') + p('Troisième', pStyle('ListParagraph') + numPr(2, 0));
     const out = await imported({ body, numbering: NUMBERING });
     const root = sectionOf(out);
-    expect('une liste à puces d\'abord : rond, puis rond creux (circle), puis carré (square)', !!root.querySelector('ul > li > ul[data-bullet-style="circle"] > li > ul[data-bullet-style="square"]'), out.html);
+    expect('une liste à puces d\'abord : rond, puis le « o » de Word (son signe), puis le carré « ▪ » (son signe : plus de « * »)', !!root.querySelector('ul > li > ul[data-bullet-char="o"] > li > ul[data-bullet-char="▪"]') && !/data-bullet-style/.test(out.html), out.html);
     const ols = Array.from(root.querySelectorAll(':scope > ol'));
     expect('deux listes numérotées séparées par un paragraphe', ols.length === 2, ols.length);
     expect('lettres puis romains aux niveaux 2 et 3', !!ols[0].querySelector('ol[data-number-style="alpha"] ol[data-number-style="roman"]'), out.html);
@@ -298,12 +298,12 @@
     return result(bad);
   });
 
-  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en majuscules ou « 1.1 » est remplacée par la plus proche et comptée une fois par liste et niveau', async () => {
+  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en majuscules ou qui cite un autre niveau en plein texte (« %1/%2 ») est remplacée par la plus proche et comptée une fois par liste et niveau ; « 1.1 » est écrit tel quel', async () => {
     const { bad, expect } = checker();
-    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'upperLetter', '%1.'), lvl(1, 'decimal', '%1.%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
+    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'upperLetter', '%1.'), lvl(1, 'decimal', '%1/%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
     const body = p('A', numPr(5, 0)) + p('B', numPr(5, 0)) + p('A.1', numPr(5, 1)) + p('A.2', numPr(5, 1));
     const out = await imported({ body, numbering });
-    expect('deux niveaux remplacés : A, B (majuscules) et « 1.1 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
+    expect('deux niveaux remplacés : A, B (majuscules) et « 1/2 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
     expect('la liste est quand même là, en lettres', /<ol[^>]*data-number-style="alpha"/.test(out.html), out.html);
     return result(bad);
   });
@@ -992,6 +992,76 @@
       const inPdf = y('Après') - y('Avant');
       expect('les deux textes sont dans le PDF', Number.isFinite(inPdf), { avant: y('Avant'), apres: y('Après') });
       expect('l\'écart du PDF est celui de l\'éditeur, à 1 pt près', near(inPdf, editor, 1), { editor, pdf: inPdf });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Où Word met la puce ou le numéro : à `retrait − suspension` du bord, le texte au retrait (avant, collés au texte), avec le texte du numéro du niveau (« Article 1 », « 1.1 », « a) ») et le vrai signe de la puce (« ▪ », « o »).
+  const lvlAt = (level, fmt, text, left, hanging) => `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl>`;
+  const ARTICLES = '<w:abstractNum w:abstractNumId="7">' + [lvlAt(0, 'decimal', 'Article %1', 0, 0), lvlAt(1, 'decimal', '%1.%2', 567, 567), lvlAt(2, 'lowerLetter', '(%3)', 1134, 567)].join('') + '</w:abstractNum><w:num w:numId="8"><w:abstractNumId w:val="7"/></w:num>';
+  add('docxImport_list_markers_keep_their_hang_text_and_sign_from_word', 'la suspension de chaque liste (`data-list-hang`), le texte du numéro (« Article %n », « %* », « (%n) »), le signe réel de la puce (« o », « ▪ »), le retrait négatif d\'une sous-liste et le cran de tabulation d\'un numéro sans suspension sont repris ; rien n\'est compté au rapport', async () => {
+    const { bad, expect } = checker();
+    const bullets = await imported({ body: p('Un', pStyle('ListParagraph') + numPr(1, 0)) + p('Sous', pStyle('ListParagraph') + numPr(1, 1)) + p('Carré', pStyle('ListParagraph') + numPr(1, 2)), numbering: NUMBERING });
+    const outer = sectionOf(bullets).querySelector('ul');
+    expect('la puce du niveau 1 est à 18 pt à gauche du texte (suspension 360 vingtièmes)', !!outer && outer.getAttribute('data-list-hang') === '18' && outer.getAttribute('data-list-left') === '36', outer && outer.outerHTML.slice(0, 160));
+    expect('le niveau 2 garde le « o » de Word et le niveau 3 le carré « ▪ »', !!sectionOf(bullets).querySelector('ul[data-bullet-char="o"][data-list-hang="18"] ul[data-bullet-char="▪"][data-list-hang="18"]'), bullets.html);
+    const articles = await imported({ body: p('Coût', numPr(8, 0)) + p('Premier', numPr(8, 1)) + p('Alinéa', numPr(8, 2)) + p('Second', numPr(8, 1)), numbering: ARTICLES });
+    const top = sectionOf(articles).querySelector('ol');
+    expect('« Article %1 » sans suspension : le texte au cran de tabulation suivant (72 pt), le numéro à 0', !!top && top.getAttribute('data-num-text') === 'Article %n' && top.getAttribute('data-list-left') === '72' && top.getAttribute('data-list-hang') === '72', top && top.outerHTML.slice(0, 200));
+    const second = top && top.querySelector('ol');
+    expect('« %1.%2 » : les numéros de tous les niveaux (%*), le texte à 28,35 pt du bord du document : 43,65 pt à gauche du point qui porte la liste', !!second && second.getAttribute('data-num-text') === '%*' && second.getAttribute('data-list-hang') === '28.35' && second.getAttribute('data-list-left') === '-43.65', second && second.outerHTML.slice(0, 200));
+    const third = second && second.querySelector('ol');
+    expect('« (%3) » : lettres entre parenthèses', !!third && third.getAttribute('data-num-text') === '(%n)' && third.getAttribute('data-number-style') === 'alpha', third && third.outerHTML.slice(0, 200));
+    expect('rien au rapport : ces numérotations sont écrites telles quelles', countOf(articles.report, 'numbering') === 0, articles.report);
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_list_markers_sit_left_of_the_text_in_the_editor', 'dans l\'éditeur réel, le signe d\'une liste de Word est une boîte large comme la suspension qui sort à gauche du texte (le `::marker` du navigateur est vide), avec le numéro écrit comme Word : « • », « Article 1 », « 1.2 », « a) »', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Un', pStyle('ListParagraph') + numPr(1, 0)) + p('Coût', numPr(8, 0)) + p('Premier', numPr(8, 1)) + p('Second', numPr(8, 1)) + p('Alinéa', numPr(8, 2)), numbering: NUMBERING + ARTICLES });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const tip = el => getComputedStyle(el, '::before');
+      const first = document.querySelector('#editor-container .tiptap ul[data-list-hang] > li > p');
+      expect('une puce : « • », boîte de 24 px (18 pt) qui sort de 24 px à gauche du texte', !!first && /^"•\s?"$/.test(tip(first).content) && Math.abs(parseFloat(tip(first).minWidth) - 24) < 0.1 && Math.abs(parseFloat(tip(first).marginLeft) + 24) < 0.1, first && { content: tip(first).content, min: tip(first).minWidth, margin: tip(first).marginLeft });
+      expect('le « ::marker » du navigateur est vide (pas de puce en double)', !!first && getComputedStyle(first.parentElement, '::marker').content === 'none', first && getComputedStyle(first.parentElement, '::marker').content);
+      // Le navigateur rend le contenu avec ses compteurs non calculés : ce sont eux qu'on lit (leur valeur, « Article 1 », « 1.1 », « (a) », est celle du PDF, essai suivant).
+      const texts = Array.from(document.querySelectorAll('#editor-container .tiptap ol[data-list-hang] > li > p:first-child')).map(el => tip(el).content);
+      expect('les numéros écrits comme Word : « Article » et le compteur, « 1.1 » (tous les niveaux), « (a) » en lettres', texts.length === 4 && /^"Article " counter\(list-item\)/.test(texts[0]) && /^counters\(list-item, "\."\)/.test(texts[1]) && /^counters\(list-item, "\."\)/.test(texts[2]) && /^"\(" counter\(list-item, lower-alpha\) "\) "/.test(texts[3]), texts);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_list_markers_sit_at_the_hang', 'dans le PDF, la puce et le numéro d\'une liste de Word sont à la suspension à gauche du texte (18 pt pour une puce, 28,35 pt pour « 1.1 »), pas collés à lui', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Puce un', pStyle('ListParagraph') + numPr(1, 0)) + p('Coût', numPr(8, 0)) + p('Premier alinéa', numPr(8, 1)), numbering: NUMBERING + ARTICLES });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const at = test => items.find(item => test(item.str));
+      const bullet = at(str => str.trim() === '•');
+      const text = at(str => str.indexOf('Puce') === 0);
+      expect('la puce et le texte sont dans le PDF', !!bullet && !!text, items.map(i => i.str));
+      expect('la puce est 18 pt à gauche du texte', !!bullet && !!text && Math.abs((text.x - bullet.x) - 18) < 0.8, bullet && text && { puce: bullet.x, texte: text.x });
+      const number = at(str => str.trim() === '1.1');
+      const second = at(str => str.indexOf('Premier') === 0);
+      expect('« 1.1 » est 28,35 pt à gauche du texte du point', !!number && !!second && Math.abs((second.x - number.x) - 28.35) < 0.8, number && second && { numero: number.x, texte: second.x });
     } finally {
       PageLayout.setWordLayout(was);
       PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));

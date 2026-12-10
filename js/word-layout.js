@@ -41,6 +41,29 @@ const WordLayout = (function () {
     return text && text.length <= 120 && !/[;{}<>]/.test(text) ? text : null;
   }
 
+  // Le texte du numéro d'un niveau de liste numérotée (`numText`) : un modèle « avant %n après » (le numéro du niveau, « Article %n », « (%n) », « %n) ») ou « avant %* après » (les numéros de tous les niveaux, séparés par des points : « %*. » donne
+  // « 1.2. »). Des lettres, des chiffres, des espaces et de la ponctuation, jamais de guillemet, de barre oblique inverse, de point-virgule, d'accolade ni de chevron : le modèle passe dans une variable CSS (`--pp-num-content`).
+  const NUM_TEXT = /^([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})(%[n*])([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})$/;
+  const boundedNumText = raw => (typeof raw === 'string' && NUM_TEXT.test(raw) ? raw : null);
+  const COUNTER_TYPES = { decimal: 'decimal', alpha: 'lower-alpha', roman: 'lower-roman' };
+  // Le `content` CSS du numéro : « 'Article ' counter(list-item, decimal) ' ' », le compteur des points de la liste (`list-item`) ; « %* » prend les compteurs de toutes les listes qui contiennent celle-ci. null : un modèle refusé.
+  function numContentCss(template, numberStyle) {
+    const m = NUM_TEXT.exec(template || '');
+    if (!m) return null;
+    const type = COUNTER_TYPES[numberStyle] || 'decimal';
+    const literal = text => (text ? "'" + text + "'" : '');
+    const counter = m[2] === '%*' ? "counters(list-item, '.', decimal)" : 'counter(list-item, ' + type + ')';
+    return [literal(m[1]), counter, literal(m[3] + ' ')].filter(Boolean).join(' ');
+  }
+  // Le numéro écrit, pour les exports (le PDF) : `counts` les numéros des listes qui contiennent le point, du plus haut au sien ; `format(n, 'lower-alpha' | 'lower-roman' | 'decimal')` écrit un numéro.
+  function numberText(template, counts, numberStyle, format) {
+    const m = NUM_TEXT.exec(template || '');
+    if (!m || !counts.length) return null;
+    const own = counts[counts.length - 1];
+    const body = m[2] === '%*' ? counts.map(n => String(n)).join('.') : format(own, COUNTER_TYPES[numberStyle] || 'decimal');
+    return m[1] + body + m[3] + ' ';
+  }
+
   // Les attributs `markSize` et `markFont` du paragraphe : la taille et la police de sa marque. Rendus en `font-size` et `font-family` du paragraphe lui-même (la « ligne de base » de sa première ligne) ; le texte qui
   // ne dit rien d'autre les prend, celui qui a sa taille ou sa police les garde.
   function createExtension(Extension, libs) {
@@ -54,8 +77,32 @@ const WordLayout = (function () {
           attributes: {
             listLeft: {
               default: null,
-              parseHTML: node => { const n = parseFloat(node.getAttribute('data-list-left')); return Number.isFinite(n) && n >= 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
-              renderHTML: attrs => (attrs.listLeft == null ? {} : { 'data-list-left': String(attrs.listLeft), style: 'padding-left: ' + attrs.listLeft + 'pt' }),
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-list-left')); return Number.isFinite(n) && n >= -400 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              // Une sous-liste dont le texte commence plus à gauche que celui du point qui la porte (le niveau 2 d'un « Article 1 » à 72 pt, à 28 pt du bord) recule d'une marge négative.
+              renderHTML: attrs => (attrs.listLeft == null ? {} : { 'data-list-left': String(attrs.listLeft), style: attrs.listLeft >= 0 ? 'padding-left: ' + attrs.listLeft + 'pt' : 'padding-left: 0; margin-left: ' + attrs.listLeft + 'pt' }),
+            },
+          },
+        }, {
+          // Où Word met la puce ou le numéro d'une liste : à `retrait − suspension` du bord, le texte au retrait. `listHang` (pt) d'une liste à puces ou numérotée, lu par `--pp-list-hang` (css/editor-v2.css : le signe est posé devant le premier
+          // paragraphe du point, à gauche du texte) et par le PDF. `null` : la puce collée au texte, comme l'éditeur. `numText` : le texte du numéro d'une liste numérotée (voir plus haut), sans suspension il ne sert à rien.
+          types: ['bulletList', 'orderedList'],
+          attributes: {
+            listHang: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-list-hang')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.listHang == null ? {} : { 'data-list-hang': String(attrs.listHang), style: '--pp-list-hang: ' + attrs.listHang + 'pt' }),
+            },
+          },
+        }, {
+          types: ['orderedList'],
+          attributes: {
+            numText: {
+              default: null,
+              parseHTML: node => boundedNumText(node.getAttribute('data-num-text')),
+              renderHTML: attrs => {
+                const content = attrs.listHang != null && attrs.numText != null ? numContentCss(attrs.numText, attrs.numberStyle) : null;
+                return content ? { 'data-num-text': attrs.numText, style: '--pp-num-content: ' + content } : (attrs.numText != null ? { 'data-num-text': attrs.numText } : {});
+              },
             },
           },
         }, {
@@ -254,5 +301,5 @@ const WordLayout = (function () {
     return Math.max(0, margins.bottom + band.bottomExtraPx - band.footerBottomPx - band.footerHeightPx);
   }
 
-  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, bandOfPage, footerOffsetPx, MM_TO_PX };
+  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, boundedNumText, numContentCss, numberText, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, bandOfPage, footerOffsetPx, MM_TO_PX };
 })();

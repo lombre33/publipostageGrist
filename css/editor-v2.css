@@ -43,6 +43,25 @@
    comme avant. */
 .tiptap li, .reader-content li { --pp-marker-color: initial; --pp-marker-size: initial; }
 .tiptap li::marker, .reader-content li::marker { color: var(--pp-marker-color, currentcolor); font-size: var(--pp-marker-size, 1em); }
+/* Une liste venue d'un fichier Word (`data-list-hang`, js/word-layout.js) : la puce ou le numéro est à `retrait − suspension` du bord et le texte au retrait, comme dans Word. `::marker` ne se déplace pas (il finit toujours contre le texte) :
+   le signe est posé en tête du premier paragraphe du point, dans une boîte aussi large que la suspension qui sort à gauche du texte (marge négative) ; une boîte plus étroite que le signe laisse le texte se décaler, comme la tabulation de Word.
+   Le compteur est celui des points de la liste (`list-item`), qui compte aussi sans `::marker`. Un paragraphe centré ou à droite garde le signe au bord de son point. */
+:is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] { list-style: none; }
+/* Le `content` des règles de `::marker` plus haut (le signe de la puce) force la boîte du signe même sans `list-style` : on la vide, l'attribut doublé pour l'emporter sur elles. */
+:is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang][data-list-hang] > li::marker { content: none; }
+:is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] > li > p:first-child::before {
+  content: '• '; display: inline-block; min-width: var(--pp-list-hang); margin-left: calc(-1 * var(--pp-list-hang)); white-space: pre; text-indent: 0; text-align: left; font-style: normal; font-weight: normal; text-decoration: none;
+  color: var(--pp-marker-color, currentcolor); font-size: var(--pp-marker-size, 1em);
+}
+:is(.tiptap, .reader-content, .pdf-measure-host) ul[data-list-hang][data-bullet-style="circle"] > li > p:first-child::before { content: '° '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ul[data-list-hang][data-bullet-style="square"] > li > p:first-child::before { content: '* '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ul[data-list-hang][data-bullet-char] > li > p:first-child::before { content: var(--pp-bullet-char); }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang] > li > p:first-child::before { content: counter(list-item, decimal) '. '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="alpha"] > li > p:first-child::before { content: counter(list-item, lower-alpha) '. '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="roman"] > li > p:first-child::before { content: counter(list-item, lower-roman) '. '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-num-text] > li > p:first-child::before { content: var(--pp-num-content); }
+:is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] > li > p:first-child:is([style*="text-align: center"], [style*="text-align: right"]) { position: relative; }
+:is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] > li > p:first-child:is([style*="text-align: center"], [style*="text-align: right"])::before { position: absolute; left: calc(-1 * var(--pp-list-hang)); margin-left: 0; }
 /* Styles de numérotation (bouton « Liste ») : les lettres et le romain sont de l'ASCII pur, sans contrainte de police, donc un `list-style-type`
    suffit à rester identique au PDF (listMarkerFor, js/pdf-export.js). */
 .tiptap ol[data-number-style="alpha"], .reader-content ol[data-number-style="alpha"] { list-style-type: lower-alpha; }
