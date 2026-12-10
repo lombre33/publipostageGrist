@@ -1296,6 +1296,8 @@ const ReaderMode = (function () {
   function layOutSheets(container, sections, wrapper, zones) {
     const anchoring = container.style.overflowAnchor;
     container.style.overflowAnchor = 'none';
+    // La dernière ligne d'un paragraphe justifié reprend ses espaces entières quand elle tient ainsi (js/last-line-spacing.js) : balisée avant la mise en page, qui ne change aucune coupure de ligne, seulement leur place.
+    (sections ? sections.map(section => section.wrapper) : [wrapper]).forEach(sheet => LastLineSpacing.applyTo(sheet));
     try { return sections ? paginateSections(container, sections, zones) : paginate(container, wrapper, zones); }
     finally { container.style.overflowAnchor = anchoring; }
   }
