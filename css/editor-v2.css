@@ -1070,6 +1070,9 @@
    et renvoyé un mot de plus à la ligne suivante, d'où des paragraphes plus longs d'une ligne et des pages coupées ailleurs). Mêmes règles dans l'éditeur, la Lecture et l'hôte de mesure du PDF. */
 html.pp-word-layout .tiptap, html.pp-word-layout #reader-container .reader-content, html.pp-word-layout .pdf-measure-host,
 html.pp-word-layout #reader-container.a4-preview .v2-page-edge-spacer, html.pp-word-layout #reader-container.a4-preview .v2-page-band { white-space: pre-wrap; }
+/* « Comme Word » : la ligne de la puce ou du numéro n'est pas plus haute que celle du texte du point. `li::marker` hérite de l'interligne du point (1,42), plus grand que celui réglé sur son paragraphe (1,22) : chaque point de liste
+   avait 1 px de trop, 20 px de dérive sur une page de puces. */
+html.pp-word-layout .tiptap li::marker, html.pp-word-layout #reader-container .reader-content li::marker, html.pp-word-layout .pdf-measure-host li::marker { line-height: 0; }
 /* « Comme Word » : un fichier sans `w:kern` n'est pas crénelé (Word garde la chasse brute des lettres) ; le navigateur crène toujours, ce qui rendait chaque ligne 0,3 à 0,5 % plus étroite que dans Word, et renvoyait des mots autrement.
    Le PDF en fait autant (`fontFeatures`, js/pdf-export.js). */
 html.pp-word-nokern .tiptap, html.pp-word-nokern #reader-container .reader-content, html.pp-word-nokern .pdf-measure-host,

@@ -863,6 +863,9 @@ const PdfExport = (function () {
   function listMarkerRuns(marker, look = PLAIN_MARKER) {
     const runs = markerRuns(marker, look);
     runs[0].leadingIndent = -markerWidthPt(marker, look.sizePt);
+    // La puce est dans la police par défaut (Roboto), plus haute à taille égale que celle du texte (Arimo : 5 %) : sa ligne comptait plus que les autres lignes du point. Elle ne compte pas dans la hauteur de sa ligne (elle suit le texte
+    // qui la porte : toujours un run après elle).
+    runs.forEach((run) => { run.lineHeight = 0; });
     return runs;
   }
   // Un point de liste centré, à droite ou justifié : le texte s'aligne dans la boîte du point, mais la puce ou le numéro reste au bord gauche de cette boîte, hors
@@ -3611,7 +3614,10 @@ const PdfExport = (function () {
     if (!format) return blocks;
     const flow = (Array.isArray(blocks) ? blocks : [blocks]).filter(block => block && typeof block === 'object' && !block._pendingImgNode && !block.absolutePosition);
     if (!flow.length) return blocks;
-    if (format.lineHeight != null) flow.forEach(block => retuneLineHeight(block, format.lineHeight / PDFMAKE_DEFAULT_LINE_RATIO, true));
+    if (format.lineHeight != null) {
+      const ratio = node.tagName === 'LI' ? listLineRatio(node, format.lineHeight) : format.lineHeight / PDFMAKE_DEFAULT_LINE_RATIO;
+      flow.forEach(block => retuneLineHeight(block, ratio, true));
+    }
     if (format.spaceBefore && !(part && part.continued)) addTopMargin(flow[0], format.spaceBefore);
     if (format.spaceAfter && !(part && part.beforeRule)) addBottomMargin(flow[flow.length - 1], format.spaceAfter);
     if (format.indentLeft) flow.forEach(block => addLeftMargin(block, format.indentLeft));
@@ -3620,6 +3626,15 @@ const PdfExport = (function () {
       if (textBlock) textBlock.leadingIndent = format.indentFirst;
     }
     return blocks;
+  }
+
+  // Le `lineHeight` pdfmake d'un point de liste dont l'interligne est réglé (`factor`, comme le CSS) : pdfmake multiplie la hauteur NATURELLE de la police du texte (1,172 pour Roboto, 1,221 pour Carlito), pas un nombre
+  // fixe. Divisé par celui de Roboto quel que soit le texte, le pas des lignes d'un point en Calibri était trop grand de 4 % (0,7 px par ligne, jusqu'à 24 px sur une page de puces) ; la police est celle du paragraphe du point.
+  function listLineRatio(item, factor) {
+    const paragraph = Array.from(item.children).find(child => child.tagName === 'P');
+    const family = (paragraph && pdfFontFor(getComputedStyle(paragraph).fontFamily)) || 'Roboto';
+    const metrics = fontLineMetrics(family);
+    return factor / (metrics && metrics.asc + metrics.desc > 0 ? metrics.asc + metrics.desc : PDFMAKE_DEFAULT_LINE_RATIO);
   }
 
   // L'interligne d'un bloc de texte et de ce qu'il contient : le bloc prend `ratio` (les blocs sans interligne propre, comme le texte d'une case, en héritent), les colonnes et piles
