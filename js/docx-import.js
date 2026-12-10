@@ -1099,7 +1099,11 @@ const DocxImport = (function () {
     }
     if (ind) {
       const right = ind.right !== undefined ? ind.right : ind.end;
-      if (right !== undefined && Number(right) > 0) lose(st, 'rightIndent');
+      // Le retrait à droite (`w:ind w:right`) est repris hors d'une liste et d'un paragraphe de droite à gauche (Word y compte le retrait de DÉBUT) ; ailleurs il reste compté.
+      if (right !== undefined && Number(right) > 0) {
+        if (inList || isOn(p.bidi)) lose(st, 'rightIndent');
+        else out.indentRight = twipsToPt(right);
+      }
     }
     return out;
   }
@@ -1382,7 +1386,7 @@ const DocxImport = (function () {
       format.indentFirst = -numHang;
     } else if (headLevel && props.ind && props.ind.hanging !== undefined && Number(props.ind.hanging) > 0) numHang = twipsToPt(props.ind.hanging);
     // Le retrait d'une citation (celui de l'export de l'éditeur, 20 pt) est celui de `blockquote` : il n'est pas posé en plus.
-    if (st.quote) delete format.indentLeft;
+    if (st.quote) { delete format.indentLeft; delete format.indentRight; }
     // Les tabulations ne comptent que dans un paragraphe qui en contient une : un style qui en déclare sans qu'on s'en serve ne change rien à ce qu'on voit.
     const hasTab = st.items.some(item => item.text && item.text.indexOf('\t') >= 0);
     if (ctx.tabStop && hasTab) format.tabSize = ctx.tabStop;
@@ -1396,7 +1400,7 @@ const DocxImport = (function () {
     const keep = isOn(props.keepNext) && !level ? ' data-keep-next="true"' : '';
     // Un paragraphe à tabulations dont les crans sont à droite ou centrés : un tableau sans trait, une colonne par morceau de texte (voir `tabColumns`). Le cadre du paragraphe (trait au bas d'un en-tête) passe sur les cases.
     let tabTable = null;
-    if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && ctx.firstSect) {
+    if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && !format.indentRight && ctx.firstSect) {
       const stops = tabStopsOf(ctx, resolved, pPr, layers);
       const pieces = [[]];
       st.items.forEach((item) => {

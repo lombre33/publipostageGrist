@@ -426,7 +426,7 @@ const PdfExport = (function () {
     // l'éditeur et la Lecture le montrent : mesuré ici, il serait compté une fois dans la mesure, et une seconde par applyParagraphFormat qui le lit dans l'attribut. Écarté
     // le temps de la mesure, il ne reste que ce que le paragraphe doit vraiment (le CSS de sa liste ou de sa citation).
     const ownFormat = mode === 'text' && node.tagName === 'P' ? ParagraphFormat.readOf(node) : null;
-    const neutralised = ownFormat && (ownFormat.indentLeft != null || ownFormat.indentFirst != null)
+    const neutralised = ownFormat && (ownFormat.indentLeft != null || ownFormat.indentFirst != null || ownFormat.indentRight != null)
       ? ['paddingLeft', 'paddingRight', 'textIndent'].map(key => [key, node.style[key]])
       : null;
     if (neutralised) neutralised.forEach(([key]) => { node.style[key] = '0'; });
@@ -3242,6 +3242,15 @@ const PdfExport = (function () {
     else block.margin = [pt, 0, 0, 0];
   }
 
+  // Ajoute `pt` à droite d'un bloc pdfmake (le retrait à droite d'un paragraphe de Word).
+  function addRightMargin(block, pt) {
+    const m = block.margin;
+    if (Array.isArray(m) && m.length === 4) block.margin = [m[0], m[1], m[2] + pt, m[3]];
+    else if (Array.isArray(m) && m.length === 2) block.margin = [m[0], m[1], m[0] + pt, m[1]];
+    else if (typeof m === 'number') block.margin = [m, m, m + pt, m];
+    else block.margin = [0, 0, pt, 0];
+  }
+
   // Ajoute `pt` au-dessus d'un bloc pdfmake, quelle que soit la forme de sa marge (absente, nombre, [horizontal, vertical] ou [gauche, haut, droite,
   // bas]).
   function addTopMargin(block, pt) {
@@ -3661,6 +3670,7 @@ const PdfExport = (function () {
     if (format.spaceBefore && !(part && part.continued)) addTopMargin(flow[0], format.spaceBefore);
     if (format.spaceAfter && !(part && part.beforeRule)) addBottomMargin(flow[flow.length - 1], format.spaceAfter);
     if (format.indentLeft) flow.forEach(block => addLeftMargin(block, format.indentLeft));
+    if (format.indentRight) flow.forEach(block => addRightMargin(block, format.indentRight));
     if (format.indentFirst) {
       const textBlock = flow.find(block => block.text !== undefined);
       if (textBlock) textBlock.leadingIndent = format.indentFirst;

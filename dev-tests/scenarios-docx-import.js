@@ -1069,6 +1069,89 @@
     return result(bad);
   });
 
+  // Le retrait à DROITE d'un paragraphe de Word (`w:ind w:right`) : repris (`data-indent-right`, `padding-right`) hors d'une liste et d'un paragraphe de droite à gauche, et suivi par l'éditeur et le PDF (le
+  // texte y revient à la ligne `retrait` plus tôt : sans lui, la note de cadrage et toute citation en retrait se coupaient autrement que dans Word, 100 px d'écart sur une page).
+  const LONG_RIGHT = 'mot texte '.repeat(60);
+  add('docxImport_the_right_indent_of_a_free_paragraph_is_kept', 'le retrait à droite d\'un paragraphe (titre, case de tableau) de Word est repris (data-indent-right en points, padding-right) et n\'est plus compté perdu ; celui d\'un point de liste ou d\'un paragraphe de droite à gauche reste compté', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({
+      body: p('Texte à droite', '<w:ind w:right="2880"/>')
+        + p('Titre à droite', pStyle('Heading1') + '<w:ind w:right="720"/>')
+        + tbl([tr([tc(p('En case', '<w:ind w:right="360"/>'))])], { grid: [4000] })
+        + p('Point de liste', pStyle('ListParagraph') + numPr(1, 0) + '<w:ind w:right="720"/>')
+        + p('Droite à gauche', '<w:bidi/><w:ind w:right="720"/>')
+        + p('Sans retrait'),
+      numbering: NUMBERING,
+    });
+    const paragraph = text => (out.html.match(new RegExp('<(?:p|h[1-6])[^>]*>(?:<span[^>]*>)?' + text)) || [''])[0];
+    expect('144 pt (2880 vingtièmes) à droite du premier paragraphe', /data-indent-right="144"/.test(paragraph('Texte à droite')) && /padding-right: 144pt/.test(paragraph('Texte à droite')), out.html);
+    expect('36 pt à droite du titre', /data-indent-right="36"/.test(paragraph('Titre à droite')), paragraph('Titre à droite'));
+    expect('18 pt à droite dans une case', /data-indent-right="18"/.test(paragraph('En case')), paragraph('En case'));
+    expect('le point de liste n\'en porte pas', !/data-indent-right/.test(paragraph('Point de liste')) && out.html.indexOf('Point de liste') > 0, out.html);
+    expect('le paragraphe de droite à gauche n\'en porte pas', !/data-indent-right/.test(paragraph('Droite à gauche')), paragraph('Droite à gauche'));
+    expect('un paragraphe sans retrait n\'en porte pas', !/data-indent-right/.test(paragraph('Sans retrait')), paragraph('Sans retrait'));
+    expect('seuls le point de liste et le paragraphe de droite à gauche sont comptés', countOf(out.report, 'rightIndent') === 2, out.report);
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_editor_wraps_the_text_at_the_right_indent', 'dans l\'éditeur réel, le texte d\'un paragraphe de Word à retrait droit de 144 pt revient à la ligne 192 px avant le bord droit de la feuille (et le texte d\'un paragraphe sans retrait va jusqu\'au bord)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p(r(LONG_RIGHT), '<w:ind w:right="2880"/>') + p(r(LONG_RIGHT)) });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const [narrow, wide] = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      expect('deux paragraphes', !!narrow && !!wide, document.querySelector('#editor-container .tiptap') && document.querySelector('#editor-container .tiptap').innerHTML);
+      const inkRight = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Math.max(...Array.from(range.getClientRects()).map(rect => rect.right));
+      };
+      const boxRight = node => node.getBoundingClientRect().right;
+      const style = narrow && getComputedStyle(narrow);
+      expect('le remplissage droit du paragraphe est de 144 pt (192 px)', !!style && Math.abs(parseFloat(style.paddingRight) - 192) < 0.1, style && style.paddingRight);
+      expect('le texte du premier ne dépasse pas le retrait', !!narrow && inkRight(narrow) <= boxRight(narrow) - 192 + 0.5, narrow && { encre: inkRight(narrow), bord: boxRight(narrow) });
+      expect('le texte du second va jusqu\'au bord', !!wide && inkRight(wide) > boxRight(wide) - 40, wide && { encre: inkRight(wide), bord: boxRight(wide) });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_wraps_the_text_at_the_right_indent', 'dans le PDF, le texte d\'un paragraphe de Word à retrait droit de 144 pt s\'arrête 144 pt avant la marge droite (celui d\'un paragraphe sans retrait va jusqu\'à la marge)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p(r('Etroit ' + LONG_RIGHT), '<w:ind w:right="2880"/>') + p(r('Large ' + LONG_RIGHT)) });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const page = gt.pages[0];
+      const rightMargin = PageLayout.getMarginsPt().right;
+      const limit = page.width - rightMargin;
+      const items = page.textItems;
+      // Les lignes du premier paragraphe sont celles d'avant la ligne qui commence par « Large » ; la dernière ligne de chacun est courte, on prend la plus longue.
+      const cut = items.findIndex(item => item.str.indexOf('Large') === 0);
+      expect('les deux paragraphes sont dans le PDF', cut > 0, items.map(i => i.str).slice(0, 12));
+      const rightOf = list => Math.max(...list.map(item => item.x + item.width));
+      const narrow = items.slice(0, cut);
+      const wide = items.slice(cut);
+      expect('le texte du premier s\'arrête 144 pt avant la marge', rightOf(narrow) <= limit - 144 + 1.5 && rightOf(narrow) > limit - 144 - 60, { droite: rightOf(narrow), limite: limit - 144 });
+      expect('le texte du second va jusqu\'à la marge', rightOf(wide) > limit - 60 && rightOf(wide) <= limit + 1.5, { droite: rightOf(wide), limite: limit });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   // Les points d'une liste de Word : chacun est aussi haut que son paragraphe dans l'éditeur (la ligne de la puce, plus haute que celle du texte, ajoutait 1 px à chaque point : 20 px de dérive sur une page de puces, les pages coupées plus haut
   // qu'ailleurs), et le PDF garde le pas des lignes (l'interligne d'un point de liste se calculait sur la hauteur naturelle de Roboto, pas sur celle de la police du texte : 0,5 pt de trop par point en Calibri).
   const listItems = (n, text) => Array.from({ length: n }, (_, i) => p(r('Point' + (i + 1) + ' ') + r(text), pStyle('ListParagraph') + numPr(1, 0) + '<w:spacing w:after="60"/>')).join('');
@@ -1652,7 +1735,7 @@
       // Une mise en forme suivie et une marque de paragraphe supprimée : l'éditeur ne suit pas ces genres de modification, elles sont acceptées et comptées.
       + p(r('Mise en forme', '<w:b/><w:rPrChange w:id="7" w:author="A"><w:rPr/></w:rPrChange>'), '<w:rPr><w:del w:id="6" w:author="A"/></w:rPr>')
       + `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
-      + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:ind w:right="720"/>')
+      + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:bidi/><w:ind w:right="720"/>')
       // Hors d'une case un paragraphe encadré devient un cadre (essai « docxImport_bordered_paragraphs_become_one_box ») ; dans une case, l'éditeur n'a pas de tableau dans un tableau : le cadre y reste compté.
       + tbl([tr([tc(p('Encadré', '<w:pBdr><w:top w:val="single" w:sz="4" w:color="000000"/></w:pBdr>'))])], { grid: [4000] })
       + p(r('Police rare', '<w:rFonts w:ascii="Segoe Script" w:hAnsi="Segoe Script"/>')) + p(r('Ombre', '<w:shadow/>'));

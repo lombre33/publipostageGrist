@@ -970,6 +970,29 @@
   });
 
   cases.push({
+    id: 'paragraphformat_word_writes_the_right_indent_of_free_paragraphs_only',
+    description: 'Word (OOXML dézippé) : le retrait à droite d\'un paragraphe libre (`data-indent-right`, venu d\'un Word) s\'écrit `w:ind w:right` en vingtièmes de point (36 pt = 720) avec le retrait à gauche ; celui d\'un point de liste ou d\'une citation, endormi, n\'est pas écrit',
+    run: async (h) => {
+      const html = '<p data-indent-right="36" style="padding-right: 36pt">Aa</p><p data-indent-left="18" data-indent-right="9" style="padding-left: 18pt; padding-right: 9pt">Bb</p><p>Cc</p>'
+        + '<ul><li><p data-indent-right="40" style="padding-right: 40pt">Li</p></li></ul><blockquote><p data-indent-right="40" style="padding-right: 40pt">Qu</p></blockquote>';
+      const indOf = (parts, text) => {
+        const textOf = p => Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent).join('');
+        const p = Array.from(parts.doc.getElementsByTagName('w:p')).find(el => textOf(el) === text);
+        const ind = p && p.getElementsByTagName('w:pPr')[0] && p.getElementsByTagName('w:pPr')[0].getElementsByTagName('w:ind')[0];
+        if (!ind) return null;
+        const get = name => ind.getAttribute('w:' + name);
+        return { left: get('left') === null ? get('start') : get('left'), right: get('right') === null ? get('end') : get('right') };
+      };
+      const parts = await h.exportDocxParts(html);
+      const got = { Aa: indOf(parts, 'Aa'), Bb: indOf(parts, 'Bb'), Cc: indOf(parts, 'Cc'), Li: indOf(parts, 'Li'), Qu: indOf(parts, 'Qu') };
+      const pass = !!(got.Aa && got.Aa.right === '720' && (got.Aa.left === null || got.Aa.left === '0')
+        && got.Bb && got.Bb.left === '360' && got.Bb.right === '180'
+        && got.Cc === null && (got.Li === null || got.Li.right === null) && (got.Qu === null || got.Qu.right === null));
+      return { pass, notes: JSON.stringify(got) };
+    },
+  });
+
+  cases.push({
     id: 'paragraphformat_html_export_keeps_the_indents_of_free_paragraphs_only',
     description: 'HTML exporté : un paragraphe garde son retrait à gauche (`padding-left`) et celui de sa première ligne (`text-indent`) en style ; ceux d\'un paragraphe de liste ou de citation, endormis, ne sont pas écrits (le fichier n\'a pas la feuille de style de l\'éditeur qui les neutralise) ; un remplissage à gauche d\'un autre élément n\'est pas gardé',
     run: async (h) => {

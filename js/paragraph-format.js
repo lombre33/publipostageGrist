@@ -60,6 +60,17 @@ const ParagraphFormat = (function () {
     return block ? normalizedTabSize(block.getAttribute(TAB_FIELD.data)) : null;
   }
 
+  // Le retrait à DROITE d'un paragraphe (`w:ind w:right` de Word) : `data-indent-right` en points, `padding-right` en style. Comme le cran des tabulations, ce n'est pas l'un des cinq réglages de
+  // « Paragraphe… » (aucune ligne dans la fenêtre) : il vient d'un fichier Word, se garde et ressort dans les exports (PDF : marge droite du bloc ; Word : `w:ind w:right`). Comme les autres
+  // retraits il ne vaut que hors d'une liste et d'une citation ; un paragraphe de droite à gauche ne le porte pas (son `padding-right` est déjà son retrait de début).
+  const RIGHT_FIELD = { data: 'data-indent-right', css: 'padding-right', min: 0, max: INDENT_MAX, digits: 2 };
+  function normalizedIndentRight(raw) {
+    const n = typeof raw === 'number' ? raw : parseFloat(raw);
+    if (!Number.isFinite(n)) return null;
+    const v = rounded(Math.min(RIGHT_FIELD.max, Math.max(RIGHT_FIELD.min, n)), RIGHT_FIELD.digits);
+    return v === 0 ? null : v;
+  }
+
   const rounded = (value, digits) => { const factor = Math.pow(10, digits); return Math.round(value * factor) / factor; };
   // Une valeur d'attribut ramenée à ses bornes, ou null (absente, illisible : « abc », « 1e999 »).
   function boundedValue(key, raw) {
@@ -106,7 +117,12 @@ const ParagraphFormat = (function () {
           parseHTML: node => normalizedTabSize(node.getAttribute(TAB_FIELD.data)),
           renderHTML: attrs => (attrs.tabSize == null ? {} : { [TAB_FIELD.data]: String(attrs.tabSize), style: TAB_FIELD.css + ': ' + attrs.tabSize + 'pt' }),
         };
-        return [{ types: ['paragraph', 'heading'], attributes: Object.assign(Object.fromEntries(KEYS.map(key => [key, attribute(key)])), { tabSize }) }];
+        const indentRight = {
+          default: null,
+          parseHTML: node => normalizedIndentRight(node.getAttribute(RIGHT_FIELD.data)),
+          renderHTML: attrs => (attrs.indentRight == null || attrs.dir === 'rtl' ? {} : { [RIGHT_FIELD.data]: String(attrs.indentRight), style: RIGHT_FIELD.css + ': ' + attrs.indentRight + 'pt' }),
+        };
+        return [{ types: ['paragraph', 'heading'], attributes: Object.assign(Object.fromEntries(KEYS.map(key => [key, attribute(key)])), { tabSize, indentRight }) }];
       },
     });
   }
@@ -127,13 +143,15 @@ const ParagraphFormat = (function () {
     });
     const tab = normalizedTabSize(values && values.tabSize);
     if (tab !== null) { attrs.push(TAB_FIELD.data + '="' + tab + '"'); style.push(TAB_FIELD.css + ': ' + tab + 'pt'); }
+    const right = rtl ? null : normalizedIndentRight(values && values.indentRight);
+    if (right !== null) { attrs.push(RIGHT_FIELD.data + '="' + right + '"'); style.push(RIGHT_FIELD.css + ': ' + right + 'pt'); }
     return (attrs.length ? ' ' + attrs.join(' ') : '') + (style.length ? ' style="' + style.join('; ') + '"' : '');
   }
 
   // Les retraits ne valent que pour un paragraphe hors d'une liste et d'une citation (leurs niveaux et leur filet en tiennent lieu) : l'attribut y dort.
   const holdsIndents = el => el.tagName === 'P' && !el.closest('li, blockquote');
 
-  // Ce que porte un élément du HTML, pour les exports : { lineHeight, spaceBefore, spaceAfter, indentLeft, indentFirst } (null pour ce que le paragraphe ne règle pas) ou null
+  // Ce que porte un élément du HTML, pour les exports : { lineHeight, spaceBefore, spaceAfter, indentLeft, indentFirst, indentRight } (null pour ce que le paragraphe ne règle pas) ou null
   // quand rien n'est réglé. Un paragraphe se lit lui-même ; un <li> ou une citation, dont les exports aplatissent le texte en un seul bloc, prend l'interligne et l'espace avant
   // de son premier paragraphe, l'espace après du dernier, et jamais de retrait.
   function readOf(node) {
@@ -162,8 +180,9 @@ const ParagraphFormat = (function () {
       spaceAfter: normalized('spaceAfter', last.getAttribute(FIELDS.spaceAfter.data)),
       indentLeft: left,
       indentFirst: holdsIndents(node) ? firstLineWithin(left, normalized('indentFirst', first.getAttribute(FIELDS.indentFirst.data))) : null,
+      indentRight: holdsIndents(node) && first.getAttribute('dir') !== 'rtl' ? normalizedIndentRight(first.getAttribute(RIGHT_FIELD.data)) : null,
     };
-    return KEYS.some(key => out[key] !== null) ? out : null;
+    return KEYS.some(key => out[key] !== null) || out.indentRight !== null ? out : null;
   }
 
   // La ligne du menu
@@ -409,5 +428,5 @@ const ParagraphFormat = (function () {
     if (Object.keys(changes).length) apply(target, changes);
   }
 
-  return { createExtension, markup, readOf, indentableAt, status, syncRow, apply, open, normalized, normalizedTabSize, tabSizeOf, firstLineWithin, toMultiple, toCss, KEYS, NATURAL_LINE, DEFAULT_LINE, LINE_MULTIPLE_MIN, LINE_MULTIPLE_MAX, SPACE_MAX, INDENT_MAX };
+  return { createExtension, markup, readOf, indentableAt, status, syncRow, apply, open, normalized, normalizedTabSize, normalizedIndentRight, tabSizeOf, firstLineWithin, toMultiple, toCss, KEYS, NATURAL_LINE, DEFAULT_LINE, LINE_MULTIPLE_MIN, LINE_MULTIPLE_MAX, SPACE_MAX, INDENT_MAX };
 })();
