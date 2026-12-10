@@ -49,6 +49,13 @@ const DocxImport = (function () {
   // --- Les propriétés : un réglage par nom d'élément, fusionné couche après couche --------------------------------------------------------------------------------------------------
   // Word applique les valeurs par défaut du document, puis le style (et ceux dont il hérite), puis le réglage direct : chaque couche remplace celle d'au-dessous, attribut par attribut
   // (le retrait « à gauche » d'une couche et celui « de première ligne » d'une autre se complètent). `props[nom] = { …attributs, el }`.
+  // Les polices : le nom écrit (`ascii`) et le nom du thème (`asciiTheme`) d'un même alphabet vont par paire, la couche la plus proche remplace les DEUX. Sans cela le « Aptos » du style d'une liste restait à côté du
+  // « minorHAnsi » de son texte, et le nom écrit l'emportait : la police du thème (Arial) n'arrivait jamais, tout le texte de la liste était dans la police de l'éditeur.
+  function fontPairsReplaced(next, fresh) {
+    [['ascii', 'asciiTheme'], ['hAnsi', 'hAnsiTheme'], ['eastAsia', 'eastAsiaTheme'], ['cs', 'cstheme']].forEach(([named, themed]) => {
+      if (named in fresh || themed in fresh) { delete next[named]; delete next[themed]; }
+    });
+  }
   function mergeInto(props, container) {
     kids(container).forEach((child) => {
       const tag = child.localName;
@@ -60,6 +67,7 @@ const DocxImport = (function () {
         if ('firstLine' in fresh || 'firstLineChars' in fresh) { delete next.hanging; delete next.hangingChars; }
         if ('hanging' in fresh || 'hangingChars' in fresh) { delete next.firstLine; delete next.firstLineChars; }
       }
+      if (tag === 'rFonts') fontPairsReplaced(next, fresh);
       props[tag] = Object.assign(next, fresh, { el: child });
     });
     return props;
@@ -241,6 +249,7 @@ const DocxImport = (function () {
         if ('firstLine' in fresh || 'firstLineChars' in fresh) { delete next.hanging; delete next.hangingChars; }
         if ('hanging' in fresh || 'hangingChars' in fresh) { delete next.firstLine; delete next.firstLineChars; }
       }
+      if (tag === 'rFonts') fontPairsReplaced(next, fresh);
       into[tag] = Object.assign(next, fresh);
     });
     return into;
@@ -278,8 +287,8 @@ const DocxImport = (function () {
     if (!f) return '';
     let name = f.ascii || f.hAnsi || f.cs || f.eastAsia || '';
     const themed = f.asciiTheme || f.hAnsiTheme || '';
-    if (!name && themed) name = /major/i.test(themed) ? ctx.theme.major : ctx.theme.minor;
-    if (themed && !f.ascii) name = /major/i.test(themed) ? ctx.theme.major : ctx.theme.minor;
+    // Dans une même balise, le thème l'emporte sur le nom écrit.
+    if (themed) name = /major/i.test(themed) ? ctx.theme.major : ctx.theme.minor;
     return String(name || '').trim();
   }
   // Une police « noire » (Arial Black, Segoe UI Black, Helvetica Heavy) : l'éditeur n'en a pas, sa plus proche est la police de base en GRAS (un titre en Arial Black ne se lit pas comme un titre léger).
