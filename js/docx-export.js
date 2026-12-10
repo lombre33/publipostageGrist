@@ -1376,7 +1376,10 @@ const DocxExport = (function () {
     }
     // Colonne séparatrice, vide et sans bordure, à la largeur exacte de la gouttière CSS (PageLayout.COLUMN_GAP_PX). Sans elle, la colonne droite
     // récupérait toute la place restante : le Word rendait 90 mm là où l'éditeur et le PDF en rendent 85,8, et les deux colonnes se touchaient.
-    const gapTwip = Math.round(PageLayout.COLUMN_GAP_PX * PX_TO_TWIP);
+    // Une zone venue d'une section à colonnes de Word (`data-zone-gap`, js/docx-import.js) n'a ni marge, ni remplissage, ni bordure (css/editor-v2.css) et garde l'intervalle de la section : le fichier d'origine disait
+    // 5 103 + 283 + 5 103 twips, l'export 5 103 + 240 + 5 145 avec 5 px de marge de chaque côté du texte, une colonne gauche 10 px trop étroite : « Socio-Economiques » passait à la ligne.
+    const fromWord = Number.isFinite(parseFloat(zoneEl.getAttribute('data-zone-gap')));
+    const gapTwip = Math.round((fromWord ? parseFloat(zoneEl.getAttribute('data-zone-gap')) : PageLayout.COLUMN_GAP_PX) * PX_TO_TWIP);
     // Une largeur en mm réglée pour une page plus large (paysage, marges plus petites) peut dépasser la page d'aujourd'hui : la colonne droite
     // devenait négative et docx.js refusait l'export entier (« Invalid value '-793' ... Must be a positive integer »). Même plancher que l'écran
     // (css/editor-v2.css) : chaque colonne garde au moins 10 mm.
@@ -1387,7 +1390,7 @@ const DocxExport = (function () {
     const cells = [];
     // Le texte d'une colonne de l'éditeur est à 5 px du bord de sa boîte (4 px de remplissage et 1 px de bordure : ExportCommon.ZONE_PX) : la case a les mêmes marges (la largeur annoncée est celle de la boîte,
     // le chiffre en mm choisi par la personne) et son texte la largeur du texte de l'éditeur, 10 px de moins : sans cela le Word coupait les lignes ailleurs.
-    const insetTwip = Math.round(ExportCommon.ZONE_PX.inset * PX_TO_TWIP);
+    const insetTwip = fromWord ? 0 : Math.round(ExportCommon.ZONE_PX.inset * PX_TO_TWIP);
     for (let i = 0; i < 2; i += 1) {
       const boxTwip = i === 0 ? leftTwip : rightTwip;
       const children = await blocksFromContainer(cols[i], ctx, false, Math.max(200, boxTwip - 2 * insetTwip));
@@ -1406,7 +1409,7 @@ const DocxExport = (function () {
     // La zone a aussi sa marge de 6 px au-dessus et au-dessous (css/editor-v2.css) : un paragraphe de cette hauteur avant et après (un tableau n'a pas d'espace avant, et sans paragraphe entre eux Word fusionne
     // deux tableaux qui se suivent), comme l'encadré.
     const spacer = () => new docx.Paragraph({ children: [], spacing: { before: 0, after: 0, line: Math.round(ExportCommon.ZONE_PX.marginY * PX_TO_TWIP), lineRule: 'exact' } });
-    return [spacer(), table, spacer()];
+    return fromWord ? [table] : [spacer(), table, spacer()];
   }
 
   // Encadré (js/callout.js) : un tableau Word d'une ligne et deux cellules, l'icône (un PNG tracé d'après les mêmes dessins que le CSS) à gauche, les

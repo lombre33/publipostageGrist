@@ -640,6 +640,24 @@
   });
 
   cases.push({
+    id: 'pdffid_twocolumns_from_a_word_section_keep_the_section_gap',
+    description: 'Une zone 2 colonnes venue d\'une section de Word (`data-zone-gap` : 0,5 cm = 18,9 px, pas les 16 px de l\'éditeur) garde son intervalle dans le PDF : la colonne de droite part au même endroit que dans l\'éditeur, pas 3 px plus à gauche',
+    run: async (h) => {
+      const was = PageLayout.getWordLayout();
+      try {
+        PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+        await h.sleep(150);
+        const html = '<div class="two-columns-zone" style="--layout-left: 90mm; --layout-left-mm: 90mm; --pp-zone-gap: 18.9px" data-zone-gap="18.9"><div class="two-columns-column"><p>Gauche</p></div><div class="two-columns-column"><p>Droite</p></div></div>';
+        const result = await h.exportPdfContent(html, null);
+        const block = h.flattenPdfContent(result.content).find(b => b && Array.isArray(b.columns) && b.columns.length === 2);
+        if (!block) return { pass: false, notes: 'aucun bloc columns' };
+        const wantedPt = 18.9 * 0.75;
+        return { pass: Math.abs(block.columnGap - wantedPt) < 0.2, notes: JSON.stringify({ columnGap: block.columnGap, attendu: wantedPt }) };
+      } finally { PageLayout.setWordLayout(was); }
+    },
+  });
+
+  cases.push({
     id: 'pdffid_twocolumns_text_top_matches_editor_grid',
     // Bug réel (signalé par l'utilisateur, confirmé sur du texte SEUL - pas une image) : twoColumnsFrom mesurait le chrome (padding+bordure) propre à
     // CHAQUE colonne en largeur (colOwnInsetLeft/Right, leftPt/rightPt) mais jamais en hauteur - la marge intérieure du stack de colonne restait codée en

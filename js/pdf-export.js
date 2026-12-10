@@ -1802,8 +1802,12 @@ const PdfExport = (function () {
     const naturalPx = measuredCols.map(el => el.getBoundingClientRect().height);
     measuredCols.forEach((el, i) => { el.style.minHeight = columnFloors[i]; });
     zoneClone.style.alignItems = zoneAlign;
+    // L'intervalle réel entre les deux boîtes : celui de l'éditeur (16 px), ou celui d'une section de Word (`--pp-zone-gap`, 14 pt = 18,7 px pour une gouttière de 0,5 cm) - sans lui la colonne de droite partait
+    // de quelques pixels trop à gauche.
+    const gapPx = measuredCols.length === 2 ? measuredCols[1].getBoundingClientRect().left - measuredCols[0].getBoundingClientRect().right : NaN;
     const measured = {
       widthPt,
+      gapPt: Number.isFinite(gapPx) && gapPx >= 0 && gapPx < 200 ? gapPx * PX_TO_PT : PageLayout.COLUMN_GAP_PX * PX_TO_PT,
       floorPt: perColumn((el) => { const i = measuredCols.indexOf(el); return Math.max(0, columnFloorPx[i] - naturalPx[i]) * PX_TO_PT; }, () => 0),
       outerWidthPt: perColumn(el => el.getBoundingClientRect().width * PX_TO_PT, i => widthPt[i]),
       zoneChromeLeftPt: chromePt(zoneClone, 'Left'),
@@ -1894,7 +1898,7 @@ const PdfExport = (function () {
     }
     const block = {
       columns: columns.map((stack, i) => ({ width: m.outerWidthPt[i], stack: [{ stack, margin: [m.insetLeft[i], m.insetTop[i], m.insetRight[i], m.insetBottom[i] + m.floorPt[i]] }] })),
-      columnGap: PageLayout.COLUMN_GAP_PX * PX_TO_PT,
+      columnGap: m.gapPt,
       margin: [m.zoneChromeLeftPt, m.zoneOwnTopPt, 0, m.zoneOwnBottomPt],
     };
     if (pageBreakBefore) block.pageBreak = 'before';

@@ -765,6 +765,22 @@
       return { pass: JSON.stringify(t.gridCols) === JSON.stringify(attendu), notes: JSON.stringify({ gridCols: t.gridCols, attendu }) };
     });
 
+  add('docx_two_columns_from_a_word_section_keep_the_section_gap_and_have_no_inset_nor_margin',
+    'Une zone 2 colonnes venue d\'une section de Word (`data-zone-gap`) garde l\'intervalle de la section (283 twips pour 0,5 cm, pas les 240 de l\'éditeur), ses cases n\'ont aucune marge (5 px de chaque côté rétrécissaient le texte de 10 px : « Socio-Economiques » passait à la ligne) et aucun paragraphe d\'espace ne l\'entoure (le CSS de l\'import lui ôte sa marge)',
+    async (h) => {
+      const zone = '<div class="two-columns-zone" style="--layout-left: 90mm; --layout-left-mm: 90mm; --pp-zone-gap: 18.9px" data-zone-gap="18.9"><div class="two-columns-column"><p>G</p></div><div class="two-columns-column"><p>D</p></div></div>';
+      const parts = await h.exportDocxParts('<p>Avant</p>' + zone + '<p>Après</p>');
+      const t = h.docxTables(parts.doc)[0];
+      const marges = Array.from(parts.doc.getElementsByTagName('w:tcMar')).map(m => Array.from(m.children).map(c => c.getAttribute('w:w')).join(','));
+      const body = parts.doc.getElementsByTagName('w:body')[0];
+      const blocs = Array.from(body.children).filter(el => el.nodeName !== 'w:sectPr').map(el => el.nodeName);
+      const gauche = Math.round(90 * 1440 / 25.4);
+      const gouttiere = Math.round(18.9 * 15);
+      const pass = t.gridCols[0] === gauche && t.gridCols[1] === gouttiere && t.gridCols[0] + t.gridCols[1] + t.gridCols[2] === 11906 - 560 - 560
+        && marges.length === 3 && marges.every(m => m === '0,0,0,0') && blocs.join(',') === 'w:p,w:tbl,w:p';
+      return { pass, notes: JSON.stringify({ gridCols: t.gridCols, gauche, gouttiere, marges, blocs }) };
+    });
+
   add('docx_two_columns_mm_width',
     'Une largeur de colonne réglée en MILLIMÈTRES est convertie directement, sans repasser par un pourcentage arrondi',
     async (h) => {
