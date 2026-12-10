@@ -525,7 +525,7 @@
 
   cases.push({
     id: 'paragraphformat_word_writes_the_spacing_of_each_paragraph',
-    description: 'Word (OOXML dézippé) : `w:spacing` porte l\'espace avant (20 pt = 400 vingtièmes) et après (10 pt = 200) et l\'interligne (2,344 de la taille = 563 deux-cent-quarantièmes de ligne) des paragraphes réglés ; un paragraphe sans réglage garde `after=0`, l\'interligne d\'origine (291 : 1,42 fois le corps, en multiples de la ligne simple) et aucun `before` ; un élément de liste et un paragraphe de case suivent de même',
+    description: 'Word (OOXML dézippé) : `w:spacing` porte l\'espace avant (20 pt = 400 vingtièmes) et après (10 pt = 200) et l\'interligne (2,344 du corps = 2 lignes simples de Roboto (1,172) = 480 deux-cent-quarantièmes de ligne) des paragraphes réglés ; un paragraphe sans réglage garde `after=0`, l\'interligne d\'origine (291 : 1,42 fois le corps, en multiples de la ligne simple) et aucun `before` ; un élément de liste et un paragraphe de case suivent de même ; l\'espace avant d\'un paragraphe écrit s\'ajoute à l\'espace après de celui qui le précède (Word, en mode 15, ne garde que le plus grand des deux : l\'éditeur les additionne)',
     run: async (h) => {
       const html = '<p>Aa</p><p data-line-height="2.344" data-space-before="20" data-space-after="10">Bb</p><ul><li><p data-space-before="12" data-space-after="3">Li</p></li></ul>'
         + '<table><tbody><tr><td><p data-space-after="7">Ce</p></td></tr></tbody></table>';
@@ -538,8 +538,8 @@
       };
       const got = { Aa: spacingOf('Aa'), Bb: spacingOf('Bb'), Li: spacingOf('Li'), Ce: spacingOf('Ce') };
       const pass = got.Aa && got.Aa.before === null && got.Aa.after === '0' && got.Aa.line === '291' && got.Aa.rule === 'auto'
-        && got.Bb && got.Bb.before === '400' && got.Bb.after === '200' && got.Bb.line === '563' && got.Bb.rule === 'auto'
-        && got.Li && got.Li.before === '240' && got.Li.after === '60' && got.Li.line === '291'
+        && got.Bb && got.Bb.before === '400' && got.Bb.after === '200' && got.Bb.line === '480' && got.Bb.rule === 'auto'
+        && got.Li && got.Li.before === '440' && got.Li.after === '60' && got.Li.line === '291'
         && got.Ce && got.Ce.before === null && got.Ce.after === '140' && got.Ce.line === '291';
       return { pass, notes: JSON.stringify(got) };
     },
