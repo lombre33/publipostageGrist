@@ -1092,6 +1092,9 @@ html.pp-word-layout #reader-container.a4-preview .v2-page-edge-spacer, html.pp-w
 /* « Comme Word » : la ligne de la puce ou du numéro n'est pas plus haute que celle du texte du point. `li::marker` hérite de l'interligne du point (1,42), plus grand que celui réglé sur son paragraphe (1,22) : chaque point de liste
    avait 1 px de trop, 20 px de dérive sur une page de puces. */
 html.pp-word-layout .tiptap li::marker, html.pp-word-layout #reader-container .reader-content li::marker, html.pp-word-layout .pdf-measure-host li::marker { line-height: 0; }
+/* « Comme Word » : l'appel de note (en exposant) ne rend pas sa ligne plus haute : Word n'en compte que la ligne du texte (l'exposant, à 58 % de la taille, reste sous l'ascendante), le navigateur ajoutait 3,8 px à chaque
+   ligne qui en porte un (8 notes : 30 px de dérive sur une page). Même taille que l'exposant de Word (58 %). */
+html.pp-word-layout .tiptap .footnote-ref-marker, html.pp-word-layout #reader-container .reader-content .footnote-ref-marker, html.pp-word-layout .pdf-measure-host .footnote-ref-marker { line-height: 0; font-size: 58%; }
 /* « Comme Word » : un fichier sans `w:kern` n'est pas crénelé (Word garde la chasse brute des lettres) ; le navigateur crène toujours, ce qui rendait chaque ligne 0,3 à 0,5 % plus étroite que dans Word, et renvoyait des mots autrement.
    Le PDF en fait autant (`fontFeatures`, js/pdf-export.js). */
 html.pp-word-nokern .tiptap, html.pp-word-nokern #reader-container .reader-content, html.pp-word-nokern .pdf-measure-host,

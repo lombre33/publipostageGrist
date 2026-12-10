@@ -1382,6 +1382,34 @@
     return result(bad);
   });
 
+  // L'appel de note de Word est un exposant qui ne grandit pas sa ligne : le navigateur ajoutait 3,8 px à chaque ligne qui en porte un.
+  add('docxImport_word_layout_a_footnote_mark_does_not_make_its_line_taller_in_the_editor', 'dans l\'éditeur réel, un paragraphe d\'une ligne qui porte un appel de note a la hauteur du même paragraphe sans appel (l\'exposant est à 58 % de la taille et ne compte pas dans la ligne)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const footnotes = '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r>' + r(' Une note.') + '</w:p></w:footnote>';
+      const out = await imported({ body: p(r('Sans appel de note')) + p(r('Avec appel de note') + '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r>') + p(r('Fin')), footnotes });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const paragraphs = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      expect('trois paragraphes', paragraphs.length === 3, document.querySelector('#editor-container .tiptap').innerHTML.slice(0, 400));
+      const marker = document.querySelector('#editor-container .tiptap .footnote-ref-marker');
+      expect('l\'appel de note est dans l\'éditeur', !!marker, document.querySelector('#editor-container .tiptap').innerHTML.slice(0, 400));
+      const plain = paragraphs[0].getBoundingClientRect().height;
+      const noted = paragraphs[1].getBoundingClientRect().height;
+      expect('le paragraphe à appel de note a la hauteur de l\'autre', Math.abs(plain - noted) < 0.5, { sans: plain, avec: noted });
+      const style = marker && getComputedStyle(marker);
+      const parent = marker && getComputedStyle(marker.parentElement);
+      expect('l\'exposant est à 58 % de la taille du texte', !!style && Math.abs(parseFloat(style.fontSize) / parseFloat(parent.fontSize) - 0.58) < 0.02, style && { exposant: style.fontSize, texte: parent.fontSize });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_links_notes_and_fields', 'lien extérieur (sûr) repris, lien dangereux (javascript:) repris comme texte et compté ; note de bas de page et de fin ; numéro de page ; champ de fusion sans colonne et champs figés comptés', async () => {
     const { bad, expect } = checker();
     const link = (id, text) => `<w:hyperlink r:id="${id}">${r(text, '<w:rStyle w:val="Hyperlink"/>')}</w:hyperlink>`;
