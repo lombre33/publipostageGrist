@@ -134,12 +134,13 @@ const OdtExport = (function () {
   const safeLink = href => (/^(?:https?:|mailto:|tel:)/i.test(String(href || '').trim()) && !/[\u0000-\u001f\s]/.test(String(href).trim()) ? String(href).trim() : '');
 
   // Les enfants en ligne d'un bloc, en XML de paragraphe. `base` : la taille du texte du bloc (titre ou corps).
-  // Le numéro de page du pied (`data-format` : 'n', 'page-n', 'n-slash-total', comme PageLayout.pageNumberText) : des champs que le traitement de texte remplit à chaque page, le nombre total de pages compris.
+  // Le numéro de page du pied (`data-format` : 'n', 'page-n', 'n-slash-total', 'total', comme PageLayout.pageNumberText) : des champs que le traitement de texte remplit à chaque page, le nombre total de pages compris.
   // Celui d'une diapositive est déjà résolu dans le texte (`data-slide-number`) : le texte même.
   function pageNumberXml(node, state) {
     if (node.hasAttribute('data-slide-number')) return textXml(node.textContent || '', state);
     const format = node.getAttribute('data-format') || 'n';
     const current = '<text:page-number text:select-page="current">1</text:page-number>';
+    if (format === 'total') return '<text:page-count>1</text:page-count>';
     if (format === 'page-n') return textXml('Page ', state) + current;
     if (format === 'n-slash-total') return current + '/<text:page-count>1</text:page-count>';
     return current;

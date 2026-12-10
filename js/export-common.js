@@ -748,7 +748,8 @@ const ExportCommon = (function () {
       let out = '';
       for (let i = 0; i < items.length;) {
         const item = items[i];
-        if (item.raw !== undefined) { out += item.raw; i += 1; continue; }
+        // Un élément `raw` qui porte un aspect (`look` : le numéro de page en gras d'un pied Word) le prend, comme une série de caractères.
+        if (item.raw !== undefined) { out += item.look ? wrapRun(item.raw, item.look, item.link, item.track, item.comments) : item.raw; i += 1; continue; }
         let text = item.text;
         let j = i + 1;
         while (j < items.length && items[j].raw === undefined && items[j].key === item.key) { text += items[j].text; j += 1; }

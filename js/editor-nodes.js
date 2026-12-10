@@ -332,7 +332,7 @@ const EditorNodes = (function () {
     // Bulle de numéro de page, même schéma que varBadge. Le libellé du schéma (renderHTML : HTML enregistré, presse-papiers) n'est qu'un espace réservé selon le format choisi ; la VUE de l'éditeur
     // montre, elle, le vrai numéro quand l'éditeur le connaît (js/header-footer-preview.js:watchPageNumber), toujours en vert, et l'espace réservé sinon. Le numéro n'est jamais écrit dans le document.
     function createPageNumberBadgeNode(Node, mergeAttributes) {
-      const LABELS = { n: '#', 'page-n': 'Page #', 'n-slash-total': '#/#' };
+      const LABELS = { n: '#', 'page-n': 'Page #', 'n-slash-total': '#/#', total: '#' };
       const badgeAttributes = node => mergeAttributes({ class: 'page-number-badge', contenteditable: 'false', 'data-format': node.attrs.format });
       return inlineAtom(Node, {
         name: 'pageNumberBadge',

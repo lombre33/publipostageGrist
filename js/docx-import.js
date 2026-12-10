@@ -349,9 +349,11 @@ const DocxImport = (function () {
     st.items.push({ key: lookKey(look, st.link, st.track, comments) + (look.caps ? '|C' : ''), look, link: st.link, caps: look.caps, text, track: st.track, comments });
     return last;
   }
-  function pushRaw(st, html) {
+  function pushRaw(st, html, look) {
     // Une image écrite dans une insertion suivie est suivie comme elle (js/track-changes.js sait marquer une image).
-    st.items.push({ raw: st.track && /^<img\b/.test(html) ? trackWrap(html, st.track) : html });
+    const item = { raw: st.track && /^<img\b/.test(html) ? trackWrap(html, st.track) : html };
+    if (look) item.look = look;
+    st.items.push(item);
   }
 
   const FIELD_NAME = /^\s*([A-Za-z=]+)/;
@@ -376,22 +378,14 @@ const DocxImport = (function () {
       const html = name ? ctx.mergeField(name.trim()) : '';
       if (html) { st.items = field.parentItems; pushRaw(st, html); return; }
       count(ctx, 'mergeFields');
-    } else if (kind === 'PAGE') {
+    } else if (kind === 'PAGE' || kind === 'NUMPAGES') {
+      // Le numéro de la page et le nombre de pages : les bulles de l'éditeur (« # » et le format `total`), qui comptent les pages elles-mêmes ; le total que Word avait écrit dans le fichier (celui d'avant la
+      // dernière mise en page) ne se fige donc pas. Le texte de Word autour (« Page », « sur », « / ») reste du texte, aux espaces près, et la bulle prend l'aspect de la série de caractères du résultat
+      // (le gras d'un « 2 / 3 » de pied de page).
       st.items = field.parentItems;
-      pushRaw(st, pageNumberHtml());
+      const shown = field.sink.find(item => item.look);
+      pushRaw(st, kind === 'PAGE' ? pageNumberHtml() : pageNumberHtml().replace('data-format="n"', 'data-format="total"'), shown ? shown.look : null);
       return;
-    } else if (kind === 'NUMPAGES') {
-      // « n / total » (PAGE, une barre oblique, NUMPAGES) : la bulle « n/total » de l'éditeur, qui compte les pages elle-même ; le total que Word avait écrit dans le fichier (celui d'avant la dernière
-      // mise en page) ne se fige donc pas. Un autre voisinage garde le résultat du champ tel quel, et le compte rendu le dit.
-      const before = field.parentItems;
-      const slash = before[before.length - 1];
-      const page = before[before.length - 2];
-      if (slash && slash.text !== undefined && /^\s*\/\s*$/.test(slash.text) && page && page.raw === pageNumberHtml()) {
-        st.items = before.slice(0, -2);
-        pushRaw(st, pageNumberHtml().replace('data-format="n"', 'data-format="n-slash-total"').replace('>#<', '>#/#<'));
-        return;
-      }
-      count(ctx, 'fields');
     } else if (kind === 'TOC' || FROZEN_FIELDS.has(kind)) {
       count(ctx, 'fields');
     }

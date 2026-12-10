@@ -1308,19 +1308,53 @@
     return result(bad);
   });
 
-  add('docxImport_page_count_field_follows_the_editor_count', 'dans un pied de page, « PAGE / NUMPAGES » devient la bulle « n/total » de l\'éditeur (le total d\'avant la dernière mise en page de Word ne se fige pas) ; un NUMPAGES seul reste son texte et est compté', async () => {
+  add('docxImport_page_count_field_follows_the_editor_count', 'dans un pied de page, PAGE et NUMPAGES deviennent les bulles « n » et « total » de l\'éditeur, le texte de Word autour (« Page », « sur », « / ») et son gras gardés ; le total d\'avant la dernière mise en page de Word ne se fige pas ; rien n\'est compté perdu', async () => {
     const { bad, expect } = checker();
-    const fld = (instr, shown) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${r(shown)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+    const fld = (instr, shown, rPr = '') => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${r(shown, rPr)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const sect = '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417"/></w:sectPr>';
-    const out = await imported({ body: p('Corps'), sect, footers: { 1: p(r('Avenant ') + fld('PAGE', '1') + r(' / ') + fld('NUMPAGES', '2'), '<w:jc w:val="right"/>') } });
-    const footer = out.headerFooter && out.headerFooter.footer.default;
-    expect('une seule bulle, au format « n/total »', footer && (footer.match(/page-number-badge/g) || []).length === 1 && /data-format="n-slash-total"/.test(footer), footer);
-    expect('ni la barre oblique ni le total figé (2) ne restent', footer && !/ \/ /.test(footer.replace(/<[^>]*>/g, '')) && !/>2</.test(footer), footer);
-    expect('rien au rapport : le pied de page arrive en entier', countOf(out.report, 'fields') === 0, out.report);
-    const alone = await imported({ body: p('Corps'), sect, footers: { 1: p(r('Sur ') + fld('NUMPAGES', '7')) } });
-    const aloneFooter = alone.headerFooter && alone.headerFooter.footer.default;
-    expect('un NUMPAGES seul : son texte (7), pas de bulle', aloneFooter && /7/.test(aloneFooter) && !/page-number-badge/.test(aloneFooter), aloneFooter);
-    expect('un NUMPAGES seul est compté', countOf(alone.report, 'fields') === 1, alone.report);
+    const footerOf = async (para) => { const out = await imported({ body: p('Corps'), sect, footers: { 1: para } }); return { footer: out.headerFooter && out.headerFooter.footer.default, report: out.report }; };
+    const slash = await footerOf(p(r('Avenant ') + fld('PAGE', '1', '<w:b/>') + r(' / ') + fld('NUMPAGES', '2', '<w:b/>'), '<w:jc w:val="right"/>'));
+    expect('deux bulles : le numéro de la page et le nombre de pages', slash.footer && /data-format="n"/.test(slash.footer) && /data-format="total"/.test(slash.footer) && (slash.footer.match(/page-number-badge/g) || []).length === 2, slash.footer);
+    const plain = html => (html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
+    expect('le texte « / » reste avec ses espaces, entre les deux bulles', plain(slash.footer) === 'Avenant # / #', plain(slash.footer));
+    expect('les bulles prennent le gras du résultat du champ, pas le texte autour', slash.footer && (slash.footer.match(/<strong>(?:<span[^>]*>)*<span class="page-number-badge"/g) || []).length === 2 && (slash.footer.match(/<strong>/g) || []).length === 2, slash.footer);
+    expect('le total figé de Word (2) ne reste pas', slash.footer && !/>2</.test(slash.footer), slash.footer);
+    expect('rien au rapport : le pied de page arrive en entier', countOf(slash.report, 'fields') === 0, slash.report);
+    const words = await footerOf(p(r('Page ') + fld('PAGE', '1') + r(' sur ') + fld('NUMPAGES', '7')));
+    expect('« Page n sur N » : le mot, la bulle du numéro, « sur », la bulle du nombre de pages', plain(words.footer) === 'Page # sur #' && /data-format="n"[\s\S]*sur[\s\S]*data-format="total"/.test(words.footer), words.footer);
+    const alone = await footerOf(p(r('Sur ') + fld('NUMPAGES', '7')));
+    expect('un NUMPAGES seul est aussi la bulle du nombre de pages, sans rien compter perdu', alone.footer && /data-format="total"/.test(alone.footer) && !/\d/.test(plain(alone.footer)) && countOf(alone.report, 'fields') === 0, alone);
+    expect('le texte d\'une bulle « total » est le nombre de pages, celui de « n » le numéro', PageLayout.pageNumberText('total', 2, 5) === '5' && PageLayout.pageNumberText('n', 2, 5) === '2', [PageLayout.pageNumberText('total', 2, 5), PageLayout.pageNumberText('n', 2, 5)]);
+    return result(bad);
+  });
+
+  // Le pied « Page 1 sur 2 » de Word : dans le PDF, chaque page porte SON numéro et le vrai nombre de pages (avant : le total était le texte figé du fichier, « 7 » sur un document de deux pages).
+  add('docxImport_page_count_field_is_the_real_count_in_the_pdf', 'le PDF d\'un Word dont le pied dit « Page PAGE sur NUMPAGES » (total figé à 7 dans le fichier) écrit « Page 1 sur 2 » puis « Page 2 sur 2 »', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const hfBefore = HeaderFooterPreview.getHeaderFooterData();
+    try {
+      const fld = (instr, shown) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${r(shown)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+      const sect = '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+      const out = await imported({ body: p('Premiere') + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' + p('Seconde'), sect, footers: { 1: p(r('Page ') + fld('PAGE', '1') + r(' sur ') + fld('NUMPAGES', '7')) } });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      HeaderFooterPreview.setHeaderFooterData(out.headerFooter);
+      await inEditor(out.html);
+      await sleep(600);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const footerOf = (page) => gt.pages[page] ? gt.pages[page].textItems.map(i => i.str).join(' ').replace(/\s+/g, ' ') : '';
+      expect('le PDF a deux pages', gt.pages.length === 2, gt.pages.length);
+      expect('page 1 : « Page 1 sur 2 »', /Page 1 sur 2/.test(footerOf(0)), footerOf(0));
+      expect('page 2 : « Page 2 sur 2 »', /Page 2 sur 2/.test(footerOf(1)), footerOf(1));
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+      HeaderFooterPreview.setHeaderFooterData(hfBefore);
+      await sleep(300);
+    }
     return result(bad);
   });
 

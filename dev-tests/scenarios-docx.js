@@ -751,9 +751,9 @@
     });
 
   add('docx_page_number_formats',
-    'Les trois formats du badge ("n", "Page n", "n/total") produisent les bons champs et libellés',
+    'Les formats du badge ("n", "Page n", "n/total", et "total" : le nombre de pages seul, posé par l\'import Word) produisent les bons champs et libellés',
     async (h) => {
-      const attendus = { n: { champs: ['PAGE'], texte: '' }, 'page-n': { champs: ['PAGE'], texte: 'Page ' }, 'n-slash-total': { champs: ['PAGE', 'NUMPAGES'], texte: '/' } };
+      const attendus = { n: { champs: ['PAGE'], texte: '' }, 'page-n': { champs: ['PAGE'], texte: 'Page ' }, 'n-slash-total': { champs: ['PAGE', 'NUMPAGES'], texte: '/' }, total: { champs: ['NUMPAGES'], texte: '' } };
       const bad = [];
       for (const [format, attendu] of Object.entries(attendus)) {
         const hf = { enabled: true, footer: { default: '<p><span class="page-number-badge" data-format="' + format + '"></span></p>' } };
@@ -763,7 +763,7 @@
         const texte = meaningful(h.docxParagraphs(footer)).map(p => p.text).join('');
         if (JSON.stringify(champs) !== JSON.stringify(attendu.champs) || texte !== attendu.texte) bad.push(format + ' -> ' + JSON.stringify({ champs, texte }));
       }
-      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'les 3 formats sont conformes' };
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'les 4 formats sont conformes' };
     });
 
   // --- Notes de bas de page ---
