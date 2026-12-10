@@ -466,7 +466,7 @@
     return result(bad);
   });
 
-  add('docxImport_bordered_paragraphs_become_one_box', 'les paragraphes qui se suivent avec les mêmes traits (et un fond) ne font qu\'un cadre : un tableau d\'une case aux marges Compact, traits et fond repris, plus compté au rapport ; des traits différents font deux cadres ; dans une case, le cadre reste compté', async () => {
+  add('docxImport_bordered_paragraphs_become_one_box', 'les paragraphes qui se suivent avec les mêmes traits (et un fond) ne font qu\'un cadre : un tableau d\'une case aux marges Compact (sans marge pour un fond seul), traits et fond repris, plus compté au rapport ; des traits différents font deux cadres ; dans une case, le cadre reste compté', async () => {
     const { bad, expect } = checker();
     const frame = color => `<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="${color}"/><w:left w:val="single" w:sz="4" w:space="4" w:color="${color}"/><w:bottom w:val="single" w:sz="4" w:space="1" w:color="${color}"/><w:right w:val="single" w:sz="4" w:space="4" w:color="${color}"/></w:pBdr>`;
     const body = p('Avant') + p('Premier', frame('auto')) + p('Deuxième', frame('auto')) + `<w:p><w:pPr>${frame('auto')}</w:pPr></w:p>` + p('Après') + p('Autre cadre', frame('FF0000'))
@@ -480,7 +480,7 @@
     const cell = tables[0].querySelector('td');
     expect('les trois paragraphes sont dans la même case (le dernier, vide)', Array.from(cell.querySelectorAll('p')).map(el => el.textContent.trim()).join('|') === 'Premier|Deuxième|', cell.innerHTML);
     expect('traits noirs sur les quatre côtés', ['top', 'right', 'bottom', 'left'].every(side => cell.getAttribute('data-border-' + side) === '#000000'), cell.outerHTML.slice(0, 260));
-    expect('marges de case Compact', tables.every(t => t.getAttribute('data-cell-padding') === 'compact'), tables.map(t => t.outerHTML.slice(0, 80)));
+    expect('marges de case Compact avec des traits de côté ; sans marge pour un fond seul (le texte est à la largeur de la ligne)', tables[0].getAttribute('data-cell-padding') === 'compact' && tables[1].getAttribute('data-cell-padding') === 'compact' && tables[2].getAttribute('data-cell-padding') === 'flush', tables.map(t => t.outerHTML.slice(0, 80)));
     expect('largeur du texte (A4 de 794 px moins deux marges de 25 mm : 605 px à 2 px près)', near(Number(cell.getAttribute('colwidth')), 605, 2), cell.getAttribute('colwidth'));
     expect('des traits d\'une autre couleur : un autre cadre', tables[1].querySelector('td').getAttribute('data-border-top') === '#ff0000', tables[1].outerHTML.slice(0, 260));
     const shaded = tables[2].querySelector('td');
@@ -1354,6 +1354,116 @@
       PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
       HeaderFooterPreview.setHeaderFooterData(hfBefore);
       await sleep(300);
+    }
+    return result(bad);
+  });
+
+  // Un paragraphe encadré de Word (un titre à filet dessous) devient un tableau d'une case ; son « Conserver avec le suivant » (`w:keepNext`, celui des styles de titre) passait à la trappe : le titre restait seul au bas de la page
+  // quand le paragraphe d'après passait à la suivante (mesuré sur LibreOffice : la coupure de la page 1 avait 4 mots de plus que la référence).
+  const BOXED_HEADING = (keep) => p(r('Titre encadré', '<w:b/><w:sz w:val="28"/>'), (keep ? '<w:keepNext/>' : '') + '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="2" w:color="1F4E79"/></w:pBdr><w:spacing w:before="240" w:after="120"/>');
+  add('docxImport_a_boxed_paragraph_that_keeps_with_next_marks_its_table', 'un paragraphe encadré qui garde avec le suivant donne un tableau `data-keep-next="true"` ; sans `w:keepNext`, rien ; l\'attribut survit à l\'éditeur (enregistré et relu)', async () => {
+    const { bad, expect } = checker();
+    const kept = await imported({ body: BOXED_HEADING(true) + p('Suite') });
+    const free = await imported({ body: BOXED_HEADING(false) + p('Suite') });
+    expect('avec w:keepNext : le tableau porte data-keep-next', /<table[^>]*data-keep-next="true"/.test(kept.html), kept.html.slice(0, 300));
+    expect('sans w:keepNext : aucun data-keep-next', !/data-keep-next/.test(free.html.replace(/<p\b[^>]*data-keep-next[^>]*>/g, '')), free.html.slice(0, 300));
+    const back = await inEditor(kept.html);
+    expect('l\'éditeur garde l\'attribut sur le tableau', /<table[^>]*data-keep-next="true"/.test(back), back.slice(0, 300));
+    return result(bad);
+  });
+
+  // L'espace avant (12 pt) et après (6 pt) d'un paragraphe encadré passe en marge du tableau d'une case : le PDF les ignorait (18 pt, 24 px de moins par titre à filet, 46 px sur une page de trois titres).
+  add('docxImport_word_layout_the_pdf_keeps_the_space_around_a_boxed_paragraph', 'dans le PDF, l\'écart entre le texte avant et le texte après un titre encadré (espace avant 12 pt, après 6 pt) est celui de l\'éditeur, à 0,6 pt près', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Avant') + BOXED_HEADING(false) + p('Apres') });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(400);
+      const paragraphs = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      const before = paragraphs.find(el => el.textContent === 'Avant');
+      const after = paragraphs.find(el => el.textContent === 'Apres');
+      expect('les deux textes sont dans l\'éditeur', !!before && !!after, paragraphs.length);
+      const editorGapPt = before && after ? (after.getBoundingClientRect().top - before.getBoundingClientRect().top) * 0.75 : 0;
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const first = items.find(item => item.str.indexOf('Avant') === 0);
+      const last = items.find(item => item.str.indexOf('Apres') === 0);
+      expect('les deux textes sont dans le PDF', !!first && !!last, items.map(i => i.str).slice(0, 8));
+      const pdfGapPt = first && last ? last.y - first.y : 0;
+      expect('l\'écart du PDF est celui de l\'éditeur (0,6 pt près)', !!first && !!last && Math.abs(pdfGapPt - editorGapPt) <= 0.6, { editor: editorGapPt, pdf: pdfGapPt });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Un paragraphe teinté sans trait de côté : son texte est EXACTEMENT à la largeur de la ligne (Word ne l'en écarte pas) ; la case de l'éditeur lui laissait 3 px sur chaque côté (la ligne se coupait plus tôt : une ligne de plus sur trois dans la note d'un contrat).
+  add('docxImport_word_layout_a_shaded_paragraph_has_the_text_width_of_a_plain_one', 'dans l\'éditeur réel et le PDF, un paragraphe teinté (sans trait de côté) commence à la même abscisse que le paragraphe ordinaire qui le suit et se coupe aux mêmes mots', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const text = 'mot '.repeat(120);
+      const out = await imported({ body: p('Debut ' + text, '<w:shd w:val="clear" w:color="auto" w:fill="E7E6E6"/>') + p('Debut ' + text) });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(400);
+      const firstLeft = (el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects()[0].left; };
+      const lineCount = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set(Array.from(range.getClientRects()).map(r => Math.round(r.top))).size; };
+      const shaded = document.querySelector('#editor-container .tiptap table td p');
+      const plain = Array.from(document.querySelectorAll('#editor-container .tiptap > p')).find(el => /^Debut/.test(el.textContent));
+      expect('un tableau teinté et un paragraphe ordinaire dans l\'éditeur', !!shaded && !!plain, out.html.slice(0, 200));
+      expect('le texte teinté commence à l\'abscisse du texte ordinaire (0,6 px près)', !!shaded && !!plain && Math.abs(firstLeft(shaded) - firstLeft(plain)) <= 0.6, shaded && plain && { shaded: firstLeft(shaded), plain: firstLeft(plain) });
+      expect('les deux paragraphes ont le même nombre de lignes', !!shaded && !!plain && lineCount(shaded) === lineCount(plain), shaded && plain && { shaded: lineCount(shaded), plain: lineCount(plain) });
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const starts = gt.pages[0].textItems.filter(item => item.str.indexOf('Debut') === 0).map(item => item.x);
+      expect('le PDF : les deux textes commencent à la même abscisse (0,6 pt près)', starts.length === 2 && Math.abs(starts[0] - starts[1]) <= 0.6, starts);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_a_boxed_heading_that_keeps_with_next_never_ends_a_page_in_the_editor', 'dans l\'éditeur réel, un titre encadré qui garde avec le suivant n\'est jamais seul au bas d\'une page : pour sept longueurs de texte autour du bas de page, aucune couture ne tombe entre lui et son paragraphe ; sans la garde, au moins un cas le laisse seul', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const lines = n => Array.from({ length: n }, (_, i) => p('Ligne ' + (i + 1), '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>')).join('');
+    // Retourne, pour chaque longueur, si une couture sépare le titre de son paragraphe.
+    const splits = async (keep) => {
+      const out = [];
+      for (let n = 49; n <= 56; n += 1) {
+        const imp = await imported({ body: lines(n) + BOXED_HEADING(keep) + p('mot '.repeat(120)) });
+        PageLayout.setMarginsMm(Object.assign({}, imp.page, { wordLayout: undefined }));
+        PageLayout.setWordLayout(imp.page.wordLayout);
+        await inEditor(imp.html);
+        await sleep(500);
+        const wrapper = document.querySelector('#editor-container .tiptap > .tableWrapper');
+        const after = wrapper && wrapper.nextElementSibling;
+        const seams = Array.from(document.querySelectorAll('#editor-container .v2-page-band')).map(el => el.getBoundingClientRect().top);
+        if (!wrapper || !after) { out.push(null); continue; }
+        const top = wrapper.getBoundingClientRect().top, next = after.getBoundingClientRect().top;
+        out.push(seams.some(y => y > top && y <= next + 1));
+      }
+      return out;
+    };
+    try {
+      const kept = await splits(true);
+      expect('avec la garde, jamais de couture entre le titre et son paragraphe', kept.every(v => v === false), kept);
+      const free = await splits(false);
+      expect('sans la garde, au moins une longueur laisse le titre seul au bas de la page (le contrôle mesure bien)', free.some(v => v === true), free);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
     }
     return result(bad);
   });

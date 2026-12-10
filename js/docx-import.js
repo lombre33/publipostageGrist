@@ -1137,6 +1137,8 @@ const DocxImport = (function () {
     if (!fill && Object.keys(sides).every(name => sides[name] === 'none')) return null;
     return { sides, fill, space, key: JSON.stringify([sides, fill, space]) };
   }
+  // Le cadre n'a de trait ni à gauche ni à droite (un fond seul, un filet au-dessus ou au-dessous).
+  const boxSideless = box => box.sides.left === 'none' && box.sides.right === 'none';
   // Les paragraphes d'un même cadre : un tableau d'une case, à la largeur du texte, dont la case porte les traits et le fond (l'éditeur n'a pas d'autre cadre autour de paragraphes ordinaires).
   function boxTable(ctx, box, items) {
     const page = ctx.firstSect ? firstPageBox(ctx) : null;
@@ -1146,7 +1148,10 @@ const DocxImport = (function () {
     // Les espaces avant et après le cadre sont HORS du cadre (`data-margin-before`/`data-margin-after`, en points) ; l'écart du trait au texte est dans le cadre (voir `finishBlocks`).
     const outer = (box.outer && box.outer.before ? ' data-margin-before="' + box.outer.before + '"' : '') + (box.outer && box.outer.after ? ' data-margin-after="' + box.outer.after + '"' : '');
     // Marges de case « Compact » (js/cell-padding.js : 1 px en haut et en bas, 3 px sur les côtés) : le texte d'un paragraphe encadré de Word n'est qu'à 1 pt du trait en haut et en bas.
-    return '<table data-cell-padding="compact"' + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
+    // Le cadre reste avec le bloc qui le suit quand son dernier paragraphe le demande (`w:keepNext` : le style des titres de Word).
+    const lastItem = items[items.length - 1];
+    const keepNext = lastItem && /^<p\b[^>]*\sdata-keep-next="true"/.test(lastItem.html || '') ? ' data-keep-next="true"' : '';
+    return '<table data-cell-padding="' + (boxSideless(box) ? 'flush' : 'compact') + '"' + keepNext + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
   }
   function hasCustomTabs(p) {
     const box = p.tabs && p.tabs.el;
@@ -1567,8 +1572,11 @@ const DocxImport = (function () {
       const last = entry.items[entry.items.length - 1];
       const outer = { before: 0, after: 0 };
       const retune = (item, changes) => { if (item.spacing) { item.spacing.format = Object.assign({}, item.spacing.format, changes); item.html = item.spacing.render(item.spacing.format); } };
-      if (first.spacing) { outer.before = first.spacing.format.spaceBefore || 0; retune(first, { spaceBefore: Math.max(0, (entry.box.space.top || 0) - 0.75) }); }
-      if (last.spacing) { outer.after = last.spacing.format.spaceAfter || 0; retune(last, { spaceAfter: Math.max(0, (entry.box.space.bottom || 0) - 0.75) }); }
+      // Sans trait à gauche ni à droite (un fond seul, un filet dessous) le texte de Word est exactement à la largeur de la ligne : la case n'a aucune marge sur les côtés (« sans marge », rien en haut ni en bas non plus : l'écart du trait
+      // au texte est tout entier dans l'espace du paragraphe) ; avec un trait de côté, la marge « compact » de la case (1 px en haut et en bas, 3 px sur les côtés) laisse le texte à l'écart du trait, le px du haut et du bas se retranche.
+      const trim = boxSideless(entry.box) ? 0 : 0.75;
+      if (first.spacing) { outer.before = first.spacing.format.spaceBefore || 0; retune(first, { spaceBefore: Math.max(0, (entry.box.space.top || 0) - trim) }); }
+      if (last.spacing) { outer.after = last.spacing.format.spaceAfter || 0; retune(last, { spaceAfter: Math.max(0, (entry.box.space.bottom || 0) - trim) }); }
       return { raw: boxTable(ctx, Object.assign({}, entry.box, { outer }), entry.items), sect: entry.sect };
     });
   }

@@ -1349,6 +1349,13 @@ const PdfExport = (function () {
   // Un document « comme Word » (js/word-layout.js) n'a pas la marge de 6 px de l'éditeur autour d'un tableau : Word pose le tableau contre le paragraphe qui le précède et celui qui le suit.
   const tableMarginPt = () => (PageLayout.isWordLayout() ? 0 : SCREEN_TABLE_MARGIN_PT);
   const tableMarginTopPt = () => tableMarginPt() + (SCREEN_TABLE_LINE_PT - TABLE_LINE_PT);
+  // L'espace avant et après le cadre d'un paragraphe de Word (`data-margin-before`, `data-margin-after`, pt : js/word-layout.js), hors du cadre. L'espace avant d'un tableau que la Lecture ouvre en haut d'une page ne
+  // compte pas (Word, la Lecture et l'éditeur ne le comptent pas après une coupure de page).
+  function outerSpacePt(node, side) {
+    const pt = parseFloat(node.getAttribute('data-margin-' + side));
+    if (!(pt > 0)) return 0;
+    return side === 'before' && readerOpeners.has(node) ? 0 : pt;
+  }
   const MIN_COLUMN_WIDTH_PT = 12;
   // Ce qui contient un tableau sans que celui-ci passe d'une page à l'autre : une case, une liste, une citation, un encadré, une colonne.
   const PAGE_FLOW_BREAKERS = 'td, th, li, blockquote, .callout, .two-columns-column';
@@ -1627,7 +1634,7 @@ const PdfExport = (function () {
     const table = {
       table: Object.assign({ headerRows: plan.headerRows, widths, body: plan.rows.length ? plan.rows : emptyRow }, plan.heights && body.length ? { heights: plan.heights } : {}, plan.dontBreakRows ? { dontBreakRows: true } : {}),
       layout: t.layout,
-      margin: [t.indentPt, t.linePt === 0 ? tableMarginPt() : tableMarginTopPt(), 0, tableMarginPt()],
+      margin: [t.indentPt, (t.linePt === 0 ? tableMarginPt() : tableMarginTopPt()) + outerSpacePt(t.node, 'before'), 0, tableMarginPt() + outerSpacePt(t.node, 'after')],
     };
     if (pageBreakBefore) table.pageBreak = 'before';
     if (t.nestedPending.length) table._nestedPending = t.nestedPending;

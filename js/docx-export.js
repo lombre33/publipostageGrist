@@ -1112,7 +1112,7 @@ const DocxExport = (function () {
   async function tableBlocksFrom(tableEl, ctx, keepWithCaption, atTopLevel, { indentTwip = 0 } = {}) {
     const rows = ExportCommon.tableRows(tableEl);
     if (!rows.length) return [];
-    const { keptRows, joinedRows } = rowsKeptWithNext(tableEl, rows, keepWithCaption);
+    const { keptRows, joinedRows } = rowsKeptWithNext(tableEl, rows, keepWithCaption || KeepWithNext.isKeptElement(tableEl));
     const columnCount = ExportCommon.cellsOf(rows[0]).reduce((sum, c) => sum + ExportCommon.spanOf(c, 'colspan'), 0) || 1;
     // Un tableau d'une colonne de zone à deux colonnes se règle sur le texte de sa colonne, plus étroit que la page.
     const columnPx = ExportCommon.zoneColumnWidthPx(tableEl);

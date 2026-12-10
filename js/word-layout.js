@@ -130,6 +130,12 @@ const WordLayout = (function () {
               parseHTML: node => { const n = parseFloat(node.getAttribute('data-margin-after')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
               renderHTML: attrs => (attrs.marginAfter == null ? {} : { 'data-margin-after': String(attrs.marginAfter), style: 'margin-bottom: ' + attrs.marginAfter + 'pt' }),
             },
+            // « Garder avec le suivant » d'un paragraphe encadré de Word (un titre à filet : son cadre est un tableau d'une case) : le tableau reste sur la page du bloc qui le suit (js/keep-with-next.js).
+            keepNext: {
+              default: false,
+              parseHTML: node => node.getAttribute('data-keep-next') === 'true',
+              renderHTML: attrs => (attrs.keepNext ? { 'data-keep-next': 'true' } : {}),
+            },
           },
         }, {
           // Un titre que la numérotation des titres du document (js/heading-numbering.js) ne numérote pas : celui d'un Word dont le paragraphe a ôté le numéro (`w:numId` à 0). Ni numéro, ni compte (css/editor-v2.css).
