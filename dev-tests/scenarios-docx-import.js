@@ -720,7 +720,7 @@
     const dots = await imported({ body: p(r('Chapitre') + TAB + r('3'), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9071"/></w:tabs>') });
     expect('points de conduite : pas de tableau, la tabulation reste, comptée perdue', !/<table/.test(dots.html) && dots.html.indexOf('\t') !== -1 && countOf(dots.report, 'tabs') === 1, { html: dots.html.slice(0, 300), report: dots.report });
     const left = await imported({ body: p(r('Nom') + TAB + r('Valeur'), '<w:tabs><w:tab w:val="left" w:pos="2835"/></w:tabs>') });
-    expect('un seul cran à gauche : pas de tableau', !/<table/.test(left.html) && countOf(left.report, 'tabs') === 1, { html: left.html.slice(0, 300), report: left.report });
+    expect('un seul cran à gauche : un tableau de deux cases, la seconde à 189 px (2835 twips), rien de perdu', /<table/.test(left.html) && (left.html.match(/<td /g) || []).length === 2 && /colwidth="189"/.test(left.html) && countOf(left.report, 'tabs') === 0, { html: left.html.slice(0, 300), report: left.report });
     const inCell = await imported({ body: tbl([tr([tc(p(r('A') + TAB + r('B'), tabs), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('C'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000] }) });
     expect('dans une case de tableau : pas de tableau dans le tableau', (dom(inCell.html).querySelectorAll('table').length === 1), inCell.html.slice(0, 400));
     return result(bad);
@@ -751,6 +751,105 @@
     expect('le texte de gauche commence au bord gauche du tableau', !!first && !!box && Math.abs(first.left - box.left) <= 1.5, { first, box: box && { left: box.left, right: box.right } });
     expect('le texte de droite finit au bord droit du tableau', !!last && !!box && Math.abs(last.right - box.right) <= 1.5, { last, box: box && { left: box.left, right: box.right } });
     expect('le tableau fait la largeur du cran (604,7 px)', !!box && Math.abs(box.width - 9071 / 15) <= 1.5, box && box.width);
+    return result(bad);
+  });
+
+  // Les crans À GAUCHE : « Nom [tab 2268] Prénom [tab 4536] Ville » met le deuxième texte à 113,4 pt du bord et le troisième à 226,8 pt, comme dans Word ; l'éditeur n'avait que ses crans réguliers de 36 pt (le texte de
+  // la deuxième colonne à 190 px au lieu de 246 : une colonne de formulaire décalée de 56 px). Tableau sans trait, une case par texte, comme pour un cran à droite.
+  const LEFT_STOPS = '<w:tabs><w:tab w:val="left" w:pos="2268"/><w:tab w:val="left" w:pos="4536"/></w:tabs>';
+  add('docxImport_left_tab_stops_make_cells_that_start_at_the_stops', 'un paragraphe « A [cran gauche 2268] B [cran gauche 4536] C » devient un tableau sans trait de trois cases larges de 151, 151 px et du reste ; un paragraphe dont les tabulations dépassent ses crans reste en tabulations (compté)', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({
+      body: p(r('Nom') + TAB + r('Dupont') + TAB + r('Paris'), LEFT_STOPS)
+        + p(r('Un') + TAB + r('Deux') + TAB + r('Trois') + TAB + r('Quatre'), LEFT_STOPS)
+        + p(r('Sans cran') + TAB + r('simple')),
+    });
+    const html = out.html;
+    const tables = html.match(/<table[\s\S]*?<\/table>/g) || [];
+    expect('un seul tableau : celui des trois cases', tables.length === 1 && (tables[0].match(/<td /g) || []).length === 3, html.slice(0, 600));
+    const widths = (tables[0] || '').match(/colwidth="(\d+)"/g) || [];
+    expect('les deux premières cases font 151 px (2268 twips), la dernière va jusqu\'au bord de la ligne', widths.length === 3 && widths[0] === 'colwidth="151"' && widths[1] === 'colwidth="151"' && Number(widths[2].replace(/\D/g, '')) > 300, widths);
+    expect('les textes sont dans leurs cases', /<td[^>]*><p[^>]*>(<span[^>]*>)?Nom/.test(tables[0] || '') && /Dupont/.test(tables[0] || '') && /Paris/.test(tables[0] || ''), tables[0]);
+    expect('le paragraphe à trois tabulations pour deux crans reste en tabulations', /Un[\s\S]*pp-tab[\s\S]*Quatre/.test(html) && countOf(out.report, 'tabs') === 1, out.report);
+    expect('le paragraphe sans cran propre reste en tabulation', /Sans cran[\s\S]*pp-tab[\s\S]*simple/.test(html), html);
+    return result(bad);
+  });
+
+  add('docxImport_left_tab_stops_put_the_second_text_at_the_stop_in_the_real_editor', 'dans l\'éditeur réel, le texte après un cran à gauche de 2268 twips commence à 151 px du bord gauche de la ligne (et celui du second cran à 302 px), à 1,5 px près', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(r('Nom') + TAB + r('Dupont') + TAB + r('Paris'), LEFT_STOPS) });
+    await inEditor(out.html);
+    const table = document.querySelector('.tiptap table');
+    const cells = table ? Array.from(table.querySelectorAll('td')) : [];
+    const textLeft = (td) => { const range = document.createRange(); range.selectNodeContents(td.querySelector('p')); const rects = range.getClientRects(); return rects.length ? rects[0].left : null; };
+    const box = table && table.getBoundingClientRect();
+    expect('un tableau de trois cases dans l\'éditeur', !!table && cells.length === 3, out.html.slice(0, 300));
+    const lefts = cells.map(textLeft);
+    expect('le premier texte commence au bord gauche', !!box && lefts[0] !== null && Math.abs(lefts[0] - box.left) <= 1.5, { lefts, box: box && box.left });
+    expect('le deuxième texte commence 151 px plus loin', !!box && lefts[1] !== null && Math.abs(lefts[1] - box.left - 151) <= 1.5, { lefts, box: box && box.left });
+    expect('le troisième texte commence 302 px plus loin', !!box && lefts[2] !== null && Math.abs(lefts[2] - box.left - 302) <= 1.5, { lefts, box: box && box.left });
+    return result(bad);
+  });
+
+  // Le PDF d'un tableau sans trait : pdfmake réserve la largeur de chaque trait (0,5 pt) même quand il ne le dessine pas, donc chaque ligne de tabulation (un tableau d'une ligne) était plus haute de 1,3 pt dans le
+  // PDF que dans l'éditeur, 23 px de dérive sur une page de formulaire.
+  add('docxImport_word_layout_the_pdf_tab_lines_keep_the_line_pitch_of_the_editor', 'dans le PDF, des lignes à crans (tableaux sans trait d\'une ligne) gardent le pas de l\'éditeur : le pas moyen des lignes ne diffère pas de plus de 0,1 pt de celui de l\'éditeur', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const rows = Array.from({ length: 10 }, (_, i) => p(r('Ligne' + (i + 1)) + TAB + r('milieu') + TAB + r('fin'), LEFT_STOPS + '<w:spacing w:after="60"/>')).join('');
+      const out = await imported({ body: rows });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const tables = Array.from(document.querySelectorAll('#editor-container .tiptap table'));
+      expect('dix tableaux de tabulation', tables.length === 10, tables.length);
+      const editorPitchPt = tables.length === 10 ? (tables[9].getBoundingClientRect().top - tables[0].getBoundingClientRect().top) * 0.75 / 9 : 0;
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const first = items.find(item => item.str.indexOf('Ligne1') === 0);
+      const last = items.find(item => item.str.indexOf('Ligne10') === 0);
+      expect('la première et la dixième ligne sont dans le PDF', !!first && !!last, items.map(i => i.str).slice(0, 8));
+      const pdfPitchPt = first && last ? (last.y - first.y) / 9 : 0;
+      expect('le pas des lignes du PDF est celui de l\'éditeur (0,1 pt près)', !!first && !!last && Math.abs(pdfPitchPt - editorPitchPt) <= 0.1, { editor: editorPitchPt, pdf: pdfPitchPt });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Le PDF d'un paragraphe VIDE de petite taille (la marque du paragraphe, `w:pPr/w:rPr/w:sz` : 4 pt dans un contrat, entre deux blocs) : son bloc de repli `text: ' '` n'avait pas de taille et prenait celle du texte courant, si bien que
+  // chaque paragraphe de 4 pt faisait la ligne de 10,5 pt (12 pt au lieu de 4,6 pt : 10 px de dérive pour une seule de ces lignes dans un contrat).
+  add('docxImport_word_layout_the_pdf_keeps_the_height_of_a_small_empty_paragraph', 'dans le PDF, des paragraphes vides dont la marque est de 4 pt ont la hauteur de l\'éditeur : l\'écart entre le texte avant et le texte après ne diffère pas de plus de 0,5 pt', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const small = '<w:p><w:pPr><w:rPr><w:sz w:val="8"/></w:rPr></w:pPr></w:p>';
+      const out = await imported({ body: p('Avant') + small.repeat(8) + p('Apres') });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const paragraphs = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      const before = paragraphs.find(el => el.textContent === 'Avant');
+      const after = paragraphs.find(el => el.textContent === 'Apres');
+      expect('les deux textes sont dans l\'éditeur', !!before && !!after, paragraphs.length);
+      const editorGapPt = before && after ? (after.getBoundingClientRect().top - before.getBoundingClientRect().top) * 0.75 : 0;
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const first = items.find(item => item.str.indexOf('Avant') === 0);
+      const last = items.find(item => item.str.indexOf('Apres') === 0);
+      expect('les deux textes sont dans le PDF', !!first && !!last, items.map(i => i.str).slice(0, 8));
+      const pdfGapPt = first && last ? last.y - first.y : 0;
+      expect('l\'écart du PDF est celui de l\'éditeur (0,5 pt près)', !!first && !!last && Math.abs(pdfGapPt - editorGapPt) <= 0.5, { editor: editorGapPt, pdf: pdfGapPt });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
     return result(bad);
   });
 
@@ -1069,6 +1168,89 @@
     return result(bad);
   });
 
+  // Le retrait à DROITE d'un paragraphe de Word (`w:ind w:right`) : repris (`data-indent-right`, `padding-right`) hors d'une liste et d'un paragraphe de droite à gauche, et suivi par l'éditeur et le PDF (le
+  // texte y revient à la ligne `retrait` plus tôt : sans lui, la note de cadrage et toute citation en retrait se coupaient autrement que dans Word, 100 px d'écart sur une page).
+  const LONG_RIGHT = 'mot texte '.repeat(60);
+  add('docxImport_the_right_indent_of_a_free_paragraph_is_kept', 'le retrait à droite d\'un paragraphe (titre, case de tableau) de Word est repris (data-indent-right en points, padding-right) et n\'est plus compté perdu ; celui d\'un point de liste ou d\'un paragraphe de droite à gauche reste compté', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({
+      body: p('Texte à droite', '<w:ind w:right="2880"/>')
+        + p('Titre à droite', pStyle('Heading1') + '<w:ind w:right="720"/>')
+        + tbl([tr([tc(p('En case', '<w:ind w:right="360"/>'))])], { grid: [4000] })
+        + p('Point de liste', pStyle('ListParagraph') + numPr(1, 0) + '<w:ind w:right="720"/>')
+        + p('Droite à gauche', '<w:bidi/><w:ind w:right="720"/>')
+        + p('Sans retrait'),
+      numbering: NUMBERING,
+    });
+    const paragraph = text => (out.html.match(new RegExp('<(?:p|h[1-6])[^>]*>(?:<span[^>]*>)?' + text)) || [''])[0];
+    expect('144 pt (2880 vingtièmes) à droite du premier paragraphe', /data-indent-right="144"/.test(paragraph('Texte à droite')) && /padding-right: 144pt/.test(paragraph('Texte à droite')), out.html);
+    expect('36 pt à droite du titre', /data-indent-right="36"/.test(paragraph('Titre à droite')), paragraph('Titre à droite'));
+    expect('18 pt à droite dans une case', /data-indent-right="18"/.test(paragraph('En case')), paragraph('En case'));
+    expect('le point de liste n\'en porte pas', !/data-indent-right/.test(paragraph('Point de liste')) && out.html.indexOf('Point de liste') > 0, out.html);
+    expect('le paragraphe de droite à gauche n\'en porte pas', !/data-indent-right/.test(paragraph('Droite à gauche')), paragraph('Droite à gauche'));
+    expect('un paragraphe sans retrait n\'en porte pas', !/data-indent-right/.test(paragraph('Sans retrait')), paragraph('Sans retrait'));
+    expect('seuls le point de liste et le paragraphe de droite à gauche sont comptés', countOf(out.report, 'rightIndent') === 2, out.report);
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_editor_wraps_the_text_at_the_right_indent', 'dans l\'éditeur réel, le texte d\'un paragraphe de Word à retrait droit de 144 pt revient à la ligne 192 px avant le bord droit de la feuille (et le texte d\'un paragraphe sans retrait va jusqu\'au bord)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p(r(LONG_RIGHT), '<w:ind w:right="2880"/>') + p(r(LONG_RIGHT)) });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const [narrow, wide] = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      expect('deux paragraphes', !!narrow && !!wide, document.querySelector('#editor-container .tiptap') && document.querySelector('#editor-container .tiptap').innerHTML);
+      const inkRight = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Math.max(...Array.from(range.getClientRects()).map(rect => rect.right));
+      };
+      const boxRight = node => node.getBoundingClientRect().right;
+      const style = narrow && getComputedStyle(narrow);
+      expect('le remplissage droit du paragraphe est de 144 pt (192 px)', !!style && Math.abs(parseFloat(style.paddingRight) - 192) < 0.1, style && style.paddingRight);
+      expect('le texte du premier ne dépasse pas le retrait', !!narrow && inkRight(narrow) <= boxRight(narrow) - 192 + 0.5, narrow && { encre: inkRight(narrow), bord: boxRight(narrow) });
+      expect('le texte du second va jusqu\'au bord', !!wide && inkRight(wide) > boxRight(wide) - 40, wide && { encre: inkRight(wide), bord: boxRight(wide) });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_wraps_the_text_at_the_right_indent', 'dans le PDF, le texte d\'un paragraphe de Word à retrait droit de 144 pt s\'arrête 144 pt avant la marge droite (celui d\'un paragraphe sans retrait va jusqu\'à la marge)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p(r('Etroit ' + LONG_RIGHT), '<w:ind w:right="2880"/>') + p(r('Large ' + LONG_RIGHT)) });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const page = gt.pages[0];
+      const rightMargin = PageLayout.getMarginsPt().right;
+      const limit = page.width - rightMargin;
+      const items = page.textItems;
+      // Les lignes du premier paragraphe sont celles d'avant la ligne qui commence par « Large » ; la dernière ligne de chacun est courte, on prend la plus longue.
+      const cut = items.findIndex(item => item.str.indexOf('Large') === 0);
+      expect('les deux paragraphes sont dans le PDF', cut > 0, items.map(i => i.str).slice(0, 12));
+      const rightOf = list => Math.max(...list.map(item => item.x + item.width));
+      const narrow = items.slice(0, cut);
+      const wide = items.slice(cut);
+      expect('le texte du premier s\'arrête 144 pt avant la marge', rightOf(narrow) <= limit - 144 + 1.5 && rightOf(narrow) > limit - 144 - 60, { droite: rightOf(narrow), limite: limit - 144 });
+      expect('le texte du second va jusqu\'à la marge', rightOf(wide) > limit - 60 && rightOf(wide) <= limit + 1.5, { droite: rightOf(wide), limite: limit });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   // Les points d'une liste de Word : chacun est aussi haut que son paragraphe dans l'éditeur (la ligne de la puce, plus haute que celle du texte, ajoutait 1 px à chaque point : 20 px de dérive sur une page de puces, les pages coupées plus haut
   // qu'ailleurs), et le PDF garde le pas des lignes (l'interligne d'un point de liste se calculait sur la hauteur naturelle de Roboto, pas sur celle de la police du texte : 0,5 pt de trop par point en Calibri).
   const listItems = (n, text) => Array.from({ length: n }, (_, i) => p(r('Point' + (i + 1) + ' ') + r(text), pStyle('ListParagraph') + numPr(1, 0) + '<w:spacing w:after="60"/>')).join('');
@@ -1229,6 +1411,34 @@
       const imgs = Array.from(sectionOf(twice).querySelectorAll('img.editor-image'));
       expect('la même image rognée deux fois : deux images posées, une seule redessinée', imgs.length === 2 && calls.length === 1 && imgs[0].getAttribute('src') === imgs[1].getAttribute('src'), [imgs.length, calls.length]);
     } finally { ImageIo.reshape = reshape; }
+    return result(bad);
+  });
+
+  // L'appel de note de Word est un exposant qui ne grandit pas sa ligne : le navigateur ajoutait 3,8 px à chaque ligne qui en porte un.
+  add('docxImport_word_layout_a_footnote_mark_does_not_make_its_line_taller_in_the_editor', 'dans l\'éditeur réel, un paragraphe d\'une ligne qui porte un appel de note a la hauteur du même paragraphe sans appel (l\'exposant est à 58 % de la taille et ne compte pas dans la ligne)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const footnotes = '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r>' + r(' Une note.') + '</w:p></w:footnote>';
+      const out = await imported({ body: p(r('Sans appel de note')) + p(r('Avec appel de note') + '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r>') + p(r('Fin')), footnotes });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const paragraphs = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      expect('trois paragraphes', paragraphs.length === 3, document.querySelector('#editor-container .tiptap').innerHTML.slice(0, 400));
+      const marker = document.querySelector('#editor-container .tiptap .footnote-ref-marker');
+      expect('l\'appel de note est dans l\'éditeur', !!marker, document.querySelector('#editor-container .tiptap').innerHTML.slice(0, 400));
+      const plain = paragraphs[0].getBoundingClientRect().height;
+      const noted = paragraphs[1].getBoundingClientRect().height;
+      expect('le paragraphe à appel de note a la hauteur de l\'autre', Math.abs(plain - noted) < 0.5, { sans: plain, avec: noted });
+      const style = marker && getComputedStyle(marker);
+      const parent = marker && getComputedStyle(marker.parentElement);
+      expect('l\'exposant est à 58 % de la taille du texte', !!style && Math.abs(parseFloat(style.fontSize) / parseFloat(parent.fontSize) - 0.58) < 0.02, style && { exposant: style.fontSize, texte: parent.fontSize });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
     return result(bad);
   });
 
@@ -1559,6 +1769,60 @@
     return result(bad);
   });
 
+  // Le numéro d'un titre de Word (suspendu dans le retrait) : dans l'éditeur, il est au bord du titre (la suspension négative de la première ligne, héritée par la boîte du numéro, le tirait de sa propre
+  // largeur hors de la marge : 29 px à gauche de la page) ; dans le PDF, le texte du titre commence au retrait (le numéro était suivi de son seul espace : 11 px trop à gauche).
+  add('docxImport_word_layout_a_numbered_heading_keeps_its_number_at_the_margin_in_the_editor', 'dans l\'éditeur réel, le numéro d\'un titre de Word (retrait suspendu de 21,6 pt) ne reprend pas la suspension de la première ligne : sa boîte (28,8 px) est au bord du titre, le texte du titre à 28,8 px de lui', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Premier titre', pStyle('Heading1') + numPr(7, 0)) + p('Un paragraphe'), numbering: HEADING_NUMBERS });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const heading = document.querySelector('#editor-container .tiptap h1');
+      const body = document.querySelector('#editor-container .tiptap p');
+      expect('un titre et un paragraphe', !!heading && !!body, document.querySelector('#editor-container .tiptap').innerHTML);
+      const before = getComputedStyle(heading, '::before');
+      expect('le numéro n\'hérite pas du retrait négatif de la première ligne', before.textIndent === '0px', before.textIndent);
+      const range = document.createRange();
+      range.selectNodeContents(heading);
+      const textLeft = range.getClientRects()[0].left;
+      expect('le texte du titre est à 28,8 px du bord (la suspension du numéro)', Math.abs(textLeft - heading.getBoundingClientRect().left - 28.8) < 0.5, { texte: textLeft, bord: heading.getBoundingClientRect().left });
+      expect('le bord du titre est celui du paragraphe', Math.abs(heading.getBoundingClientRect().left - body.getBoundingClientRect().left) < 0.5, { titre: heading.getBoundingClientRect().left, paragraphe: body.getBoundingClientRect().left });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_numbered_heading_text_starts_at_the_indent', 'dans le PDF, le texte d\'un titre numéroté de Word commence à son retrait (21,6 pt du numéro pour le niveau 1, 28,8 pt pour « 1.1 »), pas juste après le numéro', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Premier titre', pStyle('Heading1') + numPr(7, 0)) + p('Sous titre', pStyle('Heading2') + numPr(7, 1)), numbering: HEADING_NUMBERS });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const number = items.find(item => item.str.trim() === '1');
+      const first = items.find(item => item.str.indexOf('Premier') === 0 || item.str.trim().indexOf('Premier') === 0);
+      expect('le numéro et le texte du titre sont des éléments du PDF', !!number && !!first, items.map(i => i.str));
+      expect('le texte du titre 1 est 21,6 pt à droite du numéro', !!number && !!first && Math.abs((first.x - number.x) - 21.6) < 0.8, number && first && { numero: number.x, texte: first.x });
+      const second = items.find(item => item.str.trim() === '1.1');
+      const sub = items.find(item => item.str.trim().indexOf('Sous') === 0);
+      expect('le texte du titre 2 est 28,8 pt à droite de « 1.1 »', !!second && !!sub && Math.abs((sub.x - second.x) - 28.8) < 0.8, second && sub && { numero: second.x, texte: sub.x });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_a_black_font_is_bold_and_a_heading_in_it_is_a_bold_heading', 'une police « noire » de Word (Arial Black) n\'existe pas dans l\'éditeur : sa plus proche est la police de base en GRAS (un titre ne devient pas un titre léger : pas de `data-mark-bold="false"`)', async () => {
     const { bad, expect } = checker();
     const black = '<w:rFonts w:ascii="Arial Black" w:hAnsi="Arial Black"/>';
@@ -1651,8 +1915,8 @@
     const body = p(shape + chart + diagram) + p('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x=1</m:t></m:r></m:oMath>')
       // Une mise en forme suivie et une marque de paragraphe supprimée : l'éditeur ne suit pas ces genres de modification, elles sont acceptées et comptées.
       + p(r('Mise en forme', '<w:b/><w:rPrChange w:id="7" w:author="A"><w:rPr/></w:rPrChange>'), '<w:rPr><w:del w:id="6" w:author="A"/></w:rPr>')
-      + `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
-      + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:ind w:right="720"/>')
+      + `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
+      + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:bidi/><w:ind w:right="720"/>')
       // Hors d'une case un paragraphe encadré devient un cadre (essai « docxImport_bordered_paragraphs_become_one_box ») ; dans une case, l'éditeur n'a pas de tableau dans un tableau : le cadre y reste compté.
       + tbl([tr([tc(p('Encadré', '<w:pBdr><w:top w:val="single" w:sz="4" w:color="000000"/></w:pBdr>'))])], { grid: [4000] })
       + p(r('Police rare', '<w:rFonts w:ascii="Segoe Script" w:hAnsi="Segoe Script"/>')) + p(r('Ombre', '<w:shadow/>'));

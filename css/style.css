@@ -537,8 +537,8 @@ input, select, textarea, button { font-family: var(--font-ui); }
 /* Un titre sans numéro (`data-unnumbered`) : ni le numéro, ni le compte (le titre suivant ne saute pas un numéro). */
 .reader-content[data-heading-style] > [data-unnumbered] { counter-increment: none; }
 .reader-content[data-heading-style] > [data-unnumbered]::before { content: none; }
-/* Le numéro d'un titre de Word occupe la suspension du retrait (`data-num-hang`) : le texte du titre reste à son retrait, comme dans Word. */
-.reader-content[data-heading-style] > [data-num-hang]:not([data-unnumbered])::before { display: inline-block; min-width: var(--pp-num-hang); }
+/* Le numéro d'un titre de Word occupe la suspension du retrait (`data-num-hang`) : le texte du titre reste à son retrait, comme dans Word. `text-indent: 0` : la suspension (retrait négatif de la première ligne) que le numéro hériterait le tirerait de sa propre largeur hors de la marge. */
+.reader-content[data-heading-style] > [data-num-hang]:not([data-unnumbered])::before { display: inline-block; min-width: var(--pp-num-hang); text-indent: 0; }
 
 #reader-container h1, #reader-container h2, #reader-container h3 { color:#1f2d3d; }
 

@@ -117,14 +117,15 @@ const DocxExport = (function () {
     if (format && format.spaceAfter && isLast) spacing.after = Math.round(format.spaceAfter * TWIPS_PER_PT);
     return spacing;
   }
-  // Les retraits du même réglage (w:ind, en vingtièmes de point) d'un paragraphe hors d'une liste et d'une citation : `left` pour le retrait à gauche, `firstLine` pour une première ligne
+  // Les retraits du même réglage (w:ind, en vingtièmes de point) d'un paragraphe hors d'une liste et d'une citation : `left` pour le retrait à gauche, `right` pour celui de droite, `firstLine` pour une première ligne
   // plus loin, `hanging` pour une première ligne qui revient en arrière (jamais au-delà de la marge : firstLineWithin). Le retrait de la première ligne n'est écrit que sur le premier
   // morceau d'un paragraphe que des images coupent. Rien (undefined) sans retrait.
   function indentOf(node, isFirst = true) {
     const format = ParagraphFormat.readOf(node);
-    if (!format || (!format.indentLeft && !format.indentFirst)) return undefined;
+    if (!format || (!format.indentLeft && !format.indentFirst && !format.indentRight)) return undefined;
     const indent = {};
     if (format.indentLeft) indent.left = Math.round(format.indentLeft * TWIPS_PER_PT);
+    if (format.indentRight) indent.right = Math.round(format.indentRight * TWIPS_PER_PT);
     if (isFirst && format.indentFirst > 0) indent.firstLine = Math.round(format.indentFirst * TWIPS_PER_PT);
     if (isFirst && format.indentFirst < 0) indent.hanging = Math.round(-format.indentFirst * TWIPS_PER_PT);
     return Object.keys(indent).length ? indent : undefined;

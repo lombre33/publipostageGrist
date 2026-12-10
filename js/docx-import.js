@@ -1099,7 +1099,11 @@ const DocxImport = (function () {
     }
     if (ind) {
       const right = ind.right !== undefined ? ind.right : ind.end;
-      if (right !== undefined && Number(right) > 0) lose(st, 'rightIndent');
+      // Le retrait à droite (`w:ind w:right`) est repris hors d'une liste et d'un paragraphe de droite à gauche (Word y compte le retrait de DÉBUT) ; ailleurs il reste compté.
+      if (right !== undefined && Number(right) > 0) {
+        if (inList || isOn(p.bidi)) lose(st, 'rightIndent');
+        else out.indentRight = twipsToPt(right);
+      }
     }
     return out;
   }
@@ -1294,8 +1298,9 @@ const DocxImport = (function () {
     }
     return em * sizePt * 1.18 + 2;
   }
-  // Les colonnes d'une ligne « texte \t texte … » : { cols: [{ start, end (pt), align }] } ou null quand les crans ne s'y prêtent pas (cran à gauche ou décimal seul, points de conduite, plus de crans que de tabulations,
-  // textes qui se chevauchent, ligne plus large que la page).
+  // Les colonnes d'une ligne « texte \t texte … » : { cols: [{ start, end (pt), align }] } ou null quand les crans ne s'y prêtent pas (cran décimal, points de conduite, plus de tabulations que de crans,
+  // textes qui se chevauchent, ligne plus large que la page). Les crans à gauche comptent aussi : un texte placé à `2268` y est dans une case qui commence à 113,4 pt, comme dans Word (le cran par défaut de
+  // l'éditeur, tous les 36 pt, ne tomberait pas là).
   function tabColumns(stops, widths, textWidthPt) {
     const tabs = widths.length - 1;
     const used = [];
@@ -1309,7 +1314,6 @@ const DocxImport = (function () {
       at++;
       x = /^(right|end)$/.test(stop.type) ? stop.pos : /^center$/.test(stop.type) ? stop.pos + widths[k] / 2 : stop.pos + widths[k];
     }
-    if (!used.some(stop => !/^(left|start)$/.test(stop.type))) return null;
     const cols = [{ start: 0, end: null, align: 'left', need: widths[0] }];
     for (let k = 1; k <= tabs; k++) {
       const stop = used[k - 1];
@@ -1333,6 +1337,14 @@ const DocxImport = (function () {
         end = stop.pos + half;
       }
       cols.push({ start, end, align, need });
+    }
+    // Le dernier texte, à gauche, va jusqu'au bord de la ligne : la largeur estimée n'est qu'une approche (un peu large), une case aussi étroite que le texte le ferait passer à la ligne sur une lettre de trop, et un
+    // texte qui passe vraiment à la ligne le fait dans Word aussi. Il lui suffit que son cran soit dans la page.
+    const last = cols[cols.length - 1];
+    if (last.align === 'left') {
+      if (!(last.start < textWidthPt - 20)) return null;
+      last.end = Math.max(last.start + 1, textWidthPt);
+      last.need = Math.min(last.need, last.end - last.start);
     }
     // Chaque texte doit tenir dans sa colonne, et la ligne dans la page.
     for (const col of cols) if (!(col.end - col.start >= col.need - 0.01) || col.start < -0.01) return null;
@@ -1382,7 +1394,7 @@ const DocxImport = (function () {
       format.indentFirst = -numHang;
     } else if (headLevel && props.ind && props.ind.hanging !== undefined && Number(props.ind.hanging) > 0) numHang = twipsToPt(props.ind.hanging);
     // Le retrait d'une citation (celui de l'export de l'éditeur, 20 pt) est celui de `blockquote` : il n'est pas posé en plus.
-    if (st.quote) delete format.indentLeft;
+    if (st.quote) { delete format.indentLeft; delete format.indentRight; }
     // Les tabulations ne comptent que dans un paragraphe qui en contient une : un style qui en déclare sans qu'on s'en serve ne change rien à ce qu'on voit.
     const hasTab = st.items.some(item => item.text && item.text.indexOf('\t') >= 0);
     if (ctx.tabStop && hasTab) format.tabSize = ctx.tabStop;
@@ -1396,7 +1408,7 @@ const DocxImport = (function () {
     const keep = isOn(props.keepNext) && !level ? ' data-keep-next="true"' : '';
     // Un paragraphe à tabulations dont les crans sont à droite ou centrés : un tableau sans trait, une colonne par morceau de texte (voir `tabColumns`). Le cadre du paragraphe (trait au bas d'un en-tête) passe sur les cases.
     let tabTable = null;
-    if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && ctx.firstSect) {
+    if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && !format.indentRight && ctx.firstSect) {
       const stops = tabStopsOf(ctx, resolved, pPr, layers);
       const pieces = [[]];
       st.items.forEach((item) => {
@@ -1404,7 +1416,7 @@ const DocxImport = (function () {
         item.text.split('\t').forEach((text, at) => { if (at > 0) pieces.push([]); if (text) pieces[pieces.length - 1].push(Object.assign({}, item, { text })); });
       });
       const unknown = st.items.some(item => item.raw !== undefined && /<img/.test(item.raw));
-      if (stops.length && !unknown && pieces.length >= 2 && pieces.length <= 4) {
+      if (stops.length && !unknown && pieces.length >= 2 && pieces.length <= 6) {
         const widths = pieces.map(list => list.reduce((sum, item) => sum + (item.raw !== undefined ? 12 : guessWidthPt(item.text, sizePt)), 0));
         const page = firstPageBox(ctx);
         const cols = tabColumns(stops, widths, (page.width - page.left - page.right) * 0.75);

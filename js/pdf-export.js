@@ -426,7 +426,7 @@ const PdfExport = (function () {
     // l'éditeur et la Lecture le montrent : mesuré ici, il serait compté une fois dans la mesure, et une seconde par applyParagraphFormat qui le lit dans l'attribut. Écarté
     // le temps de la mesure, il ne reste que ce que le paragraphe doit vraiment (le CSS de sa liste ou de sa citation).
     const ownFormat = mode === 'text' && node.tagName === 'P' ? ParagraphFormat.readOf(node) : null;
-    const neutralised = ownFormat && (ownFormat.indentLeft != null || ownFormat.indentFirst != null)
+    const neutralised = ownFormat && (ownFormat.indentLeft != null || ownFormat.indentFirst != null || ownFormat.indentRight != null)
       ? ['paddingLeft', 'paddingRight', 'textIndent'].map(key => [key, node.style[key]])
       : null;
     if (neutralised) neutralised.forEach(([key]) => { node.style[key] = '0'; });
@@ -858,11 +858,11 @@ const PdfExport = (function () {
   // zéro à chaque export (buildPdfContentFromRoot), la police de mesure pouvant ne pas être chargée à la première mesure d'une session.
   const markerWidths = new Map();
   // La largeur du marqueur à la taille `sizePt` : mesurée à celle du corps, puis mise à l'échelle (une police s'écrit à une largeur proportionnelle à sa taille).
-  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE, family = null) {
-    const key = (family || '') + '|' + marker;
+  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE, family = null, bold = false) {
+    const key = (family || '') + (bold ? '|b|' : '|') + marker;
     if (!markerWidths.has(key)) {
       const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-size:' + DEFAULT_FONT_SIZE + 'pt;';
+      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-size:' + DEFAULT_FONT_SIZE + 'pt;' + (bold ? ' font-weight:700;' : '');
       probe.style.fontFamily = family || 'Roboto,Helvetica,Arial,sans-serif';
       probe.textContent = marker;
       document.body.appendChild(probe);
@@ -1358,7 +1358,10 @@ const PdfExport = (function () {
     const rawRows = rows.length ? rows : Array.from(node.querySelectorAll('tr'));
     const columnCount = tableColumnCount(rawRows);
     const pads = cellPaddingsPt(rawRows);
-    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt);
+    // Un tableau dont aucune case n'a de trait (le tableau sans trait d'un paragraphe à tabulations, d'un en-tête de Word) n'a pas de trait à réserver : pdfmake compte la largeur de chaque trait même quand il
+    // ne le dessine pas (une ligne de plus de 0,5 pt par tableau, 1,7 px par ligne de tabulation sur une page de texte tabulé).
+    const linePt = bordersAllNone(rawRows) ? 0 : TABLE_LINE_PT;
+    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt, linePt);
     // Les réglages de la grille (hauteur d'une ligne, alignement vertical, bords, quadrillage, saut de page avant une ligne) se lisent sur la marque
     // de l'enregistrement de tout tableau, grille ou tableau de document : un tableau que personne n'a réglé n'en porte aucune et sort comme avant, sauf
     // la hauteur de ses lignes, qui est celle de l'écran (`rowHeightsPt`).
@@ -1368,16 +1371,16 @@ const PdfExport = (function () {
     const atPageLevel = !!inMainFlow && !(node.parentElement && node.parentElement.closest(PAGE_FLOW_BREAKERS));
     const hasRowBreaks = atPageLevel && rawRows.some(row => row.hasAttribute('data-page-break-before'));
     const hasValign = rawRows.some(row => ExportCommon.cellsOf(row).some(cell => ExportCommon.cellVerticalAlign(cell)));
-    const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads) : null;
+    const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads, linePt) : null;
     const isGrid = hasRowHeights && exportsGridModel;
     const t = {
-      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0,
+      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0, linePt,
       // La grille ouverte : pas de suite de texte ni de page, donc ni lignes de titres reprises, ni lignes gardées entières. Un tableau à sauts de page
       // avant une ligne est coupé en morceaux (tableBlocksFrom), grille ou tableau de document.
       isGrid,
       atPageLevel,
       hasRowBreaks,
-      layout: tableLayoutFor(pads),
+      layout: tableLayoutFor(pads, linePt),
       // Bords réglés (barre de la case, js/table-borders.js) : le trait de départ est celui du layout ; pdfmake dessine un trait dès que l'une des deux
       // cases voisines le veut, et lit les bords d'une case fusionnée sur sa case de départ seule (les `{}` qui la prolongent n'y changent rien :
       // vérifié en lisant les traits du PDF) - chaque case porte donc ses quatre côtés, et les cases voisines, d'accord avec elle sur le trait qu'elles
@@ -1390,7 +1393,7 @@ const PdfExport = (function () {
       // `heights` de pdfmake : la hauteur de chaque ligne. Une grille ouverte porte celle qu'on a réglée et 'auto' (celle de son contenu) pour une ligne que
       // personne n'a réglée. Tout autre tableau, réglé ou non, donne à chaque ligne la hauteur qu'elle a dans l'hôte de mesure (sans zoom : celle de l'écran
       // à 100 %), un minimum : la ligne du PDF dont le texte est plus haut grandit, comme à l'écran.
-      rowHeightsPt: isGrid ? rowAreasPt.map((areaPt, i) => (rawRows[i].hasAttribute('data-row-height') ? areaPt : 'auto')) : (rowAreasPt || gridRowAreasPt(rawRows, pads)),
+      rowHeightsPt: isGrid ? rowAreasPt.map((areaPt, i) => (rawRows[i].hasAttribute('data-row-height') ? areaPt : 'auto')) : (rowAreasPt || gridRowAreasPt(rawRows, pads, linePt)),
       // Images en calque imbriquées dans une case, portées sur `table._nestedPending`, remontées jusqu'à buildPdfContentFromRoot (même résolution que le
       // top-level).
       nestedPending: [],
@@ -1419,13 +1422,13 @@ const PdfExport = (function () {
   // retirés avant de répartir, pour que le total rendu retombe sur la largeur de page. La coupure des lignes de chaque case se règle dans la case
   // (cellWrapMarginPt), pas ici : une largeur retranchée à chaque colonne rétrécissait le tableau (près de 5 % pour sept colonnes) et les en-têtes
   // étroits se coupaient sur une ligne de plus que dans l'éditeur.
-  function columnWidthsPt(node, columnCount, cellPaddingPt, indentPt, boxWidthPt) {
+  function columnWidthsPt(node, columnCount, cellPaddingPt, indentPt, boxWidthPt, linePt = TABLE_LINE_PT) {
     // `indentPt` : le retrait d'un tableau posé dans un item de liste ou une citation, pris sur la largeur de la page. Un tableau d'une colonne de zone à
     // deux colonnes est pris sur la largeur de sa colonne, celle de l'hôte de mesure de son contenu (htmlToPdfContent), plus étroite que la page.
     const zoneHost = node.closest('[data-zone-column]');
     // `boxWidthPt` : la largeur que laisse la case d'un tableau qui contient celui-ci (cellTableObject), à la place de celle de la page.
     const boxPt = boxWidthPt > 0 ? boxWidthPt : (zoneHost ? Math.min(CONTENT_WIDTH_PT, zoneHost.getBoundingClientRect().width * PX_TO_PT) : CONTENT_WIDTH_PT);
-    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) - columnCount * (cellPaddingPt + TABLE_LINE_PT) - TABLE_LINE_PT);
+    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) - columnCount * (cellPaddingPt + linePt) - linePt);
     const measuredPx = ExportCommon.measuredColumnWidthsPx(node, columnCount);
     const measuredPt = measuredPx ? measuredPx.map(px => px * PX_TO_PT) : null;
     const measuredSum = measuredPt ? measuredPt.reduce((sum, w) => sum + w, 0) : 0;
@@ -1436,9 +1439,15 @@ const PdfExport = (function () {
       : Array(columnCount).fill(Math.max(MIN_COLUMN_WIDTH_PT, usablePt / columnCount));
   }
 
-  function tableLayoutFor(pads) {
+  // Aucune case du tableau n'a de trait (`data-border-*="none"` sur les quatre côtés de chacune).
+  function bordersAllNone(rawRows) {
+    const cells = rawRows.flatMap(row => ExportCommon.cellsOf(row));
+    return cells.length > 0 && cells.every(cell => ['top', 'right', 'bottom', 'left'].every(side => cell.getAttribute('data-border-' + side) === 'none'));
+  }
+
+  function tableLayoutFor(pads, linePt = TABLE_LINE_PT) {
     return {
-      hLineWidth: () => TABLE_LINE_PT, vLineWidth: () => TABLE_LINE_PT, hLineColor: () => TABLE_BORDER_COLOR, vLineColor: () => TABLE_BORDER_COLOR,
+      hLineWidth: () => linePt, vLineWidth: () => linePt, hLineColor: () => TABLE_BORDER_COLOR, vLineColor: () => TABLE_BORDER_COLOR,
       paddingLeft: () => pads.left, paddingRight: () => pads.right, paddingTop: () => pads.top, paddingBottom: () => pads.bottom,
     };
   }
@@ -1447,10 +1456,10 @@ const PdfExport = (function () {
   // haut agrandit la ligne). `heights` de pdfmake est la hauteur du contenu de la ligne, sans les marges intérieures ni le trait, et un minimum lui
   // aussi ; la hauteur mesurée dans l'hôte (qui compte la croissance due au texte, et celle d'une ligne sans réglage) la complète. Un tableau que personne
   // n'a réglé s'en sert aussi : chaque ligne a la hauteur qu'elle a à l'écran (tableFrom, `rowHeightsPt`).
-  function gridRowAreasPt(rawRows, pads) {
+  function gridRowAreasPt(rawRows, pads, linePt = TABLE_LINE_PT) {
     return rawRows.map(row => {
       const px = Math.max(ExportCommon.rowHeightPx(row) || 0, row.getBoundingClientRect().height);
-      return Math.max(0, px * PX_TO_PT - pads.top - pads.bottom - TABLE_LINE_PT);
+      return Math.max(0, px * PX_TO_PT - pads.top - pads.bottom - linePt);
     });
   }
 
@@ -1460,7 +1469,7 @@ const PdfExport = (function () {
   function gridCellOffsetPt(t, cell, rowIndex, rowSpan) {
     const valign = ExportCommon.cellVerticalAlign(cell);
     if (valign !== 'middle' && valign !== 'bottom') return 0;
-    let areaPt = (rowSpan - 1) * (t.pads.top + t.pads.bottom + TABLE_LINE_PT);
+    let areaPt = (rowSpan - 1) * (t.pads.top + t.pads.bottom + t.linePt);
     for (let i = rowIndex; i < rowIndex + rowSpan; i += 1) areaPt += t.rowAreasPt[i];
     const range = document.createRange();
     range.selectNodeContents(cell);
@@ -1618,7 +1627,7 @@ const PdfExport = (function () {
     const table = {
       table: Object.assign({ headerRows: plan.headerRows, widths, body: plan.rows.length ? plan.rows : emptyRow }, plan.heights && body.length ? { heights: plan.heights } : {}, plan.dontBreakRows ? { dontBreakRows: true } : {}),
       layout: t.layout,
-      margin: [t.indentPt, tableMarginTopPt(), 0, tableMarginPt()],
+      margin: [t.indentPt, t.linePt === 0 ? tableMarginPt() : tableMarginTopPt(), 0, tableMarginPt()],
     };
     if (pageBreakBefore) table.pageBreak = 'before';
     if (t.nestedPending.length) table._nestedPending = t.nestedPending;
@@ -3242,6 +3251,15 @@ const PdfExport = (function () {
     else block.margin = [pt, 0, 0, 0];
   }
 
+  // Ajoute `pt` à droite d'un bloc pdfmake (le retrait à droite d'un paragraphe de Word).
+  function addRightMargin(block, pt) {
+    const m = block.margin;
+    if (Array.isArray(m) && m.length === 4) block.margin = [m[0], m[1], m[2] + pt, m[3]];
+    else if (Array.isArray(m) && m.length === 2) block.margin = [m[0], m[1], m[0] + pt, m[1]];
+    else if (typeof m === 'number') block.margin = [m, m, m + pt, m];
+    else block.margin = [0, 0, pt, 0];
+  }
+
   // Ajoute `pt` au-dessus d'un bloc pdfmake, quelle que soit la forme de sa marge (absente, nombre, [horizontal, vertical] ou [gauche, haut, droite,
   // bas]).
   function addTopMargin(block, pt) {
@@ -3661,6 +3679,7 @@ const PdfExport = (function () {
     if (format.spaceBefore && !(part && part.continued)) addTopMargin(flow[0], format.spaceBefore);
     if (format.spaceAfter && !(part && part.beforeRule)) addBottomMargin(flow[flow.length - 1], format.spaceAfter);
     if (format.indentLeft) flow.forEach(block => addLeftMargin(block, format.indentLeft));
+    if (format.indentRight) flow.forEach(block => addRightMargin(block, format.indentRight));
     if (format.indentFirst) {
       const textBlock = flow.find(block => block.text !== undefined);
       if (textBlock) textBlock.leadingIndent = format.indentFirst;
@@ -3976,6 +3995,12 @@ const PdfExport = (function () {
     if (align) block.alignment = align;
     // Une légende vide garde sa hauteur de petite ligne, comme dans l'éditeur (le bloc de repli `text: ' '` n'a aucun run qui porte la taille).
     if (!runs.length && tag === 'P' && node.hasAttribute('data-caption')) block.fontSize = Caption.SIZE_PT;
+    // Un paragraphe vide garde la taille de sa marque (Word : `markSize`, 4 pt entre deux blocs d'un contrat) : sans elle, le bloc de repli `text: ' '` prenait la taille du texte courant et la ligne de 4 pt faisait
+    // celle de 10,5 pt (`fitLineBox` règle l'interligne sur la taille du bloc : 8 pt de trop par paragraphe).
+    else if (!runs.length && tag === 'P' && node.isConnected) {
+      const sizePt = parseFloat(getComputedStyle(node).fontSize) * PX_TO_PT;
+      if (sizePt > 0 && Math.abs(sizePt - DEFAULT_FONT_SIZE) > 0.01) block.fontSize = Math.round(sizePt * 100) / 100;
+    }
     if (isHeading) headingFields(block, node, tag, runs, headingMarkerOf(headingMarkers, node));
     const { continued, beforeRule } = rulePart || {};
     if (tag === 'LI' && !continued) listItemFields(block, node, runs, align);
@@ -3993,9 +4018,26 @@ const PdfExport = (function () {
     return Object.assign({ text: marker }, style);
   }
 
+  // Un titre numéroté de Word : le numéro occupe la suspension du retrait (`data-num-hang`, pt) et le texte commence au retrait, comme dans l'éditeur (css/editor-v2.css). Ce que la suspension a de plus que
+  // le numéro est une espace sans trait : deux espaces insécables dont l'écart de lettres fait la largeur voulue (comme la puce d'une liste, listMarkerRuns). Rien sans suspension ou si le numéro la remplit.
+  function headingHangSpacer(node, marker, numberRun) {
+    const hang = parseFloat(node.getAttribute('data-num-hang'));
+    if (!(hang > 0)) return null;
+    const family = getComputedStyle(node).fontFamily;
+    const size = numberRun.fontSize || DEFAULT_FONT_SIZE;
+    const width = markerWidthPt(marker, size, family, true);
+    if (!(hang > width + 0.01)) return null;
+    const nbsp = markerWidthPt('\u00a0\u00a0', size, family, true);
+    return { text: '\u00a0\u00a0', fontSize: size, font: numberRun.font || undefined, characterSpacing: hang - width - nbsp, preserveLeadingSpaces: true, preserveTrailingSpaces: true };
+  }
+
   function headingFields(block, node, tag, runs, marker) {
     block.bold = true;
-    if (marker && runs.length) block.text = [headingMarkerRun(node, tag, marker)].concat(runs);
+    if (marker && runs.length) {
+      const numberRun = headingMarkerRun(node, tag, marker);
+      const spacer = headingHangSpacer(node, marker, numberRun);
+      block.text = [numberRun].concat(spacer ? [spacer] : [], runs);
+    }
     block._isHeading = true;
     block._headingLevel = parseInt(tag.slice(1), 10);
     block._headingText = (marker + (node.textContent || '')).replace(/\s+/g, ' ').trim();
