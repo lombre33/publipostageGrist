@@ -1217,6 +1217,24 @@
       return { pass, notes: JSON.stringify(got) };
     });
 
+  // Sans taille par défaut, Word compte 10 pt pour la marque d'un paragraphe (la hauteur d'une ligne vide, le texte d'un style sans taille) et la réimportation d'un document de l'éditeur écrivait 10 pt sur CHAQUE paragraphe
+  // (la matrice d'aller-retour : 31 cases changées). Le texte de l'éditeur fait 10,5 pt : c'est la taille des valeurs par défaut.
+  add('docx_the_editor_text_size_is_the_document_default_size_and_a_round_trip_keeps_it',
+    'le Word déclare la taille du texte de l\'éditeur (10,5 pt) dans les valeurs par défaut du document ; réimporté, un paragraphe ordinaire ne porte plus de taille de 10 pt ni de série de caractères en plus',
+    async (h) => {
+      const parts = await h.exportDocxParts('<p>Bonjour tout le monde</p><p></p>');
+      const defaults = parts.part('word/styles.xml').getElementsByTagName('w:rPrDefault')[0];
+      const size = defaults ? defaults.getElementsByTagName('w:sz')[0] : null;
+      await ExportEngines.ensure(['docx', 'docxImport']);
+      await ExportCommon.ensureJsZipLoaded();
+      await DocxExport.ensureDocxLibLoaded();
+      const { blob } = await DocxExport.getDocxBlobForRecord('<p>Bonjour tout le monde</p>', null, {}, '', null, null);
+      const back = (await DocxImport.fromBuffer(await blob.arrayBuffer())).html;
+      const got = { defaultSize: size ? size.getAttribute('w:val') : null, back };
+      const pass = got.defaultSize === '21' && !/font-size: 10pt/.test(back) && !/<span/.test(back);
+      return { pass, notes: JSON.stringify(got) };
+    });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.docx = cases;
 })();

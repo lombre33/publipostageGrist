@@ -125,7 +125,8 @@
       if (style.color) marks.add('c:' + hexOf(style.color));
       if (style.backgroundColor) marks.add('bg:' + hexOf(style.backgroundColor));
       // 10,5 pt (14 px) est la taille du texte de l'éditeur : l'import l'écrit explicitement sur le texte d'une forme, c'est la même taille.
-      if (style.fontSize && Math.round(parseFloat(style.fontSize) * (/px$/.test(style.fontSize) ? 0.75 : 1) * 2) / 2 !== 10.5) marks.add('sz:' + Math.round(parseFloat(style.fontSize) * (/px$/.test(style.fontSize) ? 0.75 : 1) * 2) / 2);
+      // Le titre d'un fichier Word porte sa taille de marque (`data-mark-size`) : celle du titre de l'éditeur n'est pas une mise en forme en plus.
+      if (style.fontSize && !/^H[1-6]$/.test(el.tagName) && Math.round(parseFloat(style.fontSize) * (/px$/.test(style.fontSize) ? 0.75 : 1) * 2) / 2 !== 10.5) marks.add('sz:' + Math.round(parseFloat(style.fontSize) * (/px$/.test(style.fontSize) ? 0.75 : 1) * 2) / 2);
       if (style.fontFamily) marks.add('ff:' + style.fontFamily.split(',')[0].replace(/["']/g, '').trim().toLowerCase());
     }
     return Array.from(marks).sort().join('+');

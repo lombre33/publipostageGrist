@@ -1139,8 +1139,13 @@ const DocxImport = (function () {
   }
   // Le cadre n'a de trait ni à gauche ni à droite (un fond seul, un filet au-dessus ou au-dessous).
   const boxSideless = box => box.sides.left === 'none' && box.sides.right === 'none';
+  // Les cadres que l'export de l'éditeur écrit lui-même : la citation (trait gris `cbd5e1` à gauche seulement) et le bloc de code (fond `f6f8fa`, quatre traits `d0d7de`) : ils reviennent en citation et en bloc de code, pas en tableau.
+  const isEditorQuoteBox = box => !box.fill && box.sides.left.toLowerCase() === '#cbd5e1' && box.sides.top === 'none' && box.sides.right === 'none' && box.sides.bottom === 'none';
+  const isEditorCodeBox = box => !!box.fill && box.fill.toLowerCase() === 'f6f8fa' && ['top', 'right', 'bottom', 'left'].every(side => box.sides[side].toLowerCase() === '#d0d7de');
   // Les paragraphes d'un même cadre : un tableau d'une case, à la largeur du texte, dont la case porte les traits et le fond (l'éditeur n'a pas d'autre cadre autour de paragraphes ordinaires).
   function boxTable(ctx, box, items) {
+    // Les lignes de code de l'export de l'éditeur : le bloc de code, sans second cadre autour.
+    if (isEditorCodeBox(box) && items.length && items.every(item => item.html && ExportCommon.codeEntryOf(item.html) !== null)) return ExportCommon.groupedBlocks(items.map(item => item.html));
     const page = ctx.firstSect ? firstPageBox(ctx) : null;
     const width = page ? Math.max(40, Math.round(page.width - page.left - page.right)) : 600;
     const borders = ['top', 'right', 'bottom', 'left'].map(side => ' data-border-' + side + '="' + box.sides[side] + '"').join('');
@@ -1438,8 +1443,11 @@ const DocxImport = (function () {
     // Un paragraphe vide qui n'est qu'un filet en dessous (ce que l'export de l'éditeur écrit pour un trait horizontal) : le trait horizontal de l'éditeur.
     const rule = !level && !list && !st.items.some(item => item.text) && isRuleParagraph(props);
     // Hors d'une case (l'éditeur n'a pas de tableau dans un tableau), un cadre devient un tableau d'une case (`blocksOf` regroupe les paragraphes qui le partagent) ; ailleurs il reste compté.
-    const box = depth === 0 && !rule && !level ? boxOf(ctx, props, st.losses) : null;
-    if (hasBorders(props) && !rule && !box) lose(st, 'paragraphBorders');
+    const framed = depth === 0 && !rule && !level ? boxOf(ctx, props, st.losses) : null;
+    // La citation de l'éditeur (trait gris à gauche, que l'export écrit en bordure) revient en citation, pas en cadre : le trait est celui de `blockquote`.
+    const ownQuote = !!framed && st.quote && isEditorQuoteBox(framed);
+    const box = ownQuote ? null : framed;
+    if (hasBorders(props) && !rule && !box && !ownQuote) lose(st, 'paragraphBorders');
     const align = alignOf(props, rtl);
     const direction = TextDirection.markup(rtl);
     const keep = isOn(props.keepNext) && !level ? ' data-keep-next="true"' : '';

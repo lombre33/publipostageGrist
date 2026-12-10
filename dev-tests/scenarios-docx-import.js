@@ -914,6 +914,23 @@
     return result(bad);
   });
 
+  // Les cadres que l'export de l'éditeur écrit lui-même : une citation (trait gris à gauche) et un bloc de code (fond gris, quatre traits) revenaient en tableau d'une case (le « cadre » des paragraphes encadrés de Word),
+  // la citation et le code DANS la case : un second cadre autour du bloc de code. Ils reviennent en citation et en bloc de code ; un cadre de Word (autre couleur) reste un tableau.
+  add('docxImport_the_editor_own_quote_and_code_block_come_back_as_a_quote_and_a_code_block', 'l\'aller-retour d\'une citation et d\'un bloc de code de l\'éditeur rend <blockquote> et <pre>, sans tableau ; un paragraphe à trait gris à gauche d\'une autre couleur reste un cadre', async () => {
+    const { bad, expect } = checker();
+    await ExportEngines.ensure(['docx', 'docxImport']);
+    await ExportCommon.ensureJsZipLoaded();
+    await DocxExport.ensureDocxLibLoaded();
+    const back = async html => (await DocxImport.fromBuffer(await (await DocxExport.getDocxBlobForRecord(html, null, {}, '', null, null)).blob.arrayBuffer())).html;
+    const quote = await back('<blockquote><p>Citation</p></blockquote><p>Suite</p>');
+    expect('la citation revient en <blockquote>, sans tableau', /<blockquote>/.test(quote) && !/<table/.test(quote), quote);
+    const code = await back('<pre><code>let a = 1;\nlet b = 2;</code></pre><p>Suite</p>');
+    expect('le code revient en <pre>, sans tableau', /<pre><code>let a = 1;\nlet b = 2;<\/code><\/pre>/.test(code) && !/<table/.test(code), code);
+    const frame = await imported({ body: p('Cadre bleu', '<w:pBdr><w:left w:val="single" w:sz="16" w:space="8" w:color="2E74B5"/></w:pBdr>') });
+    expect('un trait à gauche d\'une autre couleur reste un cadre', /<table/.test(frame.html), frame.html.slice(0, 300));
+    return result(bad);
+  });
+
   // Le PDF d'une ligne à points de conduite : le texte et ses points sont UN mot dans la première case ; la case est un peu moins large que ce que le navigateur de l'éditeur a mesuré quand un chiffre seul est plus étroit que les 25 px
   // minimum d'une colonne (le texte passait alors à la ligne, les points seuls sur la ligne suivante).
   add('docxImport_the_pdf_of_a_dot_leader_row_stays_on_one_line_with_the_number_at_the_right_margin', 'dans le PDF, « texte ........ 5 » reste sur UNE ligne : les points suivent le texte, le chiffre est sur la même ligne, contre la marge de droite', async (h) => {
