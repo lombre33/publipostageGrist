@@ -572,5 +572,38 @@ window.EditorTestSuites.imagePageFidelity = (function () {
     });
   });
 
+  // Un document « comme Word » dont la première page n'a pas d'en-tête (ou un autre) : le PDF ouvre le contenu MESURÉ d'une pile vide qui décale le texte de la première page (`_firstPageShift`, js/pdf-export.js) ; le contenu
+  // RECONSTRUIT n'en a pas. Les rangs des blocs mesurés étaient lus tels quels sur les blocs reconstruits, décalés d'un : l'image « devant le texte » de la page 2 se posait après le premier bloc de la page 3 et se
+  // peignait sur la page 3 (le graphique d'une note de cadrage, page 4 dans Word et dans l'éditeur, page 5 dans le PDF).
+  ['front', 'behind'].forEach((layer) => {
+    cases.push({
+      id: 'ipf_pdf_word_layout_different_first_page_keeps_the_image_on_its_page_' + layer,
+      description: 'PDF, mise en page Word dont la première page n\'a pas d\'en-tête : l\'image ' + (layer === 'front' ? 'devant' : 'derrière') + ' le texte de la page 2 est PEINTE sur la page 2, pas sur la suivante',
+      run: async (h) => {
+        const was = PageLayout.getWordLayout();
+        try {
+          await h.resetEditor();
+          PageLayout.setMarginsMm({ top: 15, right: 15, bottom: 15, left: 15 });
+          PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+          OrientationToggle.sync();
+          h.setA4Preview(true);
+          document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged'));
+          await h.sleep(250);
+          // L'en-tête des pages 2 et suivantes déborde sous la marge du haut (trois lignes), celui de la page 1 est vide : la première page remonte de l'écart.
+          const hf = { enabled: true, differentFirstPage: true, header: { default: '<p>EN-TETE</p><p>deuxieme ligne</p><p>troisieme ligne</p>', first: '' }, footer: { default: '', first: '' } };
+          Editor.setHeaderFooterData(JSON.parse(JSON.stringify(hf)));
+          const html = '<p>Debut</p>' + rows(150, 'Corps') + '<p>Fin' + imgTag(layer, 30, 20, 1) + '</p>';
+          const res = await h.exportPdfContent(html, hf, pdfMargins());
+          const truth = await h.extractPdfGroundTruth(res.base64);
+          const painted = truth.pages.map(page => page.images);
+          const all = painted.reduce((n, list) => n + list.length, 0);
+          const shifted = !!(res.docDefinition && res.docDefinition.content && res.docDefinition.content.some(b => b && b._firstPageShift));
+          const pass = shifted && truth.pages.length >= 3 && all === 1 && (painted[1] || []).length === 1;
+          return { pass, notes: JSON.stringify({ pagesDuPdf: truth.pages.length, imagesParPage: painted.map(list => list.length), premierePageDecalee: shifted }) };
+        } finally { PageLayout.setWordLayout(was); PageLayout.setMarginsMm(null); OrientationToggle.sync(); Editor.setHeaderFooterData({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } }); document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged')); }
+      },
+    });
+  });
+
   return cases;
 })();
