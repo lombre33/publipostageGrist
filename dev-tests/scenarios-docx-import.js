@@ -1642,6 +1642,60 @@
     return result(bad);
   });
 
+  // Le numéro d'un titre de Word (suspendu dans le retrait) : dans l'éditeur, il est au bord du titre (la suspension négative de la première ligne, héritée par la boîte du numéro, le tirait de sa propre
+  // largeur hors de la marge : 29 px à gauche de la page) ; dans le PDF, le texte du titre commence au retrait (le numéro était suivi de son seul espace : 11 px trop à gauche).
+  add('docxImport_word_layout_a_numbered_heading_keeps_its_number_at_the_margin_in_the_editor', 'dans l\'éditeur réel, le numéro d\'un titre de Word (retrait suspendu de 21,6 pt) ne reprend pas la suspension de la première ligne : sa boîte (28,8 px) est au bord du titre, le texte du titre à 28,8 px de lui', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Premier titre', pStyle('Heading1') + numPr(7, 0)) + p('Un paragraphe'), numbering: HEADING_NUMBERS });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const heading = document.querySelector('#editor-container .tiptap h1');
+      const body = document.querySelector('#editor-container .tiptap p');
+      expect('un titre et un paragraphe', !!heading && !!body, document.querySelector('#editor-container .tiptap').innerHTML);
+      const before = getComputedStyle(heading, '::before');
+      expect('le numéro n\'hérite pas du retrait négatif de la première ligne', before.textIndent === '0px', before.textIndent);
+      const range = document.createRange();
+      range.selectNodeContents(heading);
+      const textLeft = range.getClientRects()[0].left;
+      expect('le texte du titre est à 28,8 px du bord (la suspension du numéro)', Math.abs(textLeft - heading.getBoundingClientRect().left - 28.8) < 0.5, { texte: textLeft, bord: heading.getBoundingClientRect().left });
+      expect('le bord du titre est celui du paragraphe', Math.abs(heading.getBoundingClientRect().left - body.getBoundingClientRect().left) < 0.5, { titre: heading.getBoundingClientRect().left, paragraphe: body.getBoundingClientRect().left });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_numbered_heading_text_starts_at_the_indent', 'dans le PDF, le texte d\'un titre numéroté de Word commence à son retrait (21,6 pt du numéro pour le niveau 1, 28,8 pt pour « 1.1 »), pas juste après le numéro', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: p('Premier titre', pStyle('Heading1') + numPr(7, 0)) + p('Sous titre', pStyle('Heading2') + numPr(7, 1)), numbering: HEADING_NUMBERS });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const number = items.find(item => item.str.trim() === '1');
+      const first = items.find(item => item.str.indexOf('Premier') === 0 || item.str.trim().indexOf('Premier') === 0);
+      expect('le numéro et le texte du titre sont des éléments du PDF', !!number && !!first, items.map(i => i.str));
+      expect('le texte du titre 1 est 21,6 pt à droite du numéro', !!number && !!first && Math.abs((first.x - number.x) - 21.6) < 0.8, number && first && { numero: number.x, texte: first.x });
+      const second = items.find(item => item.str.trim() === '1.1');
+      const sub = items.find(item => item.str.trim().indexOf('Sous') === 0);
+      expect('le texte du titre 2 est 28,8 pt à droite de « 1.1 »', !!second && !!sub && Math.abs((sub.x - second.x) - 28.8) < 0.8, second && sub && { numero: second.x, texte: sub.x });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_a_black_font_is_bold_and_a_heading_in_it_is_a_bold_heading', 'une police « noire » de Word (Arial Black) n\'existe pas dans l\'éditeur : sa plus proche est la police de base en GRAS (un titre ne devient pas un titre léger : pas de `data-mark-bold="false"`)', async () => {
     const { bad, expect } = checker();
     const black = '<w:rFonts w:ascii="Arial Black" w:hAnsi="Arial Black"/>';

@@ -858,11 +858,11 @@ const PdfExport = (function () {
   // zéro à chaque export (buildPdfContentFromRoot), la police de mesure pouvant ne pas être chargée à la première mesure d'une session.
   const markerWidths = new Map();
   // La largeur du marqueur à la taille `sizePt` : mesurée à celle du corps, puis mise à l'échelle (une police s'écrit à une largeur proportionnelle à sa taille).
-  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE, family = null) {
-    const key = (family || '') + '|' + marker;
+  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE, family = null, bold = false) {
+    const key = (family || '') + (bold ? '|b|' : '|') + marker;
     if (!markerWidths.has(key)) {
       const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-size:' + DEFAULT_FONT_SIZE + 'pt;';
+      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-size:' + DEFAULT_FONT_SIZE + 'pt;' + (bold ? ' font-weight:700;' : '');
       probe.style.fontFamily = family || 'Roboto,Helvetica,Arial,sans-serif';
       probe.textContent = marker;
       document.body.appendChild(probe);
@@ -4003,9 +4003,26 @@ const PdfExport = (function () {
     return Object.assign({ text: marker }, style);
   }
 
+  // Un titre numéroté de Word : le numéro occupe la suspension du retrait (`data-num-hang`, pt) et le texte commence au retrait, comme dans l'éditeur (css/editor-v2.css). Ce que la suspension a de plus que
+  // le numéro est une espace sans trait : deux espaces insécables dont l'écart de lettres fait la largeur voulue (comme la puce d'une liste, listMarkerRuns). Rien sans suspension ou si le numéro la remplit.
+  function headingHangSpacer(node, marker, numberRun) {
+    const hang = parseFloat(node.getAttribute('data-num-hang'));
+    if (!(hang > 0)) return null;
+    const family = getComputedStyle(node).fontFamily;
+    const size = numberRun.fontSize || DEFAULT_FONT_SIZE;
+    const width = markerWidthPt(marker, size, family, true);
+    if (!(hang > width + 0.01)) return null;
+    const nbsp = markerWidthPt('\u00a0\u00a0', size, family, true);
+    return { text: '\u00a0\u00a0', fontSize: size, font: numberRun.font || undefined, characterSpacing: hang - width - nbsp, preserveLeadingSpaces: true, preserveTrailingSpaces: true };
+  }
+
   function headingFields(block, node, tag, runs, marker) {
     block.bold = true;
-    if (marker && runs.length) block.text = [headingMarkerRun(node, tag, marker)].concat(runs);
+    if (marker && runs.length) {
+      const numberRun = headingMarkerRun(node, tag, marker);
+      const spacer = headingHangSpacer(node, marker, numberRun);
+      block.text = [numberRun].concat(spacer ? [spacer] : [], runs);
+    }
     block._isHeading = true;
     block._headingLevel = parseInt(tag.slice(1), 10);
     block._headingText = (marker + (node.textContent || '')).replace(/\s+/g, ' ').trim();
