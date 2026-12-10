@@ -478,7 +478,11 @@
     const afterText = await imported({ body: p('Avant') + p(loose({ x: 5, y: 0 })), media, docRels });
     expect('après du texte : un calque aussi, son repère « depuis le paragraphe » gardé', imgsOf(afterText)[0].getAttribute('data-layer') === 'front' && countOf(afterText.report, 'floatingImages') === 0 && afterText.anchors.length === 1 && afterText.anchors[0].v.rel === 'paragraph', [afterText.anchors, afterText.report]);
     const wrapped = await imported({ body: p(loose({ wrap: '<wp:wrapSquare wrapText="bothSides"/>' })), media, docRels });
-    expect('avec habillage du texte : posée dans le texte et comptée', !imgsOf(wrapped)[0].hasAttribute('data-layer') && countOf(wrapped.report, 'floatingImages') === 1, wrapped.html.slice(0, 300));
+    // Avec habillage, contre le bord gauche de la colonne : une image qui flotte à gauche (voir « docxImport_a_wrapped_floating_image_at_the_column_edge_floats_and_the_text_goes_around_it »), plus comptée ; au milieu de la
+    // colonne, elle n'a pas de place dans l'éditeur : posée dans le texte et comptée.
+    expect('avec habillage, contre le bord gauche : flotte à gauche, rien de compté', imgsOf(wrapped)[0].getAttribute('data-align') === 'left' && !imgsOf(wrapped)[0].hasAttribute('data-layer') && countOf(wrapped.report, 'floatingImages') === 0, wrapped.html.slice(0, 300));
+    const wrappedMiddle = await imported({ body: p(loose({ x: 150, wrap: '<wp:wrapSquare wrapText="bothSides"/>' })), media, docRels });
+    expect('avec habillage, au milieu de la colonne : posée dans le texte et comptée', !imgsOf(wrappedMiddle)[0].hasAttribute('data-align') && !imgsOf(wrappedMiddle)[0].hasAttribute('data-layer') && countOf(wrappedMiddle.report, 'floatingImages') === 1, wrappedMiddle.html.slice(0, 300));
     const inCell = await imported({ body: tbl([tr([tc(p(loose({ x: 5, y: 0 })))])], { grid: [4000] }), media, docRels });
     expect('dans une case : posée dans le texte et comptée', !imgsOf(inCell)[0].hasAttribute('data-layer') && countOf(inCell.report, 'floatingImages') === 1, inCell.html.slice(0, 300));
     // L'éditeur réel garde le calque et sa place.
@@ -910,6 +914,43 @@
     } finally {
       PageLayout.setWordLayout(was);
       PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Une image flottante AVEC habillage (carré, serré, traversant) contre le bord gauche ou droit de la colonne, au niveau de son paragraphe, restait posée dans le texte (comptée perdue) : le texte passait sous elle, en
+  // dessous de son bas, la page se décalait (g04 du banc : 2 pages au lieu de 1). Elle flotte maintenant (`data-align`) et le texte l'entoure, comme dans Word.
+  add('docxImport_a_wrapped_floating_image_at_the_column_edge_floats_and_the_text_goes_around_it', 'habillage carré, image alignée à droite (ou contre le bord droit) : `data-align="right"`, rien de compté ; dans l\'éditeur réel les lignes à côté d\'elle finissent avant elle et le texte reprend toute la largeur sous elle ; loin de son paragraphe (depuis la page) : posée dans le texte et comptée', async () => {
+    const { bad, expect } = checker();
+    const media = { 'image1.png': RED_BLUE() };
+    const docRels = [IMAGE_REL('rIdImg1', 'image1.png')];
+    const sq = '<wp:wrapSquare wrapText="bothSides"/>';
+    const right = loose({ w: 150, h: 100, wrap: sq }).replace('<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset>', '<wp:positionH relativeFrom="column"><wp:align>right</wp:align>');
+    const words = Array.from({ length: 120 }, (_, i) => 'mot' + i).join(' ');
+    const out = await imported({ body: p(right + r(words)) + p('Suite'), media, docRels });
+    const img = dom(out.html).querySelector('img.editor-image');
+    expect('l\'image flotte à droite, sans calque', !!img && img.getAttribute('data-align') === 'right' && !img.hasAttribute('data-layer'), out.html.slice(0, 300));
+    expect('rien de compté', countOf(out.report, 'floatingImages') === 0, out.report);
+    const byEdge = await imported({ body: p(loose({ w: 150, h: 100, wrap: '<wp:wrapTight wrapText="bothSides"/>', x: 453.6 - 150 }) + r(words)), media, docRels });
+    expect('« serré » et décalage jusqu\'au bord droit : flotte à droite aussi', (dom(byEdge.html).querySelector('img.editor-image') || { getAttribute: () => '' }).getAttribute('data-align') === 'right', byEdge.html.slice(0, 300));
+    const farAway = await imported({ body: p(loose({ w: 150, h: 100, wrap: sq, from: 'page', x: 20, fromV: 'page', y: 300 }) + r(words)), media, docRels });
+    const far = dom(farAway.html).querySelector('img.editor-image');
+    expect('« depuis la page » loin du haut : dans le texte et comptée', !!far && !far.hasAttribute('data-align') && countOf(farAway.report, 'floatingImages') === 1, farAway.html.slice(0, 300));
+    await inEditor(out.html);
+    const view = document.querySelector('.tiptap .editor-image-view[data-align="right"], .tiptap img.editor-image[data-align="right"]');
+    const paragraph = document.querySelector('.tiptap p');
+    expect('l\'éditeur réel pose l\'image à droite', !!view && !!paragraph, out.html.slice(0, 200));
+    if (view && paragraph) {
+      const box = view.getBoundingClientRect();
+      const column = paragraph.getBoundingClientRect();
+      expect('le bord droit de l\'image est celui de la colonne (1,5 px)', Math.abs(box.right - column.right) <= 1.5, { image: box.right, column: column.right });
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 4 && rect.height > 4 && !(Math.abs(rect.left - box.left) <= 1 && Math.abs(rect.right - box.right) <= 1));
+      const beside = lines.filter(rect => rect.bottom > box.top + 2 && rect.top < box.bottom - 2);
+      const below = lines.filter(rect => rect.top >= box.bottom - 1);
+      expect('les lignes à côté de l\'image finissent avant elle', beside.length > 0 && beside.every(rect => rect.right <= box.left + 1), { box: { left: box.left, top: box.top, bottom: box.bottom }, beside: beside.slice(0, 4).map(rect => [Math.round(rect.left), Math.round(rect.right), Math.round(rect.top)]) });
+      expect('le texte reprend toute la largeur sous l\'image', below.length > 0 && below.some(rect => rect.right > box.left + 20), below.slice(0, 3).map(rect => [Math.round(rect.left), Math.round(rect.right)]));
     }
     return result(bad);
   });

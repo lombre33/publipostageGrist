@@ -435,7 +435,7 @@ const DocxImport = (function () {
   const REDRAW_MARK = 'pp-redraw:';
   // `straightPx` (avec `reshape`) : la largeur de l'image restée droite, que reprend une image qu'on n'a pas pu redessiner.
   // `placed` (facultatif) : { layer, left, top } d'une image flottante sans habillage posée sur la page (`placementOf`) : calque devant ou derrière le texte, à la place que Word lui donne.
-  function imageHtml(st, rId, widthPx, alt, reshape, straightPx, placed) {
+  function imageHtml(st, rId, widthPx, alt, reshape, straightPx, placed, side) {
     const image = st.part.images.get(rId);
     if (!image || image.unsupported) { count(st.ctx, 'images'); return ''; }
     if (placed && placed.spec) st.ctx.anchors.push(placed.spec);
@@ -443,7 +443,7 @@ const DocxImport = (function () {
     if (widthPx > 0) declarations.push('width: ' + fixed(widthPx) + 'px');
     if (placed) declarations.push('left: ' + fixed(placed.left) + 'px', 'top: ' + fixed(placed.top) + 'px');
     const style = declarations.length ? ' style="' + declarations.join('; ') + '"' : '';
-    const layer = placed ? ' data-layer="' + placed.layer + '"' : '';
+    const layer = (placed ? ' data-layer="' + placed.layer + '"' : '') + (side ? ' data-align="' + side + '"' : '');
     return '<img class="editor-image" src="' + (reshape ? redrawMark(st, rId, image.src, reshape, straightPx) : image.src) + '" alt="' + escAttr(alt || '') + '"' + layer + style + '>';
   }
   // Le repère d'une image à redessiner : une même image redessinée de la même façon (le logo d'un en-tête, repris en première page) ne se redessine qu'une fois.
@@ -585,6 +585,42 @@ const DocxImport = (function () {
     if (!spec.h || !spec.v) return null;
     const known = lead >= 0 && left !== null && top !== null;
     return { layer, left: round2(known ? left : (left === null ? box.left : left)), top: round2(known ? top : box.top), spec };
+  }
+  // Une image flottante AVEC habillage du texte (carré, serré, traversant : `wp:wrapSquare|wrapTight|wrapThrough`) posée contre le bord gauche ou droit de la colonne, au niveau de son paragraphe : une image qui flotte dans l'éditeur
+  // (`data-align` gauche ou droite : le texte l'entoure, le PDF et le Word exporté aussi). 'left' | 'right', ou null quand la place n'est pas celle-là (au milieu, loin de son paragraphe, dans une case, un en-tête).
+  function floatSideOf(st, holder, widthPx) {
+    const ctx = st.ctx;
+    const wrap = kid(holder, ['wrapSquare', 'wrapTight', 'wrapThrough']);
+    if (!wrap || !st.part.body || st.depth > 0 || !ctx.firstSect || !(widthPx > 0)) return null;
+    const box = firstPageBox(ctx);
+    const emu = el => { const n = Number(el && el.textContent); return Number.isFinite(n) ? n * PX_PER_EMU : null; };
+    const posH = kid(holder, 'positionH');
+    const posV = kid(holder, 'positionV');
+    if (!posH || !posV) return null;
+    // En hauteur : le haut du paragraphe ou de la ligne, à une ligne près (pas un repère de page ni de marge).
+    const relV = attr(posV, 'relativeFrom');
+    const offV = kid(posV, 'posOffset') ? emu(kid(posV, 'posOffset')) : 0;
+    if (!/^(paragraph|line)$/.test(relV) || kid(posV, 'align') || offV === null || Math.abs(offV) > 24) return null;
+    const text = String(attr(wrap, 'wrapText') || 'bothSides');
+    const rel = attr(posH, 'relativeFrom');
+    const spans = { column: { from: box.left, size: box.width - box.left - box.right }, margin: { from: box.left, size: box.width - box.left - box.right }, page: { from: 0, size: box.width } };
+    const span = spans[rel];
+    const align = kid(posH, 'align') ? kid(posH, 'align').textContent.trim() : '';
+    let side = null;
+    if (align === 'left' || align === 'inside') side = 'left';
+    else if (align === 'right' || align === 'outside') side = 'right';
+    else if (!align && span && kid(posH, 'posOffset') && emu(kid(posH, 'posOffset')) !== null) {
+      // Contre un bord de la colonne : l'image touche (à 12 px près, la marge de l'éditeur) le bord gauche ou le bord droit.
+      const x = span.from + emu(kid(posH, 'posOffset'));
+      const colLeft = box.left;
+      const colRight = box.width - box.right;
+      if (Math.abs(x - colLeft) <= 12) side = 'left';
+      else if (Math.abs(x + widthPx - colRight) <= 12) side = 'right';
+    }
+    // Le texte d'un seul côté dit où est l'image (`wrapText="left"` : texte à gauche, image à droite).
+    if (text === 'left' && side === 'left') return null;
+    if (text === 'right' && side === 'right') return null;
+    return side;
   }
   // --- Les zones de texte (DrawingML : `wps:wsp` avec `w:txbxContent`) ------------------------------------------------------------------------------------------------------------
   // L'éditeur n'a pas de zone de texte dans un document : celle de Word est DESSINÉE (fond, trait, texte mis en forme, retournée en PNG) et reprise comme une image, posée à sa place de Word (calque) quand elle flotte sans
@@ -745,8 +781,9 @@ const DocxImport = (function () {
       const reshape = reshapeOf(descendants(data, 'srcRect')[0], descendants(data, 'xfrm')[0], widthPx, heightPx);
       // Une image flottante SANS habillage dont la place se sait (le haut de la première page : un logo d'en-tête de lettre) devient un calque ; une autre est posée dans le texte, et comptée.
       const placed = holder.localName === 'anchor' ? placementOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx, heightPx) : null;
-      if (holder.localName === 'anchor' && !placed) count(ctx, 'floatingImages');
-      return imageHtml(st, rId, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx, attr(docPr, 'descr') || attr(docPr, 'title') || '', reshape, widthPx, placed);
+      const side = holder.localName === 'anchor' && !placed ? floatSideOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx) : null;
+      if (holder.localName === 'anchor' && !placed && !side) count(ctx, 'floatingImages');
+      return imageHtml(st, rId, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx, attr(docPr, 'descr') || attr(docPr, 'title') || '', reshape, widthPx, placed, side);
     }
     if (GRAPHIC.shape.test(uri)) {
       const box = textBoxOf(st, data, widthPx, heightPx);
