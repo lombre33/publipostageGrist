@@ -711,13 +711,13 @@ const SlideImport = (function () {
     chosenAt = -1;
     syncChoice();
   }
-  // `how` : 'toggle' (Ctrl+clic : celle-ci entre ou sort du choix) ou 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci).
+  // `how` : 'toggle' (Ctrl+clic : celle-ci entre ou sort du choix), 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci) ou 'rangeadd' (Ctrl+Maj+clic : cette plage s'ajoute au choix, comme chez GFS).
   function chooseAt(index, how) {
     if (!canChoose() || index < 0 || index >= rows.length) return;
     hideZoom();
-    if (how === 'range') {
+    if (Dom.isRange(how)) {
       const from = chosenAt >= 0 ? chosenAt : active;
-      chosen = new Set(rangeOf(from, index));
+      chosen = new Set(how === 'rangeadd' ? [...chosen, ...rangeOf(from, index)] : rangeOf(from, index));
       chosenAt = from;
     } else {
       chosen = new Set(chosen);

@@ -6,7 +6,7 @@
 //  REPLIER : la flèche de l'en-tête cache les miniatures de la section (le texte ne bouge pas), les flèches du clavier les sautent, un curseur qui arrive dans la section la déplie ; la bande et la grille
 //   partagent le pli.
 //  CHOISIR et RENOMMER : un clic sur le nom choisit les diapositives de la section ; Ctrl+clic les ajoute au choix (ou les en retire quand elles y sont toutes), Maj+clic étend le choix de la dernière diapositive atteinte
-//   à la section (bande et grille, 08/12, « Ctrl+clic et Maj+clic partout ») ; un double-clic change le nom sur place (Entrée l'écrit en UN Ctrl+Z, Échap le laisse).
+//   à la section (bande et grille, 08/12, « Ctrl+clic et Maj+clic partout »), Ctrl+Maj+clic ajoute cette plage au choix au lieu de le remplacer (comme l'explorateur de GFS, consigne 127) ; un double-clic change le nom sur place (Entrée l'écrit en UN Ctrl+Z, Échap le laisse).
 //  LE MENU : « Section… » dans le menu d'une diapositive, un clic droit ou le « ⋯ » d'un en-tête ; « Commencer une section ici », « Renommer », « Replier », « Monter », « Descendre » (la section entière, avec
 //   ses diapositives et son nom, un seul Ctrl+Z), « Retirer la section » (les diapositives restent) ; chaque ligne grisée dit pourquoi.
 //  GLISSER : une miniature déposée sous le titre d'une section l'ouvre, déposée au-dessus de ce titre elle finit la section d'avant ; la ligne d'accent dit où.
@@ -115,13 +115,15 @@ function toolsOf(tab) {
     const r = node.getBoundingClientRect();
     return { x: where === 'left' ? r.left + 8 : r.left + r.width / 2, y: r.top + r.height / 2 };
   }, [selector, i, part]);
+  // `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
   const click = async (c, modifier, settle = 350) => {
-    if (modifier) await page.keyboard.down(modifier);
+    const keys = [].concat(modifier || []);
+    for (const key of keys) await page.keyboard.down(key);
     const p = await inPage(c);
     await page.mouse.move(p.x - 4, p.y, { steps: 2 });
     await page.mouse.move(p.x, p.y, { steps: 2 });
     await page.mouse.click(p.x, p.y);
-    if (modifier) await page.keyboard.up(modifier);
+    for (const key of keys.slice().reverse()) await page.keyboard.up(key);
     await sleep(settle);
   };
   const dblclick = async (c) => { const p = await inPage(c); await page.mouse.move(p.x, p.y, { steps: 3 }); await page.mouse.dblclick(p.x, p.y); await sleep(450); };
@@ -213,6 +215,10 @@ async function run(lang, colorScheme) {
   await a.click(await a.pointOf('.pp-slide-section-name', 0), 'Shift');
   d = await doc(app);
   check(tag + 'Maj+clic sur « Milieu » après « Fin » : le choix va de « Trois » à « Cinq » (la dernière atteinte), le curseur à « Trois »', same(await chosenNow(), [false, false, true, true, true, false]) && d.current === 2, { sel: await chosenNow(), current: d.current });
+  await a.click(await a.pointOf('.pp-slide-section-name', 1));
+  await a.click(await a.pointOf('.pp-slide-section-name', 0), ['Control', 'Shift']);
+  d = await doc(app);
+  check(tag + 'Ctrl+Maj+clic sur « Milieu » après « Fin » : la plage de « Trois » à « Cinq » s\'ajoute au choix, « Six » (choisie avec « Cinq ») y reste ; le curseur à « Trois »', same(await chosenNow(), [false, false, true, true, true, true]) && d.current === 2, { sel: await chosenNow(), current: d.current });
   await a.click(await a.pointOf('.pp-slide-item', 0));
   await a.click(await a.pointOf('.pp-slide-section-name', 1), 'Shift');
   d = await doc(app);

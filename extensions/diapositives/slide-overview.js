@@ -425,7 +425,8 @@ const SlideOverview = (function () {
       return;
     }
     host().closeMenu();
-    if (event.shiftKey) host().select(index, 'range');
+    // Maj+clic : la plage ; Ctrl+Maj+clic (⌘+Maj) : la même plage, ajoutée au choix (comme chez GFS) ; Ctrl+clic : va-et-vient.
+    if (event.shiftKey) host().select(index, Dom.choiceGesture(event));
     else if (event.ctrlKey || event.metaKey) host().select(index, 'toggle');
     else host().select(index, 'one');
     sync();

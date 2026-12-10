@@ -4,7 +4,7 @@
 // l'extension « diapositives » active, « Six » à l'écran (six diapositives ; la deuxième a des notes et une transition, la troisième est masquée).
 //  OUVRIR : le troisième bouton carré de la bande (jamais grisé) ouvre la grille par-dessus tout le cadre, barre d'outils comprise ; elle se dit boîte de dialogue modale, sa liste à choix multiple, le nombre
 //   de diapositives en tête, une carte par diapositive (numéro, nom accessible, pastilles de la bande, miniature copiée au rendu de l'éditeur) ; la diapositive du curseur est choisie et a le clavier.
-//  ALLER : un clic choisit (le curseur du document y va, la grille reste), Ctrl+clic ajoute ou retire, Maj+clic étend ; un double-clic ou Entrée ouvre la diapositive et ferme la grille, le curseur au début
+//  ALLER : un clic choisit (le curseur du document y va, la grille reste), Ctrl+clic ajoute ou retire, Maj+clic étend, Ctrl+Maj+clic ajoute la plage au choix ; un double-clic ou Entrée ouvre la diapositive et ferme la grille, le curseur au début
 //   de son texte ; Échap défait d'abord le choix, puis ferme et rend le clavier au bouton.
 //  AU CLAVIER : ← → ↑ ↓, Début, Fin ; Maj+flèches étendent ; Ctrl+A choisit tout.
 //  LES GESTES DE LA BANDE : Ctrl+→ descend, Ctrl+← monte, Suppr efface (le choix entier), le menu ⋯ (clic droit ou bouton) a les mêmes lignes et les mêmes raisons de grisé, « Dupliquer » ; un seul
@@ -107,13 +107,15 @@ function toolsOf(tab) {
   const cardCenter = i => centerOf('.pp-overview .pp-ov-thumb', i);
   let at = null;
   const moveTo = async (c, steps = 6) => { at = await inPage(c); await page.mouse.move(at.x, at.y, { steps }); await sleep(100); };
+  // `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
   const click = async (c, modifier, settle = 350) => {
-    if (modifier) await page.keyboard.down(modifier);
+    const keys = [].concat(modifier || []);
+    for (const key of keys) await page.keyboard.down(key);
     const p = await inPage(c);
     await page.mouse.move(p.x - 6, p.y, { steps: 2 });
     await page.mouse.move(p.x, p.y, { steps: 2 });
     await page.mouse.click(p.x, p.y);
-    if (modifier) await page.keyboard.up(modifier);
+    for (const key of keys.slice().reverse()) await page.keyboard.up(key);
     await sleep(settle);
   };
   const dblclick = async (c) => { const p = await inPage(c); await page.mouse.move(p.x, p.y, { steps: 3 }); await page.mouse.dblclick(p.x, p.y); await sleep(500); };
@@ -194,6 +196,16 @@ async function run(lang, colorScheme) {
   await a.press('Escape', 300);
   o = await ov(app);
   check(tag + 'Échap défait d’abord le choix, la grille reste ouverte', !!o && o.cards.filter(c => c.selected).length === 1, o && o.cards.map(c => c.selected));
+  // Ctrl+Maj+clic : la plage de Maj+clic s'ajoute au choix au lieu de le remplacer (comme dans l'explorateur de GFS) ; Maj+clic qui revient en deçà de l'ancre rétrécit la plage.
+  await a.click(await a.cardCenter(0));
+  await a.click(await a.cardCenter(2), 'Control');
+  await a.click(await a.cardCenter(5), ['Control', 'Shift']);
+  o = await ov(app);
+  check(tag + 'Ctrl+Maj+clic sur la sixième (la première et la troisième étant choisies) ajoute la plage de la dernière atteinte (la troisième) à elle : 1, 3, 4, 5 et 6', same(o.cards.map((c, i) => (c.selected ? i : -1)).filter(i => i >= 0), [0, 2, 3, 4, 5]), o.cards.map(c => c.selected));
+  await a.click(await a.cardCenter(3), 'Shift');
+  o = await ov(app);
+  check(tag + 'Maj+clic seul sur la quatrième remplace le choix par la plage de la troisième à elle, sans vider le choix : 3 et 4', same(o.cards.map((c, i) => (c.selected ? i : -1)).filter(i => i >= 0), [2, 3]), o.cards.map(c => c.selected));
+  await a.press('Escape', 300);
 
   // --- Double-clic : la diapositive s'ouvre, la grille se ferme.
   await a.dblclick(await a.cardCenter(3));

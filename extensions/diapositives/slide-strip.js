@@ -582,7 +582,7 @@ const SlideStrip = (function () {
   }
   // Un clic sur le nom d'une section : ses diapositives sont choisies (les gestes de la bande s'y appliquent : monter, dupliquer, supprimer…), le curseur va à la première.
   // Ctrl+clic (⌘ sur Mac) : ses diapositives s'ajoutent au choix, ou en sortent quand elles y sont toutes ; Maj+clic : le choix va de la dernière diapositive atteinte à la section entière (demande du 08/12,
-  // « Ctrl+clic et Maj+clic partout »). Ces deux gestes laissent le clavier dans la bande, comme sur une miniature.
+  // « Ctrl+clic et Maj+clic partout ») ; Ctrl+Maj+clic : cette plage s'ajoute au choix au lieu de le remplacer (comme chez GFS). Ces gestes laissent le clavier dans la bande, comme sur une miniature.
   function pickSection(k, gesture) {
     refresh(false);
     const section = sectionList[k];
@@ -593,11 +593,13 @@ const SlideStrip = (function () {
       // Le curseur d'abord (goTo remet le choix à la diapositive du curseur tant qu'elle n'en fait pas partie), puis le choix.
       keepFolded = true;
       try {
-        if (gesture === 'range') {
+        if (Dom.isRange(gesture)) {
           const from = Math.min(anchor, slides.length - 1);
           const far = from < section.from ? section.to : section.from;
+          // Le choix d'avant se lit avant que goTo ne le remette à la diapositive du curseur.
+          const before = gesture === 'rangeadd' ? chosen().slice() : [];
           goTo(far, false);
-          pick(range(Math.min(from, section.from), Math.max(from, section.to)));
+          pick([...before, ...range(Math.min(from, section.from), Math.max(from, section.to))]);
         } else {
           const set = chosen().slice();
           if (own.every(i => set.includes(i))) {
@@ -1125,6 +1127,15 @@ const SlideStrip = (function () {
     if (picked.length < 2) picked = [];
   }
   const range = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, k) => Math.min(from, to) + k);
+  // Maj+clic et Maj+↑ ↓ : le curseur va à `index` et le choix devient la plage de la dernière atteinte sans Maj (`anchor`) à lui ; `add` (Ctrl+Maj+clic) : la plage s'ajoute à ce qui était choisi (le choix, ou
+  // la diapositive du curseur), comme chez GFS. Le curseur d'abord : goTo remet le choix à la diapositive du curseur tant qu'elle n'en fait pas partie, et une plage qui revient en deçà de l'ancre ne contient
+  // plus l'ancien curseur (le choix de plusieurs ne se rétrécissait pas : il se vidait).
+  function pickRange(index, add) {
+    const before = add ? chosen().slice() : [];
+    goTo(index, false);
+    pick([...before, ...range(Math.min(anchor, slides.length - 1), index)]);
+    syncCurrent(false);
+  }
   function keepInView(r) {
     if (!r || r.row.hidden) return;
     const top = r.row.offsetTop;
@@ -2306,8 +2317,8 @@ const SlideStrip = (function () {
         if (menu && menu.open && menu.index === index) closeMenu(false); else openMenu(index, false);
         return;
       }
-      // Maj+clic et Ctrl+clic : le clavier reste dans la bande (Suppr, Ctrl+C s'appliquent au choix).
-      if (event.shiftKey) { refresh(false); pick(range(Math.min(anchor, slides.length - 1), index)); goTo(index, false); focusItem(index); return; }
+      // Maj+clic et Ctrl+clic : le clavier reste dans la bande (Suppr, Ctrl+C s'appliquent au choix). Ctrl+Maj+clic (⌘+Maj) : la plage de Maj+clic s'ajoute au choix au lieu de le remplacer, comme chez GFS.
+      if (event.shiftKey) { refresh(false); pickRange(index, Dom.choiceGesture(event) === 'rangeadd'); focusItem(index); return; }
       if (event.ctrlKey || event.metaKey) { togglePick(index); focusItem(current); return; }
       // Un clic simple mène à la diapositive et laisse le clavier sur la miniature, comme PowerPoint et Google Slides : ↑ et ↓ passent alors à la diapositive d'avant et d'après
       // (onListKey) au lieu de descendre ligne à ligne dans le texte ; Entrée ou Échap rend le clavier au document.
@@ -2521,9 +2532,8 @@ const SlideStrip = (function () {
       const at = visible.indexOf(index);
       const next = !visible.length ? index : key === 'Home' ? visible[0] : key === 'End' ? visible[visible.length - 1] : visible[Math.max(0, Math.min(visible.length - 1, (at < 0 ? 0 : at) + step))];
       // Maj : le choix s'étend de la dernière miniature atteinte sans Maj jusqu'à celle-ci ; sans Maj, il revient à elle seule.
-      if (event.shiftKey) pick(range(Math.min(anchor, slides.length - 1), next));
-      else { picked = []; anchor = next; }
-      goTo(next, false);
+      if (event.shiftKey) pickRange(next, false);
+      else { picked = []; anchor = next; goTo(next, false); }
       focusItem(next);
     } else if (key === 'Enter') {
       event.preventDefault();
@@ -2774,7 +2784,7 @@ const SlideStrip = (function () {
     select(index, how) {
       refresh(false);
       if (how === 'toggle') { togglePick(index); return; }
-      if (how === 'range') { pick(range(Math.min(anchor, slides.length - 1), index)); goTo(index, false); return; }
+      if (Dom.isRange(how)) { pickRange(index, how === 'rangeadd'); return; }
       picked = [];
       anchor = index;
       goTo(index, false);

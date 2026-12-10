@@ -80,13 +80,19 @@ const Dom = (function () {
     target.replaceChildren(inertTemplate(html).content);
   }
 
-  // Ce qu'un clic demande à une liste dont on peut choisir plusieurs éléments (demande du 08/12 : Ctrl+clic et Maj+clic partout où ils servent) : 'range' (Maj : de la dernière choisie à celle-ci),
-  // 'toggle' (Ctrl, ou ⌘ sur Mac : ajoute celle-ci au choix ou l'en retire), null (un clic simple, ou Ctrl avec Alt : AltGr). Maj l'emporte quand les deux touches sont tenues, comme dans la bande des diapositives.
+  // Ce qu'un clic demande à une liste dont on peut choisir plusieurs éléments (demande du 08/12 : Ctrl+clic et Maj+clic partout où ils servent) : 'range' (Maj : de la dernière choisie à celle-ci, le choix devient cette plage),
+  // 'rangeadd' (Ctrl+Maj, ou ⌘+Maj sur Mac : la même plage, AJOUTÉE à ce qui était choisi, comme dans l'explorateur de GFS, consigne 127), 'toggle' (Ctrl, ou ⌘ : ajoute celle-ci au choix ou l'en retire),
+  // null (un clic simple, ou Ctrl avec Alt : AltGr). Maj l'emporte sur Ctrl seul : la plage, jamais le va-et-vient. Chaque appelant qui lit 'range' lit donc aussi 'rangeadd' (Dom.isRange).
   function choiceGesture(event) {
     if (!event) return null;
-    if (event.shiftKey) return 'range';
+    if (event.shiftKey) return (event.ctrlKey || event.metaKey) && !event.altKey ? 'rangeadd' : 'range';
     return (event.ctrlKey || event.metaKey) && !event.altKey ? 'toggle' : null;
   }
 
-  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup, choiceGesture };
+  // Vrai pour une plage, qu'elle remplace le choix ('range') ou s'y ajoute ('rangeadd') : le point où un appelant sait « c'est une plage » sans énumérer les deux mots.
+  function isRange(how) {
+    return how === 'range' || how === 'rangeadd';
+  }
+
+  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup, choiceGesture, isRange };
 })();

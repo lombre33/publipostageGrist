@@ -387,16 +387,21 @@ const TemplateOrganizeModal = (function () {
     paintSelection();
     renderInfo();
   }
-  // `how` : 'toggle' (Ctrl+clic : le document entre ou sort du choix, la ligne déjà choisie en fait partie) ou 'range' (Maj+clic : le choix devient de la dernière ligne atteinte à celle-ci, dans l'ordre de la liste).
+  // `how` : 'toggle' (Ctrl+clic : le document entre ou sort du choix, la ligne déjà choisie en fait partie), 'range' (Maj+clic : le choix devient de la dernière ligne atteinte à celle-ci, dans l'ordre de la liste)
+  // ou 'rangeadd' (Ctrl+Maj+clic : cette plage s'ajoute à ce qui était choisi, comme dans l'explorateur de GFS).
   function chooseEntry(entry, how) {
     if (entry.type !== 'model') { clearChoice(true); setSel(entry.key); return; }
     const models = ctx.entries.filter((e) => e.type === 'model');
     const anchor = chosenAt || (sel && sel.startsWith('m:') ? sel : '');
-    if (how === 'range') {
+    if (Dom.isRange(how)) {
       const from = models.findIndex((e) => e.key === anchor);
       const at = models.findIndex((e) => e.key === entry.key);
       if (from >= 0 && at >= 0) {
-        chosen = new Set(models.slice(Math.min(from, at), Math.max(from, at) + 1).map((e) => e.id));
+        const span = models.slice(Math.min(from, at), Math.max(from, at) + 1).map((e) => e.id);
+        // Ajoutée : le choix d'avant (les lignes choisies, ou la seule ligne choisie) reste, la plage vient en plus ; la liste les range dans son ordre.
+        const kept = how !== 'rangeadd' ? new Set() : (chosen.size ? new Set(chosen) : new Set(sel && sel.startsWith('m:') ? [Number(sel.slice(2))] : []));
+        for (const id of span) kept.add(id);
+        chosen = new Set(models.filter((e) => kept.has(e.id)).map((e) => e.id));
         chosenAt = anchor;
         if (chosen.size < 2) { chosen = new Set(); chosenAt = ''; }
         setSel(entry.key);

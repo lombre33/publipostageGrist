@@ -52,7 +52,7 @@
 "DocumentOutline":"close:f controlElement:f isAvailable:f isOpen:f open:f read:f sync:f toggle:f wire:f",
 "DocxExport":"chartOptionsFromModel:f chartPartsOf:f ensureDocxChartsLoaded:f ensureDocxLibLoaded:f exportCurrentRecord:f getDocxBlobForRecord:f waterfallOf:f",
 "DocxImport":"MAX_FILE_BYTES:d MAX_UNPACKED_BYTES:d REPORT_KEYS:d fromBuffer:f fromFile:f",
-"Dom":"button:f choiceGesture:f el:f inertTemplate:f option:f radioGroup:f setMarkup:f",
+"Dom":"button:f choiceGesture:f el:f inertTemplate:f isRange:f option:f radioGroup:f setMarkup:f",
 "DomRaster":"toBlob:f",
 "DropImport":"wire:f",
 "EarlyOpen":"finish:f isReading:f plan:f startupTemplates:f",
