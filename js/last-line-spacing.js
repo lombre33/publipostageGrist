@@ -2,7 +2,7 @@
 //
 // En mise en page « comme Word », une ligne justifiée peut resserrer ses espaces (`word-spacing` négatif, css/editor-v2.css) pour y faire tenir un mot de plus ; la
 // justification rend ensuite aux espaces ce qui reste de la ligne, SAUF à la dernière ligne, que le navigateur ne justifie pas : elle gardait donc le resserrement (jusqu'à
-// 1 px par espace, des mots 3 à 14 px trop à gauche en bout de ligne, banc LibreOffice : 23 % des mots de la note d'Antoine). Word, lui, ne resserre une dernière ligne que
+// 1 px par espace, des mots 3 à 14 px trop à gauche en bout de ligne, banc LibreOffice : 23 % des mots de une note Word réelle). Word, lui, ne resserre une dernière ligne que
 // si elle n'entre pas autrement : une dernière ligne qui tient avec ses espaces entières les garde, un paragraphe d'une seule ligne aussi.
 //
 // Le navigateur n'a pas de `::last-line` : ce module MESURE (les rectangles des caractères) où commence la dernière ligne et si elle tient avec ses espaces entières, puis
