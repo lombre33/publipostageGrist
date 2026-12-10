@@ -653,11 +653,26 @@ const PageLayout = (function () {
     if (format === 'n-slash-total') return pageNum + '/' + totalPages;
     return String(pageNum);
   }
+  // Le trait d'un bord de case (`data-border-<côté>`) écrit en `border-<côté>` en ligne, comme le fait l'éditeur en enregistrant (js/grid-editor.js:borderHtml) :
+  // un en-tête ou un pied importé d'un fichier Word (filet sous l'en-tête, au-dessus du pied) n'a que la marque `data-border-*` tant qu'on ne l'a pas ouvert, et
+  // l'aperçu paginé et la Lecture n'affichent que le trait écrit en ligne. Un trait déjà écrit en ligne reste tel quel.
+  const DEFAULT_LINE_COLOR = '#b8c0c9';
+  function inlineCellBorders(root) {
+    if (typeof TableBorders === 'undefined') return;
+    root.querySelectorAll('td, th').forEach((cell) => {
+      TableBorders.SIDES.forEach((side) => {
+        const value = TableBorders.normalizeValue(cell.getAttribute('data-border-' + side));
+        if (!value || cell.style.getPropertyValue('border-' + side)) return;
+        cell.style.setProperty('border-' + side, value === TableBorders.NONE ? 'hidden' : '1px solid ' + (value === TableBorders.AUTO ? DEFAULT_LINE_COLOR : value));
+      });
+    });
+  }
   function resolvePageNumberBadges(html, pageNum, totalPages) {
     // Résout chaque badge .page-number-badge d'un fragment HTML en son texte pour cette page ; renvoie le HTML résolu, prêt à s'afficher.
     const host = Dom.inertTemplate(html || ''); // inerte : rien ne charge ni ne s'exécute pendant la lecture
     // Ce HTML va s'afficher (aperçu paginé, Lecture) : une image d'un autre site y prend son cadre (js/external-images.js).
     if (typeof ExternalImages !== 'undefined') ExternalImages.blockIn(host.content);
+    inlineCellBorders(host.content);
     host.content.querySelectorAll('.page-number-badge').forEach(badge => {
       badge.textContent = pageNumberText(badge.getAttribute('data-format') || 'n', pageNum, totalPages);
     });

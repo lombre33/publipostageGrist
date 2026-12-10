@@ -245,6 +245,68 @@
   twinCase('twin_tailles_melangees', 'Titres de 18 pt, lignes de 14 pt et lignes courantes : mêmes coupures et mêmes hauteurs', 'tailles', 2);
 
 
+  // Word (2013 et après) resserre les espaces d'une ligne justifiée jusqu'à ~24 % pour y faire tenir un mot de plus ; en mise en page Word, la Lecture le fait (`word-spacing` négatif, css/editor-v2.css) et le PDF pose chaque
+  // ligne qui n'entre que resserrée comme le navigateur la coupe (js/pdf-export.js : buildJustifiedLine, `characterSpacing` négatif) : pdfmake coupait avec des espaces entières et renvoyait le dernier mot à la ligne.
+  cases.push({
+    id: 'twin_word_layout_justified_text_shrinks_its_spaces_like_the_reader',
+    description: 'En mise en page Word, des paragraphes justifiés dont des lignes n\'entrent que resserrées : le PDF a les mêmes lignes que la Lecture, et la Lecture en a moins qu\'avec des espaces entières',
+    run: async (h) => {
+      const was = PageLayout.getWordLayout();
+      try {
+        await h.resetEditor();
+        PageLayout.setMarginsMm({ top: 15, right: 15, bottom: 15, left: 15 });
+        PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+        OrientationToggle.sync();
+        h.setA4Preview(true);
+        document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged'));
+        await h.sleep(250);
+        const vocabulary = ['projet', 'avenant', 'comité', 'financement', 'convention', 'subvention', 'recherche', 'université', 'dotation', 'et', 'de', 'la', 'des', 'mission'];
+        // Un texte (tiré au sort, graine par graine) que le resserrement fait tenir en moins de lignes : les mots de la Lecture sont comptés ligne à ligne, espaces entières ou resserrées.
+        const wordsOf = (seed) => {
+          let state = seed;
+          return () => Array.from({ length: 170 }, () => { state = (state * 1103515245 + 12345) % 2147483648; return vocabulary[state % vocabulary.length]; }).join(' ');
+        };
+        const paragraphs = text => [0, 1].map(() => '<p style="text-align: justify; font-family: Arial; font-size: 11pt" data-mark-font="Arial" data-mark-size="11">' + text() + '</p>').join('');
+        let html = '';
+        let shrunk = 0;
+        let whole = 0;
+        for (let seed = 11; seed < 41 && !(shrunk && shrunk < whole); seed++) {
+          html = paragraphs(wordsOf(seed));
+          await renderReader(h, { html: () => html });
+          shrunk = readerLines().reduce((n, page) => n + page.length, 0);
+          document.querySelectorAll('#reader-container .reader-content p').forEach((el) => { el.style.wordSpacing = '0px'; });
+          await h.sleep(60);
+          whole = readerLines().reduce((n, page) => n + page.length, 0);
+        }
+        // Les lignes d'une seule colonne : une rangée par hauteur (pdfLines et readerLines séparent aussi les rangées à gauche et à droite de 250 px, où un mot coupé pour son resserrement tomberait des deux côtés).
+        const plain = (items, y, x, text) => {
+          const rows = [];
+          items.forEach((it) => { let row = rows.find(r => Math.abs(r.y - y(it)) < 2.5); if (!row) { row = { y: y(it), items: [] }; rows.push(row); } row.items.push(it); });
+          return rows.sort((a, b) => a.y - b.y).map(r => norm(r.items.sort((a, b) => x(a) - x(b)).map(text).join('')));
+        };
+        const truth = await h.extractPdfGroundTruth(await blobBase64((await h.exportPdfContent(html, null, PageLayout.getMarginsPt())).blob));
+        const pdfRows = truth.pages.map(page => plain(page.textItems.filter(it => it.str.trim()), it => it.y * PX, it => it.x, it => it.str));
+        await renderReader(h, { html: () => html });
+        const root = document.querySelector('#reader-container .reader-content');
+        const readerWords = [];
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const re = /\S+/g; let m;
+          while ((m = re.exec(node.textContent))) { range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length); const rect = range.getClientRects()[0]; if (rect) readerWords.push({ word: m[0], top: rect.top, left: rect.left }); }
+        }
+        const readerRows = [plain(readerWords, w => w.top, w => w.left, w => w.word)];
+        const reader = readerLines();
+        let diff = pdfRows.length !== readerRows.length ? 'pages : ' + pdfRows.length + ' dans le PDF, ' + readerRows.length + ' en Lecture' : '';
+        for (let k = 0; !diff && k < pdfRows.length; k++) {
+          if (pdfRows[k].length !== readerRows[k].length) diff = 'page ' + (k + 1) + ' : ' + pdfRows[k].length + ' lignes dans le PDF, ' + readerRows[k].length + ' en Lecture';
+          for (let i = 0; !diff && i < pdfRows[k].length; i++) if (pdfRows[k][i] !== readerRows[k][i]) diff = 'ligne ' + (i + 1) + ' : « ' + pdfRows[k][i].slice(0, 80) + ' » dans le PDF, « ' + readerRows[k][i].slice(0, 80) + ' » en Lecture';
+        }
+        return { pass: !diff && reader.length === 1 && shrunk < whole, notes: (diff || 'le PDF est la Lecture') + ' ; espaces de la Lecture : ' + getComputedStyle(document.querySelector('#reader-container .reader-content p')).wordSpacing + ' (classe ' + document.documentElement.className + ') ; lignes de la Lecture : ' + shrunk + ' resserrées contre ' + whole + ' avec des espaces entières' };
+      } finally { PageLayout.setWordLayout(was); PageLayout.setMarginsMm(null); OrientationToggle.sync(); document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged')); }
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.pdfReaderTwin = cases;
 })();

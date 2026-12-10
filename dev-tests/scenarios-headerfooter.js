@@ -1628,6 +1628,48 @@
     },
   });
 
+  // Un en-tête ou un pied importé d'un fichier Word (filet sous l'en-tête, au-dessus du pied) ne porte que la marque `data-border-*` de ses cases tant qu'on ne l'a pas ouvert dans l'éditeur
+  // (c'est lui qui écrit le `border-*` en ligne en enregistrant) : l'aperçu paginé et la Lecture n'affichaient aucun trait, le PDF et le Word si.
+  cases.push({
+    id: 'hf_imported_zone_borders_are_drawn_in_the_preview_and_the_reader',
+    description: 'Un pied dont la case n\'a que `data-border-top` (HTML d\'un fichier Word importé) a son trait dans les bandes de l\'aperçu paginé et dans la Lecture ; un trait déjà écrit en ligne reste tel quel',
+    run: async (h) => {
+      const cell = (attrs, style) => '<table><colgroup><col style="width: 600px"></colgroup><tbody><tr><td colwidth="600"' + attrs + (style ? ' style="' + style + '"' : '') + '><p>Pied</p></td></tr></tbody></table>';
+      const footer = cell(' data-border-top="#7f7f7f" data-border-right="none" data-border-bottom="none" data-border-left="none"');
+      const hf = { enabled: true, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: footer, first: '' } };
+      const body = '<p>Un</p><div class="page-break-marker">Saut de page</div><p>Deux</p>';
+      const edges = (root) => { const td = root.querySelector('.v2-page-band-footer td'); const cs = td && getComputedStyle(td); return cs && { top: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor, left: cs.borderLeftStyle, bottom: cs.borderBottomStyle }; };
+
+      await h.resetEditor();
+      document.getElementById('editor-container').classList.add('a4-preview');
+      Editor.setHeaderFooterData(hf);
+      Editor.setHTML(body);
+      await h.sleep(250);
+      const editorSide = edges(document.getElementById('editor-container'));
+
+      document.getElementById('editor-container').style.display = 'none';
+      const readerContainer = document.getElementById('reader-container');
+      readerContainer.style.display = 'block';
+      readerContainer.classList.add('a4-preview');
+      await ReaderMode.render(body, 'FakeTable', {}, hf);
+      await h.sleep(250);
+      const readerSide = edges(readerContainer);
+      document.getElementById('editor-container').style.display = '';
+      readerContainer.style.display = '';
+      readerContainer.classList.remove('a4-preview');
+
+      const resolved = html => { const host = document.createElement('div'); host.innerHTML = PageLayout.resolvePageNumberBadges(html, 1, 1); return host.querySelector('td'); };
+      const kept = resolved(cell(' data-border-top="#7f7f7f"', 'border-top: 2px solid #ff0000'));
+      const hidden = resolved(cell(' data-border-left="none"'));
+      const auto = resolved(cell(' data-border-bottom="auto"'));
+      const ok = side => side && /^1px solid rgb\(127, 127, 127\)$/.test(side.top) && side.left !== 'solid' && side.bottom !== 'solid';
+      return {
+        pass: !!ok(editorSide) && !!ok(readerSide) && kept.style.borderTop === '2px solid #ff0000'.replace('#ff0000', 'rgb(255, 0, 0)') && hidden.style.borderLeft === 'hidden' && /1px solid/.test(auto.style.borderBottom),
+        notes: JSON.stringify({ editorSide, readerSide, kept: kept.getAttribute('style'), hidden: hidden.getAttribute('style'), auto: auto.getAttribute('style') }),
+      };
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.headerFooter = cases;
 })();

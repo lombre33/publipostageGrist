@@ -1089,6 +1089,19 @@
    et renvoyé un mot de plus à la ligne suivante, d'où des paragraphes plus longs d'une ligne et des pages coupées ailleurs). Mêmes règles dans l'éditeur, la Lecture et l'hôte de mesure du PDF. */
 html.pp-word-layout .tiptap, html.pp-word-layout #reader-container .reader-content, html.pp-word-layout .pdf-measure-host,
 html.pp-word-layout #reader-container.a4-preview .v2-page-edge-spacer, html.pp-word-layout #reader-container.a4-preview .v2-page-band { white-space: pre-wrap; }
+/* « Comme Word » : une ligne justifiée peut resserrer ses espaces (Word 2013 et après, mode de compatibilité 15 que l'export écrit) jusqu'à ~24 % pour y faire tenir un mot de plus, au lieu de le renvoyer à la ligne suivante :
+   le navigateur, qui coupe avec des espaces entiers, mettait une ligne de plus dans un paragraphe justifié sur vingt (mots coupés ailleurs, pages coupées ailleurs). Un `word-spacing` négatif fait couper comme Word ; la justification
+   rend ensuite aux espaces ce qui reste de la ligne, les lignes pleines sont donc celles de Word. La dernière ligne n'est pas justifiée : ses espaces gardent le resserrement (au plus 1 px par espace). `--pp-space-em` : la largeur
+   de l'espace de la police du paragraphe (`data-mark-font`), en em ; 0,25 à défaut. Mêmes règles dans l'éditeur, la Lecture et l'hôte de mesure du PDF (js/pdf-export.js : buildJustifiedLine resserre de même). */
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) :is(p, h1, h2, h3, h4, h5, h6)[style*="text-align: justify"] { word-spacing: calc(var(--pp-space-em, 0.25em) * -0.24); }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Arial"], html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Helvetica"] { --pp-space-em: 0.278em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Calibri"] { --pp-space-em: 0.226em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Cambria"] { --pp-space-em: 0.22em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Georgia"] { --pp-space-em: 0.241em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Verdana"] { --pp-space-em: 0.352em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Tahoma"] { --pp-space-em: 0.313em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Trebuchet MS"] { --pp-space-em: 0.301em; }
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) :is([data-mark-font="Courier New"], [data-mark-font="Courier"]) { --pp-space-em: 0.6em; }
 /* « Comme Word » : la ligne de la puce ou du numéro n'est pas plus haute que celle du texte du point. `li::marker` hérite de l'interligne du point (1,42), plus grand que celui réglé sur son paragraphe (1,22) : chaque point de liste
    avait 1 px de trop, 20 px de dérive sur une page de puces. */
 html.pp-word-layout .tiptap li::marker, html.pp-word-layout #reader-container .reader-content li::marker, html.pp-word-layout .pdf-measure-host li::marker { line-height: 0; }

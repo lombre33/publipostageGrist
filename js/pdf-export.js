@@ -2604,6 +2604,11 @@ const PdfExport = (function () {
     return trimEdgeWhitespace(extractRunsBetweenRaw(node, startCut, endCut, baseStyle));
   }
 
+  // Une ligne que ses espaces entières ne laisseraient pas tenir dans `widthPt` (en mise en page Word, où elle serre les siennes) : la largeur de ses mots et d'une espace entre chacun la dépasse.
+  function needsSqueeze(lineWords, widthPt) {
+    if (!PageLayout.isWordLayout() || lineWords.length < 2 || !lineWords[0].textNode.parentElement) return false;
+    return lineWords.reduce((sum, w) => sum + (w.right - w.left), 0) * PX_TO_PT + (lineWords.length - 1) * fontSpacePt(lineWords[0].textNode.parentElement) > widthPt;
+  }
   // Étirement d'une ligne justifiée jusqu'à `targetWidthPt` : l'écart est réparti entre les mots (characterSpacing de pdfmake n'agit qu'entre les
   // caractères d'un même run, jamais en bordure) ; `lineWords` est un sous-ensemble de collectWords().
   //
@@ -2614,25 +2619,51 @@ const PdfExport = (function () {
   const STRETCH_SAFETY_PT = 2;
   const STRETCH_LEARNED_SAFETY_PT = 0.3;
   const STRETCH_MAX_SQUEEZE_PT = 0.5; // au plus, ce dont une ligne mesurée trop large peut resserrer chacun de ses intervalles
-  function buildJustifiedLine(node, lineWords, startCut, endCut, targetWidthPt, baseStyle) {
+  // « Comme Word » : une ligne justifiée serre ses espaces jusqu'à ~24 % (css/editor-v2.css : `word-spacing` négatif) pour y faire tenir un mot de plus ; le
+  // PDF la pose telle que le navigateur l'a coupée, ses intervalles resserrés d'autant (`characterSpacing` négatif), au plus SHRINK_CAP_RATIO de l'espace de sa police.
+  const SHRINK_CAP_RATIO = 0.3;
+  // La largeur (pt) d'une espace de la police du texte (`el`), sans le `word-spacing` de la ligne : mesurée sur un canvas, une fois par police.
+  const fontSpaceCache = new Map();
+  let fontSpaceContext = null;
+  function fontSpacePt(el) {
+    const cs = getComputedStyle(el);
+    const font = [cs.fontStyle, cs.fontVariant === 'small-caps' ? 'small-caps' : '', cs.fontWeight, cs.fontSize, cs.fontFamily].filter(Boolean).join(' ');
+    if (!fontSpaceCache.has(font)) {
+      if (!fontSpaceContext) fontSpaceContext = document.createElement('canvas').getContext('2d');
+      fontSpaceContext.font = font;
+      const widthPx = fontSpaceContext.measureText(' ').width;
+      fontSpaceCache.set(font, widthPx > 0 ? widthPx * PX_TO_PT : spaceWidthPt());
+    }
+    return fontSpaceCache.get(font);
+  }
+  function buildJustifiedLine(node, lineWords, startCut, endCut, targetWidthPt, baseStyle, squeezeOnly) {
     const gaps = lineWords.length - 1;
     // Pas (dernier mot.right - premier mot.left) : le paragraphe est déjà justifié en CSS, la ligne rendue est donc déjà étirée et la mesurer ainsi
     // ramènerait extraPt vers 0. On somme la largeur propre de chaque mot (que le justify n'affecte pas) plus une espace normale par intervalle.
-    const naturalWidthPt = lineWords.reduce((sum, w) => sum + (w.right - w.left), 0) * PX_TO_PT + gaps * spaceWidthPt();
+    // Un document « comme Word » : l'espace de la police du texte, et des intervalles que la ligne peut resserrer (SHRINK_CAP_RATIO de l'espace) ; sinon l'espace de la police du corps, et des intervalles qui ne font que s'étirer.
+    const shrinks = PageLayout.isWordLayout() && gaps > 0 && !!lineWords[0].textNode.parentElement;
+    const spacePt = shrinks ? fontSpacePt(lineWords[0].textNode.parentElement) : spaceWidthPt();
+    const maxSqueezePt = shrinks ? SHRINK_CAP_RATIO * spacePt : STRETCH_MAX_SQUEEZE_PT;
+    const naturalWidthPt = lineWords.reduce((sum, w) => sum + (w.right - w.left), 0) * PX_TO_PT + gaps * spacePt;
     const key = lineWords.map(w => w.textNode.nodeValue.slice(w.start, w.end)).join(' ') + '|' + targetWidthPt.toFixed(2) + '|' + naturalWidthPt.toFixed(1);
     const learned = stretchExtra.get(key);
-    const extraPt = learned !== undefined ? learned : (gaps > 0 ? Math.max(0, (targetWidthPt - STRETCH_SAFETY_PT) - naturalWidthPt) / gaps : 0);
+    const rawExtraPt = gaps > 0 ? ((targetWidthPt - STRETCH_SAFETY_PT) - naturalWidthPt) / gaps : 0;
+    // Une ligne qui n'entre que resserrée part du resserrement le plus fort : trop étroite, la passe de mesure (learnStretchedLines) la rend à sa largeur ; trop large d'un rien, pdfmake renverrait son dernier mot à la ligne
+    // et la mesure, faite sur la ligne coupée, ne la corrigerait plus.
+    // `squeezeOnly` : la dernière ligne d'un paragraphe, qui ne s'étire jamais mais se resserre quand elle n'entre que comme cela.
+    if (squeezeOnly && !(shrinks && rawExtraPt < 0)) return trimEdgeWhitespace(extractRunsBetweenRaw(node, startCut, endCut, baseStyle));
+    const extraPt = learned !== undefined ? learned : (shrinks ? (rawExtraPt < 0 ? -maxSqueezePt : rawExtraPt) : Math.max(0, rawExtraPt));
     // Une ligne trop peu étirable pour la marge de l'estimation (extraPt nul) est tout de même coupée en morceaux à la première passe, pour que la
     // passe de mesure lui trouve sa largeur et que la suivante l'étire de ce qui reste : le navigateur, lui, la justifie. Une ligne mesurée reste
     // coupée (la largeur mesurée est celle des morceaux, que le crénage perdu aux coupures rend un peu plus large qu'un seul run) : son écart peut
     // être négatif, de quelques centièmes de point, quand les morceaux sont déjà plus larges que la ligne du navigateur.
-    const measurable = stretching && learned === undefined && gaps > 0 && targetWidthPt - naturalWidthPt >= STRETCH_LEARNED_SAFETY_PT;
-    if (gaps <= 0 || (learned === undefined && extraPt < 0.01 && !measurable)) {
+    const measurable = stretching && learned === undefined && gaps > 0 && (shrinks || targetWidthPt - naturalWidthPt >= STRETCH_LEARNED_SAFETY_PT);
+    if (gaps <= 0 || (learned === undefined && extraPt < 0.01 && !measurable && !shrinks)) {
       return trimEdgeWhitespace(extractRunsBetweenRaw(node, startCut, endCut, baseStyle));
     }
     const runs = [];
     // Pour learnStretchedLines : de quoi retrouver cette ligne et la largeur visée.
-    runs.stretch = { key, gaps, extraPt, targetPt: targetWidthPt };
+    runs.stretch = { key, gaps, extraPt, targetPt: targetWidthPt, maxSqueezePt };
     let cursor = startCut;
     for (let i = 0; i < lineWords.length - 1; i += 1) {
       const w = lineWords[i];
@@ -2656,7 +2687,7 @@ const PdfExport = (function () {
       if (!st || !(block._maxWidth > 0)) return;
       const margin = block.margin || [0, 0, 0, 0];
       const widthPt = block._maxWidth - (margin[0] || 0) - (margin[2] || 0);
-      stretchExtra.set(st.key, Math.max(-STRETCH_MAX_SQUEEZE_PT, st.extraPt + ((st.targetPt - STRETCH_LEARNED_SAFETY_PT) - widthPt) / st.gaps));
+      stretchExtra.set(st.key, Math.max(-(st.maxSqueezePt || STRETCH_MAX_SQUEEZE_PT), st.extraPt + ((st.targetPt - STRETCH_LEARNED_SAFETY_PT) - widthPt) / st.gaps));
     });
   }
 
@@ -2749,10 +2780,12 @@ const PdfExport = (function () {
     for (let li = from; li <= to; li += 1) {
       const lead = li === from ? leadPt : 0;
       const stretch = justify && !(endsParagraph && li === to);
-      const runs = stretch
-        ? buildJustifiedLine(node, lines[li], cuts.before(startOf(li)), cuts.after(endOf(li)), widthPt - wrapSpacePt() - lead, baseStyle)
+      // La dernière ligne d'un paragraphe justifié n'est pas étirée, mais elle se resserre quand elle n'entre que comme cela (mise en page Word).
+      const squeeze = !stretch && justify && needsSqueeze(lines[li], widthPt - wrapSpacePt() - lead);
+      const runs = stretch || squeeze
+        ? buildJustifiedLine(node, lines[li], cuts.before(startOf(li)), cuts.after(endOf(li)), widthPt - wrapSpacePt() - lead, baseStyle, squeeze)
         : extractRunsBetween(node, cuts.before(startOf(li)), cuts.after(endOf(li)), baseStyle);
-      out.push(blockOf(runs, lead, endsParagraph && li === to, stretch, li));
+      out.push(blockOf(runs, lead, endsParagraph && li === to, stretch || squeeze, li));
     }
     return out;
   }
@@ -2778,15 +2811,20 @@ const PdfExport = (function () {
     // Le texte d'abord : mesurer chaque mot d'un paragraphe n'est utile que s'il porte une espace suivie d'un de ces signes. Un saut de ligne forcé
     // (Maj+Entrée) garde le chemin ordinaire : une ligne vide n'a pas de mot, donc pas de ligne ici (elle disparaîtrait), et le navigateur n'étire
     // pas la ligne qui précède un saut.
-    if (!node.isConnected || node.querySelector('br') || !(edgeAligned || SIGN_AFTER_SPACE.test(node.textContent || ''))) return null;
+    // « Comme Word » : un paragraphe justifié dont une ligne n'est entrée que par le resserrement de ses espaces (css/editor-v2.css) est posé ligne à ligne aussi : pdfmake coupe avec des espaces entières et mettrait un mot de moins sur cette ligne.
+    const shrinkable = textAlign === 'justify' && PageLayout.isWordLayout() && node.isConnected && parseFloat(getComputedStyle(node).wordSpacing) < 0;
+    if (!node.isConnected || node.querySelector('br') || !(edgeAligned || shrinkable || SIGN_AFTER_SPACE.test(node.textContent || ''))) return null;
     // Une seule ligne dans le navigateur : rien à partager (edgeAlignedMarginPt la place au bord).
     const lineHeightPx = parseFloat(getComputedStyle(node).lineHeight);
     if (edgeAligned && lineHeightPx > 0 && node.getBoundingClientRect().height < lineHeightPx * 1.5) return null;
     const words = collectWords(node);
     const lines = groupWordsIntoLines(words);
     const opensWithSign = line => LINE_START_SIGNS.includes(line[0].textNode.nodeValue.charAt(line[0].start));
-    if (!(edgeAligned && lines.length > 1) && !lines.some((line, li) => li > 0 && opensWithSign(line))) return null;
-    const { lineWidthPt, slackPt, indentPt } = paragraphBoxPt(node, node.getBoundingClientRect(), nested, maxWidthPt);
+    const box = paragraphBoxPt(node, node.getBoundingClientRect(), nested, maxWidthPt);
+    // Une ligne (hors la dernière) que ses espaces entières ne laisseraient pas tenir : la largeur de ses mots et d'une espace entre chacun dépasse la largeur du paragraphe.
+    const needsShrink = line => shrinkable && needsSqueeze(line, box.lineWidthPt);
+    if (!(edgeAligned && lines.length > 1) && !lines.some((line, li) => (li > 0 && opensWithSign(line)) || needsShrink(line))) return null;
+    const { lineWidthPt, slackPt, indentPt } = box;
     const blocks = lineBlocksFrom({ node, words, lines, textAlign, indentPt, lineWidthPt, slackPt, cuts: wordCutsOf(words), baseStyle }, 0, lines.length - 1, { endsParagraph: true, leadPt: leadingSpacePt(words[0]) });
     if (pageBreakBefore) blocks[0].pageBreak = 'before';
     if (edgeAligned) blocks._edgeLines = true;

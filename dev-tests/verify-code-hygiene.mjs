@@ -1918,7 +1918,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     const css = read(rel).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const selector = rule[1].trim();
-      if (!/\[data-mark-/.test(selector) && !/--pp-mark-/.test(rule[2])) continue;
+      // `data-mark-font` / `data-mark-size` ne sont pas des marques de bulle : c'est la police et la taille de la marque de paragraphe d'un fichier Word (js/docx-import.js), que la justification de css/editor-v2.css lit.
+      if (!/\[data-mark-(?!font\b|size\b)/.test(selector) && !/--pp-mark-/.test(rule[2])) continue;
       rulesSeen++;
       if (!selector.startsWith(':where(:root[data-bubble-marks])')) ungated.push(rel + ' : ' + selector.slice(0, 80));
     }
