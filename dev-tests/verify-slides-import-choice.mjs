@@ -2,7 +2,8 @@
 // Plusieurs miniatures à la fois dans le volet « Importer » (extensions/diapositives/slide-import.js : chooseAt, chooseAll, importChosen, la rangée « N choisies · Importer · × » ; demande du 08/12, « Ctrl+clic et
 // Maj+clic partout »), à la vraie souris et au vrai clavier, 700x400, français clair puis anglais sombre, hébergé par GFS comme pour de vrai : l'app dans le cadre isolé de GFS, l'extension « diapositives »
 // active. « Source » : cinq diapositives (Un à Cinq) ; « Cible » : deux ; « Dossier » : un document de trois pages.
-//  CHOISIR : Ctrl+clic ajoute une miniature au choix (et un second Ctrl+clic l'en retire) sans rien importer ; Maj+clic choisit de la dernière atteinte à celle-ci ; la rangée dit combien sont choisies ;
+//  CHOISIR : Ctrl+clic ajoute une miniature au choix (et un second Ctrl+clic l'en retire) sans rien importer ; Maj+clic choisit de la dernière atteinte à celle-ci ; Ctrl+Maj+clic ajoute cette plage à ce qui était choisi
+//   au lieu de le remplacer (comme l'explorateur de GFS, consigne 127) ; la rangée dit combien sont choisies ;
 //   × vide le choix ; Ctrl+A (clavier dans la liste) prend toute la source ; Maj+↓ étend ; Échap vide le choix d'abord, puis ferme le volet.
 //  UN CLIC SIMPLE garde son sens : il n'importe que cette diapositive et vide le choix.
 //  IMPORTER LE CHOIX : « Importer » (ou Entrée) pose les diapositives dans l'ordre de la source après celle du curseur ; sans lien, en UN collage (un Ctrl+Z les défait toutes) ; « Garder liée » : une à
@@ -52,9 +53,11 @@ function toolsOf(tab) {
     const c = await inPage(await centerOf(selector, index));
     if (!c) throw new Error('introuvable : ' + selector + ' #' + index);
     await reach(c);
-    if (modifier) await page.keyboard.down(modifier);
+    // `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
+    const keys = [].concat(modifier || []);
+    for (const key of keys) await page.keyboard.down(key);
     await page.mouse.click(c.x, c.y);
-    if (modifier) await page.keyboard.up(modifier);
+    for (const key of keys.slice().reverse()) await page.keyboard.up(key);
     await sleep(settle);
   };
   // Une miniature du volet amenée dans la partie visible de sa liste par la molette de la souris.
@@ -178,6 +181,17 @@ async function run(lang, colorScheme) {
   await a.click('.pp-slide-import-many-clear', 0, 300);
   s = await state(app);
   check(tag + '« ' + T.clear + ' » vide le choix : plus de rangée, plus de miniature choisie', !s.chosen.length && s.bar === null && same(s.texts, ['Cible un', 'Cible deux']), s);
+
+  // --- Ctrl+Maj+clic : la plage s'ajoute au choix au lieu de le remplacer (comme dans l'explorateur de GFS) ; Maj+clic seul la remplace toujours.
+  await a.clickThumb(0, 'Control');
+  await a.clickThumb(2, 'Control');
+  await a.clickThumb(4, ['Control', 'Shift']);
+  s = await state(app);
+  check(tag + 'Ctrl+Maj+clic sur la miniature 5 (la 1 et la 3 étant choisies) ajoute la plage de la dernière atteinte (la 3) à celle-ci : 1, 3, 4 et 5 ; rien n\'est importé', same(s.chosen, [0, 2, 3, 4]) && s.bar && s.bar.count === T.count(4) && same(s.texts, ['Cible un', 'Cible deux']), { chosen: s.chosen, bar: s.bar, texts: s.texts });
+  await a.clickThumb(1, 'Shift');
+  s = await state(app);
+  check(tag + 'Maj+clic seul sur la miniature 2 remplace le choix par la plage de la dernière atteinte (la 3) à celle-ci : 2 et 3', same(s.chosen, [1, 2]) && s.bar && s.bar.count === T.count(2), { chosen: s.chosen, bar: s.bar });
+  await a.click('.pp-slide-import-many-clear', 0, 300);
 
   // --- Un clic simple importe cette diapositive seule et vide le choix.
   await a.clickThumb(0, 'Control');

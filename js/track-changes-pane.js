@@ -167,7 +167,7 @@ const TrackChangesPane = (function () {
     let swallowed = false;
     go.addEventListener('keydown', (event) => {
       if (event.key !== ' ' || event.altKey || event.repeat) return;
-      const how = event.shiftKey ? 'range' : ((event.ctrlKey || event.metaKey) ? 'toggle' : null);
+      const how = Dom.choiceGesture(event);
       if (!how) return;
       event.preventDefault();
       swallowed = true;
@@ -494,16 +494,18 @@ const TrackChangesPane = (function () {
     state.chosenAt = '';
     syncChoice();
   }
-  // `how` : 'toggle' (Ctrl+clic : la modification entre ou sort du choix) ou 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci, dans l'ordre de la liste ; sans dernière, de celle où est le curseur).
+  // `how` : 'toggle' (Ctrl+clic : la modification entre ou sort du choix), 'range' (Maj+clic : le choix devient de la dernière atteinte à celle-ci, dans l'ordre de la liste ; sans dernière, de celle où est le curseur)
+  // ou 'rangeadd' (Ctrl+Maj+clic : cette plage s'ajoute au choix, comme chez GFS).
   function chooseEntry(entry, how) {
     const rows = visibleEntries().slice(0, state.shown);
-    if (how === 'range') {
+    if (Dom.isRange(how)) {
       const at = rows.findIndex(other => other.id === entry.id);
       let from = rows.findIndex(other => other.id === state.chosenAt);
       if (from < 0) from = state.current >= 0 ? state.current : at;
       if (at >= 0) {
         const [low, high] = from <= at ? [from, at] : [at, from];
-        state.chosen = new Set(rows.slice(low, high + 1).map(other => other.id));
+        const span = rows.slice(low, high + 1).map(other => other.id);
+        state.chosen = new Set(how === 'rangeadd' ? [...state.chosen, ...span] : span);
         if (!state.chosenAt || rows.findIndex(other => other.id === state.chosenAt) < 0) state.chosenAt = rows[from].id;
         syncChoice();
         return;

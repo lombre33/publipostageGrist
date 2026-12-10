@@ -3,7 +3,8 @@
 // du 21/10), à la vraie souris et au vrai clavier, 700x400, français clair puis anglais sombre, hébergé par GFS comme pour de vrai : l'app dans le cadre isolé de GFS, l'extension
 // « diapositives » active, « Six » à l'écran (six diapositives, une forme « Devant le texte » sur la deuxième).
 //  CHOISIR : Ctrl+clic ajoute une miniature au choix (le curseur y va, le clavier reste dans la bande) et l'en retire ; Maj+clic choisit de la dernière miniature cliquée jusqu'à
-//   celle-ci ; la liste se dit à choix multiple, chaque miniature choisie porte l'anneau d'accent.
+//   celle-ci ; Ctrl+Maj+clic (⌘+Maj) ajoute cette plage à ce qui était choisi au lieu de le remplacer (comme l'explorateur de GFS, consigne 127) ; la liste se dit à choix
+//   multiple, chaque miniature choisie porte l'anneau d'accent.
 //  AGIR SUR LE CHOIX, chaque fois en une transaction qu'un seul Ctrl+Z défait : Suppr efface deux diapositives qui ne se suivent pas ; le menu dit « 3 diapositives », « Dupliquer
 //   les 3 diapositives » les copie après la dernière (les copies restent choisies), « Monter » est grisé avec sa raison quand elles sont en haut, « Ajouter une diapositive après »
 //   ajoute une seule diapositive après celle du menu ; Ctrl+↓ descend deux diapositives d'une place (la forme change de page avec la sienne) ; glisser une miniature du choix les
@@ -87,11 +88,13 @@ function toolsOf(tab) {
   const down = async (index) => { at = await inPage(await itemCenter(index)); await page.mouse.move(at.x - 8, at.y); await page.mouse.move(at.x, at.y, { steps: 2 }); await sleep(60); await page.mouse.down(); await sleep(60); };
   const moveTo = async (c, steps = 8) => { at = await inPage(c); await page.mouse.move(at.x, at.y, { steps }); await sleep(120); };
   const up = async (settle = 500) => { await page.mouse.up(); await sleep(settle); };
+  // `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
   const click = async (index, modifier) => {
-    if (modifier) await page.keyboard.down(modifier);
+    const keys = [].concat(modifier || []);
+    for (const key of keys) await page.keyboard.down(key);
     await down(index);
     await up(400);
-    if (modifier) await page.keyboard.up(modifier);
+    for (const key of keys.slice().reverse()) await page.keyboard.up(key);
   };
   const rightClick = async (index) => { const c = await inPage(await itemCenter(index)); await page.mouse.move(c.x, c.y, { steps: 2 }); await page.mouse.click(c.x, c.y, { button: 'right' }); await sleep(300); };
   const clickAt = async (c) => { const p = await inPage(c); await page.mouse.move(p.x, p.y, { steps: 3 }); await page.mouse.click(p.x, p.y); await sleep(300); };
@@ -177,6 +180,24 @@ async function run(lang, colorScheme) {
   await a.press('Control+z', 700);
   s = await state(app);
   check(tag + 'un seul Ctrl+Z retire les trois copies', same(s.order, NAMES) && same(s.shapes, [1]), { order: s.order, shapes: s.shapes });
+
+  // --- Ctrl+Maj+clic : la plage de Maj+clic s'ajoute au choix au lieu de le remplacer (comme dans l'explorateur de GFS) ; Maj+clic seul la remplace toujours.
+  await toTop(app);
+  await a.click(0);
+  await a.click(1, 'Control');
+  await a.click(2, ['Control', 'Shift']);
+  s = await state(app);
+  check(tag + 'Ctrl+Maj+clic sur la troisième (la première et la deuxième étant choisies) ajoute la plage de la dernière atteinte (la deuxième) à elle : les trois premières ; le curseur et le clavier sur la troisième',
+    same(s.selected, [0, 1, 2]) && s.current === 2 && s.focus === 'item2', { selected: s.selected, current: s.current, focus: s.focus });
+  await a.click(0, 'Shift');
+  s = await state(app);
+  check(tag + 'Maj+clic seul sur la première remplace le choix par la plage de la deuxième à elle : la première et la deuxième', same(s.selected, [0, 1]) && s.current === 0, { selected: s.selected, current: s.current });
+  // Un Maj+clic qui revient en deçà du précédent rétrécit la plage (le curseur était au bout) : elle ne se vide pas.
+  await a.click(0);
+  await a.click(2, 'Shift');
+  await a.click(1, 'Shift');
+  s = await state(app);
+  check(tag + 'Maj+clic sur la troisième puis Maj+clic sur la deuxième (la première étant l\'ancre) : la plage se rétrécit à la première et la deuxième, elle ne se vide pas', same(s.selected, [0, 1]) && s.current === 1 && s.focus === 'item1', { selected: s.selected, current: s.current, focus: s.focus });
 
   // Le menu d'une miniature hors du choix : le choix revient à elle.
   await toTop(app);
@@ -275,6 +296,11 @@ async function run(lang, colorScheme) {
   await a.press('Shift+ArrowDown');
   s = await state(app);
   check(tag + 'Maj+↓ deux fois : les trois premières choisies, le clavier sur la troisième', same(s.selected, [0, 1, 2]) && s.focus === 'item2', { selected: s.selected, focus: s.focus });
+  await a.press('Shift+ArrowUp');
+  s = await state(app);
+  check(tag + 'Maj+↑ ensuite rétrécit le choix d\'une miniature : la première et la deuxième, le clavier sur la deuxième', same(s.selected, [0, 1]) && s.focus === 'item1', { selected: s.selected, focus: s.focus });
+  await a.press('Shift+ArrowDown');
+  s = await state(app);
   await a.press('Escape');
   s = await state(app);
   const afterOne = { selected: s.selected, focus: s.focus };

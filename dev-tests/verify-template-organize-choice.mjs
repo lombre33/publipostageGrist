@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Plusieurs documents à la fois dans « Organiser mes documents » (js/template-organize-modal.js : chooseEntry, pinChosen, moveChosen, la rangée du choix, glisser le choix ; js/template-arrangement.js : pinMany, moveMany ; demande du 08/12,
 // « Ctrl+clic et Maj+clic partout »), à la vraie souris et au vrai clavier, 700x400, français clair puis anglais sombre, le widget seul (sans GFS), sur la fenêtre en explorateur (liste à colonnes, vignettes, volet des dossiers).
-//  CHOISIR : un clic choisit une ligne, Ctrl+clic en ajoute une (la ligne déjà choisie en fait partie) ou en retire une, Maj+clic choisit de la dernière atteinte à celle-ci dans l'ordre de la liste ; au clavier Ctrl+Espace, Maj+Espace,
-//   Maj+↓ et Ctrl+A ; à partir de deux documents la barre du bas devient la rangée « N choisis · Épingler · Déplacer vers… · × » (dans la fenêtre, la liste gardant sa place) ; un clic simple vide le choix ; « Vider le choix » aussi ; les vignettes de même.
+//  CHOISIR : un clic choisit une ligne, Ctrl+clic en ajoute une (la ligne déjà choisie en fait partie) ou en retire une, Maj+clic choisit de la dernière atteinte à celle-ci dans l'ordre de la liste, Ctrl+Maj+clic (⌘+Maj) ajoute
+//   cette plage à ce qui était choisi au lieu de le remplacer (comme l'explorateur de GFS, consigne 127) ; au clavier Ctrl+Espace, Maj+Espace, Ctrl+Maj+Espace, Maj+↓ et Ctrl+A ; à partir de deux documents la barre du bas devient la rangée « N choisis · Épingler · Déplacer vers… · × » (dans la fenêtre, la liste gardant sa place) ; un clic simple vide le choix ; « Vider le choix » aussi ; les vignettes de même.
 //  LES GESTES : « Épingler » (« Désépingler » quand tout est épinglé) épingle tout le choix, « Déplacer vers… » (le dossier tapé) le range, glisser l'une des lignes choisies sur une ligne du volet emporte tout le choix, une ligne hors du choix part seule ;
 //   chaque geste est UN pas d'Annuler (un Ctrl+Z défait tout, un Ctrl+Y refait tout) et vide le choix.
 // Lancé par run-headless.mjs (groupe Node "templateOrganizeChoice", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-template-organize-choice.mjs
@@ -42,12 +42,14 @@ const centerOf = (page, selector) => page.evaluate((sel) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, selector);
 const reach = async (page, c) => { await page.mouse.move(c.x - 8, c.y); await page.mouse.move(c.x, c.y, { steps: 2 }); await sleep(80); };
+// `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
 const clickAt = async (page, c, modifier = null, settle = 300) => {
   if (!c) throw new Error('introuvable');
   await reach(page, c);
-  if (modifier) await page.keyboard.down(modifier);
+  const keys = [].concat(modifier || []);
+  for (const key of keys) await page.keyboard.down(key);
   await page.mouse.click(c.x, c.y);
-  if (modifier) await page.keyboard.up(modifier);
+  for (const key of keys.slice().reverse()) await page.keyboard.up(key);
   await sleep(settle);
 };
 const clickRow = (page, id, modifier = null) => rowCenter(page, id).then(c => clickAt(page, c, modifier));
@@ -129,6 +131,24 @@ async function run(lang, colorScheme) {
   s = await state(page);
   check(tag + 'un clic simple sur une autre ligne vide le choix (la rangée disparaît, la barre dit « Doc D »)', !s.chosen.length && s.bar === null && same(s.selected, [7]) && /Doc D/.test(s.info), s);
 
+  // --- Ctrl+Maj+clic : la plage s'ajoute au choix au lieu de le remplacer (comme dans l'explorateur de GFS) ; Maj+clic seul la remplace toujours.
+  await clickRow(page, 1);
+  await clickRow(page, 2, 'Control');
+  await clickRow(page, 4, 'Control');
+  s = await state(page);
+  check(tag + 'trois lignes sont choisies au Ctrl+clic : « Départ A », « Départ B » et « Départ E email »', same(s.chosen, [1, 2, 4]), s.chosen);
+  await clickRow(page, 7, ['Control', 'Shift']);
+  s = await state(page);
+  const added = order.slice(order.indexOf(4), order.indexOf(7) + 1);
+  const keptAndAdded = Array.from(new Set([1, 2, 4].concat(added))).sort((p, q) => p - q);
+  check(tag + 'Ctrl+Maj+clic sur « Doc D » ajoute au choix la plage de la dernière atteinte (« Départ E email ») à elle, ' + added.join(', ') + ' : le choix devient ' + keptAndAdded.join(', ') + ' (« ' + T.count(keptAndAdded.length) + ' »)',
+    same(s.chosen, keptAndAdded) && same(s.selected, keptAndAdded) && s.bar && s.bar.count === T.count(keptAndAdded.length), { chosen: s.chosen, keptAndAdded });
+  await clickRow(page, 8, 'Shift');
+  s = await state(page);
+  const replaced = order.slice(order.indexOf(4), order.indexOf(8) + 1).sort((p, q) => p - q);
+  check(tag + 'Maj+clic seul sur « Doc E » remplace le choix par la plage de la dernière atteinte (« Départ E email ») à elle : ' + replaced.join(', '), same(s.chosen, replaced), { chosen: s.chosen, replaced });
+  await clickRow(page, 7);
+
   // --- Au clavier : Ctrl+Espace, Maj+↓, Ctrl+A.
   await focusRow(page, 8);
   await page.keyboard.press('Control+ ');
@@ -153,12 +173,27 @@ async function run(lang, colorScheme) {
   s = await state(page);
   check(tag + '« ' + T.clear + ' » vide le choix', !s.chosen.length && s.bar === null, s);
 
+  // Ctrl+Maj+Espace : la plage jusqu'à la ligne du clavier s'ajoute au choix (Maj+Espace seul le remplace).
+  await clickRow(page, 1);
+  await clickRow(page, 2, 'Control');
+  await focusRow(page, 4);
+  await page.keyboard.press('Control+Shift+ ');
+  await sleep(250);
+  s = await state(page);
+  check(tag + 'Ctrl+Maj+Espace sur « Départ E email » (« Départ A » et « Départ B » étant choisies) ajoute la plage de « Départ B » à elle : 1, 2, 3, 4', same(s.chosen, [1, 2, 3, 4]) && s.bar && s.bar.count === T.count(4), s.chosen);
+  await clickSel(page, '#template-organize-info .tom-choice-clear');
+
   // --- Les vignettes.
   await clickSel(page, '#template-organize-display-tiles');
   await clickRow(page, 2);
   await clickRow(page, 5, 'Control');
   s = await state(page);
   check(tag + 'en vignettes aussi : un clic puis Ctrl+clic choisissent deux documents (« ' + T.count(2) + ' »)', same(s.chosen, [2, 5]) && s.bar && s.bar.count === T.count(2) && s.bar.inModal, s);
+  const tileOrder = s.order;
+  await clickRow(page, 8, ['Meta', 'Shift']);
+  s = await state(page);
+  const tilesAdded = Array.from(new Set([2, 5].concat(tileOrder.slice(tileOrder.indexOf(5), tileOrder.indexOf(8) + 1)))).sort((p, q) => p - q);
+  check(tag + 'en vignettes, ⌘+Maj+clic sur « Doc E » ajoute au choix la plage de la dernière atteinte (« Départ M macro ») à elle : ' + tilesAdded.join(', '), same(s.chosen, tilesAdded) && s.bar && s.bar.count === T.count(tilesAdded.length), { chosen: s.chosen, tilesAdded });
   await clickSel(page, '#template-organize-display-list');
   s = await state(page);
   await clickRow(page, 7);

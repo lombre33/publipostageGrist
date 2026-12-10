@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Plusieurs modifications à la fois dans le volet « Modifications » (js/track-changes-pane.js : chooseEntry, syncChoice, resolveChosen, la rangée du choix ; demande du 08/12, « Ctrl+clic et Maj+clic partout »), à la vraie
 // souris et au vrai clavier, 700x400, français clair puis anglais sombre, le widget seul (sans GFS). Cinq modifications de deux personnes (Jean : 1, 2, 3 ; Paul : 4, 5), le volet ouvert sur l'onglet « Modifications ».
-//  CHOISIR : Ctrl+clic sur une ligne l'ajoute au choix (la ligne se teinte et porte une coche, le curseur du texte ne bouge pas), un second l'en retire, Maj+clic choisit de la dernière atteinte à celle-ci, Ctrl+Espace et
-//   Maj+Espace font de même au clavier (le bouton ne se déclenche pas en plus) ; un clic simple vide le choix et va au passage ; la rangée sous la liste dit « N choisies » avec « Accepter », « Refuser » et « Vider le
+//  CHOISIR : Ctrl+clic sur une ligne l'ajoute au choix (la ligne se teinte et porte une coche, le curseur du texte ne bouge pas), un second l'en retire, Maj+clic choisit de la dernière atteinte à celle-ci, Ctrl+Maj+clic ajoute
+//   cette plage à ce qui était choisi au lieu de le remplacer (comme l'explorateur de GFS, consigne 127), Ctrl+Espace, Maj+Espace et Ctrl+Maj+Espace font de même au clavier (le bouton ne se déclenche pas en plus) ; un clic simple vide le choix et va au passage ; la rangée sous la liste dit « N choisies » avec « Accepter », « Refuser » et « Vider le
 //   choix », tient dans le volet, la liste garde au moins une ligne entière ; Échap vide le choix sans fermer le volet (le second Échap ferme) ; choisir une autre personne ne garde que ses lignes choisies ; fermer le volet vide le choix.
 //  RÉSOUDRE : « Accepter » et « Refuser » résolvent tout le choix et lui seul, en UN pas d'Annuler (un Ctrl+Z rend tout, un Ctrl+Y refait tout) ; le choix se vide, le focus va à la ligne qui prend la place.
 // Lancé par run-headless.mjs (groupe Node "trackPaneChoice", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-track-pane-choice.mjs
@@ -43,12 +43,14 @@ const centerOf = (page, selector) => page.evaluate((sel) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, selector);
 const reach = async (page, c) => { await page.mouse.move(c.x - 8, c.y); await page.mouse.move(c.x, c.y, { steps: 2 }); await sleep(80); };
+// `modifier` : une touche tenue pendant le clic ('Control'), ou plusieurs (['Control', 'Shift'] : Ctrl+Maj+clic).
 const clickAt = async (page, c, modifier = null, settle = 300) => {
   if (!c) throw new Error('introuvable');
   await reach(page, c);
-  if (modifier) await page.keyboard.down(modifier);
+  const keys = [].concat(modifier || []);
+  for (const key of keys) await page.keyboard.down(key);
   await page.mouse.click(c.x, c.y);
-  if (modifier) await page.keyboard.up(modifier);
+  for (const key of keys.slice().reverse()) await page.keyboard.up(key);
   await sleep(settle);
 };
 const clickGo = async (page, k, modifier = null) => clickAt(page, await goCenter(page, k), modifier);
@@ -131,6 +133,19 @@ async function run(lang, colorScheme) {
   s = await state(page);
   check(tag + 'un clic simple vide le choix et amène le curseur au début de la 1re modification', !s.chosen.length && s.bar === null && s.current === 1 && s.selFrom !== before, { chosen: s.chosen, current: s.current, selFrom: s.selFrom });
 
+  // --- Ctrl+Maj+clic : la plage s'ajoute au choix au lieu de le remplacer ; Maj+clic seul la remplace toujours.
+  await clickGo(page, 1, 'Control');
+  await clickGo(page, 3, 'Control');
+  s = await state(page);
+  check(tag + 'Ctrl+clic sur la 1re et la 3e lignes : le choix est 1 et 3 (« ' + T.count(2) + ' »)', same(s.chosen, [1, 3]) && s.bar && s.bar.count === T.count(2), { chosen: s.chosen, bar: s.bar });
+  await clickGo(page, 5, ['Control', 'Shift']);
+  s = await state(page);
+  check(tag + 'Ctrl+Maj+clic sur la 5e ligne ajoute au choix la plage de la dernière atteinte (la 3e) à elle : 1, 3, 4 et 5 (« ' + T.count(4) + ' »), la 2e n\'en est pas', same(s.chosen, [1, 3, 4, 5]) && s.bar && s.bar.count === T.count(4) && s.checks === 4, { chosen: s.chosen, bar: s.bar });
+  await clickGo(page, 2, 'Shift');
+  s = await state(page);
+  check(tag + 'Maj+clic seul sur la 2e ligne remplace le choix par la plage de la dernière atteinte (la 3e) à elle : 2 et 3', same(s.chosen, [2, 3]) && s.bar && s.bar.count === T.count(2), { chosen: s.chosen, bar: s.bar });
+  await clickGo(page, 1);
+
   // --- Au clavier : Ctrl+Espace ajoute, Maj+Espace choisit jusqu'à la ligne, sans déclencher le bouton.
   await page.evaluate(() => document.querySelector('#pp-track-pane .pp-trackpane-item:nth-child(5) .pp-trackpane-go').focus());
   const fromBefore = (await state(page)).selFrom;
@@ -149,6 +164,16 @@ async function run(lang, colorScheme) {
   await sleep(250);
   s = await state(page);
   check(tag + 'Échap vide le choix, le volet reste ouvert', s.open && !s.chosen.length && s.bar === null, { open: s.open, chosen: s.chosen });
+  // Ctrl+Maj+Espace : la plage jusqu'à la ligne du clavier s'ajoute au choix (Maj+Espace seul le remplace).
+  for (const [row, keys] of [[1, 'Control+ '], [3, 'Control+ '], [5, 'Control+Shift+ ']]) {
+    await page.evaluate((k) => document.querySelector('#pp-track-pane .pp-trackpane-item:nth-child(' + k + ') .pp-trackpane-go').focus(), row);
+    await page.keyboard.press(keys);
+    await sleep(250);
+  }
+  s = await state(page);
+  check(tag + 'Ctrl+Espace sur la 1re et la 3e lignes, puis Ctrl+Maj+Espace sur la 5e : le choix est 1, 3, 4 et 5 (la plage de la 3e à la 5e s\'ajoute)', same(s.chosen, [1, 3, 4, 5]) && s.bar && s.bar.count === T.count(4), { chosen: s.chosen, bar: s.bar });
+  await page.keyboard.press('Escape');
+  await sleep(250);
   await clickGo(page, 1, 'Control');
   await clickSel(page, '.pp-trackpane-choice-clear');
   s = await state(page);

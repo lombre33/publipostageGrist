@@ -112,10 +112,12 @@ const pageState = page => page.evaluate(() => {
     sheetWidth: r ? Math.round(r.width) : 0, sheetInPanel: !!r && r.left >= -0.5 && r.right <= innerWidth + 0.5,
   };
 });
-// Ce que la personne voit du modèle ouvert.
+// Ce que la personne voit du modèle ouvert. Le ★ grisé est un « grisé doux » (js/lock-reasons.js, lot 4 du 16/11) : le bouton n'est plus `disabled`, il porte
+// `aria-disabled="true"` et reste atteignable pour dire pourquoi ; les deux se lisent comme « grisé ».
 const shown = page => page.evaluate(() => ({
   current: Templates.getCurrentId(), name: document.getElementById('template-name').value, text: document.querySelector('.ProseMirror').textContent,
-  status: document.getElementById('status-msg').textContent, star: document.getElementById('btn-set-default-template').disabled,
+  status: document.getElementById('status-msg').textContent,
+  star: (btn => btn.disabled || btn.getAttribute('aria-disabled') === 'true')(document.getElementById('btn-set-default-template')),
 }));
 // Une ligne de la table des modèles du faux Grist, colonne Margins lue.
 const rowOf = (page, id) => page.evaluate((rowId) => {
