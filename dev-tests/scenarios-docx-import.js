@@ -745,6 +745,26 @@
     return result(bad);
   });
 
+  // La police d'une série de caractères : le nom écrit (`w:ascii`) et le nom du thème (`w:asciiTheme`) vont par paire, la couche la plus proche (réglage direct, puis style) remplace les deux. Les listes de la note de cadrage : le style de liste dit « Aptos »,
+  // le texte dit « police du thème » (Arial) : tout le texte des listes sortait dans la police de l'éditeur (Roboto), dans l'éditeur, le PDF et le Word ré-exporté.
+  add('docxImport_a_theme_font_on_the_text_beats_the_named_font_of_its_style_and_a_named_font_beats_an_inherited_theme_font', 'le texte en police du thème (minorHAnsi = Arial) sous un style qui nomme « Aptos » sort en Arial ; un texte qui nomme « Georgia » sous un style en police du thème sort en Georgia ; un style en police du thème seul (Arial) donne Arial', async () => {
+    const { bad, expect } = checker();
+    const theme = '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:fontScheme name="t"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>';
+    const styles = STYLES({ extra: '<w:style w:type="paragraph" w:styleId="Named"><w:name w:val="Named"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/><w:sz w:val="18"/></w:rPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Themed"><w:name w:val="Themed"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/></w:rPr></w:style>' });
+    const body = [
+      p(r('Theme sous nom', '<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/>'), pStyle('Named')),
+      p(r('Nom sous theme', '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/>'), pStyle('Themed')),
+      p(r('Theme du style'), pStyle('Themed')),
+    ].join('');
+    const out = await imported({ body, styles, parts: { 'word/theme/theme1.xml': theme }, docRels: [{ id: 'rIdTheme', type: 'theme', target: 'theme/theme1.xml' }] });
+    const fontOf = word => { const m = new RegExp('font-family:\\s*([^;"]+)[^>]*>' + word).exec(out.html); return m ? m[1].replace(/["']/g, '').trim() : null; };
+    expect('le texte en police du thème sous un style « Aptos » est en Arial', fontOf('Theme sous nom') === 'Arial', { got: fontOf('Theme sous nom'), html: out.html.slice(0, 500) });
+    expect('le texte en Georgia sous un style en police du thème est en Georgia', fontOf('Nom sous theme') === 'Georgia', fontOf('Nom sous theme'));
+    expect('le texte sans réglage sous un style en police du thème est en Arial', fontOf('Theme du style') === 'Arial', fontOf('Theme du style'));
+    return result(bad);
+  });
+
   // Les tabulations à droite ou centrées : un paragraphe « gauche \t droite » (en-tête, pied, ligne de signature) devient un tableau sans trait d'une ligne, sans marge (`flush`), une colonne par texte, aligné comme le cran de Word.
   // Avant : la tabulation restait un caractère, le texte de droite collé à celui de gauche (l'éditeur n'a que des crans réguliers à gauche).
   const TAB = '<w:r><w:tab/></w:r>';
