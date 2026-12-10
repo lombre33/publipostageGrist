@@ -1358,7 +1358,10 @@ const PdfExport = (function () {
     const rawRows = rows.length ? rows : Array.from(node.querySelectorAll('tr'));
     const columnCount = tableColumnCount(rawRows);
     const pads = cellPaddingsPt(rawRows);
-    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt);
+    // Un tableau dont aucune case n'a de trait (le tableau sans trait d'un paragraphe à tabulations, d'un en-tête de Word) n'a pas de trait à réserver : pdfmake compte la largeur de chaque trait même quand il
+    // ne le dessine pas (une ligne de plus de 0,5 pt par tableau, 1,7 px par ligne de tabulation sur une page de texte tabulé).
+    const linePt = bordersAllNone(rawRows) ? 0 : TABLE_LINE_PT;
+    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt, linePt);
     // Les réglages de la grille (hauteur d'une ligne, alignement vertical, bords, quadrillage, saut de page avant une ligne) se lisent sur la marque
     // de l'enregistrement de tout tableau, grille ou tableau de document : un tableau que personne n'a réglé n'en porte aucune et sort comme avant, sauf
     // la hauteur de ses lignes, qui est celle de l'écran (`rowHeightsPt`).
@@ -1368,16 +1371,16 @@ const PdfExport = (function () {
     const atPageLevel = !!inMainFlow && !(node.parentElement && node.parentElement.closest(PAGE_FLOW_BREAKERS));
     const hasRowBreaks = atPageLevel && rawRows.some(row => row.hasAttribute('data-page-break-before'));
     const hasValign = rawRows.some(row => ExportCommon.cellsOf(row).some(cell => ExportCommon.cellVerticalAlign(cell)));
-    const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads) : null;
+    const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads, linePt) : null;
     const isGrid = hasRowHeights && exportsGridModel;
     const t = {
-      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0,
+      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0, linePt,
       // La grille ouverte : pas de suite de texte ni de page, donc ni lignes de titres reprises, ni lignes gardées entières. Un tableau à sauts de page
       // avant une ligne est coupé en morceaux (tableBlocksFrom), grille ou tableau de document.
       isGrid,
       atPageLevel,
       hasRowBreaks,
-      layout: tableLayoutFor(pads),
+      layout: tableLayoutFor(pads, linePt),
       // Bords réglés (barre de la case, js/table-borders.js) : le trait de départ est celui du layout ; pdfmake dessine un trait dès que l'une des deux
       // cases voisines le veut, et lit les bords d'une case fusionnée sur sa case de départ seule (les `{}` qui la prolongent n'y changent rien :
       // vérifié en lisant les traits du PDF) - chaque case porte donc ses quatre côtés, et les cases voisines, d'accord avec elle sur le trait qu'elles
@@ -1390,7 +1393,7 @@ const PdfExport = (function () {
       // `heights` de pdfmake : la hauteur de chaque ligne. Une grille ouverte porte celle qu'on a réglée et 'auto' (celle de son contenu) pour une ligne que
       // personne n'a réglée. Tout autre tableau, réglé ou non, donne à chaque ligne la hauteur qu'elle a dans l'hôte de mesure (sans zoom : celle de l'écran
       // à 100 %), un minimum : la ligne du PDF dont le texte est plus haut grandit, comme à l'écran.
-      rowHeightsPt: isGrid ? rowAreasPt.map((areaPt, i) => (rawRows[i].hasAttribute('data-row-height') ? areaPt : 'auto')) : (rowAreasPt || gridRowAreasPt(rawRows, pads)),
+      rowHeightsPt: isGrid ? rowAreasPt.map((areaPt, i) => (rawRows[i].hasAttribute('data-row-height') ? areaPt : 'auto')) : (rowAreasPt || gridRowAreasPt(rawRows, pads, linePt)),
       // Images en calque imbriquées dans une case, portées sur `table._nestedPending`, remontées jusqu'à buildPdfContentFromRoot (même résolution que le
       // top-level).
       nestedPending: [],
@@ -1419,13 +1422,13 @@ const PdfExport = (function () {
   // retirés avant de répartir, pour que le total rendu retombe sur la largeur de page. La coupure des lignes de chaque case se règle dans la case
   // (cellWrapMarginPt), pas ici : une largeur retranchée à chaque colonne rétrécissait le tableau (près de 5 % pour sept colonnes) et les en-têtes
   // étroits se coupaient sur une ligne de plus que dans l'éditeur.
-  function columnWidthsPt(node, columnCount, cellPaddingPt, indentPt, boxWidthPt) {
+  function columnWidthsPt(node, columnCount, cellPaddingPt, indentPt, boxWidthPt, linePt = TABLE_LINE_PT) {
     // `indentPt` : le retrait d'un tableau posé dans un item de liste ou une citation, pris sur la largeur de la page. Un tableau d'une colonne de zone à
     // deux colonnes est pris sur la largeur de sa colonne, celle de l'hôte de mesure de son contenu (htmlToPdfContent), plus étroite que la page.
     const zoneHost = node.closest('[data-zone-column]');
     // `boxWidthPt` : la largeur que laisse la case d'un tableau qui contient celui-ci (cellTableObject), à la place de celle de la page.
     const boxPt = boxWidthPt > 0 ? boxWidthPt : (zoneHost ? Math.min(CONTENT_WIDTH_PT, zoneHost.getBoundingClientRect().width * PX_TO_PT) : CONTENT_WIDTH_PT);
-    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) - columnCount * (cellPaddingPt + TABLE_LINE_PT) - TABLE_LINE_PT);
+    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) - columnCount * (cellPaddingPt + linePt) - linePt);
     const measuredPx = ExportCommon.measuredColumnWidthsPx(node, columnCount);
     const measuredPt = measuredPx ? measuredPx.map(px => px * PX_TO_PT) : null;
     const measuredSum = measuredPt ? measuredPt.reduce((sum, w) => sum + w, 0) : 0;
@@ -1436,9 +1439,15 @@ const PdfExport = (function () {
       : Array(columnCount).fill(Math.max(MIN_COLUMN_WIDTH_PT, usablePt / columnCount));
   }
 
-  function tableLayoutFor(pads) {
+  // Aucune case du tableau n'a de trait (`data-border-*="none"` sur les quatre côtés de chacune).
+  function bordersAllNone(rawRows) {
+    const cells = rawRows.flatMap(row => ExportCommon.cellsOf(row));
+    return cells.length > 0 && cells.every(cell => ['top', 'right', 'bottom', 'left'].every(side => cell.getAttribute('data-border-' + side) === 'none'));
+  }
+
+  function tableLayoutFor(pads, linePt = TABLE_LINE_PT) {
     return {
-      hLineWidth: () => TABLE_LINE_PT, vLineWidth: () => TABLE_LINE_PT, hLineColor: () => TABLE_BORDER_COLOR, vLineColor: () => TABLE_BORDER_COLOR,
+      hLineWidth: () => linePt, vLineWidth: () => linePt, hLineColor: () => TABLE_BORDER_COLOR, vLineColor: () => TABLE_BORDER_COLOR,
       paddingLeft: () => pads.left, paddingRight: () => pads.right, paddingTop: () => pads.top, paddingBottom: () => pads.bottom,
     };
   }
@@ -1447,10 +1456,10 @@ const PdfExport = (function () {
   // haut agrandit la ligne). `heights` de pdfmake est la hauteur du contenu de la ligne, sans les marges intérieures ni le trait, et un minimum lui
   // aussi ; la hauteur mesurée dans l'hôte (qui compte la croissance due au texte, et celle d'une ligne sans réglage) la complète. Un tableau que personne
   // n'a réglé s'en sert aussi : chaque ligne a la hauteur qu'elle a à l'écran (tableFrom, `rowHeightsPt`).
-  function gridRowAreasPt(rawRows, pads) {
+  function gridRowAreasPt(rawRows, pads, linePt = TABLE_LINE_PT) {
     return rawRows.map(row => {
       const px = Math.max(ExportCommon.rowHeightPx(row) || 0, row.getBoundingClientRect().height);
-      return Math.max(0, px * PX_TO_PT - pads.top - pads.bottom - TABLE_LINE_PT);
+      return Math.max(0, px * PX_TO_PT - pads.top - pads.bottom - linePt);
     });
   }
 
@@ -1460,7 +1469,7 @@ const PdfExport = (function () {
   function gridCellOffsetPt(t, cell, rowIndex, rowSpan) {
     const valign = ExportCommon.cellVerticalAlign(cell);
     if (valign !== 'middle' && valign !== 'bottom') return 0;
-    let areaPt = (rowSpan - 1) * (t.pads.top + t.pads.bottom + TABLE_LINE_PT);
+    let areaPt = (rowSpan - 1) * (t.pads.top + t.pads.bottom + t.linePt);
     for (let i = rowIndex; i < rowIndex + rowSpan; i += 1) areaPt += t.rowAreasPt[i];
     const range = document.createRange();
     range.selectNodeContents(cell);
@@ -1618,7 +1627,7 @@ const PdfExport = (function () {
     const table = {
       table: Object.assign({ headerRows: plan.headerRows, widths, body: plan.rows.length ? plan.rows : emptyRow }, plan.heights && body.length ? { heights: plan.heights } : {}, plan.dontBreakRows ? { dontBreakRows: true } : {}),
       layout: t.layout,
-      margin: [t.indentPt, tableMarginTopPt(), 0, tableMarginPt()],
+      margin: [t.indentPt, t.linePt === 0 ? tableMarginPt() : tableMarginTopPt(), 0, tableMarginPt()],
     };
     if (pageBreakBefore) table.pageBreak = 'before';
     if (t.nestedPending.length) table._nestedPending = t.nestedPending;
