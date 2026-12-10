@@ -5679,10 +5679,14 @@ const PdfExport = (function () {
     // (déjà connue, cf. _pageGrid). Les images en attente en sont exclues (placeholder {x:0, y:0}, position pas encore significative) : sinon une image
     // pourrait être choisie comme sa propre ancre, retirée de `content` puis jamais réinsérée (indexOf introuvable), et disparaître du PDF.
     const pendingImageObjs = new Set((content._pendingImages || []).map(p => p.image));
-    const blockPageNumbers = content.map(b => { if (pendingImageObjs.has(b)) return null; const pos = firstPosition(b); return pos ? pos.pageNumber : null; });
+    // Le rang d'un bloc mesuré doit être celui du même bloc dans le contenu RECONSTRUIT (placeMeasured les lit par rang) : or buildNativeDocDefinition ouvre le contenu MESURÉ d'une pile vide
+    // (`_firstPageShift`, la première page d'un document « comme Word » dont l'en-tête n'a pas la hauteur des autres) que le contenu reconstruit n'a pas encore - tous les rangs seraient décalés
+    // d'un (sur une note de cadrage, le graphique de la page 4 se posait après le premier bloc de la page 5). Cette pile n'est donc comptée nulle part.
+    const flow = content.filter(b => !(b && b._firstPageShift));
+    const blockPageNumbers = flow.map(b => { if (pendingImageObjs.has(b)) return null; const pos = firstPosition(b); return pos ? pos.pageNumber : null; });
     // `blockEndPages` : la page où chaque bloc de premier niveau FINIT (une zone à deux colonnes, un tableau, un long paragraphe commencent sur une page et finissent sur
     // la suivante) : une image « devant le texte » posée après un bloc qui déborde se peindrait sur la page suivante (placeOnGridPage).
-    const blockEndPages = content.map(b => (pendingImageObjs.has(b) ? null : lastPageOf(b)));
+    const blockEndPages = flow.map(b => (pendingImageObjs.has(b) ? null : lastPageOf(b)));
     return {
       headingPageNumbers: (content._headingBlocks || []).map(b => pageNumberOf(b._headingLeaf || b)),
       footnotePageNumbers: (content._footnoteBlocks || []).map(fb => pageNumberOf(fb.block)),
