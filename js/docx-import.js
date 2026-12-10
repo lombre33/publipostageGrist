@@ -1164,6 +1164,26 @@ const DocxImport = (function () {
   }
   // Vrai quand le retrait du paragraphe vient de son style sans que le paragraphe en dise un (Word garde alors celui de la numérotation).
   function isFromStyleOnly(p) { return !!(p.ind && p.ind.el && p.ind.el.parentNode && p.ind.el.parentNode.parentNode && p.ind.el.parentNode.parentNode.localName === 'style'); }
+  // La suspension (en vingtièmes de point) du retrait d'un point de liste : celle que le paragraphe règle lui-même (`w:ind` du paragraphe : suspendu ou première ligne), sinon celle du niveau de la numérotation. Le numéro ou la puce est à
+  // `retrait − suspension` du bord, le texte au retrait.
+  function hangOf(p, lvl) {
+    const own = p.ind;
+    if (own && p.numPr && p.numPr.el && !isFromStyleOnly(p) && (own.hanging !== undefined || own.firstLine !== undefined)) return own.hanging !== undefined && Number.isFinite(Number(own.hanging)) ? Number(own.hanging) : 0;
+    return lvl && Number.isFinite(lvl.hanging) ? lvl.hanging : 0;
+  }
+  // Le texte du numéro d'un niveau (`w:lvlText`, « %1. », « (%2) », « Article %1 », « %1.%2 ») dans l'écriture de l'éditeur (`numText`, js/word-layout.js) : « %n » le numéro du niveau, « %* » les numéros de tous les niveaux séparés par des points.
+  // null : une forme que l'éditeur ne sait pas écrire (un numéro d'un autre niveau en plein texte, des chiffres autres que 1 2 3, le niveau en majuscules...).
+  function numTextOf(lvl, ilvl) {
+    const template = String(lvl.text || '');
+    if (lvl.fmt !== 'decimal' && lvl.fmt !== 'lowerLetter' && lvl.fmt !== 'lowerRoman') return null;
+    const own = '%' + (ilvl + 1);
+    const chain = Array.from({ length: ilvl + 1 }, (_, i) => '%' + (i + 1)).join('.');
+    let text = null;
+    if (ilvl > 0 && lvl.fmt === 'decimal' && template.indexOf(chain) >= 0) text = template.replace(chain, '%*');
+    else if (template.indexOf(own) >= 0) text = template.replace(own, '%n');
+    if (!text || /%[0-9]/.test(text)) return null;
+    return WordLayout.boundedNumText(text);
+  }
   // La numérotation d'un titre de Word : 'legal' quand son niveau écrit « 1 », « 1.1 », « 1.1.1 »... en chiffres (ce que fait la numérotation « légale » des titres de l'éditeur, `data-heading-style="legal"`) ; 'none' sans numéro ;
   // 'other' pour une autre forme (lettres, « Article 1 », point après le numéro...), que l'éditeur ne sait pas écrire.
   function headingNumberKind(ctx, p, resolved, level) {
@@ -1215,18 +1235,27 @@ const DocxImport = (function () {
       let style = 'disc';
       let char = '';
       if (/^[•●·∙]$/.test(sign) || !sign) style = 'disc';
-      else if (/^[o○◦]$/.test(sign)) style = 'circle';
-      else if (/^[▪■◾◼§▫□◻]$/.test(sign)) style = 'square';
       else char = BulletFormat.normalized(sign) || '';
-      return { tag: 'ul', style, char, start: 1, level: ilvl, id: numId, indent: lvl.left, left: leftOf(p, lvl) };
+      return { tag: 'ul', style, char, start: 1, level: ilvl, id: numId, indent: lvl.left, left: leftOf(p, lvl), hang: hangOf(p, lvl) };
     }
     const numberFormats = { decimal: 'decimal', lowerLetter: 'alpha', upperLetter: 'alpha', lowerRoman: 'roman', upperRoman: 'roman' };
     const style = numberFormats[lvl.fmt] || 'decimal';
-    // Ce que l'éditeur ne sait pas écrire d'une numérotation (majuscules, « 1.1 », « Article 1 », chiffres arabes avec zéro) : compté une fois par liste et par niveau.
-    const simple = /^%\d[.)]?$/.test(lvl.text) || /^\(%\d\)$/.test(lvl.text);
+    // Ce que l'éditeur ne sait pas écrire d'une numérotation (majuscules, un numéro d'un autre niveau dans le texte, chiffres arabes avec zéro) : compté une fois par liste et par niveau.
+    const numText = numTextOf(lvl, ilvl);
     const noted = 'num:' + numId + ':' + ilvl;
-    if ((!numberFormats[lvl.fmt] || /^upper/.test(lvl.fmt) || !simple) && !ctx.fontsSeen.has(noted)) { ctx.fontsSeen.add(noted); count(ctx, 'numbering'); }
-    return { tag: 'ol', style, char: '', start: ordinal, level: ilvl, id: numId, indent: lvl.left, left: leftOf(p, lvl) };
+    if ((!numberFormats[lvl.fmt] || /^upper/.test(lvl.fmt) || !numText) && !ctx.fontsSeen.has(noted)) { ctx.fontsSeen.add(noted); count(ctx, 'numbering'); }
+    let left = leftOf(p, lvl);
+    let hang = hangOf(p, lvl);
+    // Un numéro sans suspension (« Article 1 » à 0 de retrait) est suivi d'une tabulation : le texte commence au cran suivant (par défaut tous les 36 pt depuis la marge), le numéro reste où il est.
+    if (!(hang > 0) && numText) {
+      const at = (Number.isFinite(left) ? left : 0) * PT_PER_TWIP;
+      const width = guessWidthPt(numText.replace('%n', '8').replace('%*', '8.8'), 11);
+      const tab = ctx.tabStop > 0 ? ctx.tabStop : 36;
+      const text = Math.ceil((at + width) / tab - 1e-6) * tab;
+      left = Math.round(text / PT_PER_TWIP);
+      hang = Math.round((text - at) / PT_PER_TWIP);
+    }
+    return { tag: 'ol', style, char: '', start: ordinal, level: ilvl, id: numId, indent: lvl.left, left, hang, numText };
   }
 
   // Un paragraphe de la table des matières de Word (styles « TM 1 » à « TM 9 », « En-tête TM », ou leurs noms d'origine « TOC 1 », « TOC Heading ») : l'éditeur refait son sommaire lui-même à partir des titres.
@@ -1472,9 +1501,10 @@ const DocxImport = (function () {
         const way = TextDirection.markup(item.rtl);
         // Le retrait du texte de ses points (`listLeft`, js/word-layout.js) : depuis le bord de la page, ou depuis le texte du point qui porte la sous-liste.
         const outer = level > 0 && stack[level - 1] && Number.isFinite(stack[level - 1].left) ? stack[level - 1].left : 0;
-        const indent = Number.isFinite(l.left) && l.left - outer >= 0 ? ' data-list-left="' + round2(twipsToPt(l.left - outer)) + '"' : '';
-        if (l.tag === 'ol') out += '<ol' + way + (l.style !== 'decimal' ? ' data-number-style="' + l.style + '"' : '') + (l.start > 1 ? ' start="' + l.start + '"' : '') + indent + '>';
-        else out += '<ul' + way + (l.style !== 'disc' ? ' data-bullet-style="' + l.style + '"' : '') + BulletFormat.markup(l.char) + indent + '>';
+        const indent = Number.isFinite(l.left) && Math.abs(l.left - outer) <= 400 * 20 ? ' data-list-left="' + round2(twipsToPt(l.left - outer)) + '"' : '';
+        const hang = l.hang > 0 ? ' data-list-hang="' + round2(twipsToPt(l.hang)) + '"' : '';
+        if (l.tag === 'ol') out += '<ol' + way + (l.style !== 'decimal' ? ' data-number-style="' + l.style + '"' : '') + (l.start > 1 ? ' start="' + l.start + '"' : '') + indent + hang + (hang && l.numText ? ' data-num-text="' + l.numText + '"' : '') + '>';
+        else out += '<ul' + way + (l.style !== 'disc' ? ' data-bullet-style="' + l.style + '"' : '') + BulletFormat.markup(l.char) + indent + hang + '>';
         stack[level] = { tag: l.tag, key, id: l.id, indent: l.indent, left: l.left };
         stack.length = level + 1;
       }

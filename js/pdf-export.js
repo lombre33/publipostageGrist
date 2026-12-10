@@ -806,6 +806,25 @@ const PdfExport = (function () {
   // retirer, un objet sans `text` ni `image` fait planter pdfmake.
   function stripImageMarkers(runs) { return runs.filter(r => !r._imageMarker); }
 
+  // Les numéros des listes qui contiennent ce point, du plus haut au sien (le « 1.2 » d'un deuxième point sous un premier).
+  function listCountsOf(item) {
+    const counts = [];
+    for (let li = item; li && li.tagName === 'LI'; li = li.parentElement && li.parentElement.closest('li')) {
+      const list = li.parentElement;
+      if (!list) break;
+      const siblings = Array.from(list.children).filter(child => child.tagName === 'LI');
+      const start = list.tagName === 'OL' ? (parseInt(list.getAttribute('start') || '1', 10) || 1) : 1;
+      counts.unshift(start + Math.max(0, siblings.indexOf(li)));
+    }
+    return counts;
+  }
+  // La suspension d'une liste de Word (pt) : la puce ou le numéro est à cette distance à gauche du texte du point, quelle que soit sa largeur (0 : collé au texte, comme l'éditeur).
+  function listHangPt(item) {
+    const list = item && item.parentElement;
+    const hang = list && list.getAttribute ? parseFloat(list.getAttribute('data-list-hang')) : NaN;
+    return Number.isFinite(hang) && hang > 0 ? hang : 0;
+  }
+
   // 'circle' et 'square' n'utilisent pas les glyphes Unicode ○ et ▪ : pdfmake/PDFKit n'embarque les TTF qu'en WinAnsi (vérifié en décodant le PDF
   // avec pdf.js), tout caractère au-delà de U+00FF ressort invisible. '°' reste dans cette plage (cercle creux) ; '*' pour le carré, pas '#'
   // (collision avec #Variable).
@@ -818,6 +837,9 @@ const PdfExport = (function () {
       const n = start + (items.indexOf(node) === -1 ? 0 : items.indexOf(node));
       // Réutilise la même conversion chiffre→lettre/romain que la numérotation des titres plutôt que d'en réécrire une.
       const numberStyle = parent.getAttribute('data-number-style');
+      // Le texte du numéro d'une liste de Word (« Article 1 », « 1.2 », « (a) », js/word-layout.js `numText`).
+      const written = parent.hasAttribute('data-num-text') && WordLayout.numberText(parent.getAttribute('data-num-text'), listCountsOf(node), numberStyle, (count, type) => (type === 'lower-roman' ? HeadingNumbering.formatCounterValue(count, 'upper-roman').toLowerCase() : HeadingNumbering.formatCounterValue(count, type)));
+      if (written) return written;
       if (numberStyle === 'alpha') return HeadingNumbering.formatCounterValue(n, 'lower-alpha') + '. ';
       if (numberStyle === 'roman') return HeadingNumbering.formatCounterValue(n, 'upper-roman').toLowerCase() + '. ';
       return n + '. ';
@@ -836,33 +858,51 @@ const PdfExport = (function () {
   // zéro à chaque export (buildPdfContentFromRoot), la police de mesure pouvant ne pas être chargée à la première mesure d'une session.
   const markerWidths = new Map();
   // La largeur du marqueur à la taille `sizePt` : mesurée à celle du corps, puis mise à l'échelle (une police s'écrit à une largeur proportionnelle à sa taille).
-  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE) {
-    if (!markerWidths.has(marker)) {
+  function markerWidthPt(marker, sizePt = DEFAULT_FONT_SIZE, family = null) {
+    const key = (family || '') + '|' + marker;
+    if (!markerWidths.has(key)) {
       const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-family:Roboto,Helvetica,Arial,sans-serif; font-size:' + DEFAULT_FONT_SIZE + 'pt;';
+      probe.style.cssText = 'position:absolute; visibility:hidden; white-space:pre; font-size:' + DEFAULT_FONT_SIZE + 'pt;';
+      probe.style.fontFamily = family || 'Roboto,Helvetica,Arial,sans-serif';
       probe.textContent = marker;
       document.body.appendChild(probe);
-      markerWidths.set(marker, probe.getBoundingClientRect().width * PX_TO_PT);
+      markerWidths.set(key, probe.getBoundingClientRect().width * PX_TO_PT);
       document.body.removeChild(probe);
     }
-    return markerWidths.get(marker) * sizePt / DEFAULT_FONT_SIZE;
+    return markerWidths.get(key) * sizePt / DEFAULT_FONT_SIZE;
   }
   // La taille et la couleur de la puce ou du numéro d'un point de liste : celles du début de son texte (js/list-markers.js), comme à l'écran ; sans réglage à cet endroit, la taille du corps et la
   // couleur du document, comme avant.
   function markerLookOf(item) {
     const style = ListMarkers.styleOfElement(item);
-    return { sizePt: style && style.size ? cssSize(style.size, DEFAULT_FONT_SIZE) : DEFAULT_FONT_SIZE, color: style && style.color ? cssColorToHex(style.color) : null };
+    const hangPt = listHangPt(item);
+    // Le signe d'une liste de Word est écrit dans la police du texte du point (devant son premier paragraphe : css/editor-v2.css) ; celui d'une liste de l'éditeur (`::marker`) dans celle du point, la police par défaut.
+    const paragraph = hangPt > 0 ? Array.from(item.children).find(child => child.tagName === 'P') : null;
+    const family = paragraph ? getComputedStyle(paragraph).fontFamily : null;
+    return { sizePt: style && style.size ? cssSize(style.size, DEFAULT_FONT_SIZE) : DEFAULT_FONT_SIZE, color: style && style.color ? cssColorToHex(style.color) : null, hangPt, family: family || null, font: (family && pdfFontFor(family)) || null };
   }
-  const PLAIN_MARKER = { sizePt: DEFAULT_FONT_SIZE, color: null };
+  const PLAIN_MARKER = { sizePt: DEFAULT_FONT_SIZE, color: null, hangPt: 0 };
+  // La place du marqueur à gauche du texte : sa largeur, ou la suspension de la liste quand elle est plus large (la puce de Word est à `retrait − suspension`, le texte au retrait).
+  function markerSlotPt(marker, look) {
+    return Math.max(markerWidthPt(marker, look.sizePt, look.family), look.hangPt || 0);
+  }
   // Les runs du marqueur : un seul, sauf pour un signe de « Puce… » que la police du texte n'a pas (une flèche, une coche : PdfGlyphFallback le pose dans la police de symboles).
   function markerRuns(marker, look) {
     const base = { fontSize: look.sizePt };
     if (look.color) base.color = look.color;
+    if (look.font) base.font = look.font;
     return PdfGlyphFallback.runsFor(marker, base);
   }
   function listMarkerRuns(marker, look = PLAIN_MARKER) {
     const runs = markerRuns(marker, look);
-    runs[0].leadingIndent = -markerWidthPt(marker, look.sizePt);
+    const width = markerWidthPt(marker, look.sizePt, look.family);
+    const slot = markerSlotPt(marker, look);
+    runs[0].leadingIndent = -slot;
+    // Le texte commence au retrait : ce que la suspension a de plus que le signe est une espace sans trait (deux espaces insécables dont l'écart de lettres fait la largeur voulue ; pdfmake compte l'écart entre les lettres d'un run, pas après la dernière).
+    if (slot > width + 0.01) {
+      const nbsp = markerWidthPt('\u00a0\u00a0', look.sizePt, look.family);
+      runs.push({ text: '\u00a0\u00a0', fontSize: look.sizePt, font: look.font || undefined, characterSpacing: slot - width - nbsp, preserveLeadingSpaces: true, preserveTrailingSpaces: true });
+    }
     // La puce est dans la police par défaut (Roboto), plus haute à taille égale que celle du texte (Arimo : 5 %) : sa ligne comptait plus que les autres lignes du point. Elle ne compte pas dans la hauteur de sa ligne (elle suit le texte
     // qui la porte : toujours un run après elle).
     runs.forEach((run) => { run.lineHeight = 0; });
@@ -873,7 +913,7 @@ const PdfExport = (function () {
   // son alignement et la marge de droite qui compense `white-space: break-spaces`. La rangée recule de la largeur du marqueur (listItemFields, cellTextObject) pour que
   // le texte reste au retrait. Le retrait suspendu (listMarkerRuns) ne convient pas ici : pdfmake aligne la première ligne avec son marqueur, qui suivrait le texte.
   function listMarkerColumns(marker, runs, align, look = PLAIN_MARKER) {
-    const column = { width: markerWidthPt(marker, look.sizePt), text: markerRuns(marker, look), noWrap: true, lineHeight: LINE_HEIGHT_RATIO };
+    const column = { width: markerSlotPt(marker, look), text: markerRuns(marker, look), noWrap: true, lineHeight: LINE_HEIGHT_RATIO };
     return [
       column,
       { width: '*', text: runs, alignment: align, lineHeight: LINE_HEIGHT_RATIO, margin: [0, 0, wrapSpacePt(), 0] },
@@ -1191,7 +1231,7 @@ const PdfExport = (function () {
     // et non celle (nulle quand rien ne presse) qui ne sert qu'à couper les lignes là où le navigateur les coupe.
     const wrapMarginPt = !runs.length ? 0 : (isLi || hasRuleChild(node) || (isQuote && align && align !== 'left') ? wrapSpacePt() : cellWrapMarginPt(node, cellWidthPt - indentPt));
     const quoteGapPt = isQuote && !rulePart ? 4 : 0;
-    if (marker && runs.length && align && align !== 'left') return { columns: listMarkerColumns(marker, runs, align, look), columnGap: 0, margin: [indentPt - markerWidthPt(marker, look.sizePt), 0, 0, 0] };
+    if (marker && runs.length && align && align !== 'left') return { columns: listMarkerColumns(marker, runs, align, look), columnGap: 0, margin: [indentPt - markerSlotPt(marker, look), 0, 0, 0] };
     const obj = { text, margin: [indentPt, quoteGapPt, wrapMarginPt, quoteGapPt] };
     if (isQuote) obj.italics = true;
     if (align) obj.alignment = align;
@@ -2214,7 +2254,7 @@ const PdfExport = (function () {
       const markerLook = { font: 'Roboto', sizePt, color: ColorMath.parseCss(own.color || style.color) || '#000000' };
       // La puce d'un point de droite à gauche est dans la marge de droite, contre le texte : la boîte de la puce commence au bord droit du point, et le signe est à son bout droit.
       const rtlItem = TextDirection.isShownRtl(item);
-      const markerX = rtlItem ? toX(item.getBoundingClientRect().right) + markerWidthPt(marker, sizePt) - markerWidthPt(marker.trim(), sizePt) : toX(item.getBoundingClientRect().left) - markerWidthPt(marker, sizePt);
+      const markerX = rtlItem ? toX(item.getBoundingClientRect().right) + markerWidthPt(marker, sizePt) - markerWidthPt(marker.trim(), sizePt) : toX(item.getBoundingClientRect().left) - Math.max(markerWidthPt(marker, sizePt), listHangPt(item));
       PdfGlyphFallback.runsFor(marker.trim(), { font: 'Roboto' }).forEach(run => over.push(textSvg(markerX, y, run.text, markerLook, run.font)));
     });
     // Les cases des sous-cases d'un point sont celles de leurs propres blocs du PDF (`ownLists`), pas de celui-ci.
@@ -2278,7 +2318,7 @@ const PdfExport = (function () {
       if (stroke) reachPt = Math.max(reachPt, stroke.w);
     }
     reachPt = Math.ceil(reachPt) + 2;
-    const markerPt = tag === 'LI' && !task ? markerWidthPt(listMarkerFor(node), DEFAULT_FONT_SIZE) + 2 : 0;
+    const markerPt = tag === 'LI' && !task ? Math.max(markerWidthPt(listMarkerFor(node), DEFAULT_FONT_SIZE), listHangPt(node)) + 2 : 0;
     const bleedLeftPt = reachPt + (rtl ? 0 : markerPt);
     const bleedRightPt = reachPt + (rtl ? markerPt : 0);
     const drawing = { ownLists: tag === 'LI', notes: true, flowImages: true, marker };
@@ -3992,7 +4032,7 @@ const PdfExport = (function () {
     } else if (runs.length && align && align !== 'left') {
       const marker = listMarkerFor(node);
       const look = markerLookOf(node);
-      marginFreeRow(block, listMarkerColumns(marker, runs, align, look), block.margin[0] - markerWidthPt(marker, look.sizePt));
+      marginFreeRow(block, listMarkerColumns(marker, runs, align, look), block.margin[0] - markerSlotPt(marker, look));
     } else {
       block.text = runs.length ? listMarkerRuns(listMarkerFor(node), markerLookOf(node)).concat(runs) : ' ';
     }

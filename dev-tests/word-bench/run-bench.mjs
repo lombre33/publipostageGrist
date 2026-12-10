@@ -67,14 +67,14 @@ const norm = t => t.normalize('NFKC').replace(/[   ]/g, ' ').replace(/[’�
 // Les mots du CORPS d'un rendu de référence : ceux qui ne sont pas tout entiers dans une marge (en-tête, pied de page).
 // Le signe d'une puce ou d'un numéro de liste (« • », « - », « ▪ », « 1. », « a) », « iv. ») : le PDF de référence le rend comme un mot, l'éditeur le dessine hors du texte (`::marker`), qu'aucune mesure du texte ne lit ; il n'est pas un mot du
 // document. Un seul mot qui commence sa ligne, suivi du texte plus loin (un trou de plus de 12 px : une espace tapée en fait moins de 8) : le signe d'une liste (un « 1. » tapé dans le texte est suivi d'une espace de 3 px).
-const MARKER_WORD = /^(?:[•◦▪■●○o·–—*°\-]|\(?[0-9]{1,3}[.)]|\(?[a-zA-Z][.)]|\(?[ivxIVX]{1,5}[.)])$/;
+const MARKER_WORD = /^(?:[•◦▪■●○o·–—*°\-]|Article|\(?[0-9]{1,3}(?:\.[0-9]{1,3})*[.)]?|\(?[a-zA-Z][.)]|\(?[ivxIVX]{1,5}[.)])$/;
 function withoutListMarkers(words) {
   // L'extraction du PDF range les signes de même police ensemble, pas dans l'ordre de lecture : on cherche, sur la page, le mot de la même ligne qui suit le signe (plus de 6 px à droite) et on s'assure que rien ne le touche à gauche.
   const sameLine = (a, b) => a.page === b.page && Math.abs((a.y + a.h / 2) - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
   return words.filter((w) => {
     if (!MARKER_WORD.test(w.t)) return true;
     const mates = words.filter(other => other !== w && sameLine(w, other));
-    const touchedLeft = mates.some(other => other.x + other.w > w.x - 6 && other.x < w.x);
+    const touchedLeft = mates.some(other => !MARKER_WORD.test(other.t) && other.x + other.w > w.x - 6 && other.x < w.x);
     const textAfter = mates.some(other => !MARKER_WORD.test(other.t) && other.x - (w.x + w.w) > 12 && other.x - (w.x + w.w) < 120);
     return touchedLeft || !textAfter;
   });
