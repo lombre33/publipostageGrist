@@ -1094,6 +1094,8 @@ html.pp-word-layout #reader-container.a4-preview .v2-page-edge-spacer, html.pp-w
    rend ensuite aux espaces ce qui reste de la ligne, les lignes pleines sont donc celles de Word. La dernière ligne n'est pas justifiée : ses espaces gardent le resserrement (au plus 1 px par espace). `--pp-space-em` : la largeur
    de l'espace de la police du paragraphe (`data-mark-font`), en em ; 0,25 à défaut. Mêmes règles dans l'éditeur, la Lecture et l'hôte de mesure du PDF (js/pdf-export.js : buildJustifiedLine resserre de même). */
 html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) :is(p, h1, h2, h3, h4, h5, h6)[style*="text-align: justify"] { word-spacing: calc(var(--pp-space-em, 0.25em) * -0.24); }
+/* …mais la dernière ligne qui tient avec ses espaces entières les garde, comme Word (js/last-line-spacing.js : une décoration dans l'éditeur, un <span> dans la Lecture, posés après mesure). */
+html.pp-word-layout :is(.tiptap, #reader-container .reader-content) .pp-last-line { word-spacing: 0; }
 html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Arial"], html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Helvetica"] { --pp-space-em: 0.278em; }
 html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Calibri"] { --pp-space-em: 0.226em; }
 html.pp-word-layout :is(.tiptap, #reader-container .reader-content, .pdf-measure-host) [data-mark-font="Cambria"] { --pp-space-em: 0.22em; }

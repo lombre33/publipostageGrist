@@ -596,6 +596,8 @@ const Editor = (function () {
       EditorNodes.createConditionalValueNode(Node, mergeAttributes),
       // Légende (js/caption.js) : un attribut du paragraphe, plus le texte d'attente de la légende vide où se trouve le curseur.
       Caption.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
+      // Dernière ligne d'un paragraphe justifié (js/last-line-spacing.js) : ses espaces reprennent leur largeur naturelle si elle tient ainsi, comme dans Word ; une décoration, rien dans le document.
+      LastLineSpacing.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
       // « Garder avec le suivant » (js/keep-with-next.js) : un attribut du paragraphe, sans plugin.
       KeepWithNext.createExtension(Extension),
       // « En bas de la page » (js/bottom-anchor.js) : un attribut des blocs de premier niveau, plus la marque que la pagination de l'éditeur lit sur leur élément.
