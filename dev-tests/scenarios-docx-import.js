@@ -590,6 +590,36 @@
     return result(bad);
   });
 
+  // La justification de Word (2013 et après, mode de compatibilité 15) : une ligne justifiée resserre ses espaces jusqu'à ~24 % pour y faire tenir un mot de plus. Le navigateur coupait avec des espaces entières : une ligne
+  // de plus dans un paragraphe justifié sur vingt, des mots coupés ailleurs et des pages coupées ailleurs (le banc LibreOffice : ext-convention-avenant, a02, a06, a14, a17, d04, h01, h02).
+  add('docxImport_word_layout_justified_lines_shrink_their_spaces_like_word', 'en `wordLayout`, un paragraphe justifié a un `word-spacing` négatif (24 % de l\'espace de sa police, `data-mark-font`) : il tient en moins de lignes qu\'avec des espaces entières, un paragraphe à gauche ne change pas, et sans `wordLayout` rien ne change', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    try {
+      const words = ['projet', 'avenant', 'comité', 'financement', 'convention', 'subvention', 'recherche', 'université', 'dotation', 'et', 'de', 'la', 'des', 'mission'];
+      let seed = 7;
+      const text = Array.from({ length: 900 }, () => { seed = (seed * 1103515245 + 12345) % 2147483648; return words[seed % words.length]; }).join(' ');
+      const out = await imported({ body: p(text, pStyle('ArialP') + '<w:jc w:val="both"/>') + p(text, pStyle('ArialP')) + p(text, pStyle('TimesP') + '<w:jc w:val="both"/>'), styles: STYLES({ extra: ARIAL_STYLE }) });
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      const [arial, left, times] = Array.from(document.querySelectorAll('#editor-container .tiptap p'));
+      const spacing = el => parseFloat(getComputedStyle(el).wordSpacing);
+      const em = (el, ratio) => ratio * parseFloat(getComputedStyle(el).fontSize);
+      expect('Arial justifié : 24 % de l\'espace d\'Arial (0,278 em)', Math.abs(spacing(arial) + 0.24 * em(arial, 0.278)) < 0.02, getComputedStyle(arial).wordSpacing);
+      expect('Times justifié : 24 % de l\'espace de Times (0,25 em)', Math.abs(spacing(times) + 0.24 * em(times, 0.25)) < 0.02, getComputedStyle(times).wordSpacing);
+      expect('un paragraphe à gauche garde ses espaces entières', spacing(left) === 0, getComputedStyle(left).wordSpacing);
+      const lines = el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+      const shrunk = lines(arial);
+      arial.style.wordSpacing = '0px';
+      const whole = lines(arial);
+      arial.style.wordSpacing = '';
+      expect('resserré, le paragraphe a moins de lignes qu\'avec des espaces entières (Word : ' + shrunk + ' contre ' + whole + ')', shrunk < whole, shrunk + ' contre ' + whole);
+      PageLayout.setWordLayout(null);
+      expect('sans la mise en page Word : espaces entières', spacing(arial) === 0, getComputedStyle(arial).wordSpacing);
+    } finally { PageLayout.setWordLayout(was); }
+    return result(bad);
+  });
+
   // Les titres : importés avec la mise en forme de Word (espaces, interligne, gras du style), les règles de coupure des paragraphes (conserver les lignes, veuves et orphelines, interligne « au moins » / « exact »).
   add('docxImport_word_layout_headings_and_the_cut_rules_are_kept', 'un titre importé garde l\'espace avant, l\'interligne et la taille de sa marque (Word), le gras d\'un titre qui n\'en a pas dans le style est retiré ; « conserver les lignes », l\'arrêt des veuves et orphelines et l\'interligne « au moins » ou « exact » sont gardés en attributs du paragraphe', async () => {
     const { bad, expect } = checker();
