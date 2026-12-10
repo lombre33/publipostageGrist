@@ -1297,8 +1297,43 @@ const DocxImport = (function () {
     }
     return em * sizePt * 1.18 + 2;
   }
-  // Les colonnes d'une ligne « texte \t texte … » : { cols: [{ start, end (pt), align }] } ou null quand les crans ne s'y prêtent pas (cran décimal, points de conduite, plus de tabulations que de crans,
-  // textes qui se chevauchent, ligne plus large que la page). Les crans à gauche comptent aussi : un texte placé à `2268` y est dans une case qui commence à 113,4 pt, comme dans Word (le cran par défaut de
+  // Les points de conduite d'un cran (`w:leader`) : le caractère que Word répète entre la fin du texte et le cran ; sa largeur approchée (en corps) quand rien ne se mesure, un peu large pour ne jamais faire passer la rangée à la ligne.
+  const MIN_COLUMN_PT = 19;
+  const LEADER_CHARS = { dot: '.', middleDot: '\u00b7', hyphen: '-', underscore: '_', heavy: '_' };
+  const LEADER_EM = { '.': 0.3, '\u00b7': 0.3, '-': 0.36, '_': 0.58 };
+  // La largeur MESURÉE d'une suite de séries de caractères (la police du navigateur, comme le fera l'éditeur), en points ; null quand le navigateur ne mesure pas ou qu'une série n'est pas du texte (image, champ).
+  let meterContext;
+  function measuredWidthPt(items, sizePt, family) {
+    if (meterContext === undefined) {
+      try { meterContext = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null; } catch (error) { meterContext = null; }
+    }
+    if (!meterContext) return null;
+    let total = 0;
+    for (const item of items) {
+      if (item.raw !== undefined || typeof item.text !== 'string') return null;
+      const declared = item.look ? item.look.style.join(';') : '';
+      const size = Number((/font-size:\s*([\d.]+)pt/.exec(declared) || [])[1]) || sizePt;
+      const name = ((/font-family:\s*([^;]+)/.exec(declared) || [])[1] || family || '').replace(/["']/g, '').trim();
+      meterContext.font = (item.look && item.look.i ? 'italic ' : '') + (item.look && item.look.b ? 'bold ' : '') + fixed(size * 96 / 72) + 'px ' + (name ? '"' + name + '", ' : '') + 'serif';
+      total += meterContext.measureText(item.look && item.look.caps ? item.text.toUpperCase() : item.text).width * 0.75;
+    }
+    return total;
+  }
+  // La suite de points de conduite qui comble la place de la colonne de gauche derrière son texte : `widthPt` (la largeur de la colonne), `items` (son texte), `tabItem` (la série de caractères de la tabulation : sa taille et sa
+  // police). Elle s'écrit DANS la colonne, derrière le texte : modifier le texte la laisse en place. Mesurée, elle laisse 3 pt de jeu ; sinon la largeur du texte et celle des points sont estimées larges (jamais de passage à la
+  // ligne). Vide quand il n'en tient pas trois.
+  function leaderRun(char, widthPt, items, tabItem, estimatedTextPt, sizePt, family) {
+    const measuredText = measuredWidthPt(items, sizePt, family);
+    const measuredChar = measuredText === null ? null : measuredWidthPt([Object.assign({}, tabItem, { text: char.repeat(20) })], sizePt, family);
+    const mono = /courier|consolas|mono|lucida console/i.test(family || '');
+    const textPt = measuredText === null || measuredChar === null ? estimatedTextPt : measuredText;
+    const charPt = measuredText === null || measuredChar === null ? sizePt * (mono ? 0.6 : LEADER_EM[char]) : measuredChar / 20;
+    const margin = measuredText === null || measuredChar === null ? 2 : 3 + widthPt * 0.01;
+    const count = Math.floor((widthPt - textPt - margin) / charPt);
+    return count >= 3 ? char.repeat(count) : '';
+  }
+  // Les colonnes d'une ligne « texte \t texte … » : [{ start, end (pt), align, need, leader }] ou null quand les crans ne s'y prêtent pas (cran décimal, plus de tabulations que de crans, textes qui se chevauchent,
+  // ligne plus large que la page). `leader` : le caractère de conduite du cran où la colonne commence (voir `leaderRun`), ou null. Les crans à gauche comptent aussi : un texte placé à `2268` y est dans une case qui commence à 113,4 pt, comme dans Word (le cran par défaut de
   // l'éditeur, tous les 36 pt, ne tomberait pas là).
   function tabColumns(stops, widths, textWidthPt) {
     const tabs = widths.length - 1;
@@ -1308,12 +1343,12 @@ const DocxImport = (function () {
     for (let k = 1; k <= tabs; k++) {
       while (at < stops.length && stops[at].pos <= x + 0.5) at++;
       const stop = stops[at];
-      if (!stop || !/^(left|start|right|end|center)$/.test(stop.type) || (stop.leader && stop.leader !== 'none')) return null;
+      if (!stop || !/^(left|start|right|end|center)$/.test(stop.type)) return null;
       used.push(stop);
       at++;
       x = /^(right|end)$/.test(stop.type) ? stop.pos : /^center$/.test(stop.type) ? stop.pos + widths[k] / 2 : stop.pos + widths[k];
     }
-    const cols = [{ start: 0, end: null, align: 'left', need: widths[0] }];
+    const cols = [{ start: 0, end: null, align: 'left', need: widths[0], leader: null }];
     for (let k = 1; k <= tabs; k++) {
       const stop = used[k - 1];
       const need = widths[k];
@@ -1335,12 +1370,15 @@ const DocxImport = (function () {
         start = prev.end;
         end = stop.pos + half;
       }
-      cols.push({ start, end, align, need });
+      cols.push({ start, end, align, need, leader: LEADER_CHARS[stop.leader] || null });
     }
     // Le dernier texte, à gauche, va jusqu'au bord de la ligne : la largeur estimée n'est qu'une approche (un peu large), une case aussi étroite que le texte le ferait passer à la ligne sur une lettre de trop, et un
     // texte qui passe vraiment à la ligne le fait dans Word aussi. Il lui suffit que son cran soit dans la page.
     const last = cols[cols.length - 1];
-    if (last.align === 'left') {
+    if (last.align === 'left' && last.need === 0 && last.leader) {
+      // Rien derrière la dernière tabulation : ses points de conduite vont jusqu'au cran (« Signature : ........ »). La colonne n'a pas de texte : l'appelant la retire, la colonne de gauche va jusqu'au cran.
+      last.end = last.start;
+    } else if (last.align === 'left') {
       if (!(last.start < textWidthPt - 20)) return null;
       last.end = Math.max(last.start + 1, textWidthPt);
       last.need = Math.min(last.need, last.end - last.start);
@@ -1410,16 +1448,33 @@ const DocxImport = (function () {
     if (hasTab && depth === 0 && !level && !list && !rule && !st.quote && !st.items.some(item => item.pageBreak) && !format.indentLeft && !format.indentFirst && !format.indentRight && ctx.firstSect) {
       const stops = tabStopsOf(ctx, resolved, pPr, layers);
       const pieces = [[]];
+      const tabItems = [];
       st.items.forEach((item) => {
         if (typeof item.text !== 'string' || item.text.indexOf('\t') < 0) { pieces[pieces.length - 1].push(item); return; }
-        item.text.split('\t').forEach((text, at) => { if (at > 0) pieces.push([]); if (text) pieces[pieces.length - 1].push(Object.assign({}, item, { text })); });
+        item.text.split('\t').forEach((text, at) => { if (at > 0) { pieces.push([]); tabItems.push(item); } if (text) pieces[pieces.length - 1].push(Object.assign({}, item, { text })); });
       });
       const unknown = st.items.some(item => item.raw !== undefined && /<img/.test(item.raw));
       if (stops.length && !unknown && pieces.length >= 2 && pieces.length <= 6) {
-        const widths = pieces.map(list => list.reduce((sum, item) => sum + (item.raw !== undefined ? 12 : guessWidthPt(item.text, sizePt)), 0));
+        // Une ligne à points de conduite se mesure : les points doivent aller jusqu'au texte suivant, une estimation large laisserait un grand trou avant lui.
+        const withLeader = stops.some(stop => stop.leader && LEADER_CHARS[stop.leader]);
+        // Une case n'est jamais plus étroite que 25 px (la colonne la plus étroite que dessine l'éditeur) : un chiffre seul à droite garde cette place, sinon la ligne dépasserait de la page.
+        const widths = pieces.map((list, at) => {
+          const measured = withLeader && list.length ? measuredWidthPt(list, sizePt, markFont) : null;
+          const width = measured !== null ? measured + 2 : list.reduce((sum, item) => sum + (item.raw !== undefined ? 12 : guessWidthPt(item.text, sizePt)), 0);
+          return at === pieces.length - 1 && !list.length ? width : Math.max(MIN_COLUMN_PT, width);
+        });
         const page = firstPageBox(ctx);
         const cols = tabColumns(stops, widths, (page.width - page.left - page.right) * 0.75);
         if (cols) {
+          // Les points de conduite d'un cran : derrière le texte de la colonne de gauche (une colonne à droite ou centrée n'a pas de place à combler).
+          const leaders = cols.map((col, at) => {
+            const left = at > 0 ? cols[at - 1] : null;
+            if (!col.leader || !left || left.align !== 'left') return '';
+            return leaderRun(col.leader, col.start - left.start, pieces[at - 1], tabItems[at - 1], widths[at - 1], sizePt, markFont);
+          });
+          leaders.forEach((run, at) => { if (run) pieces[at - 1].push(Object.assign({}, tabItems[at - 1], { text: run })); });
+          // Une dernière colonne sans texte (la ligne finit par la tabulation) n'est que le cran où les points s'arrêtent : pas de case pour elle.
+          if (cols.length > 1 && cols[cols.length - 1].end === cols[cols.length - 1].start) { cols.pop(); pieces.pop(); }
           const toPx = pt => pt * 96 / 72;
           let used = 0;
           const px = cols.map((col) => { const end = Math.round(toPx(col.end)); const width = Math.max(1, end - used); used += width; return width; });

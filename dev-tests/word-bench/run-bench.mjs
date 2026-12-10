@@ -63,7 +63,9 @@ function pageOfDocx(file) {
   return { w: get(sz, 'w:w', 11906) * K, h: get(sz, 'w:h', 16838) * K, top: get(mar, 'w:top', 1417) * K, bottom: get(mar, 'w:bottom', 1417) * K, left: get(mar, 'w:left', 1417) * K, right: get(mar, 'w:right', 1417) * K };
 }
 
-const norm = t => t.normalize('NFKC').replace(/[   ]/g, ' ').replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[­​]/g, '').trim();
+const norm = t => t.normalize('NFKC').replace(/[   ]/g, ' ').replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[­​]/g, '')
+  // Les points de conduite : Word et l'éditeur n'en alignent pas le même nombre (les points de Word suivent la grille des crans) ; une suite de quatre signes ou plus se lit comme trois.
+  .replace(/([.·_-])\1{3,}/g, '$1$1$1').trim();
 // Les mots du CORPS d'un rendu de référence : ceux qui ne sont pas tout entiers dans une marge (en-tête, pied de page).
 // Le signe d'une puce ou d'un numéro de liste (« • », « - », « ▪ », « 1. », « a) », « iv. ») : le PDF de référence le rend comme un mot, l'éditeur le dessine hors du texte (`::marker`), qu'aucune mesure du texte ne lit ; il n'est pas un mot du
 // document. Un seul mot qui commence sa ligne, suivi du texte plus loin (un trou de plus de 12 px : une espace tapée en fait moins de 8) : le signe d'une liste (un « 1. » tapé dans le texte est suivi d'une espace de 3 px).
@@ -106,11 +108,49 @@ const r1 = v => Math.round(v * 10) / 10;
 // (null : on les lit dans `edWords[].first`) ; `textWidth` : la largeur de ligne en px (pour reconnaître une coupure « à égalité »).
 // Les retours à la ligne se jouent parfois à moins d'un demi-pixel (LibreOffice et Chromium n'ont pas exactement les mêmes largeurs de mots) : un paragraphe dont une ligne tient à 3 px près de la marge est dit « à égalité »
 // (`ties`), ses lignes en plus ou en moins ne comptent pas comme un défaut de mise en page ; tout le reste est un écart réel.
+// L'ordre de lecture : par page, par ligne (même hauteur à une demi-hauteur de mot près), puis de gauche à droite. `pdftotext` range les mots d'une ligne à colonnes (crans de tabulation, tableaux) colonne par colonne :
+// la même page lue par le DOM, ligne par ligne, ne s'apparie plus mot à mot alors que le texte est le même.
+function readingOrder(words) {
+  const byY = words.slice().sort((p, q) => p.page - q.page || (p.y + p.h / 2) - (q.y + q.h / 2));
+  const lines = [];
+  byY.forEach((w) => {
+    const line = lines[lines.length - 1];
+    if (line && line.page === w.page && Math.abs(line.y - (w.y + w.h / 2)) < Math.min(line.h, w.h) / 2) line.words.push(w);
+    else lines.push({ page: w.page, y: w.y + w.h / 2, h: w.h, words: [w] });
+  });
+  return lines.flatMap(line => line.words.sort((p, q) => p.x - q.x));
+}
+// Les points de conduite : LibreOffice les colle au chiffre de page (« de.....3 » est UN mot), l'éditeur les écrit dans la case du texte (« de..... » puis « 3 ») et n'en aligne pas le même nombre (ceux de Word suivent la grille des
+// crans) : on coupe chaque mot autour d'une suite de quatre signes de conduite ou plus, des deux côtés, et on ne garde pas les points. Le morceau de gauche garde le bord gauche du mot, celui de droite son bord droit (largeur
+// d'un signe : une demi-hauteur de mot, un chiffre ou une lettre moyenne).
+function splitLeaders(words) {
+  return words.flatMap((w) => {
+    const parts = w.t.split(/([.·_-]{4,})/).filter(Boolean);
+    if (parts.length < 2) return [w];
+    const em = w.h * 0.5;
+    const kept = parts.map((t, k) => ({ t, k })).filter(piece => !/^[.·_-]{4,}$/.test(piece.t));
+    return kept.map((piece) => {
+      const width = piece.t.length * em;
+      const out = Object.assign({}, w, { t: piece.t, w: width, x: piece.k === 0 ? w.x : w.x + w.w - width });
+      if (piece.k > 0) { delete out.first; out._cont = true; }
+      return out;
+    });
+  });
+}
 function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth) {
-  const a = refWords.map(w => norm(w.t));
-  const b = edWords.map(w => norm(w.t));
-  const pairs = align(a, b);
+  refWords = splitLeaders(refWords);
+  edWords = splitLeaders(edWords);
+  let a = refWords.map(w => norm(w.t));
+  let b = edWords.map(w => norm(w.t));
+  let pairs = align(a, b);
   if (!pairs) return { error: 'texte trop long pour l\'appariement' };
+  // Le même texte dans un autre ordre (colonnes) : on compare les deux listes dans l'ordre de lecture, si cela apparie plus de mots.
+  if (pairs.length < Math.max(a.length, b.length)) {
+    const sortedRef = readingOrder(refWords);
+    const sortedEd = readingOrder(edWords);
+    const sortedPairs = align(sortedRef.map(w => norm(w.t)), sortedEd.map(w => norm(w.t)));
+    if (sortedPairs && sortedPairs.length > pairs.length) { refWords = sortedRef; edWords = sortedEd; a = refWords.map(w => norm(w.t)); b = edWords.map(w => norm(w.t)); pairs = sortedPairs; }
+  }
   const out = { words: refWords.length, edWords: edWords.length, matched: pairs.length, pagesRef, pagesEd };
   out.textRatio = r1(100 * pairs.length / Math.max(1, Math.max(refWords.length, edWords.length)));
   const rows = (words) => { const m = {}; words.forEach((w) => { const p = m[w.page] || (m[w.page] = []); p.push(w); }); return m; };
@@ -130,10 +170,10 @@ function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth) {
   const isLineStart = (words, idx) => idx === 0 || words[idx - 1].page !== words[idx].page || Math.abs(mid(words[idx - 1]) - mid(words[idx])) > words[idx].h * 0.6;
   // Les rangs d'appariement qui ouvrent un paragraphe.
   const starts = new Set();
-  pairs.forEach(([i, j], k) => { if (refStarts ? refStarts.has(i) : edWords[j].first) starts.add(k); });
+  pairs.forEach(([i, j], k) => { if (refStarts ? refStarts.has(refWords[i]._i) && !refWords[i]._cont : edWords[j].first) starts.add(k); });
   starts.add(0);
   const startRanks = [...starts].sort((x, y) => x - y);
-  out.refStarts = refStarts || new Set(startRanks.map(k => pairs[k][0]));
+  out.refStarts = refStarts || new Set(startRanks.map(k => refWords[pairs[k][0]]._i));
   // Chaque paragraphe : ses lignes de chaque côté ; où elles diffèrent la première fois, et si c'est « à égalité ».
   const dxs = [], dys = [], lineDx = [];
   let samePage = 0, lineParas = 0, ties = 0, real = 0, tieShift = 0, lastPage = 0;
@@ -311,6 +351,7 @@ for (const m of models) {
     const ref = wordsOfPdf(join(OUT, 'ref', m.id + '.pdf'));
     if (!ref) throw new Error('LibreOffice n\'a pas rendu le fichier');
     const refBody = bodyWords(ref, geometry);
+    refBody.forEach((w, i) => { w._i = i; });
     entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
     await sleep(600);
     const ed = await readEditor();

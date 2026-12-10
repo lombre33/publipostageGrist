@@ -760,7 +760,7 @@
     expect('rien de perdu au rapport (tabulations)', countOf(out.report, 'tabs') === 0, out.report);
     return result(bad);
   });
-  add('docxImport_a_center_and_a_right_tab_make_three_aligned_cells', 'un paragraphe du corps « A [centre 4536] B [droite 9071] C » : trois cases (gauche, centre, droite), le texte du centre centré sur le cran à 1 px près ; sans aucun cran à droite ou centré, ou avec des points de conduite, le paragraphe reste tel quel (tabulations comptées perdues)', async () => {
+  add('docxImport_a_center_and_a_right_tab_make_three_aligned_cells', 'un paragraphe du corps « A [centre 4536] B [droite 9071] C » : trois cases (gauche, centre, droite), le texte du centre centré sur le cran à 1 px près ; un cran au-delà de la page laisse le paragraphe tel quel (tabulations comptées perdues)', async () => {
     const { bad, expect } = checker();
     const tabs = '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9071"/></w:tabs>';
     const out = await imported({ body: p(r('Début') + TAB + r('Milieu') + TAB + r('Fin'), tabs) });
@@ -768,8 +768,8 @@
     expect('trois cases : gauche, centre, droite', cols.length === 3 && cols.map(c => c.align).join() === 'left,center,right' && cols.map(c => c.text).join() === 'Début,Milieu,Fin', cols);
     expect('la case du centre est centrée sur le cran (302,4 px à 1,5 px près)', cols.length === 3 && Math.abs(cols[0].width + cols[1].width / 2 - 4536 / 15) <= 1.5, cols);
     expect('la ligne finit au cran de droite', cols.length === 3 && Math.abs(cols[0].width + cols[1].width + cols[2].width - 9071 / 15) <= 1.5, cols);
-    const dots = await imported({ body: p(r('Chapitre') + TAB + r('3'), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9071"/></w:tabs>') });
-    expect('points de conduite : pas de tableau, la tabulation reste, comptée perdue', !/<table/.test(dots.html) && dots.html.indexOf('\t') !== -1 && countOf(dots.report, 'tabs') === 1, { html: dots.html.slice(0, 300), report: dots.report });
+    const beyond = await imported({ body: p(r('Chapitre') + TAB + r('3'), '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="12000"/></w:tabs>') });
+    expect('un cran au-delà de la page : pas de tableau, la tabulation reste, comptée perdue', !/<table/.test(beyond.html) && beyond.html.indexOf('\t') !== -1 && countOf(beyond.report, 'tabs') === 1, { html: beyond.html.slice(0, 300), report: beyond.report });
     const left = await imported({ body: p(r('Nom') + TAB + r('Valeur'), '<w:tabs><w:tab w:val="left" w:pos="2835"/></w:tabs>') });
     expect('un seul cran à gauche : un tableau de deux cases, la seconde à 189 px (2835 twips), rien de perdu', /<table/.test(left.html) && (left.html.match(/<td /g) || []).length === 2 && /colwidth="189"/.test(left.html) && countOf(left.report, 'tabs') === 0, { html: left.html.slice(0, 300), report: left.report });
     const inCell = await imported({ body: tbl([tr([tc(p(r('A') + TAB + r('B'), tabs), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('C'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000] }) });
@@ -802,6 +802,48 @@
     expect('le texte de gauche commence au bord gauche du tableau', !!first && !!box && Math.abs(first.left - box.left) <= 1.5, { first, box: box && { left: box.left, right: box.right } });
     expect('le texte de droite finit au bord droit du tableau', !!last && !!box && Math.abs(last.right - box.right) <= 1.5, { last, box: box && { left: box.left, right: box.right } });
     expect('le tableau fait la largeur du cran (604,7 px)', !!box && Math.abs(box.width - 9071 / 15) <= 1.5, box && box.width);
+    return result(bad);
+  });
+
+  // Les points de conduite (sommaire, prix, ligne de signature) : « Chapitre \t 3 » avec un cran à droite à points restait du texte brut (le chiffre collé au texte, tabulations « perdues »). Maintenant : le chiffre au cran
+  // (case à droite) ET les points écrits dans la case du texte, derrière lui, sur une seule ligne ; une ligne qui finit par la tabulation (« Signature : ____ ») n'a que sa case de texte, remplie jusqu'au cran.
+  const dotTabs = (leader, type = 'right', pos = 9071) => `<w:tabs><w:tab w:val="${type}" w:leader="${leader}" w:pos="${pos}"/></w:tabs>`;
+  add('docxImport_a_dot_leader_tab_aligns_the_number_at_the_stop_and_writes_the_dots_behind_the_text', 'un cran à droite à points de conduite : un tableau sans trait de deux cases, le chiffre à droite, les points écrits derrière le texte dans la première case, plus de tabulation, rien de perdu ; le cran à tirets/soulignés écrit ses caractères', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(r('Introduction') + TAB + r('5'), dotTabs('dot')) });
+    const cols = colsOf(out.html);
+    expect('deux cases : le texte puis le chiffre à droite', cols.length === 2 && cols[1].text === '5' && cols[1].align === 'right', cols);
+    expect('les points suivent le texte, plus de 40 (la place est large)', cols.length === 2 && /^Introduction\.{40,}$/.test(cols[0].text), cols);
+    expect('plus de tabulation, rien de perdu', out.html.indexOf('\t') === -1 && countOf(out.report, 'tabs') === 0, { html: out.html.slice(0, 300), report: out.report });
+    const dash = await imported({ body: p(r('Prix') + TAB + r('12 €'), dotTabs('hyphen')) });
+    expect('le cran à tirets écrit des tirets', /^Prix-{20,}$/.test((colsOf(dash.html)[0] || {}).text || ''), colsOf(dash.html));
+    const line = await imported({ body: p(r('Signature :') + TAB, dotTabs('underscore', 'left')) });
+    const lineCols = colsOf(line.html);
+    expect('une ligne qui finit par la tabulation : une seule case, soulignés jusqu\'au cran', lineCols.length === 1 && /^Signature :_{30,}$/.test(lineCols[0].text) && Math.abs(lineCols[0].width - 9071 / 15) <= 1.5, lineCols);
+    const none = await imported({ body: p(r('Chapitre') + TAB + r('3'), dotTabs('none')) });
+    expect('sans point de conduite : aucun point écrit', colsOf(none.html).length === 2 && !/\./.test((colsOf(none.html)[0] || {}).text || ''), colsOf(none.html));
+    return result(bad);
+  });
+  add('docxImport_a_dot_leader_row_stays_on_one_line_and_ends_before_the_number_in_the_real_editor', 'dans l\'éditeur réel, une ligne « texte ........ 5 » tient sur UNE ligne (points compris), le chiffre finit au bord droit, les points ne le touchent pas ; ligne de soulignés sur une ligne aussi', async () => {
+    const { bad, expect } = checker();
+    const sizeRun = text => `<w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const out = await imported({ body: p(sizeRun('Les modalités de versement de la subvention') + TAB + sizeRun('12'), dotTabs('dot')) + p(r('Signature :') + TAB, dotTabs('underscore', 'left')) });
+    await inEditor(out.html);
+    const tables = Array.from(document.querySelectorAll('.tiptap table'));
+    const lines = tables.map((table) => {
+      const cells = Array.from(table.querySelectorAll('td'));
+      const rects = cells.map((td) => { const range = document.createRange(); range.selectNodeContents(td.querySelector('p')); const list = Array.from(range.getClientRects()); const sorted = list.slice().sort((a, b) => a.top - b.top); let rows = 0; let bottom = -Infinity; sorted.forEach((rect) => { if (rect.top >= bottom - 1) rows++; bottom = Math.max(bottom, rect.bottom); }); return { tops: rows, left: Math.min(...list.map(rect => rect.left)), right: Math.max(...list.map(rect => rect.right)) }; });
+      return { box: table.getBoundingClientRect(), rects };
+    });
+    expect('deux tableaux (la ligne à points, la ligne de signature)', tables.length === 2, out.html.slice(0, 300));
+    expect('chaque case tient sur une seule ligne', lines.every(line => line.rects.every(rect => rect.tops === 1)), lines.map(line => line.rects.map(rect => rect.tops)));
+    const first = lines[0];
+    expect('le chiffre finit au bord droit de la ligne (1,5 px)', !!first && first.rects.length === 2 && Math.abs(first.rects[1].right - first.box.right) <= 1.5, first && { numberRight: first.rects[1].right, boxRight: first.box.right });
+    expect('la ligne ne dépasse pas la largeur du texte (604,7 px à 1,5 px près : un chiffre seul garde ses 25 px)', !!first && Math.abs(first.box.width - 9071 / 15) <= 1.5, first && first.box.width);
+    expect('les points finissent avant le chiffre, sans le toucher', !!first && first.rects.length === 2 && first.rects[0].right <= first.rects[1].left + 0.5, first && first.rects);
+    expect('les points couvrent presque toute la place (plus de 95 % de la ligne)', !!first && first.rects.length === 2 && (first.rects[0].right - first.box.left) / (first.box.width - (first.rects[1].right - first.rects[1].left)) > 0.95, first && first.rects);
+    const sign = lines[1];
+    expect('les soulignés de la signature tiennent sur la ligne et en couvrent plus de 95 %', !!sign && sign.rects.length === 1 && sign.rects[0].tops === 1 && (sign.rects[0].right - sign.box.left) / sign.box.width > 0.95, sign && sign.rects);
     return result(bad);
   });
 
@@ -865,6 +907,44 @@
       expect('la première et la dixième ligne sont dans le PDF', !!first && !!last, items.map(i => i.str).slice(0, 8));
       const pdfPitchPt = first && last ? (last.y - first.y) / 9 : 0;
       expect('le pas des lignes du PDF est celui de l\'éditeur (0,1 pt près)', !!first && !!last && Math.abs(pdfPitchPt - editorPitchPt) <= 0.1, { editor: editorPitchPt, pdf: pdfPitchPt });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Le PDF d'une ligne à points de conduite : le texte et ses points sont UN mot dans la première case ; la case est un peu moins large que ce que le navigateur de l'éditeur a mesuré quand un chiffre seul est plus étroit que les 25 px
+  // minimum d'une colonne (le texte passait alors à la ligne, les points seuls sur la ligne suivante).
+  add('docxImport_the_pdf_of_a_dot_leader_row_stays_on_one_line_with_the_number_at_the_right_margin', 'dans le PDF, « texte ........ 5 » reste sur UNE ligne : les points suivent le texte, le chiffre est sur la même ligne, contre la marge de droite', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const texts = ['Introduction', 'Les modalités de versement de la subvention', 'Annexe technique', 'Les engagements réciproques des parties signataires et leurs conséquences'];
+      const rows = texts.map((text, at) => p(`<w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>${text}</w:t></w:r>` + TAB + r(String(3 + at * 8)), dotTabs('dot') + '<w:spacing w:after="80"/>')).join('');
+      const out = await imported({ body: rows });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      // Les lignes du PDF : les morceaux à la même hauteur (1 pt près), de gauche à droite.
+      const lines = [];
+      gt.pages[0].textItems.slice().sort((x, y) => x.y - y.y).forEach((item) => {
+        const line = lines[lines.length - 1];
+        if (line && Math.abs(line.y - item.y) <= 1) line.items.push(item); else lines.push({ y: item.y, items: [item] });
+      });
+      lines.forEach(line => line.items.sort((x, y) => x.x - y.x));
+      const rowsText = lines.map(line => line.items.map(item => item.str).join(''));
+      expect('une ligne du PDF par ligne du document (les points ne passent pas à la suivante)', lines.length === texts.length, rowsText.map(text => text.slice(0, 40) + '…' + text.slice(-6)));
+      texts.forEach((text, at) => {
+        const line = lines[at];
+        const row = rowsText[at] || '';
+        expect('« ' + text + ' » : le texte, au moins vingt points, puis le chiffre, sur la même ligne', row.indexOf(text.replace(/ /g, '')) === 0 && /\.{20,}/.test(row) && row.slice(-String(3 + at * 8).length) === String(3 + at * 8), row.slice(0, 40) + '…' + row.slice(-6));
+        const last = line && line.items[line.items.length - 1];
+        expect('le chiffre finit contre la marge de droite (à 3 pt près)', !!last && Math.abs(last.x + last.width - (gt.pages[0].width - PageLayout.getMarginsPt().right)) <= 3, { right: last && last.x + last.width, margin: gt.pages[0].width - PageLayout.getMarginsPt().right });
+      });
     } finally {
       PageLayout.setWordLayout(was);
       PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
@@ -2110,7 +2190,7 @@
     const body = p(shape + chart + diagram) + p('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x=1</m:t></m:r></m:oMath>')
       // Une mise en forme suivie et une marque de paragraphe supprimée : l'éditeur ne suit pas ces genres de modification, elles sont acceptées et comptées.
       + p(r('Mise en forme', '<w:b/><w:rPrChange w:id="7" w:author="A"><w:rPr/></w:rPrChange>'), '<w:rPr><w:del w:id="6" w:author="A"/></w:rPr>')
-      + `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
+      + `<w:p><w:pPr><w:tabs><w:tab w:val="decimal" w:pos="9000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
       + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:bidi/><w:ind w:right="720"/>')
       // Hors d'une case un paragraphe encadré devient un cadre (essai « docxImport_bordered_paragraphs_become_one_box ») ; dans une case, l'éditeur n'a pas de tableau dans un tableau : le cadre y reste compté.
       + tbl([tr([tc(p('Encadré', '<w:pBdr><w:top w:val="single" w:sz="4" w:color="000000"/></w:pBdr>'))])], { grid: [4000] })
