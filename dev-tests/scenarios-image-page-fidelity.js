@@ -605,5 +605,40 @@ window.EditorTestSuites.imagePageFidelity = (function () {
     });
   });
 
+  // Même document, des images sur la page 1 ET sur la page 2 : la grille de l'éditeur est comptée depuis le haut du CORPS de chaque page (en-tête vide en page 1, plus haut ensuite : la page 2 commence son texte plus bas). Le PDF posait
+  // les deux depuis le corps de la page 2 : l'image de la page 1 (le logo d'une note de cadrage) se peignait de l'écart trop bas.
+  cases.push({
+    id: 'ipf_pdf_word_layout_different_first_page_paints_each_image_from_its_own_page_body_top',
+    description: 'PDF, mise en page Word dont la première page n\'a pas d\'en-tête (les suivantes en ont trois lignes) : l\'image de la page 1 est peinte à sa place de grille depuis le haut du corps de la page 1, celle de la page 2 depuis le haut du corps de la page 2',
+    run: async (h) => {
+      const was = PageLayout.getWordLayout();
+      try {
+        await h.resetEditor();
+        PageLayout.setMarginsMm({ top: 15, right: 15, bottom: 15, left: 15 });
+        PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+        OrientationToggle.sync();
+        h.setA4Preview(true);
+        document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged'));
+        await h.sleep(250);
+        const hf = { enabled: true, differentFirstPage: true, header: { default: '<p>EN-TETE</p><p>deuxieme ligne</p><p>troisieme ligne</p>', first: '' }, footer: { default: '', first: '' } };
+        Editor.setHeaderFooterData(JSON.parse(JSON.stringify(hf)));
+        const bands = WordLayout.bands(hf);
+        const shiftPt = (bands.rest.topExtraPx - bands.first.topExtraPx) * 0.75;
+        const leftPt = 30, topPt = 20;
+        const html = '<p>Debut' + imgTag('front', leftPt, topPt, 0) + '</p>' + rows(150, 'Corps') + '<p>Fin' + imgTag('front', leftPt, topPt, 1) + '</p>';
+        const res = await h.exportPdfContent(html, hf, pdfMargins());
+        const truth = await h.extractPdfGroundTruth(res.base64);
+        const painted = truth.pages.map(page => page.images);
+        const margins = pdfMargins();
+        const one = painted[0] && painted[0][0];
+        const two = painted[1] && painted[1][0];
+        const want1 = margins.top + topPt;
+        const want2 = margins.top + shiftPt + topPt;
+        const pass = Math.abs(shiftPt) > 5 && !!one && !!two && painted.reduce((n, list) => n + list.length, 0) === 2 && near(one.y, want1) && near(two.y, want2);
+        return { pass, notes: JSON.stringify({ ecartDesBandesPt: r2(shiftPt), imagesParPage: painted.map(list => list.length), page1: one ? { y: one.y, attendu: r2(want1) } : null, page2: two ? { y: two.y, attendu: r2(want2) } : null }) };
+      } finally { PageLayout.setWordLayout(was); PageLayout.setMarginsMm(null); OrientationToggle.sync(); Editor.setHeaderFooterData({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } }); document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged')); }
+    },
+  });
+
   return cases;
 })();

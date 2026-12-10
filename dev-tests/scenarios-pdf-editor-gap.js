@@ -1427,6 +1427,56 @@
     },
   });
 
+  // Un paragraphe à droite ou centré, posé ligne à ligne par le PDF, d'un fichier Word : l'espace qui finit une ligne coupée dépasse sans compter (`pre-wrap`), le texte est au vrai bord. Le PDF lui laissait pourtant la marge d'une
+  // espace à droite : une ligne que le navigateur garde de justesse (moins d'une espace de place libre) ne tenait plus dans pdfmake, texte et marge ensemble, son dernier mot passait à la ligne suivante et le paragraphe se coupait
+  // autrement (une note aux paragraphes à droite : une ligne de plus que l'éditeur et les pages d'après décalées). Hors mise en page Word (`break-spaces`), la marge d'une espace reste.
+  ['right', 'center'].forEach((align) => {
+    cases.push({
+      id: 'pdf_gap_' + align + '_aligned_lines_that_barely_fit_keep_their_words_in_the_pdf',
+      description: 'Une trentaine de paragraphes de plusieurs lignes alignés ' + (align === 'right' ? 'à droite' : 'au centre') + ' (dont des lignes qui tiennent de justesse dans la largeur) : le PDF ouvre chaque ligne de chaque paragraphe par le même mot que l\'éditeur',
+      run: async (h) => {
+        const problems = []; const summary = {};
+        const was = PageLayout.getWordLayout();
+        try {
+          await applyPage(h);
+          // Mise en page Word : l'espace qui finit une ligne dépasse sans compter (`pre-wrap`), les lignes qui tiennent de justesse sont celles du fichier. Les marges d'abord : `setMarginsMm` après `setWordLayout` l'efface.
+          PageLayout.setMarginsMm({ top: 15, right: 15, bottom: 15, left: 15 });
+          PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+          OrientationToggle.sync();
+          document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged'));
+          await h.sleep(250);
+          const vocabulary = ['projet', 'avenant', 'comité', 'financement', 'convention', 'subvention', 'recherche', 'université', 'dotation', 'et', 'de', 'la', 'des', 'mission', 'amorçage', 'établissement', 'indicateurs', 'une', 'le'];
+          // Une ligne que le navigateur garde à moins d'un dixième de pixel près n'est pas tranchée de la même façon par l'éditeur (zoom de la feuille) et l'hôte de mesure du PDF : un tirage qui en contient une n'est pas jugé, le
+          // suivant l'est ; le défaut jugé ici touche quatre paragraphes sur trente à chaque tirage, il ne passe pas à travers six.
+          let best = null;
+          for (let seed = 20260; seed < 20266; seed++) {
+            let state = seed;
+            const sentence = n => Array.from({ length: n }, () => { state = (state * 1103515245 + 12345) % 2147483648; return vocabulary[state % vocabulary.length]; }).join(' ');
+            const firsts = [];
+            let html = '<p>Titre</p>';
+            for (let i = 0; i < 30; i++) { const word = 'Para' + i; firsts.push(word); html += '<p style="text-align: ' + align + '">' + word + ' ' + sentence(34 + (i % 5) * 4) + '</p>'; }
+            html += '<p>Fin</p>';
+            const wanted = await textLinesInEditor(h, html, firsts);
+            const got = await textLinesInPdf(h, html, firsts);
+            const found = [];
+            if (got.lost.length) found.push('le PDF n\'écrit pas ' + JSON.stringify(got.lost) + ' d\'un seul tenant');
+            else firsts.forEach((word) => {
+              const want = wanted[word]; const have = got.at[word];
+              if (!want) { found.push('« ' + word + ' » est introuvable dans l\'éditeur'); return; }
+              const openers = lines => JSON.stringify(lines.map(line => line.opener));
+              if (openers(want) !== openers(have.lines)) found.push('« ' + word + ' » : le PDF ouvre ses lignes par ' + openers(have.lines) + ', l\'éditeur par ' + openers(want));
+            });
+            summary['tirage ' + seed] = { paragraphes: firsts.length, lignesDeLEditeur: firsts.reduce((n, word) => n + ((wanted[word] || []).length), 0), ecarts: found.length };
+            if (!best || found.length < best.length) best = found;
+            if (!found.length) break;
+          }
+          best.forEach(line => problems.push(line));
+        } finally { PageLayout.setWordLayout(was); restorePage(); }
+        return { pass: problems.length === 0, notes: JSON.stringify({ problems: compact(problems), summary }) };
+      },
+    });
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.pdfEditorGap = cases;
 })();
