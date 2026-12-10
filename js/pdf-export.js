@@ -912,12 +912,28 @@ const PdfExport = (function () {
   // d'elle, comme `::marker` (mesuré dans Chromium : la puce d'un point centré ne suit pas son texte). Deux colonnes : le marqueur, large comme lui, puis le texte avec
   // son alignement et la marge de droite qui compense `white-space: break-spaces`. La rangée recule de la largeur du marqueur (listItemFields, cellTextObject) pour que
   // le texte reste au retrait. Le retrait suspendu (listMarkerRuns) ne convient pas ici : pdfmake aligne la première ligne avec son marqueur, qui suivrait le texte.
-  function listMarkerColumns(marker, runs, align, look = PLAIN_MARKER) {
+  // `lines` : le texte de l'élément posé ligne à ligne (squeezedListItemLines), à la place d'un bloc de texte que pdfmake couperait lui-même.
+  function listMarkerColumns(marker, runs, align, look = PLAIN_MARKER, lines = null) {
     const column = { width: markerSlotPt(marker, look), text: markerRuns(marker, look), noWrap: true, lineHeight: LINE_HEIGHT_RATIO };
     return [
       column,
-      { width: '*', text: runs, alignment: align, lineHeight: LINE_HEIGHT_RATIO, margin: [0, 0, wrapSpacePt(), 0] },
+      lines
+        ? { width: '*', stack: lines }
+        : { width: '*', text: runs, alignment: align, lineHeight: LINE_HEIGHT_RATIO, margin: [0, 0, wrapSpacePt(), 0] },
     ];
+  }
+
+  // Le texte d'un élément de liste justifié dont une ligne n'entre que par le resserrement des espaces (« comme Word », signLineBlocksFrom) : une ligne du navigateur par bloc, pour la colonne de texte
+  // qui suit la puce ou le numéro. pdfmake coupe avec des espaces entières et mettrait un mot de moins sur cette ligne, ce qui décale toute la suite de l'élément et de la page. Le paragraphe est celui
+  // de l'élément (`<li><p>`) : c'est lui qui porte la justification et l'espace resserré ; `indentPt` est le retrait du bloc de l'élément, que la colonne de texte compte déjà. `null` : le texte ordinaire.
+  function squeezedListItemLines(item, indentPt) {
+    const paragraphs = Array.from(item.children).filter(child => child.tagName === 'P');
+    const foreign = Array.from(item.children).some(child => child.tagName !== 'P' && !/^(UL|OL)$/.test(child.tagName));
+    if (paragraphs.length !== 1 || foreign || paragraphs[0].querySelector('img')) return null;
+    const lines = signLineBlocksFrom(paragraphs[0], false, {});
+    if (!lines) return null;
+    lines.forEach((line) => { line.margin = [line.margin[0] - indentPt].concat(line.margin.slice(1)); });
+    return lines;
   }
 
   // Case à cocher dessinée en vectoriel via `canvas` plutôt qu'en glyphe de police (☑/☐ hors WinAnsi, même contrainte que les puces rondes/carrées) :
@@ -4124,7 +4140,8 @@ const PdfExport = (function () {
     } else if (runs.length && align && align !== 'left') {
       const marker = listMarkerFor(node);
       const look = markerLookOf(node);
-      marginFreeRow(block, listMarkerColumns(marker, runs, align, look), block.margin[0] - markerSlotPt(marker, look));
+      const lines = align === 'justify' ? squeezedListItemLines(node, block.margin[0]) : null;
+      marginFreeRow(block, listMarkerColumns(marker, runs, align, look, lines), block.margin[0] - markerSlotPt(marker, look));
     } else {
       block.text = runs.length ? listMarkerRuns(listMarkerFor(node), markerLookOf(node)).concat(runs) : ' ';
     }
@@ -4445,6 +4462,32 @@ const PdfExport = (function () {
     if (node.table && Array.isArray(node.table.body)) clearPageBreakBefore(node.table.body);
   }
 
+  // « Garder avec le suivant » sur les éléments d'une liste : le titre « Article 1 » d'un contrat est un élément qui garde le premier de sa sous-liste, comme le fait l'éditeur (TablePageCut.measureList : un élément
+  // dont le paragraphe est gardé ne finit jamais une page). Le premier niveau ne voit qu'un nœud (la liste) : c'est ici, sur les blocs d'un élément et de ses sous-listes, que se posent les paires. Le dernier
+  // élément gardé de ceux-là ouvre la suite avec le nœud qui vient après.
+  const listItemKeepsWithNext = (item) => {
+    const paragraph = Array.from(item.children).find(child => child.tagName === 'P');
+    return !!paragraph && KeepWithNext.isKeptElement(paragraph);
+  };
+  // La hauteur du texte d'un élément de liste, hors sous-liste (ce que le suivant doit pouvoir tenir avec lui).
+  const listItemTextPt = item => (TablePageCut.itemBottom(item) - item.getBoundingClientRect().top) * PX_TO_PT;
+  function keepFirstTextOf(st, block) {
+    const text = firstTextOf(block);
+    if (text && !text.id) text.id = KEEP_HEAD_ID + st.keepHeadCount++;
+    return text;
+  }
+  function keepListItems(st, produced) {
+    const flow = produced.filter(inFlow);
+    flow.forEach((block, i) => {
+      const item = listItemOfBlock.get(block);
+      if (!item || !listItemKeepsWithNext(item)) return;
+      const next = flow[i + 1];
+      // `head` : le premier texte du suivant, muni d'un `id` - le bloc d'un élément passe d'une pièce (markListWhole) et pdfmake ne corrige la page d'un bloc insécable que pour un texte qui en porte un.
+      if (next) claimKeepId(st, { start: block, last: next, head: keepFirstTextOf(st, next), headOnly: true });
+      else if (!st.keepRun) st.keepRun = { start: block, last: block, unitPt: listItemTextPt(item), count: 1 };
+    });
+  }
+
   function closeKeepRun(st, run, target, targetPt) {
     const last = target || (run && run.count > 1 ? run.last : null);
     if (!run || !last || !KeepWithNext.fits(run.unitPt + (target ? targetPt : 0), tablePageHeightPt)) return;
@@ -4620,6 +4663,7 @@ const PdfExport = (function () {
     pushProduced(st, node, produced, newFootnotes);
     const nodePt = nodeRect.height * PX_TO_PT;
     updateKeepRun(st, node, produced, run, { keepable, captions, captionPt, nodePt });
+    if (keepable && node.tagName === 'LI') keepListItems(st, produced);
     if (keepable) trackCaption(st, node, produced, owner, captions, captionPt);
     markWhole(st, node, produced, { alone: !run && !captions.length && !carriedFloat, nodePt });
   }
@@ -4726,7 +4770,7 @@ const PdfExport = (function () {
       st.keepRun = extendKeepRun(run, firstFlow, nodePt);
     } else if (run && firstFlow) {
       const firstRow = node.tagName === 'TABLE' ? node.querySelector('tr') : null;
-      const headPt = firstRow ? Math.min(nodePt, firstRow.getBoundingClientRect().height * PX_TO_PT) : (captions.length && Caption.fitsWithCaption(nodePt + captionPt, tablePageHeightPt) ? nodePt + captionPt : nodePt);
+      const headPt = firstRow ? Math.min(nodePt, firstRow.getBoundingClientRect().height * PX_TO_PT) : (node.tagName === 'LI' ? listItemTextPt(node) : (captions.length && Caption.fitsWithCaption(nodePt + captionPt, tablePageHeightPt) ? nodePt + captionPt : nodePt));
       closeKeepRun(st, run, firstFlow, headPt);
     } else if (run) {
       st.keepRun = run;

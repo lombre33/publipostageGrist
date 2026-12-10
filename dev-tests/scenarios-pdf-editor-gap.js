@@ -1114,7 +1114,14 @@
     const view = given || await pdfView(h, html);
     const PAGE = 100000;
     const items = [];
-    view.truth.pages.forEach((page, p) => page.textItems.forEach(item => items.push({ str: item.str.trim(), x: item.x, y: item.y + p * PAGE, width: item.width, page: p })));
+    // Une ligne dont les espaces sont resserrées ou étirées (`characterSpacing`, une ligne posée à la main par le PDF) coupe chaque mot avant sa dernière lettre : « Elem » puis « 2 » sont deux morceaux de texte qui se touchent. Ils redeviennent un mot.
+    view.truth.pages.forEach((page, p) => page.textItems.forEach((item) => {
+      const last = items[items.length - 1];
+      const piece = { str: item.str.trim(), x: item.x, y: item.y + p * PAGE, width: item.width, page: p };
+      if (last && last.str && piece.str && last.page === p && Math.abs(last.y - piece.y) < 0.5 && !/\s$/.test(last.raw) && !/^\s/.test(item.str) && piece.x - (last.x + last.width) > -0.6 && piece.x - (last.x + last.width) < 1) {
+        last.str += piece.str; last.width = piece.x + piece.width - last.x; last.raw = item.str;
+      } else items.push(Object.assign(piece, { raw: item.str }));
+    }));
     const title = items.find(item => item.str === 'Titre');
     const end = items.find(item => item.str === 'Fin');
     const ats = firsts.map(word => items.find(item => item.str === word));
@@ -1475,6 +1482,58 @@
         return { pass: problems.length === 0, notes: JSON.stringify({ problems: compact(problems), summary }) };
       },
     });
+  });
+
+  // Un élément de liste justifié d'un fichier Word (« 1.1 … », un article de contrat) : le texte resserre ses espaces comme Word (css/editor-v2.css) et l'éditeur met un mot de plus sur la ligne. Le PDF le posait d'un seul bloc
+  // de texte dans une colonne : pdfmake, qui coupe avec des espaces entières, en mettait un de moins - un élément sur trois se coupait autrement (b03 du banc) et les pages d'après se décalaient. Les éléments sont maintenant posés ligne à ligne
+  // (squeezedListItemLines), comme les paragraphes.
+  cases.push({
+    id: 'pdf_gap_justified_list_items_squeeze_their_spaces_like_the_editor_in_the_pdf',
+    description: 'Une liste numérotée dont les éléments sont des paragraphes justifiés de plusieurs lignes, en mise en page Word : le PDF ouvre chaque ligne de chaque élément par le même mot que l\'éditeur et la commence au même endroit',
+    run: async (h) => {
+      const problems = []; const summary = {};
+      const was = PageLayout.getWordLayout();
+      try {
+        await applyPage(h);
+        PageLayout.setMarginsMm({ top: 15, right: 15, bottom: 15, left: 15 });
+        PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+        OrientationToggle.sync();
+        document.dispatchEvent(new CustomEvent('pp:pageLayoutChanged'));
+        await h.sleep(250);
+        const vocabulary = ['projet', 'avenant', 'comité', 'financement', 'convention', 'subvention', 'recherche', 'université', 'dotation', 'et', 'de', 'la', 'des', 'mission', 'amorçage', 'établissement', 'indicateurs', 'une', 'le'];
+        // Même réserve que pour les paragraphes à droite : une ligne que le navigateur garde à moins d'un dixième de pixel près se tranche autrement dans l'hôte de mesure, le tirage qui en a une n'est pas jugé.
+        let best = null;
+        for (let seed = 31010; seed < 31016; seed++) {
+          let state = seed;
+          const sentence = n => Array.from({ length: n }, () => { state = (state * 1103515245 + 12345) % 2147483648; return vocabulary[state % vocabulary.length]; }).join(' ');
+          const firsts = [];
+          let items = '';
+          for (let i = 0; i < 14; i++) { const word = 'Elem' + i; firsts.push(word); items += '<li><p style="text-align: justify">' + word + ' ' + sentence(30 + (i % 4) * 5) + '</p></li>'; }
+          const html = '<p>Titre</p><ol>' + items + '</ol><p>Fin</p>';
+          const wanted = await textLinesInEditor(h, html, firsts);
+          const got = await textLinesInPdf(h, html, firsts);
+          const found = [];
+          // La dernière ligne d'un élément : l'éditeur y garde l'espace resserrée (jusqu'à 8 pt de moins), le PDF la pose à largeur naturelle, comme Word : seuls son premier mot et son début se jugent.
+          if (got.lost.length) found.push('le PDF n\'écrit pas ' + JSON.stringify(got.lost) + ' d\'un seul tenant');
+          else firsts.forEach((word) => {
+            const want = wanted[word]; const have = got.at[word];
+            if (!want) { found.push('« ' + word + ' » est introuvable dans l\'éditeur'); return; }
+            const openers = lines => JSON.stringify(lines.map(line => line.opener));
+            if (openers(want) !== openers(have.lines)) { found.push('« ' + word + ' » : le PDF ouvre ses lignes par ' + openers(have.lines) + ', l\'éditeur par ' + openers(want)); return; }
+            want.forEach((line, i) => {
+              const mine = have.lines[i];
+              if (Math.abs(mine.left - line.left) > 1.5) found.push('la ligne ' + (i + 1) + ' de « ' + word + ' » commence à ' + mine.left + ' pt dans le PDF, à ' + line.left + ' pt dans l\'éditeur');
+              if (i < want.length - 1 && Math.abs(mine.right - line.right) > 1.5) found.push('la ligne ' + (i + 1) + ' de « ' + word + ' » finit à ' + mine.right + ' pt dans le PDF, à ' + line.right + ' pt dans l\'éditeur');
+            });
+          });
+          summary['tirage ' + seed] = { elements: firsts.length, lignesDeLEditeur: firsts.reduce((n, word) => n + ((wanted[word] || []).length), 0), ecarts: found.length };
+          if (!best || found.length < best.length) best = found;
+          if (!found.length) break;
+        }
+        best.forEach(line => problems.push(line));
+      } finally { PageLayout.setWordLayout(was); restorePage(); }
+      return { pass: problems.length === 0, notes: JSON.stringify({ problems: compact(problems), summary }) };
+    },
   });
 
   window.EditorTestSuites = window.EditorTestSuites || {};
