@@ -89,7 +89,74 @@ const TablePageCut = (function () {
     segs[0] += tops[0];
     const keepsTail = captionPx > 0 && heights[heights.length - 1] + captionPx <= MAX_ROW_RATIO * pageHeightPx;
     if (keepsTail) segs[segs.length - 1] += captionPx;
-    return { rows, units, starts: units.map(unit => unit.from), forced: forcedOf(rows, units), segs, heights, keepsTail };
+    // Les lignes de titres, reprises en haut de chaque page où le tableau se poursuit (cf. titleRowsOf) : combien de groupes elles font et leur hauteur.
+    const titleCount = titleCountOf(rows);
+    const titleUnits = titleCount ? units.filter(unit => unit.to <= titleCount).length : 0;
+    const titlePx = titleCount ? (rects[titleCount - 1].bottom - rects[0].top) / zoom : 0;
+    return { rows, units, starts: units.map(unit => unit.from), forced: forcedOf(rows, units), segs, heights, keepsTail, titleUnits, titlePx };
+  }
+
+  // --- LES LIGNES DE TITRES (w:tblHeader de Word, <th> du début du tableau) ---
+  // Le PDF (headerRows de pdfmake) et Word les reprennent en haut de CHAQUE page où le tableau se poursuit : cette reprise prend de la place sur la page (une page qui se poursuit porte
+  // moins de lignes de données), donc les coupures suivantes tombent plus tôt. L'aperçu de l'éditeur et la Lecture en tiennent compte (`plan`) et la dessinent (`titleCopy`).
+  const titleCountOf = rows => (typeof ExportCommon !== 'undefined' ? ExportCommon.headerRowCount(rows) : 0);
+
+  // Les lignes de titres qu'une coupure reprend en haut de la page qui s'ouvre : celles du début du tableau, quand la ligne qui ouvre la page (de rang `openingIndex`) vient après elles ; null sinon.
+  function titleRowsOf(rows, openingIndex) {
+    const count = rows ? titleCountOf(rows) : 0;
+    return count > 0 && openingIndex >= count ? rows.slice(0, count) : null;
+  }
+
+  // La hauteur des lignes de titres, en pixels de mise en page (`zoom` : le facteur de la feuille).
+  function titleHeightPx(titleRows, zoom) {
+    return (titleRows[titleRows.length - 1].getBoundingClientRect().bottom - titleRows[0].getBoundingClientRect().top) / zoom;
+  }
+
+  // Les propriétés qu'une copie de style ne reprend pas : elles ne servent pas à la peinture de la copie, (la boîte de la copie pose elle-même sa place).
+  const COPY_SKIPPED_STYLE = /^(transition|animation|will-change|pointer-events|cursor|user-select|-webkit-user-modify|clip-path|transform|zoom)/;
+
+  // La copie des lignes de titres, à poser en haut de la page qui s'ouvre. Les aperçus la mettent dans leur couche de couture, hors de `.tiptap` et de `.reader-content`, là où les règles de CSS du
+  // tableau ne portent pas : chaque élément reprend donc les styles CALCULÉS de l'original (`table` : le tableau, ses lignes de titres sont les seules qu'il garde). Une boîte à `left`, `top` et
+  // `width` (pixels de mise en page) que l'appelant règle ; sans souris, sans classe (un `selectedCell` ou un `contenteditable` n'a rien à y faire).
+  function titleCopy(table, titleRows) {
+    const pairs = [];
+    const copy = table.cloneNode(false);
+    pairs.push([table, copy]);
+    Array.from(table.children).filter(child => child.tagName === 'COLGROUP').forEach((group) => {
+      const groupCopy = group.cloneNode(true);
+      copy.appendChild(groupCopy);
+      pairs.push([group, groupCopy]);
+      const cols = Array.from(group.children);
+      Array.from(groupCopy.children).forEach((col, i) => pairs.push([cols[i], col]));
+    });
+    const body = document.createElement('tbody');
+    copy.appendChild(body);
+    pairs.push([titleRows[0].parentNode, body]);
+    titleRows.forEach((row) => {
+      const rowCopy = row.cloneNode(true);
+      body.appendChild(rowCopy);
+      pairs.push([row, rowCopy]);
+      const inner = Array.from(row.querySelectorAll('*'));
+      Array.from(rowCopy.querySelectorAll('*')).forEach((el, i) => pairs.push([inner[i], el]));
+    });
+    pairs.forEach(([source, target]) => {
+      ['class', 'id', 'contenteditable', 'style'].forEach(name => target.removeAttribute(name));
+      const computed = getComputedStyle(source);
+      for (let i = 0; i < computed.length; i++) {
+        const name = computed[i];
+        if (!COPY_SKIPPED_STYLE.test(name)) target.style.setProperty(name, computed.getPropertyValue(name));
+      }
+    });
+    // La hauteur calculée du tableau et de son corps est celle du tableau ENTIER : la copie n'a que ses lignes de titres, à leur hauteur.
+    [copy, body].forEach((el) => { el.style.removeProperty('height'); el.style.removeProperty('block-size'); });
+    copy.style.margin = '0';
+    const box = document.createElement('div');
+    box.className = 'v2-title-copy';
+    box.setAttribute('aria-hidden', 'true');
+    // Pas de `overflow: hidden` : le trait du bas des cases est à cheval sur le bord de la copie (traits fusionnés), sa moitié basse en sortirait.
+    box.style.cssText = 'position: absolute; pointer-events: none; user-select: none;';
+    box.appendChild(copy);
+    return box;
   }
 
   // Où le tableau change de page. `consumedBefore` : ce que la page en cours porte déjà avant lui (0 : il est en haut de page) ; `segs` : les
@@ -105,19 +172,21 @@ const TablePageCut = (function () {
   //  - forcedCuts : pour chaque coupure de `cuts`, vrai quand un saut de page avant la ligne l'a voulue (faux : la place manquait) ;
   //  - consumedAfter : ce que la dernière page du tableau porte, pour le bloc suivant.
   // Une ligne seule en haut de page qui dépasse la page reste là et déborde : il n'y a rien de mieux à faire (rowsFit l'écarte déjà du plan).
-  function plan(consumedBefore, segs, capacity, starts, forced, gapAbove, trails) {
+  function plan(consumedBefore, segs, capacity, starts, forced, gapAbove, trails, titleUnits, titlePx) {
     const ranks = [];
     const forcedCuts = [];
     let blockBreakBefore = false;
     let acc = consumedBefore + (gapAbove || 0);
+    // La page que la coupure ouvre commence par les lignes de titres du tableau (cf. titleRowsOf) : elles prennent leur place avant la tranche qui l'ouvre.
+    const reopened = i => (titlePx > 0 && i >= (titleUnits || 0) ? titlePx : 0);
     segs.forEach((seg, i) => {
       if (i > 0 && forced && forced[i]) {
         ranks.push(i);
         forcedCuts.push(true);
-        acc = seg;
+        acc = seg + reopened(i);
       } else if ((i > 0 ? acc : consumedBefore) > 0 && acc + seg - ((trails && trails[i]) || 0) > capacity - PageLayout.PAGE_FIT_SLACK_PX) {
         if (i === 0) blockBreakBefore = true; else { ranks.push(i); forcedCuts.push(false); }
-        acc = seg;
+        acc = seg + (i === 0 ? 0 : reopened(i));
       } else {
         acc += seg;
       }
@@ -252,5 +321,5 @@ const TablePageCut = (function () {
     return listSelector + ' > ' + path.join(' > ') + ' { margin-top: ' + padPx + 'px !important; }';
   }
 
-  return { MAX_ROW_RATIO, rowsOf, unitsOf, forcedOf, rowsFit, measure, plan, padRule, fixedHeightPx, clipRule, restingPadTop, listItemsOf, itemBottom, measureList, listPadRule };
+  return { MAX_ROW_RATIO, rowsOf, unitsOf, forcedOf, rowsFit, measure, plan, titleRowsOf, titleHeightPx, titleCopy, padRule, fixedHeightPx, clipRule, restingPadTop, listItemsOf, itemBottom, measureList, listPadRule };
 })();

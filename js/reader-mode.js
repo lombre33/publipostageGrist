@@ -179,7 +179,7 @@ const ReaderMode = (function () {
     // couper ainsi (ligne ou groupe de lignes plus haut que la page...) suit la règle des autres blocs.
     const placeCutTable = (block, cuttable) => {
       const { child, index, top } = block;
-      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child));
+      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx);
       placedAny = true;
       if (tablePlan.blockBreakBefore) cutBefore(top, index);
       tablePlan.cuts.forEach((rowIndex, k) => offsets.push({ top: top + cuttable.segs.slice(0, tablePlan.ranks[k]).reduce((sum, seg) => sum + seg, 0), afterIndex: index, rowIndex, remainingPx: 0 }));
@@ -771,17 +771,30 @@ const ReaderMode = (function () {
       // rogné sur cette hauteur (TablePageCut.clipRule, plus bas) : la réserve et les marges de la couture, transparentes, ne montrent ni le fond
       // ni les traits verticaux des cases. Le trait du haut de la ligne, rogné avec le reste, est redessiné au bord bas de la bande
       // (css/editor-v2.css).
+      // Les lignes de titres du tableau reviennent en haut de la page qui s'ouvre (TablePageCut.titleRowsOf, comme l'éditeur, le PDF et Word) : la ligne descend d'autant, la copie est posée sous la bande
+      // et le rognage la couvre aussi ; elle dessine elle-même le trait du haut de la ligne.
+      const titleRows = TablePageCut.titleRowsOf(tableRows, offset.rowIndex);
+      const titlePx = titleRows ? TablePageCut.titleHeightPx(titleRows, zoom) : 0;
       const restingPad = TablePageCut.restingPadTop(rowOpening);
-      marginRules.push(TablePageCut.padRule(sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')', offset.rowIndex, restingPad + seamHeight + remaining, TablePageCut.fixedHeightPx(rowOpening), seamHeight + remaining));
+      marginRules.push(TablePageCut.padRule(sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')', offset.rowIndex, restingPad + seamHeight + remaining + titlePx, TablePageCut.fixedHeightPx(rowOpening), seamHeight + remaining + titlePx));
       const stripTop = (afterBottomScreen - el.getBoundingClientRect().top) / zoom;
       if (!tableStrips.has(offset.afterIndex)) tableStrips.set(offset.afterIndex, []);
-      tableStrips.get(offset.afterIndex).push({ top: stripTop + 1, bottom: stripTop + remaining + seamHeight });
+      tableStrips.get(offset.afterIndex).push({ top: stripTop + 1, bottom: stripTop + remaining + seamHeight + titlePx });
       const tableRect = el.getBoundingClientRect();
-      const cap = document.createElement('div');
-      cap.className = 'v2-page-seam-cap';
-      cap.style.left = ((tableRect.left - wrapperRect.left) / zoom) + 'px';
-      cap.style.width = (tableRect.width / zoom) + 'px';
-      seam.appendChild(cap);
+      if (titleRows) {
+        const copy = TablePageCut.titleCopy(el, titleRows);
+        copy.style.left = ((tableRect.left - wrapperRect.left) / zoom) + 'px';
+        copy.style.top = seamHeight + 'px';
+        copy.style.width = (tableRect.width / zoom) + 'px';
+        copy.style.height = titlePx + 'px';
+        seam.appendChild(copy);
+      } else {
+        const cap = document.createElement('div');
+        cap.className = 'v2-page-seam-cap';
+        cap.style.left = ((tableRect.left - wrapperRect.left) / zoom) + 'px';
+        cap.style.width = (tableRect.width / zoom) + 'px';
+        seam.appendChild(cap);
+      }
     } else if (itemOpening) {
       // L'élément qui ouvre la page descend de la réserve de la page qui finit, puis de la couture (sa marge haute) : la liste est le bloc des deux pages, rien d'autre ne bouge.
       marginRules.push(TablePageCut.listPadRule(sheetSel + ' > *:nth-child(' + (offset.afterIndex + 1) + ')', el, itemOpening, seamHeight + remaining));

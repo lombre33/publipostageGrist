@@ -233,6 +233,30 @@ const readEditor = () => page.evaluate(() => {
       words.push({ t: m[0], x: r.left - left, y, w: r.width, h: r.height, page: 1 + dividers.filter(d => d < y + r.height / 2).length, first });
     }
   }
+  // Les lignes de titres d'un tableau que l'éditeur reprend en haut de chaque page où il se poursuit (copies dans les bandes de couture, `.v2-title-copy`) : Word les écrit dans la page, leurs mots comptent. Ils entrent
+  // dans l'ordre de lecture, devant le premier mot de la page qui est sous eux.
+  for (const copy of document.querySelectorAll('.v2-title-copy')) {
+    const copyWalker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+    const copyWords = [];
+    let copyBlock = null, copyNode;
+    while ((copyNode = copyWalker.nextNode())) {
+      const block = copyNode.parentElement && copyNode.parentElement.closest('p, h1, h2, h3, h4, h5, h6, pre');
+      for (const m of copyNode.nodeValue.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(copyNode, m.index); range.setEnd(copyNode, m.index + m[0].length);
+        const r = range.getClientRects()[0];
+        if (!r || (r.width === 0 && r.height === 0)) continue;
+        const y = r.top - sheet.top;
+        const first = !!block && block !== copyBlock; copyBlock = block;
+        copyWords.push({ t: m[0], x: r.left - left, y, w: r.width, h: r.height, page: 1 + dividers.filter(d => d < y + r.height / 2).length, first });
+      }
+    }
+    if (!copyWords.length) continue;
+    const bottom = copy.getBoundingClientRect().bottom - sheet.top;
+    let at = words.findIndex(w => w.page === copyWords[0].page && w.y >= bottom - 2);
+    if (at < 0) at = words.length;
+    words.splice(at, 0, ...copyWords);
+  }
   const cs = getComputedStyle(tip);
   return { words, pages: dividers.length + 1, dividers, tiptapWidth: sheet.width, box: { padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), font: cs.fontFamily, size: cs.fontSize, kerning: cs.fontKerning, rendering: cs.textRendering, ligatures: cs.fontVariantLigatures, spacing: cs.letterSpacing } };
 });

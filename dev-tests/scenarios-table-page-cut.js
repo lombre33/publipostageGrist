@@ -1740,8 +1740,103 @@
     },
   });
 
-  // --- Lignes de titres : elles reviennent en haut de chaque page où le tableau se poursuit (PDF : headerRows de pdfmake ; Word : tblHeader). L'aperçu de l'éditeur et la Lecture coupent le
-  // tableau au même endroit qu'avant et ne montrent pas ce rappel : la règle ne vaut que pour les deux fichiers. ---
+  // --- Lignes de titres, côté aperçu : l'éditeur et la Lecture les reprennent comme le PDF et Word (la reprise prend de la place : les pages suivantes portent moins de lignes de données, donc
+  // le tableau se coupe plus tôt) et les dessinent en haut de chaque page où le tableau se poursuit. ---
+  cases.push({
+    id: 'table_page_cut_plan_keeps_room_for_the_title_rows_on_every_page_that_follows',
+    description: 'plan() : une page qui s\'ouvre dans le tableau commence par ses lignes de titres (titleUnits, titlePx) : elle porte moins de lignes de données, donc la coupure suivante tombe plus tôt ; pas de reprise quand la coupure est dans les titres eux-mêmes ni avant le tableau',
+    run: async () => {
+      const segs = Array.from({ length: 10 }, () => 20);
+      const without = TablePageCut.plan(0, segs, 105);
+      const withTitles = TablePageCut.plan(0, segs, 105, null, null, 0, null, 1, 20);
+      const forced = TablePageCut.plan(0, segs, 105, null, segs.map((_, i) => i === 3), 0, null, 1, 20);
+      const inTitles = TablePageCut.plan(0, [60, 60, 20, 20], 105, null, null, 0, null, 2, 80);
+      const moved = TablePageCut.plan(90, [40, 40], 100, null, null, 0, null, 1, 20);
+      const pass = JSON.stringify(without.cuts) === '[5]' && without.consumedAfter === 100
+        && JSON.stringify(withTitles.cuts) === '[5,9]' && withTitles.consumedAfter === 40
+        && JSON.stringify(forced.cuts) === '[3,7]' && forced.consumedAfter === 80
+        && JSON.stringify(inTitles.cuts) === '[1]' && inTitles.consumedAfter === 100
+        && moved.blockBreakBefore && moved.cuts.length === 0 && moved.consumedAfter === 80;
+      return { pass, notes: JSON.stringify({ without, withTitles, forced, inTitles, moved }) };
+    },
+  });
+
+  // Pour chaque bande de couture : la copie des titres qu'elle porte, et la première ligne de données (numéro de « R07L0 ») dont le texte est sous la bande et la copie. Les rangs de lignes sont
+  // ceux du jeton, pas ceux du tableau (la ligne de titres compte pour une ligne de plus dans le tableau).
+  function titleSeamReport(containerSelector, rowEls) {
+    const bands = Array.from(document.querySelectorAll(containerSelector + ' .v2-page-band'));
+    const dataRows = rowEls.map(row => ({ label: (row.querySelector('p') || {}).textContent || '', top: (row.querySelector('p') || row).getBoundingClientRect().top }));
+    const firstTitle = rowEls.find(row => row.querySelector('th'));
+    const titleCell = firstTitle ? firstTitle.querySelector('th') : null;
+    return bands.map((band) => {
+      const bandRect = band.getBoundingClientRect();
+      const copy = band.querySelector('.v2-title-copy');
+      const copyRect = copy ? copy.getBoundingClientRect() : null;
+      const below = copyRect ? copyRect.bottom : bandRect.bottom;
+      const opening = dataRows.find(r => /^R\d+L0$/.test(r.label) && r.top >= below - 1);
+      const copyCell = copy ? copy.querySelector('th') : null;
+      return {
+        hasCopy: !!copy,
+        text: copy ? copy.textContent.replace(/\s+/g, '') : null,
+        gap: copyRect ? Math.round((copyRect.top - bandRect.bottom) * 10) / 10 : null,
+        height: copyRect ? Math.round(copyRect.height * 10) / 10 : null,
+        belowGap: opening && copyRect ? Math.round((opening.top - copyRect.bottom) * 10) / 10 : null,
+        opening: opening ? Number(opening.label.slice(1, opening.label.indexOf('L'))) : null,
+        sameBorder: !!(copyCell && titleCell) && getComputedStyle(copyCell).borderTopWidth === getComputedStyle(titleCell).borderTopWidth && getComputedStyle(copyCell).borderTopStyle === getComputedStyle(titleCell).borderTopStyle,
+        sameFont: !!(copyCell && titleCell) && getComputedStyle(copyCell).fontWeight === getComputedStyle(titleCell).fontWeight && getComputedStyle(copyCell).fontSize === getComputedStyle(titleCell).fontSize,
+        sameWidth: !!(copyCell && titleCell) && Math.abs(copyCell.getBoundingClientRect().width - titleCell.getBoundingClientRect().width) < 1,
+        tableHeight: copy ? Math.round(copy.querySelector('table').getBoundingClientRect().height * 10) / 10 : null,
+        titleHeight: titleCell ? Math.round(titleCell.closest('tr').getBoundingClientRect().height * 10) / 10 : null,
+      };
+    });
+  }
+  const firstRowsOnPdfPages = tokens => {
+    const pages = {};
+    tokens.forEach((t) => { pages[t.page] = Math.min(t.row, pages[t.page] === undefined ? Infinity : pages[t.page]); });
+    return Object.keys(pages).map(Number).sort((a, b) => a - b).map(page => pages[page]);
+  };
+  const titleHtml = titledTableHtml(70, 3, 1);
+
+  cases.push({
+    id: 'table_page_cut_editor_title_rows_come_back_on_each_page_and_cut_where_the_pdf_cuts',
+    description: 'Éditeur : un tableau à ligne de titres (<th>) la reprend en haut de CHAQUE page où il se poursuit (une copie sous la bande de couture, de la hauteur et de la mise en forme de l\'original, la ligne de données commence juste dessous) et se coupe là où le PDF le coupe : mêmes premières lignes sur chaque page',
+    run: async (h) => {
+      try {
+        await loadEditor(h, titleHtml);
+        const report = titleSeamReport('#editor-container', editorRows());
+        const labels = report.map(r => r.opening);
+        const { tokens } = await pdfOf(h, titleHtml);
+        const pdfFirsts = firstRowsOnPdfPages(tokens).slice(1);
+        const pass = report.length >= 2 && report.every(r => r.hasCopy && r.text === 'TITREA0TITREB0' && Math.abs(r.gap) < 1.5 && Math.abs(r.height - r.titleHeight) < 1.5 && r.belowGap !== null && r.belowGap >= -1 && r.belowGap < 14 && r.sameBorder && r.sameFont && r.sameWidth && Math.abs(r.tableHeight - r.titleHeight) < 3)
+          && JSON.stringify(labels) === JSON.stringify(pdfFirsts.slice(0, labels.length)) && pdfFirsts.length >= labels.length;
+        return { pass, notes: JSON.stringify({ report, labels, pdfFirsts }) };
+      } finally { restoreEditor(); }
+    },
+  });
+
+  cases.push({
+    id: 'table_page_cut_reader_title_rows_come_back_on_each_page_and_cut_where_the_pdf_cuts',
+    description: 'Lecture : même chose que l\'éditeur - la ligne de titres revient sous chaque bande de couture où le tableau se poursuit et le tableau se coupe là où le PDF le coupe',
+    run: async (h) => {
+      try {
+        await h.resetEditor();
+        h.setA4Preview(true);
+        PageLayout.setMarginsMm(null);
+        await h.renderReaderMode(titleHtml);
+        await h.sleep(400);
+        const report = titleSeamReport('#reader-container', readerRows());
+        const labels = report.map(r => r.opening);
+        const { tokens } = await pdfOf(h, titleHtml);
+        const pdfFirsts = firstRowsOnPdfPages(tokens).slice(1);
+        const pass = report.length >= 2 && report.every(r => r.hasCopy && r.text === 'TITREA0TITREB0' && Math.abs(r.gap) < 1.5 && Math.abs(r.height - r.titleHeight) < 1.5 && r.belowGap !== null && r.belowGap >= -1 && r.belowGap < 14 && r.sameBorder && r.sameFont && r.sameWidth && Math.abs(r.tableHeight - r.titleHeight) < 3)
+          && JSON.stringify(labels) === JSON.stringify(pdfFirsts.slice(0, labels.length)) && pdfFirsts.length >= labels.length;
+        return { pass, notes: JSON.stringify({ report, labels, pdfFirsts }) };
+      } finally { restoreEditor(); }
+    },
+  });
+
+  // --- Lignes de titres : elles reviennent en haut de chaque page où le tableau se poursuit (PDF : headerRows de pdfmake ; Word : tblHeader). L'aperçu de l'éditeur et la Lecture font de même (cas
+  // plus haut). ---
   cases.push({
     id: 'table_page_cut_pdf_title_rows_come_back_at_the_top_of_every_page',
     description: 'PDF (relu par pdf.js) : un tableau dont la première ligne est faite de cases de titre (<th>) répète ces titres en haut de CHAQUE page où il se poursuit, tout en haut de la page ; chaque ligne de données reste une fois, entière',

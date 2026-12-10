@@ -531,7 +531,7 @@
   // --- Word ---
   cases.push({
     id: 'keepnext_docx_keep_next_is_on_the_kept_paragraphs_of_the_text_and_nowhere_else',
-    description: 'Word (OOXML dézippé) : « Conserver avec le suivant » (w:keepNext) sur chaque paragraphe gardé du texte courant, jamais sur le bloc qui les suit, sur un paragraphe ordinaire, ni sur un paragraphe d\'une case de tableau ou d\'une liste (le réglage n\'y vaut pas) ; une suite de plusieurs paragraphes les porte tous',
+    description: 'Word (OOXML dézippé) : « Conserver avec le suivant » (w:keepNext) sur chaque paragraphe gardé du texte courant, jamais sur le bloc qui les suit, sur un paragraphe ordinaire, ni sur un paragraphe d\'une case de tableau (le réglage n\'y vaut pas) ; le premier paragraphe d\'un point de liste gardé le porte (l\'aperçu, la Lecture et le PDF gardent le point avec le suivant, js/table-page-cut.js:measureList) ; une suite de plusieurs paragraphes les porte tous',
     run: async (h) => {
       await h.resetEditor();
       const html = '<p>Avant</p>' + KEPT('Total HT') + KEPT('Total TTC') + '<p>Arrêté</p>'
@@ -544,7 +544,7 @@
       const paragraphs = Array.from(out.doc.getElementsByTagName('w:p')).map(p => ({ text: textOf(p), keep: keepNext(p) }));
       const keepOf = text => (paragraphs.find(p => p.text.includes(text)) || { keep: 'absent' }).keep;
       const got = { before: keepOf('Avant'), htTotal: keepOf('Total HT'), ttcTotal: keepOf('Total TTC'), follower: keepOf('Arrêté'), inCell: keepOf('En case'), inList: keepOf('En liste'), last: keepOf('Dernier'), after: keepOf('Après') };
-      const pass = got.before === false && got.htTotal === true && got.ttcTotal === true && got.follower === false && got.inCell === false && got.inList === false && got.last === true && got.after === false;
+      const pass = got.before === false && got.htTotal === true && got.ttcTotal === true && got.follower === false && got.inCell === false && got.inList === true && got.last === true && got.after === false;
       return { pass, notes: JSON.stringify(got) };
     },
   });
