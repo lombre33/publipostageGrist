@@ -407,35 +407,38 @@
   // === 3) Les exports ===================================================================================================================================================
   // --- PDF : lu par pdf.js ---
   const PDF_MARGIN_PT = 28;
-  async function pdfAt(h, html, bottomPt) {
+  async function pdfAt(h, html, bottomPt, words) {
     const result = await h.exportPdfContent(html, null, { top: PDF_MARGIN_PT, right: PDF_MARGIN_PT, bottom: bottomPt, left: PDF_MARGIN_PT });
-    return { result, gt: await h.extractPdfGroundTruth(result.base64) };
+    const gt = await h.extractPdfGroundTruth(result.base64);
+    // `words` : le texte d'un élément de liste sort du PDF avec sa puce (« 1. TITRE ») : un mot par morceau, pour le retrouver tel quel.
+    if (words) gt.pages.forEach((page) => { page.textItems = page.textItems.flatMap(it => it.str.split(/\s+/).filter(Boolean).map(str => Object.assign({}, it, { str }))); });
+    return { result, gt };
   }
   const pageOfText = (gt, str) => { let found = -1; gt.pages.forEach((page, p) => page.textItems.forEach(it => { if (found < 0 && it.str === str) found = p; })); return found; };
   const yOfText = (gt, str) => { let found = null; gt.pages.forEach(page => page.textItems.forEach(it => { if (found == null && it.str === str) found = it.y; })); return found; };
   const introLines = n => Array.from({ length: n }, (_, i) => '<p>INTRO' + String(i).padStart(2, '0') + '</p>').join('');
   // Le nombre de lignes d'introduction qui amène la dernière ligne du document (`tail`) juste au-dessus du bas de la page 1, et ce que le PDF y mesure : l'écart entre deux lignes, la page, la base de
   // la dernière ligne (`tailY`) et celle de la première de la suite (`headY`).
-  async function packedNearBottom(h, makeHtml, tail, head) {
-    const probe = await pdfAt(h, makeHtml(10), PDF_MARGIN_PT);
+  async function packedNearBottom(h, makeHtml, tail, head, words) {
+    const probe = await pdfAt(h, makeHtml(10), PDF_MARGIN_PT, words);
     const introY = i => yOfText(probe.gt, 'INTRO' + String(i).padStart(2, '0'));
     const pitch = (introY(9) - introY(0)) / 9;
     const pageHeight = probe.gt.pages[0].height;
     let n = 10 + Math.max(0, Math.floor((pageHeight - PDF_MARGIN_PT - 6 - yOfText(probe.gt, tail)) / pitch));
     for (let tries = 0; tries < 6; tries++) {
-      const packed = await pdfAt(h, makeHtml(n), PDF_MARGIN_PT);
+      const packed = await pdfAt(h, makeHtml(n), PDF_MARGIN_PT, words);
       if (pageOfText(packed.gt, tail) === 0) return { n, pitch, pageHeight, tailY: yOfText(packed.gt, tail), headY: yOfText(packed.gt, head) };
       n--;
     }
     throw new Error('La dernière ligne repérée ne tient pas sur la page 1, même avec moins d\'introduction');
   }
   // Balaie la marge du bas de 2 pt en 2 pt, de l'endroit où la dernière ligne du document ne tient plus sur la page 1 à celui où même la première de la suite n'y tient plus.
-  async function sweepBottomMargin(h, makeHtml, packed, tokens) {
+  async function sweepBottomMargin(h, makeHtml, packed, tokens, words) {
     const from = Math.floor(packed.pageHeight - packed.tailY - 16);
     const to = Math.ceil(packed.pageHeight - packed.headY + 4);
     const samples = [];
     for (let bottom = from; bottom <= to; bottom += 2) {
-      const { gt } = await pdfAt(h, makeHtml(packed.n), bottom);
+      const { gt } = await pdfAt(h, makeHtml(packed.n), bottom, words);
       samples.push({ bottom, pages: gt.pages.length, empty: gt.pages.filter(pg => !pg.textItems.length && !pg.images.length).length, tokens: tokens.map(t => pageOfText(gt, t)) });
     }
     return samples;
@@ -501,6 +504,22 @@
       await h.resetEditor();
       const packed = await packedNearBottom(h, calloutChainHtml, 'Après', 'TOT1');
       const samples = await sweepBottomMargin(h, calloutChainHtml, packed, ['TOT1', 'TOT2', 'ENC1']);
+      const v = verdictOfSweep(samples);
+      const pass = samples.length >= 5 && v.together && v.onFirst >= 2 && v.onSecond >= 3 && v.clean;
+      return { pass, notes: JSON.stringify({ packed, v, samples: samples.map(s => [s.bottom, s.tokens.join('')]) }) };
+    },
+  });
+
+  // Le titre d'un article de contrat (« Article 5 ») est un élément de liste dont le paragraphe est gardé avec le suivant : la première sous-clause de sa sous-liste. L'éditeur le fait (TablePageCut.measureList) ; le PDF
+  // ne lisait « garder avec le suivant » que sur les paragraphes du premier niveau, le titre restait seul en bas de page 1 quand la clause passait à la page 2.
+  const listChainHtml = n => introLines(n) + '<ol><li><p data-keep-next="true">LISTTITRE</p><ol><li><p>LISTCLAUSE ' + Array.from({ length: 30 }, (_, i) => 'mot' + i).join(' ') + '</p></li></ol></li></ol><p>Après</p>';
+  cases.push({
+    id: 'keepnext_pdf_a_kept_list_item_stays_with_the_first_item_of_its_sub_list',
+    description: 'PDF (lu par pdf.js) : un élément de liste gardé avec le suivant (titre d\'article) et le premier élément de sa sous-liste sont sur la même page, quelle que soit la marge du bas ; quand la clause ne tient plus en bas de la page 1, le titre passe à la page 2 avec elle ; aucune page blanche, rien de perdu',
+    run: async (h) => {
+      await h.resetEditor();
+      const packed = await packedNearBottom(h, listChainHtml, 'Après', 'LISTTITRE', true);
+      const samples = await sweepBottomMargin(h, listChainHtml, packed, ['LISTTITRE', 'LISTCLAUSE'], true);
       const v = verdictOfSweep(samples);
       const pass = samples.length >= 5 && v.together && v.onFirst >= 2 && v.onSecond >= 3 && v.clean;
       return { pass, notes: JSON.stringify({ packed, v, samples: samples.map(s => [s.bottom, s.tokens.join('')]) }) };
