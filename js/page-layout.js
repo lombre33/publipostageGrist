@@ -644,9 +644,11 @@ const PageLayout = (function () {
   }
 
   function pageNumberText(format, pageNum, totalPages) {
-    // Texte d'un numéro de page pour l'un des trois formats du badge .page-number-badge (data-format : 'n', 'page-n', 'n-slash-total'). Pure, et source
+    // Texte d'un numéro de page pour l'un des formats du badge .page-number-badge (data-format : 'n', 'page-n', 'n-slash-total', et 'total' : le nombre de pages seul, que l'import Word
+    // pose pour « Page 2 sur 3 » ou « 2 / 3 » avec le texte de Word autour - aucun bouton ne le propose). Pure, et source
     // unique pour l'aperçu paginé (js/header-footer-preview.js), le mode Lecture (js/reader-mode.js) et l'export PDF (js/pdf-export.js) ; l'export DOCX
     // pose de vrais champs PAGE/NUMPAGES (js/docx-export.js).
+    if (format === 'total') return String(totalPages);
     if (format === 'page-n') return 'Page ' + pageNum;
     if (format === 'n-slash-total') return pageNum + '/' + totalPages;
     return String(pageNum);

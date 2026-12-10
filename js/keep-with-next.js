@@ -45,6 +45,9 @@ const KeepWithNext = (function () {
   function isKeptElement(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.tagName === 'P') return isOn(el) && !Caption.isCaptionElement(el);
+    // Le cadre d'un paragraphe de Word (un tableau d'une case, `keepNext` du tableau) : dans le texte HTML le <table> même, dans l'éditeur l'enveloppe que la bibliothèque pose autour.
+    if (el.tagName === 'TABLE') return isOn(el);
+    if (el.classList.contains('tableWrapper')) { const table = el.querySelector(':scope > table'); return !!table && isOn(table); }
     // Un document « comme Word » : un titre est toujours gardé avec le suivant (c'est le réglage des styles de titre de Word : js/line-cut.js).
     if (LineCut.keepsWithNext(el)) return true;
     if (el.classList.contains('conditional-text')) {

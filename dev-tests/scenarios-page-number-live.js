@@ -12,7 +12,7 @@
   const result = bad => ({ pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' });
   const NO_HF = () => ({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
   const BR = '<div class="page-break-marker" contenteditable="false">Saut de page</div>';
-  const badge = (format = 'n') => '<span class="page-number-badge" contenteditable="false" data-format="' + format + '">' + ({ n: '#', 'page-n': 'Page #', 'n-slash-total': '#/#' }[format]) + '</span>';
+  const badge = (format = 'n') => '<span class="page-number-badge" contenteditable="false" data-format="' + format + '">' + ({ n: '#', 'page-n': 'Page #', 'n-slash-total': '#/#', total: '#' }[format]) + '</span>';
   // Trois pages, une pastille de chaque format.
   const BODY3 = '<p>Un ' + badge('n') + '</p>' + BR + '<p>Deux ' + badge('page-n') + '</p>' + BR + '<p>Trois ' + badge('n-slash-total') + '</p>';
   const container = () => document.getElementById('editor-container');
@@ -44,6 +44,22 @@
       await h.sleep(60);
     }
   }
+
+  // Le format `total` (le nombre de pages seul, posé par l'import Word pour « Page 2 sur 3 » ou « 2 / 3 » avec le texte de Word autour) : la même vie que les autres, dans l'éditeur comme dans la Lecture.
+  add('pagenum_live_total_badge_shows_the_page_count_in_the_editor_and_the_reader',
+    'Une pastille « total » montre le nombre de pages (« 3 » sur trois pages), à côté d\'une pastille « n » (« Page 1 sur 3 » avec le texte autour), dans l\'éditeur et dans la Lecture ; le HTML enregistré garde « # »',
+    async (h) => {
+      const bad = [];
+      const body = '<p>Page ' + badge('n') + ' sur ' + badge('total') + '</p>' + BR + '<p>Deux</p>' + BR + '<p>Trois</p>';
+      await setup(h, body);
+      const texts = editorBadges();
+      if (JSON.stringify(texts) !== JSON.stringify(['1', '3'])) bad.push('textes de la vue : ' + JSON.stringify(texts));
+      const html = Editor.getHTML();
+      if (!/data-format="total"[^>]*>#<\/span>/.test(html)) bad.push('l\'espace réservé enregistré a changé : ' + html);
+      const inReader = await readerTexts(h, body);
+      if (JSON.stringify(inReader) !== JSON.stringify(['1', '3'])) bad.push('textes de la Lecture : ' + JSON.stringify(inReader));
+      return result(bad);
+    });
 
   add('pagenum_live_editor_shows_the_page_of_each_badge_and_saves_only_the_placeholder',
     'Dans l\'éditeur, la pastille de numéro de page d\'un texte montre la page où elle tombe (« 1 », « Page 2 », « 3/3 »), reste verte, et le HTML enregistré garde « # », « Page # », « #/# »',

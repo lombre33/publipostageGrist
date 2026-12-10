@@ -372,6 +372,8 @@ const PptxExport = (function () {
     return runs.map((run) => {
       if (run.br) return `<a:br>${runPropertiesXml(run.st, slide)}</a:br>`;
       if (run.field) {
+        // Le nombre de pages seul (`total`, posé par l'import Word) : le nombre de diapositives, écrit tel quel (une diapositive n'a pas de champ pour lui).
+        if (run.format === 'total') return `<a:r>${runPropertiesXml(run.st, slide)}<a:t>${ctx.slideCount}</a:t></a:r>`;
         const suffix = run.format === 'n-slash-total' ? `<a:r>${runPropertiesXml(run.st, slide)}<a:t>/${ctx.slideCount}</a:t></a:r>` : '';
         const prefix = run.format === 'page-n' ? `<a:r>${runPropertiesXml(run.st, slide)}<a:t>Page </a:t></a:r>` : '';
         return `${prefix}<a:fld id="${guid(slide.number)}" type="slidenum">${runPropertiesXml(run.st, slide)}<a:t>${slide.number}</a:t></a:fld>${suffix}`;

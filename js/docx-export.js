@@ -450,6 +450,7 @@ const DocxExport = (function () {
     // Le numéro d'une diapositive est déjà résolu dans le texte de sortie d'une présentation (js/slides-entry.js:resolveSlideNumbers) : le texte même, non un champ de page (une diapositive peut tenir sur plusieurs pages).
     if (node.hasAttribute('data-slide-number')) return [new docx.TextRun(Object.assign({ text: node.textContent || '' }, opts))];
     const current = new docx.TextRun(Object.assign({ children: [docx.PageNumber.CURRENT] }, opts));
+    if (format === 'total') return [new docx.TextRun(Object.assign({ children: [docx.PageNumber.TOTAL_PAGES] }, opts))];
     if (format === 'page-n') return [new docx.TextRun(Object.assign({ text: 'Page ' }, opts)), current];
     if (format === 'n-slash-total') return [current, new docx.TextRun(Object.assign({ text: '/' }, opts)), new docx.TextRun(Object.assign({ children: [docx.PageNumber.TOTAL_PAGES] }, opts))];
     return [current];
@@ -1111,7 +1112,7 @@ const DocxExport = (function () {
   async function tableBlocksFrom(tableEl, ctx, keepWithCaption, atTopLevel, { indentTwip = 0 } = {}) {
     const rows = ExportCommon.tableRows(tableEl);
     if (!rows.length) return [];
-    const { keptRows, joinedRows } = rowsKeptWithNext(tableEl, rows, keepWithCaption);
+    const { keptRows, joinedRows } = rowsKeptWithNext(tableEl, rows, keepWithCaption || KeepWithNext.isKeptElement(tableEl));
     const columnCount = ExportCommon.cellsOf(rows[0]).reduce((sum, c) => sum + ExportCommon.spanOf(c, 'colspan'), 0) || 1;
     // Un tableau d'une colonne de zone à deux colonnes se règle sur le texte de sa colonne, plus étroit que la page.
     const columnPx = ExportCommon.zoneColumnWidthPx(tableEl);
