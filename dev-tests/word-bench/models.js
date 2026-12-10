@@ -340,6 +340,15 @@
     for (let i = 1; i <= 8; i++) { body += B.p(B.r(paragraphText(rand, 3)) + `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${i}"/></w:r>` + B.r(' ' + sentence(rand, 5, 10)), '<w:jc w:val="both"/><w:spacing w:after="120"/>'); notes += `<w:footnote w:id="${i}"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>${B.r(' ' + sentence(rand, 6, 12), '<w:sz w:val="18"/>')}</w:p></w:footnote>`; }
     return { body, styles: styles({ font: 'Times New Roman', size: 22 }), footnotes: notes, sect: SECT() };
   });
+  add('i04-notes-sur-plusieurs-pages', 'note', 'Notes de bas de page sur trois pages (une note sur deux paragraphes, certaines longues)', () => {
+    const B = brick(); const rand = rngOf(114); let body = ''; let notes = '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'; let id = 0;
+    for (let i = 1; i <= 24; i++) {
+      let runs = B.r(paragraphText(rand, 4));
+      if (i % 2 === 1) { id += 1; runs += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>` + B.r(' ' + sentence(rand, 5, 10)); notes += `<w:footnote w:id="${id}"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>${B.r(' ' + (id % 3 === 0 ? paragraphText(rand, 2) : sentence(rand, 6, 12)), '<w:sz w:val="18"/>')}</w:p></w:footnote>`; }
+      body += B.p(runs, '<w:jc w:val="both"/><w:spacing w:after="120"/>');
+    }
+    return { body, styles: styles({ font: 'Times New Roman', size: 22 }), footnotes: notes, sect: SECT() };
+  });
   add('i03-champs-et-liens', 'texte', 'Champs date, liens hypertexte, petites capitales, majuscules, espacement des lettres', () => {
     const B = brick(); const rand = rngOf(113); let body = '';
     for (let i = 0; i < 10; i++) body += B.p(B.r('Le ') + B.fld('DATE \\@ "dd/MM/yyyy"', '10/11/2026') + B.r(' : ') + B.r(sentence(rand, 4, 8) + ' ', '<w:smallCaps/>') + B.r(sentence(rand, 3, 6).replace('.', '') + ' ', '<w:caps/>') + B.r(sentence(rand, 3, 6).replace('.', '') + ' ', '<w:spacing w:val="40"/>') + B.r(sentence(rand, 6, 12)), '<w:spacing w:after="100"/><w:jc w:val="both"/>');
