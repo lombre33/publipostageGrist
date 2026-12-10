@@ -1808,6 +1808,13 @@ const DocxImport = (function () {
       }
     }));
     rows.forEach(row => row.cells.forEach((cell) => { if (cell.vmerge === 'continue' && !cell.skip) cell.skip = true; }));
+    // Les lignes de titres (`w:tblHeader`) : Word les reprend en haut de chaque page où le tableau se poursuit. Ce sont les lignes du début qui la portent, de suite ; leurs cases sont des <th> (ExportCommon.headerRowCount : le PDF, le Word,
+    // l'ODT les reprennent de même). Rien ne se répète quand toutes les lignes en sont, ni au-delà d'une case fusionnée sur plusieurs lignes qui déborde sous elles.
+    let headerRows = 0;
+    const flagged = (trPr) => { const el = kid(trPr, 'tblHeader'); return !!el && !/^(0|false|off)$/i.test(String(attr(el, 'val') == null ? '' : attr(el, 'val'))); };
+    while (headerRows < rows.length && flagged(rows[headerRows].trPr)) headerRows += 1;
+    if (headerRows === rows.length) headerRows = 0;
+    while (headerRows > 0 && rows.slice(0, headerRows).some((row, r) => row.cells.some(cell => !cell.skip && r + cell.down > headerRows))) headerRows -= 1;
     const widthsPx = grid.map(w => Math.max(1, Math.round(w * PX_PER_TWIP)));
     const directBorders = bordersOf(direct, 'tblBorders');
     const wholeBorders = bordersOf(whole.tbl, 'tblBorders');
@@ -1876,10 +1883,11 @@ const DocxImport = (function () {
         const valign = attr(kid(cell.tcPr, 'vAlign'), 'val');
         const span = widthsPx.slice(c, c + cell.span);
         const content = assemble(blocksOf(ctx, part, cell.tc, textLayers, depth + 1));
-        html += '<td' + (cell.span > 1 ? ' colspan="' + cell.span + '"' : '') + (cell.down > 1 ? ' rowspan="' + cell.down + '"' : '') + ' colwidth="' + span.join(',') + '"'
+        const tag = r < headerRows ? 'th' : 'td';
+        html += '<' + tag + (cell.span > 1 ? ' colspan="' + cell.span + '"' : '') + (cell.down > 1 ? ' rowspan="' + cell.down + '"' : '') + ' colwidth="' + span.join(',') + '"'
           + (pattern ? ' data-fill-pattern="' + pattern.kind + '" data-fill-ink="' + pattern.ink + '" style="' + (fill ? 'background-color: #' + fill + '; ' : '') + escAttr(CellPattern.attributes(pattern).style) + '"'
             : (fill ? ' style="background-color: #' + fill + '"' : '')) + (valign === 'center' ? ' data-valign="middle"' : (valign === 'bottom' ? ' data-valign="bottom"' : '')) + borderAttrs + '>'
-          + (content || '<p></p>') + '</td>';
+          + (content || '<p></p>') + '</' + tag + '>';
       });
       html += '</tr>';
     });

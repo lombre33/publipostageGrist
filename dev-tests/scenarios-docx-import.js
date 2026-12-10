@@ -339,6 +339,27 @@
   // ============================================================================================================================================================================================
   // 4. Les tableaux
   // ============================================================================================================================================================================================
+  add('docxImport_table_title_rows_become_th_cells_that_repeat_on_every_page', 'les lignes marquées « répéter en haut de chaque page » (`w:tblHeader`) en tête de tableau sont écrites en cases de titre (<th>) : c\'est ce que l\'éditeur, la Lecture, le PDF et le Word reprennent en haut des pages suivantes ; une ligne marquée plus bas, un tableau fait de seules lignes de titres ou une case fusionnée qui déborde sous les titres ne répètent rien', async () => {
+    const { bad, expect } = checker();
+    const head = '<w:tblHeader/>';
+    const cells = (a, b) => [tc(p(a)), tc(p(b))];
+    const rowsOf = out => Array.from(sectionOf(out).querySelectorAll('tr')).map(tr => Array.from(tr.children).map(c => c.tagName).join(''));
+    const one = await imported({ body: tbl([tr(cells('T1', 'T2'), head), tr(cells('a', 'b')), tr(cells('c', 'd'))]) });
+    expect('une ligne de titres : <th><th> puis <td><td>', JSON.stringify(rowsOf(one)) === '["THTH","TDTD","TDTD"]', rowsOf(one));
+    const two = await imported({ body: tbl([tr(cells('T1', 'T2'), head), tr(cells('U1', 'U2'), head), tr(cells('a', 'b'))]) });
+    expect('deux lignes de titres de suite : deux lignes de <th>', JSON.stringify(rowsOf(two)) === '["THTH","THTH","TDTD"]', rowsOf(two));
+    const lower = await imported({ body: tbl([tr(cells('a', 'b')), tr(cells('T1', 'T2'), head), tr(cells('c', 'd'))]) });
+    expect('une ligne marquée qui ne commence pas le tableau : rien ne se répète (que des <td>)', JSON.stringify(rowsOf(lower)) === '["TDTD","TDTD","TDTD"]', rowsOf(lower));
+    const all = await imported({ body: tbl([tr(cells('T1', 'T2'), head), tr(cells('U1', 'U2'), head)]) });
+    expect('un tableau fait de seules lignes de titres : des <td> (rien à répéter)', JSON.stringify(rowsOf(all)) === '["TDTD","TDTD"]', rowsOf(all));
+    const spanning = await imported({ body: tbl([tr([tc(p('T1'), '<w:vMerge w:val="restart"/>'), tc(p('T2'))], head), tr([tc(p(''), '<w:vMerge/>'), tc(p('x'))]), tr(cells('a', 'b'))]) });
+    expect('une case de titre fusionnée sur une ligne qui n\'est pas marquée : le tableau garde ses <td> (la reprise couperait la case)', rowsOf(spanning).join('|').indexOf('TH') === -1, rowsOf(spanning));
+    const table = sectionOf(one).querySelector('table');
+    const rows = Array.from(table.querySelectorAll('tr'));
+    expect('ExportCommon.headerRowCount lit une ligne de titres (le PDF et le Word la reprennent)', ExportCommon.headerRowCount(rows) === 1 && ExportCommon.headerRowCount(Array.from(sectionOf(two).querySelectorAll('tr'))) === 2, ExportCommon.headerRowCount(rows));
+    return result(bad);
+  });
+
   add('docxImport_table_grid_merges_fills_and_borders', 'un tableau : colonnes de la grille, fusion horizontale et verticale, fond de case, traits du style « Grille du tableau », hauteur de ligne, alignement vertical', async () => {
     const { bad, expect } = checker();
     const body = tbl([

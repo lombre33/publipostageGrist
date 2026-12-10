@@ -609,7 +609,7 @@ const HeaderFooterPreview = (function () {
     };
     const placeCutTable = (block, cuttable) => {
       const { child, index, captions } = block;
-      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child));
+      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx);
       if (tablePlan.blockBreakBefore) cutAfterLast();
       tablePlan.cuts.forEach((rowIndex, k) => breaks.push({ afterEl: child, rowIndex, forced: tablePlan.forcedCuts[k], remainingPx: 0 }));
       consumed = tablePlan.consumedAfter;
@@ -1832,6 +1832,16 @@ const HeaderFooterPreview = (function () {
   // Le tableau est rogné sous la dernière ligne de la page qui finit, jusqu'au bas de la couture (TablePageCut.clipRule) : le trait du haut de la
   // ligne qui ouvre la page, qui est dans la partie rognée, se redessine au bord bas de la bande par un filet de 1 px de la largeur du tableau (même
   // gris que les cases, css/editor-v2.css).
+  function addTitleCopy(seam, tableEl, titleRows, pageSheet, zoom, seamHeight) {
+    const tableRect = tableEl.getBoundingClientRect();
+    const sheetRect = pageSheet.getBoundingClientRect();
+    const copy = TablePageCut.titleCopy(tableEl, titleRows);
+    copy.style.left = ((tableRect.left - sheetRect.left) / zoom) + 'px';
+    copy.style.top = seamHeight + 'px';
+    copy.style.width = (tableRect.width / zoom) + 'px';
+    copy.style.height = TablePageCut.titleHeightPx(titleRows, zoom) + 'px';
+    seam.appendChild(copy);
+  }
   function addTableSeamCaps(seam, tableEl, pageSheet, zoom) {
     const tableRect = tableEl.getBoundingClientRect();
     const sheetRect = pageSheet.getBoundingClientRect();
@@ -1940,13 +1950,18 @@ const HeaderFooterPreview = (function () {
       // sur le nœud) ; le reste du tableau la suit. Ce rembourrage est peint par les cases (fond, traits verticaux) : le tableau est rogné sur
       // cette hauteur (clipRule, plus bas) pour que la réserve et les marges de la couture, transparentes, restent blanches. Le trait du haut de la
       // ligne, rogné avec le reste, est redessiné au bord bas de la couture (addTableSeamCaps).
+      // Les lignes de titres du tableau reviennent en haut de la page qui s'ouvre (TablePageCut.titleRowsOf, comme le PDF et Word) : la ligne descend d'autant, et la copie est posée dans la couture,
+      // sous la bande : le rognage la couvre aussi (le fond et les traits des cases de la ligne descendue ne se voient pas sous la copie), qui dessine elle-même le trait du haut de la ligne.
+      const titleRows = TablePageCut.titleRowsOf(tableRows, brk.rowIndex);
+      const titlePx = titleRows ? TablePageCut.titleHeightPx(titleRows, zoom) : 0;
       const restingPad = TablePageCut.restingPadTop(rowOpening);
-      marginRules.push(TablePageCut.padRule('#editor-container .tiptap > *:nth-child(' + nthChild + ') > table', brk.rowIndex, restingPad + seamHeight + remaining, TablePageCut.fixedHeightPx(rowOpening), seamHeight + remaining));
-      appliedRowPad.set(rowOpening, seamHeight + remaining);
+      marginRules.push(TablePageCut.padRule('#editor-container .tiptap > *:nth-child(' + nthChild + ') > table', brk.rowIndex, restingPad + seamHeight + remaining + titlePx, TablePageCut.fixedHeightPx(rowOpening), seamHeight + remaining + titlePx));
+      appliedRowPad.set(rowOpening, seamHeight + remaining + titlePx);
       const stripTop = (afterBottomScreen - brk.afterEl.getBoundingClientRect().top) / zoom;
       if (!tableStrips.has(nthChild)) tableStrips.set(nthChild, []);
-      tableStrips.get(nthChild).push({ top: stripTop + 1, bottom: stripTop + remaining + seamHeight });
-      addTableSeamCaps(seam, tableEl, pageSheet, zoom);
+      tableStrips.get(nthChild).push({ top: stripTop + 1, bottom: stripTop + remaining + seamHeight + titlePx });
+      if (titleRows) addTitleCopy(seam, tableEl, titleRows, pageSheet, zoom, seamHeight);
+      else addTableSeamCaps(seam, tableEl, pageSheet, zoom);
     } else if (itemOpening) {
       // L'élément qui ouvre la page descend de la réserve de la page qui finit, puis de la couture (sa marge haute, jamais un style sur le nœud) ; le reste de la liste le suit.
       const gapBefore = Math.max(0, (itemOpening.getBoundingClientRect().top - afterBottomScreen) / zoom);
