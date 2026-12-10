@@ -923,6 +923,50 @@
     return result(bad);
   });
 
+  // Une image qui finit de charger juste après la dernière pagination (taille de la feuille déjà celle d'après, aucun observateur ne bouge) : les coupures restaient celles d'avant (un paragraphe finissait dans la
+  // marge basse de la page, la coupure tombait quatre lignes plus loin que dans Word et le PDF, vu sur « image en ligne »). L'éditeur repagine à l'arrivée de l'image.
+  add('docxImport_word_layout_the_editor_repaginates_when_an_image_finishes_loading', 'dans l\'éditeur réel, une image qui finit de charger fait refaire la pagination même si la feuille garde sa taille, et aucune ligne de texte ne reste dans la bande de la couture', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const para = n => p('Paragraphe ' + n + ' ' + 'mot texte '.repeat(45), '<w:spacing w:before="0" w:after="120"/>');
+      const body = [1, 2, 3].map(para).join('') + p(drawing({ rid: 'rIdImg1', w: 240, h: 100 }), '<w:jc w:val="center"/><w:spacing w:before="120" w:after="120"/>') + [4, 5, 6, 7, 8, 9, 10, 11, 12].map(para).join('');
+      const out = await imported({ body, media: { 'image1.png': RED_BLUE() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(1800);
+      const overlay = document.querySelector('#editor-container .v2-pagination-overlay');
+      const img = document.querySelector('#editor-container .tiptap img');
+      expect('une image et le calque de pagination', !!(overlay && img), '');
+      if (overlay && img) {
+        // Chaque pagination vide le calque : un repère qu'on y pose disparaît quand elle a eu lieu.
+        const mark = document.createElement('i');
+        mark.className = 'test-paginated-mark';
+        overlay.appendChild(mark);
+        img.dispatchEvent(new Event('load'));
+        await sleep(900);
+        expect('la pagination est refaite quand l\'image finit de charger', !overlay.contains(mark), '');
+      }
+      const band = document.querySelector('#editor-container .v2-page-band');
+      expect('une couture entre deux pages', !!band, '');
+      if (band) {
+        const box = band.getBoundingClientRect();
+        const inside = [];
+        document.querySelectorAll('#editor-container .tiptap > p').forEach((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 4).forEach((r) => { if (r.bottom > box.top + 2 && r.top < box.bottom - 2) inside.push({ text: el.textContent.slice(0, 14), top: Math.round(r.top), bottom: Math.round(r.bottom) }); });
+        });
+        expect('aucune ligne de texte dans la bande de la couture', inside.length === 0, { band: [Math.round(box.top), Math.round(box.bottom)], inside: inside.slice(0, 4) });
+      }
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   // Un paragraphe qui porte un exposant ou un indice : le PDF règle sa hauteur de ligne comme celle des autres (avant, il gardait celle d'un texte de l'éditeur : trois lignes de dérive sur une page).
   add('docxImport_word_layout_the_pdf_keeps_the_line_height_of_a_paragraph_with_a_superscript', 'un paragraphe Word à exposants et à indices garde dans le PDF la hauteur de ligne de l\'éditeur : l\'écart entre le texte avant et le texte après (lu par pdf.js) est celui de l\'éditeur', async (h) => {
     const { bad, expect } = checker();
@@ -947,6 +991,63 @@
       const y = text => (items.find(i => i.str.trim() === text) || {}).y;
       const inPdf = y('Après') - y('Avant');
       expect('les deux textes sont dans le PDF', Number.isFinite(inPdf), { avant: y('Avant'), apres: y('Après') });
+      expect('l\'écart du PDF est celui de l\'éditeur, à 1 pt près', near(inPdf, editor, 1), { editor, pdf: inPdf });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Les points d'une liste de Word : chacun est aussi haut que son paragraphe dans l'éditeur (la ligne de la puce, plus haute que celle du texte, ajoutait 1 px à chaque point : 20 px de dérive sur une page de puces, les pages coupées plus haut
+  // qu'ailleurs), et le PDF garde le pas des lignes (l'interligne d'un point de liste se calculait sur la hauteur naturelle de Roboto, pas sur celle de la police du texte : 0,5 pt de trop par point en Calibri).
+  const listItems = (n, text) => Array.from({ length: n }, (_, i) => p(r('Point' + (i + 1) + ' ') + r(text), pStyle('ListParagraph') + numPr(1, 0) + '<w:spacing w:after="60"/>')).join('');
+  add('docxImport_word_layout_a_list_item_is_as_tall_as_its_paragraph_in_the_editor', 'dans l\'éditeur réel, chaque point d\'une liste à puces ou numérotée d\'un Word a la hauteur de son paragraphe (ni la ligne de la puce ni celle du numéro n\'ajoute de hauteur)', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    let tall = null;
+    try {
+      const out = await imported({ body: listItems(5, 'mot texte '.repeat(26)) + p('Fin') + p('Premier', pStyle('ListParagraph') + numPr(2, 0)) + p('Second ' + 'mot texte '.repeat(26), pStyle('ListParagraph') + numPr(2, 0)), numbering: NUMBERING });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(400);
+      // L'interligne du point (celui que la puce hérite) est ici exagéré : la ligne de la puce, qui n'est pas celle du texte, ne doit rien ajouter à la hauteur du point, quelle que soit la police de l'éditeur.
+      tall = document.createElement('style');
+      tall.textContent = 'html.pp-word-layout .tiptap li { line-height: 3; }';
+      document.head.appendChild(tall);
+      await sleep(100);
+      const items = Array.from(document.querySelectorAll('#editor-container .tiptap li'));
+      expect('sept points de liste', items.length === 7, items.length);
+      const heights = items.map(li => ({ li: Math.round(li.getBoundingClientRect().height * 100) / 100, p: Math.round(li.querySelector('p').getBoundingClientRect().height * 100) / 100 }));
+      const taller = heights.filter(h => Math.abs(h.li - h.p) > 0.2);
+      expect('chaque point a la hauteur de son paragraphe', taller.length === 0, taller);
+    } finally {
+      if (tall) tall.remove();
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_word_layout_the_pdf_list_items_keep_the_line_pitch_of_the_editor', 'les points d\'une liste de Word en Calibri gardent dans le PDF le pas de l\'éditeur : de la première ligne du premier point à celle du sixième, l\'écart du PDF est celui de l\'éditeur, à 1 pt près', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: listItems(6, 'mot texte '.repeat(26)), numbering: NUMBERING });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(400);
+      const lis = Array.from(document.querySelectorAll('#editor-container .tiptap li'));
+      const top = (li) => { const range = document.createRange(); range.selectNodeContents(li.querySelector('p')); return range.getClientRects()[0].top * 0.75; };
+      const editor = top(lis[5]) - top(lis[0]);
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const y = text => (items.find(i => i.str.trim().indexOf(text) === 0) || {}).y;
+      const inPdf = y('Point6') - y('Point1');
+      expect('les deux points sont dans le PDF', Number.isFinite(inPdf), { un: y('Point1'), six: y('Point6') });
       expect('l\'écart du PDF est celui de l\'éditeur, à 1 pt près', near(inPdf, editor, 1), { editor, pdf: inPdf });
     } finally {
       PageLayout.setWordLayout(was);

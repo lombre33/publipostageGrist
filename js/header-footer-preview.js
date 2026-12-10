@@ -1146,6 +1146,13 @@ const HeaderFooterPreview = (function () {
     // Le conteneur aussi : la feuille centrée glisse quand sa largeur change, sans que la taille de la feuille ni celle d'un bloc ne change (followSheet).
     if (container) paginationObserver.observe(container);
     if (container) ['scroll', 'pointermove'].forEach(type => container.addEventListener(type, checkDrift, { passive: true }));
+    // Une image qui finit de charger peut arriver juste après la dernière pagination, quand la feuille a déjà sa taille (image en cache, taille imposée) : aucun observateur ne bouge,
+    // et les coupures restent celles d'avant le chargement. Le chargement lui-même est donc un motif de refaire la pagination (l'événement ne remonte pas : écoute à la capture).
+    tiptapEl.addEventListener('load', onEditorImageLoad, true);
+  }
+  function onEditorImageLoad(e) {
+    if (!e || !e.target || e.target.tagName !== 'IMG' || hfMode || !isA4Preview()) return;
+    schedulePaginationRecompute();
   }
   // Après chaque pagination : les blocs de premier niveau du moment (ProseMirror en remplace à chaque transaction), leur boîte entière (un rembourrage compte, la boîte du
   // contenu seule, par défaut, ne le voit pas), et les vérifications différées.

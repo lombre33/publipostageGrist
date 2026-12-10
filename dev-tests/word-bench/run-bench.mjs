@@ -65,9 +65,23 @@ function pageOfDocx(file) {
 
 const norm = t => t.normalize('NFKC').replace(/[   ]/g, ' ').replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[­​]/g, '').trim();
 // Les mots du CORPS d'un rendu de référence : ceux qui ne sont pas tout entiers dans une marge (en-tête, pied de page).
+// Le signe d'une puce ou d'un numéro de liste (« • », « - », « ▪ », « 1. », « a) », « iv. ») : le PDF de référence le rend comme un mot, l'éditeur le dessine hors du texte (`::marker`), qu'aucune mesure du texte ne lit ; il n'est pas un mot du
+// document. Un seul mot qui commence sa ligne, suivi du texte plus loin (un trou de plus de 12 px : une espace tapée en fait moins de 8) : le signe d'une liste (un « 1. » tapé dans le texte est suivi d'une espace de 3 px).
+const MARKER_WORD = /^(?:[•◦▪■●○o·–—*°\-]|\(?[0-9]{1,3}[.)]|\(?[a-zA-Z][.)]|\(?[ivxIVX]{1,5}[.)])$/;
+function withoutListMarkers(words) {
+  // L'extraction du PDF range les signes de même police ensemble, pas dans l'ordre de lecture : on cherche, sur la page, le mot de la même ligne qui suit le signe (plus de 6 px à droite) et on s'assure que rien ne le touche à gauche.
+  const sameLine = (a, b) => a.page === b.page && Math.abs((a.y + a.h / 2) - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
+  return words.filter((w) => {
+    if (!MARKER_WORD.test(w.t)) return true;
+    const mates = words.filter(other => other !== w && sameLine(w, other));
+    const touchedLeft = mates.some(other => other.x + other.w > w.x - 6 && other.x < w.x);
+    const textAfter = mates.some(other => !MARKER_WORD.test(other.t) && other.x - (w.x + w.w) > 12 && other.x - (w.x + w.w) < 120);
+    return touchedLeft || !textAfter;
+  });
+}
 function bodyWords(ref, geometry) {
   const sheet = ref.pages[0] || { h: geometry.h };
-  return ref.words.filter((w) => { const top = geometry.top - 2; const bottom = sheet.h - geometry.bottom + 2; return norm(w.t) && w.y + w.h / 2 > top && w.y + w.h / 2 < bottom; });
+  return withoutListMarkers(ref.words.filter((w) => { const top = geometry.top - 2; const bottom = sheet.h - geometry.bottom + 2; return norm(w.t) && w.y + w.h / 2 > top && w.y + w.h / 2 < bottom; }));
 }
 
 // ---- La comparaison ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -276,6 +290,8 @@ for (const m of models) {
     entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
     await sleep(600);
     const ed = await readEditor();
+    // Même tri des deux côtés : le numéro d'un titre numéroté est du texte dans l'éditeur (compteur lisible), un signe de liste ne l'est pas.
+    ed.words = withoutListMarkers(ed.words);
     const textWidth = geometry.w - geometry.left - geometry.right;
     entry.import = compare(refBody, ed.words, ref.pages.length, ed.pages, null, textWidth);
     const starts = entry.import.refStarts; delete entry.import.refStarts;
@@ -291,6 +307,7 @@ for (const m of models) {
       try {
         writeFileSync(join(OUT, 'reexport', m.id + '-editor.pdf'), Buffer.from(await pdfOfEditor(), 'base64'));
         const pdfWords = wordsOfPdf(join(OUT, 'reexport', m.id + '-editor.pdf'));
+        if (pdfWords && flag('debug')) writeFileSync(join(OUT, 'img', m.id + '-pdf-words.json'), JSON.stringify({ ref: refBody, ed: bodyWords(pdfWords, geometry) }));
         entry.pdf = pdfWords ? compare(refBody, bodyWords(pdfWords, geometry), ref.pages.length, pdfWords.pages.length, starts, textWidth) : { error: 'PDF illisible' };
         delete entry.pdf.refStarts;
       } catch (e) { entry.pdf = { error: String(e.message || e).slice(0, 160) }; }
