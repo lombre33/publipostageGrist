@@ -821,6 +821,38 @@
     return result(bad);
   });
 
+  // Le PDF d'un paragraphe VIDE de petite taille (la marque du paragraphe, `w:pPr/w:rPr/w:sz` : 4 pt dans un contrat, entre deux blocs) : son bloc de repli `text: ' '` n'avait pas de taille et prenait celle du texte courant, si bien que
+  // chaque paragraphe de 4 pt faisait la ligne de 10,5 pt (12 pt au lieu de 4,6 pt : 10 px de dérive pour une seule de ces lignes dans un contrat).
+  add('docxImport_word_layout_the_pdf_keeps_the_height_of_a_small_empty_paragraph', 'dans le PDF, des paragraphes vides dont la marque est de 4 pt ont la hauteur de l\'éditeur : l\'écart entre le texte avant et le texte après ne diffère pas de plus de 0,5 pt', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const small = '<w:p><w:pPr><w:rPr><w:sz w:val="8"/></w:rPr></w:pPr></w:p>';
+      const out = await imported({ body: p('Avant') + small.repeat(8) + p('Apres') });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      await inEditor(out.html);
+      await sleep(300);
+      const paragraphs = Array.from(document.querySelectorAll('#editor-container .tiptap > p'));
+      const before = paragraphs.find(el => el.textContent === 'Avant');
+      const after = paragraphs.find(el => el.textContent === 'Apres');
+      expect('les deux textes sont dans l\'éditeur', !!before && !!after, paragraphs.length);
+      const editorGapPt = before && after ? (after.getBoundingClientRect().top - before.getBoundingClientRect().top) * 0.75 : 0;
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      const items = gt.pages[0].textItems;
+      const first = items.find(item => item.str.indexOf('Avant') === 0);
+      const last = items.find(item => item.str.indexOf('Apres') === 0);
+      expect('les deux textes sont dans le PDF', !!first && !!last, items.map(i => i.str).slice(0, 8));
+      const pdfGapPt = first && last ? last.y - first.y : 0;
+      expect('l\'écart du PDF est celui de l\'éditeur (0,5 pt près)', !!first && !!last && Math.abs(pdfGapPt - editorGapPt) <= 0.5, { editor: editorGapPt, pdf: pdfGapPt });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   // Les marges des cases d'un tableau de Word (`w:tblCellMar`, sinon 0 en haut et en bas et 108 twips sur les côtés) deviennent le niveau de marges le plus proche de l'éditeur : « marges de Word » (0 et 7,2 px) sans rien d'écrit,
   // chaque ligne gardait 8 px de trop (4 px de marge en haut et en bas contre 0 dans Word).
   add('docxImport_table_cell_margins_become_the_closest_padding_level', 'un tableau sans `w:tblCellMar` prend « marges de Word » (0 / 7,2 px) ; 15/45 twips = compact ; 60/90 = normal (rien d\'écrit) ; 0/0 = sans marge ; dans l\'éditeur réel les cases ont les marges du niveau', async () => {

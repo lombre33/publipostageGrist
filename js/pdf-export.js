@@ -3995,6 +3995,12 @@ const PdfExport = (function () {
     if (align) block.alignment = align;
     // Une légende vide garde sa hauteur de petite ligne, comme dans l'éditeur (le bloc de repli `text: ' '` n'a aucun run qui porte la taille).
     if (!runs.length && tag === 'P' && node.hasAttribute('data-caption')) block.fontSize = Caption.SIZE_PT;
+    // Un paragraphe vide garde la taille de sa marque (Word : `markSize`, 4 pt entre deux blocs d'un contrat) : sans elle, le bloc de repli `text: ' '` prenait la taille du texte courant et la ligne de 4 pt faisait
+    // celle de 10,5 pt (`fitLineBox` règle l'interligne sur la taille du bloc : 8 pt de trop par paragraphe).
+    else if (!runs.length && tag === 'P' && node.isConnected) {
+      const sizePt = parseFloat(getComputedStyle(node).fontSize) * PX_TO_PT;
+      if (sizePt > 0 && Math.abs(sizePt - DEFAULT_FONT_SIZE) > 0.01) block.fontSize = Math.round(sizePt * 100) / 100;
+    }
     if (isHeading) headingFields(block, node, tag, runs, headingMarkerOf(headingMarkers, node));
     const { continued, beforeRule } = rulePart || {};
     if (tag === 'LI' && !continued) listItemFields(block, node, runs, align);
