@@ -2428,7 +2428,12 @@ const DocxExport = (function () {
     } finally { applyPage(documentOrientation); anchorBookmarks = null; }
     const doc = { sections, footnotes: ctx.footnotes, defaultTabStop: TabIndent.STOP_TWIPS };
     if (ctx.numberingConfigs.length) doc.numbering = { config: ctx.numberingConfigs };
-    doc.styles = { default: { document: { run: { font: BODY_FONT } } } };
+    // La taille du texte de l'éditeur est celle du document : sans elle, Word compte 10 pt pour la marque d'un paragraphe (la hauteur d'une ligne vide, le texte d'un style sans taille) et la réimportation écrit 10 pt sur chaque paragraphe.
+    // Les styles « Titre 1 » à « Titre 6 » disent aussi la taille et le gras de l'éditeur (les séries de caractères les redisent) : sans eux, le style de Word garde ses 16 pt et son thème, et la marque d'un titre vide ou le texte d'un titre
+    // sans taille en reprendraient les valeurs.
+    const headingStyles = {};
+    Object.keys(HEADING_HALF_PT).forEach((tag) => { headingStyles['heading' + tag.slice(1)] = { run: { font: BODY_FONT, size: HEADING_HALF_PT[tag], bold: true, color: 'auto' } }; });
+    doc.styles = { default: Object.assign({ document: { run: { font: BODY_FONT, size: DEFAULT_HALF_PT } } }, headingStyles) };
     const paragraphStyles = (ctx.hasToc ? tocParagraphStyles() : []).concat(ctx.hasQuote ? [quoteParagraphStyle()] : []);
     if (paragraphStyles.length) doc.styles.paragraphStyles = paragraphStyles;
     const file = new docx.Document(doc);
