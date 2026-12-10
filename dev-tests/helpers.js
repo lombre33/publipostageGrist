@@ -864,7 +864,7 @@ window.TestHelpers = (function () {
       const lvl = Array.from(an.getElementsByTagName('w:lvl')).find(l => l.getAttribute('w:ilvl') === '0');
       const val = (parent, tag) => { const el = parent && parent.getElementsByTagName(tag)[0]; return el ? el.getAttribute('w:val') : null; };
       abstracts[an.getAttribute('w:abstractNumId')] = lvl
-        ? { format: val(lvl, 'w:numFmt'), text: val(lvl, 'w:lvlText'), start: val(lvl, 'w:start'), indentLeft: (lvl.getElementsByTagName('w:ind')[0] || { getAttribute: () => null }).getAttribute('w:left') }
+        ? { format: val(lvl, 'w:numFmt'), text: val(lvl, 'w:lvlText'), start: val(lvl, 'w:start'), indentLeft: (lvl.getElementsByTagName('w:ind')[0] || { getAttribute: () => null }).getAttribute('w:left'), hanging: (lvl.getElementsByTagName('w:ind')[0] || { getAttribute: () => null }).getAttribute('w:hanging') }
         : null;
     });
     const out = {};

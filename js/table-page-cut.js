@@ -219,17 +219,27 @@ const TablePageCut = (function () {
   function measureList(blockEl, list, zoom, pageHeightPx, padOf) {
     const items = listItemsOf(list);
     if (!items) return null;
+    // Un élément « gardé avec le suivant » (le réglage des paragraphes de Word, un titre numéroté « Article 1 » : js/keep-with-next.js) ne finit jamais une page : il forme une tranche avec celui qui le suit (et ainsi de
+    // suite), comme les lignes que lie une case fusionnée dans un tableau. `groups[g]` : { from, to } rangs des éléments de la tranche g.
+    const keepsWithNext = item => {
+      const paragraph = Array.from(item.children).find(child => child.tagName === 'P');
+      return !!paragraph && typeof KeepWithNext !== 'undefined' && KeepWithNext.isKeptElement(paragraph);
+    };
+    const groups = [];
+    items.forEach((item, i) => {
+      if (i > 0 && keepsWithNext(items[i - 1])) groups[groups.length - 1].to = i + 1; else groups.push({ from: i, to: i + 1 });
+    });
     const blockRect = blockEl.getBoundingClientRect();
     const rects = items.map(item => item.getBoundingClientRect());
-    const pads = items.map(item => (padOf && padOf(item)) || 0);
-    const heights = items.map((item, i) => (itemBottom(item) - rects[i].top) / zoom);
+    const pads = groups.map(group => (padOf && padOf(items[group.from])) || 0);
+    const heights = groups.map(group => (itemBottom(items[group.to - 1]) - rects[group.from].top) / zoom);
     if (!rowsFit(heights, pageHeightPx)) return null;
-    const tops = rects.map(rect => (rect.top - blockRect.top) / zoom);
+    const tops = groups.map(group => (rects[group.from].top - blockRect.top) / zoom);
     const total = blockRect.height / zoom;
     const segs = tops.map((top, i) => ((i + 1 < tops.length ? tops[i + 1] : total) - top) - (i + 1 < tops.length ? pads[i + 1] : 0));
     segs[0] += tops[0] - pads[0];
-    const trails = segs.map((seg, i) => (i + 1 < segs.length ? Math.max(0, seg - heights[i] - (i === 0 ? tops[0] - pads[0] : 0)) : 0) + trailingPadOf(items[i]));
-    return { items, starts: items.map((item, i) => i), forced: null, segs, heights, trails };
+    const trails = segs.map((seg, i) => (i + 1 < segs.length ? Math.max(0, seg - heights[i] - (i === 0 ? tops[0] - pads[0] : 0)) : 0) + trailingPadOf(items[groups[i].to - 1]));
+    return { items, starts: groups.map(group => group.from), forced: null, segs, heights, trails };
   }
 
   // Règle CSS qui descend l'élément `item` de la liste `list` de `padPx` : sa marge haute. Elle s'ajoute à celle que l'élément et les paragraphes qu'il contient ont déjà (les marges de frères se fondent : c'est la

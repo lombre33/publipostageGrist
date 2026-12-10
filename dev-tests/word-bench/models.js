@@ -354,6 +354,9 @@
       const F = window.DocxFixtures;
       const model = models.find(m => m.id === id);
       const options = model.build(F);
+      // Tout fichier que Word écrit depuis 2013 porte le mode de compatibilité 15 (justification qui resserre les espaces, espace entre deux paragraphes = le plus grand des deux, etc.) : sans lui, LibreOffice rend
+      // un fichier « d'avant 2013 », que personne n'ouvre, et le ré-export de l'éditeur (qui écrit ce mode) ne se compare à rien. Un modèle peut poser ses propres réglages (`settings`) : le mode est ajouté s'il n'y est pas.
+      if (!/compatibilityMode/.test(options.settings || '')) options.settings = (options.settings || '') + '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>';
       // Les relations d'une zone (image d'en-tête) : ajoutées au paquet par `parts`.
       const headerRels = options.headerRels; delete options.headerRels;
       const buffer = await F.docx(options);

@@ -108,12 +108,47 @@ const DocxExport = (function () {
   // L'interligne de l'éditeur est une hauteur de ligne en multiples du CORPS (`line-height: 1.42`) ; celui de Word, en multiples de la ligne « simple » de la police (STYLE.naturalLine : 1,172 pour Roboto). Sans cette division, le
   // Word aurait des lignes 17 % plus hautes que l'éditeur et le PDF (qui divise de même, EDITOR_LINE_HEIGHT_RATIO).
   const LINE_SPACING_240THS = Math.round(240 * STYLE.lineHeight / STYLE.naturalLine);
-  // Le réglage « Paragraphe… » (js/paragraph-format.js) d'un paragraphe, d'un élément de liste ou d'une citation : l'interligne (le facteur CSS réglé, lu comme celui d'origine l'est : en 240èmes
-  // de ligne), l'espace avant (au premier morceau du paragraphe) et l'espace après (au dernier), en vingtièmes de point. Sans réglage, le w:spacing d'avant (aucun espace, interligne de l'éditeur).
+  // L'interligne simple de la police qui fait la ligne du paragraphe de `node` (ou du premier d'un point de liste, d'une citation) : celle de sa marque (`data-mark-font`, que l'import Word écrit), sinon celle de
+  // son premier texte, sinon celle de l'éditeur (Roboto). Word compte « 240 » en multiples de CETTE ligne (Arial 1,149, Calibri 1,22), l'éditeur en multiples du corps.
+  const textParagraphOf = node => (node && node.tagName && (node.tagName === 'LI' || node.tagName === 'BLOCKQUOTE') ? node.querySelector('p') : node);
+  function lineNaturalOf(node) {
+    const paragraph = textParagraphOf(node);
+    if (!paragraph || !paragraph.getAttribute) return STYLE.naturalLine;
+    const fontOf = el => { const m = (el.getAttribute('style') || '').match(/(?:^|;)\s*font-family\s*:\s*([^;]+)/i); return m ? m[1] : ''; };
+    const mark = paragraph.getAttribute('data-mark-font');
+    if (mark) return WordLayout.naturalLineOf(mark);
+    let font = fontOf(paragraph);
+    if (!font) { const styled = paragraph.querySelector('[style*="font-family"]'); font = styled ? fontOf(styled) : ''; }
+    return font ? WordLayout.naturalLineOf(font) : STYLE.naturalLine;
+  }
+  // L'interligne (facteur CSS : multiple du CORPS, celui du réglage ou à défaut celui de l'éditeur) en 240èmes de la ligne simple de la police du paragraphe : ce que Word lit de `w:line` en mode `auto`.
+  // Sans cette division, un interligne simple d'Arial (1,149 du corps) s'écrivait 276 : Word le lisait 1,32 fois le corps, 15 % trop haut (le ré-export d'un document Word se coupait des lignes plus tôt).
+  function lineSpacing240ths(node, css) {
+    return Math.round(240 * (css != null ? css : STYLE.lineHeight) / lineNaturalOf(node));
+  }
+  // Le réglage « Paragraphe… » (js/paragraph-format.js) d'un paragraphe, d'un élément de liste ou d'une citation : l'interligne (le facteur CSS réglé, écrit par lineSpacing240ths),
+  // l'espace avant (au premier morceau du paragraphe) et l'espace après (au dernier), en vingtièmes de point. Sans réglage, le w:spacing d'avant (aucun espace, interligne de l'éditeur).
+  // L'espace après du bloc de texte qui précède `node` dans la page (celui du paragraphe d'avant, du dernier point de la liste d'avant), en points : 0 sans réglage ou si autre chose (tableau, image, saut) le précède.
+  // Le bloc d'un point de liste sans voisin (le premier de sa liste) regarde ce qui précède sa liste.
+  function spaceAfterBefore(node) {
+    let from = node;
+    while (from && !from.previousElementSibling && from.parentElement && /^(LI|UL|OL)$/.test(from.tagName)) from = from.parentElement;
+    let prev = from ? from.previousElementSibling : null;
+    while (prev && /^(UL|OL)$/.test(prev.tagName)) prev = prev.lastElementChild;
+    const format = prev ? ParagraphFormat.readOf(prev) : null;
+    return format && format.spaceAfter ? format.spaceAfter : 0;
+  }
   function spacingOf(node, isFirst = true, isLast = true) {
     const format = ParagraphFormat.readOf(node);
-    const spacing = { after: 0, line: format && format.lineHeight != null ? Math.round(240 * format.lineHeight) : LINE_SPACING_240THS, lineRule: 'auto' };
-    if (format && format.spaceBefore && isFirst) spacing.before = Math.round(format.spaceBefore * TWIPS_PER_PT);
+    const spacing = { after: 0, line: lineSpacing240ths(node, format && format.lineHeight), lineRule: 'auto' };
+    // Un interligne « exactement » ou « au moins » de Word (`data-line-rule`, `data-mark-size` : js/word-layout.js) est une hauteur en points : l'éditeur la garde en multiple du corps (hauteur / taille), Word la relit telle quelle.
+    const paragraph = format && format.lineHeight != null ? textParagraphOf(node) : null;
+    const rule = paragraph && paragraph.getAttribute ? paragraph.getAttribute('data-line-rule') : null;
+    const markPt = rule ? parseFloat(paragraph.getAttribute('data-mark-size')) : NaN;
+    if ((rule === 'exact' || rule === 'atLeast') && markPt > 0) { spacing.line = Math.round(format.lineHeight * markPt * TWIPS_PER_PT); spacing.lineRule = rule; }
+    // L'éditeur additionne l'espace après du paragraphe d'avant et l'espace avant de celui-ci ; Word (mode de compatibilité 15, que le fichier écrit) n'en garde que le plus grand : l'espace avant écrit est donc la SOMME
+    // (le plus grand de « après » et de « après + avant » est la somme). Sans cela, un titre qui suit un paragraphe espacé se retrouvait plus près de lui dans Word que dans l'éditeur.
+    if (format && format.spaceBefore && isFirst) spacing.before = Math.round((format.spaceBefore + spaceAfterBefore(node)) * TWIPS_PER_PT);
     if (format && format.spaceAfter && isLast) spacing.after = Math.round(format.spaceAfter * TWIPS_PER_PT);
     return spacing;
   }
@@ -977,14 +1012,39 @@ const DocxExport = (function () {
   }
   // La police du signe choisi dans « Puce… » (js/bullet-format.js) : les flèches, coches et formes (à partir de U+2190) sont dans Segoe UI Symbol, le tiret et le tiret long dans la police du texte.
   function bulletRunOf(char) { return char.codePointAt(0) >= 0x2190 ? { font: 'Segoe UI Symbol' } : {}; }
+  // Le retrait du texte des points d'une liste et l'avance de leur puce ou de leur numéro, en vingtièmes de point. Une liste venue de Word (js/word-layout.js : `data-list-left`, le retrait de SA liste, qui s'ajoute à celui
+  // des listes qui la contiennent ; `data-list-hang`, l'avance du signe) garde les siens : un cran de 360 partout les rapprochait du bord (les sous-listes de Word sont à 720 twips de plus). Sinon, le cran de Word.
+  function listIndentOf(listEl, depth) {
+    if (!listEl.hasAttribute('data-list-left') && !listEl.hasAttribute('data-list-hang')) return { left: INDENT_STEP_TWIP * (depth + 1), hanging: 260 };
+    let left = 0;
+    for (let el = listEl; el; el = el.parentElement ? el.parentElement.closest('ul, ol') : null) left += parseFloat(el.getAttribute('data-list-left')) || 0;
+    const hang = parseFloat(listEl.getAttribute('data-list-hang'));
+    return { left: Math.round(left * TWIPS_PER_PT), hanging: Number.isFinite(hang) ? Math.round(hang * TWIPS_PER_PT) : 260 };
+  }
+  // Le texte du numéro d'une liste numérotée (Word : `w:lvlText`) : « %1. » sauf quand le document dit autre chose (`data-num-text` : « Article %n », « (%n) », « %*. »). Une liste écrite seule par niveau : « %* » (les numéros
+  // de toutes les listes qui contiennent celle-ci, séparés par des points) s'écrit avec ceux des points qui portent ses ancêtres, comptés ici, puis le numéro de sa liste (%1).
+  function numberTextOf(listEl) {
+    const template = WordLayout.boundedNumText(listEl.getAttribute('data-num-text'));
+    const m = template && /^(.*?)(%[n*])(.*)$/.exec(template);
+    if (!m) return '%1.';
+    const counts = [];
+    if (m[2] === '%*') {
+      for (let li = listEl.parentElement && listEl.parentElement.closest('li'); li; li = li.parentElement && li.parentElement.closest('li')) {
+        const parent = li.parentElement;
+        const start = parent.tagName === 'OL' ? parseInt(parent.getAttribute('start') || '1', 10) || 1 : 1;
+        counts.unshift(start + Array.from(parent.children).filter(c => c.tagName === 'LI').indexOf(li));
+      }
+    }
+    return m[1] + counts.concat('%1').join('.') + m[3].trimEnd();
+  }
   function registerListNumbering(listEl, depth, ctx) {
     ctx.numberingCounter += 1;
     const reference = 'list-' + ctx.numberingCounter;
-    const indentLeft = INDENT_STEP_TWIP * (depth + 1);
-    const paragraphStyle = { paragraph: { indent: { left: indentLeft, hanging: 260 } } };
+    const indent = listIndentOf(listEl, depth);
+    const paragraphStyle = { paragraph: { indent } };
     const chosen = listEl.tagName === 'OL' ? null : BulletFormat.markerOf(listEl);
     const level = listEl.tagName === 'OL'
-      ? { level: 0, format: orderedLevelFormat(listEl.getAttribute('data-number-style')), text: '%1.', start: parseInt(listEl.getAttribute('start') || '1', 10) || 1, style: paragraphStyle }
+      ? { level: 0, format: orderedLevelFormat(listEl.getAttribute('data-number-style')), text: numberTextOf(listEl), start: parseInt(listEl.getAttribute('start') || '1', 10) || 1, style: paragraphStyle }
       : { level: 0, format: docx.LevelFormat.BULLET, text: (chosen || BULLET_MARKERS[listEl.getAttribute('data-bullet-style')] || BULLET_MARKERS.disc).trim(), style: chosen ? Object.assign({ run: bulletRunOf(chosen.trim()) }, paragraphStyle) : paragraphStyle };
     ctx.numberingConfigs.push({ reference, levels: [level] });
     return reference;
@@ -1017,7 +1077,7 @@ const DocxExport = (function () {
     const items = Array.from(listEl.children).filter(c => c.tagName === 'LI');
     const isTask = listEl.getAttribute('data-type') === 'taskList';
     const numberingRef = isTask ? null : registerListNumbering(listEl, depth, ctx);
-    const textIndentTwip = INDENT_STEP_TWIP * (depth + 1);
+    const textIndentTwip = listIndentOf(listEl, depth).left;
     const blocks = [];
     for (const [i, li] of items.entries()) {
       const baseStyle = isTask ? taskItemBaseStyle(li) : { size: DEFAULT_HALF_PT };
@@ -1057,7 +1117,13 @@ const DocxExport = (function () {
           } else {
             opts.children = runs.length ? runs : [new docx.TextRun('')];
             opts.numbering = { reference: numberingRef, level: 0 };
-            const markerRun = markerRunOf(li);
+            // « Conserver avec le suivant » du premier paragraphe de l'élément (un titre numéroté « Article 1 ») : Word le garde sur la page de ce qui le suit.
+            const firstParagraph = textParagraphOf(li);
+            if (firstParagraph && firstParagraph.tagName === 'P' && KeepWithNext.isKeptElement(firstParagraph)) opts.keepNext = true;
+            // La puce prend la police de la marque du paragraphe (`data-mark-font`, import Word) : sans elle, elle s'écrit dans la police du document (Roboto) et sa ligne, plus haute que celle d'Arial, grandit chaque point.
+            const markFontOf = textParagraphOf(li);
+            const markFont = markFontOf && markFontOf.getAttribute ? markFontOf.getAttribute('data-mark-font') : null;
+            const markerRun = markFont ? Object.assign({ font: markFont }, markerRunOf(li) || {}) : markerRunOf(li);
             if (markerRun) opts.run = markerRun;
           }
           markerDone = true;
@@ -1109,7 +1175,20 @@ const DocxExport = (function () {
   //
   // `indentTwip` : le retrait d'un tableau posé dans un item de liste ou une citation (au retrait du texte de l'item ou de la citation), pris sur la
   // largeur de la page.
-  async function tableBlocksFrom(tableEl, ctx, keepWithCaption, atTopLevel, { indentTwip = 0 } = {}) {
+  // L'espace avant et après un tableau venu de Word (`data-margin-before`, `data-margin-after`, en points : js/word-layout.js ; c'est le cadre d'un paragraphe à filet, dont l'espace est HORS du cadre) : un tableau de Word n'a pas
+  // d'espace propre, il le prend à un paragraphe vide de la hauteur voulue (ligne exacte), avant ou après lui. Sans ce paragraphe, le tableau remontait de cet espace et tout le document avec lui.
+  async function tableBlocksFrom(tableEl, ctx, keepWithCaption, atTopLevel, options) {
+    const blocks = await tableBlocksOnly(tableEl, ctx, keepWithCaption, atTopLevel, options);
+    const spaceTwip = side => { const pt = parseFloat(tableEl.getAttribute('data-margin-' + side)); return pt > 0 ? Math.round(pt * TWIPS_PER_PT) : 0; };
+    // Le paragraphe d'après garde le suivant quand le cadre le fait (un titre à filet) : sans cela le lien tombait sur lui et le titre restait seul en bas de page.
+    const spacer = (line, keepNext) => new docx.Paragraph({ children: [], spacing: { before: 0, after: 0, line, lineRule: 'exact' }, keepNext: !!keepNext });
+    const before = spaceTwip('before');
+    const after = spaceTwip('after');
+    if (blocks.length && before) blocks.unshift(spacer(before, KeepWithNext.isKeptElement(tableEl)));
+    if (blocks.length && after) blocks.push(spacer(after, KeepWithNext.isKeptElement(tableEl)));
+    return blocks;
+  }
+  async function tableBlocksOnly(tableEl, ctx, keepWithCaption, atTopLevel, { indentTwip = 0 } = {}) {
     const rows = ExportCommon.tableRows(tableEl);
     if (!rows.length) return [];
     const { keptRows, joinedRows } = rowsKeptWithNext(tableEl, rows, keepWithCaption || KeepWithNext.isKeptElement(tableEl));

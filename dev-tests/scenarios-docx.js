@@ -149,6 +149,52 @@
       return { pass: Number(line) === 291 && spacing.getAttribute('w:lineRule') === 'auto' && spacing.getAttribute('w:after') === '0', notes: 'line=' + line + ' rule=' + (spacing && spacing.getAttribute('w:lineRule')) + ' after=' + (spacing && spacing.getAttribute('w:after')) };
     });
 
+  add('docx_line_spacing_is_counted_in_the_simple_line_of_the_paragraph_font',
+    'Word lit `w:line` en multiples de la ligne SIMPLE de la police du paragraphe (Arial 1,149, Calibri 1,22, Roboto 1,172), l\'éditeur compte en multiples du corps : un interligne simple d\'Arial (1,15) s\'écrit 240, 1,5 ligne de Calibri (1,831) s\'écrit 360, une police inconnue compte comme Roboto ; la police est celle de la marque du paragraphe (`data-mark-font`, import Word), sinon celle de son premier texte',
+    async (h) => {
+      const parts = await h.exportDocxParts('<p data-line-height="1.15" data-mark-font="Arial" style="line-height: 1.15; font-family: Arial">Aa</p>'
+        + '<p data-line-height="1.831" data-mark-font="Calibri" style="line-height: 1.831">Bb</p>'
+        + '<p data-line-height="1.758" style="line-height: 1.758"><span style="font-family: Calibri">Cc</span></p>'
+        + '<p data-line-height="1.758" style="line-height: 1.758">Dd</p>'
+        + '<p data-line-height="1.5" data-mark-font="Police Inconnue" style="line-height: 1.5">Ee</p>');
+      const lineOf = (text) => {
+        const p = Array.from(parts.doc.getElementsByTagName('w:p')).find(el => Array.from(el.getElementsByTagName('w:t')).map(t => t.textContent).join('') === text);
+        const sp = p && p.getElementsByTagName('w:spacing')[0];
+        return sp ? Number(sp.getAttribute('w:line')) : null;
+      };
+      const got = { Aa: lineOf('Aa'), Bb: lineOf('Bb'), Cc: lineOf('Cc'), Dd: lineOf('Dd'), Ee: lineOf('Ee') };
+      return { pass: got.Aa === 240 && got.Bb === 360 && got.Cc === 346 && got.Dd === 360 && got.Ee === 307, notes: JSON.stringify(got) + ' (attendu 240, 360, 346, 360, 307)' };
+    });
+
+  add('docx_exact_and_at_least_line_heights_of_word_are_written_in_points',
+    'Un interligne « exactement » ou « au moins » de Word (`data-line-rule`, hauteur gardée en multiple de la taille : `data-line-height` x `data-mark-size`) s\'écrit en points (14 pt = 280 vingtièmes de point, règle `exact` ou `atLeast`) ; sans règle, l\'interligne reste en lignes simples (`auto`)',
+    async (h) => {
+      const parts = await h.exportDocxParts('<p data-line-height="1.2727" data-mark-size="11" data-line-rule="exact" style="line-height: 1.2727">Aa</p>'
+        + '<p data-line-height="1.6364" data-mark-size="11" data-line-rule="atLeast" style="line-height: 1.6364">Bb</p><p data-line-height="1.5" data-mark-size="11" style="line-height: 1.5">Cc</p>');
+      const spacingOf = (text) => {
+        const p = Array.from(parts.doc.getElementsByTagName('w:p')).find(el => Array.from(el.getElementsByTagName('w:t')).map(t => t.textContent).join('') === text);
+        const sp = p && p.getElementsByTagName('w:spacing')[0];
+        return sp ? sp.getAttribute('w:line') + '/' + sp.getAttribute('w:lineRule') : null;
+      };
+      const got = { Aa: spacingOf('Aa'), Bb: spacingOf('Bb'), Cc: spacingOf('Cc') };
+      return { pass: got.Aa === '280/exact' && got.Bb === '360/atLeast' && /^\d+\/auto$/.test(got.Cc), notes: JSON.stringify(got) };
+    });
+
+  add('docx_space_before_adds_the_space_after_of_the_paragraph_above',
+    'L\'éditeur additionne l\'espace après d\'un paragraphe et l\'espace avant du suivant ; Word, en mode de compatibilité 15 (celui que le fichier écrit), n\'en garde que le plus grand : l\'espace avant écrit est la somme des deux (8 pt après + 12 pt avant : 20 pt avant), et rien de plus quand rien ne précède ou quand le paragraphe d\'avant n\'a pas d\'espace après',
+    async (h) => {
+      const parts = await h.exportDocxParts('<p data-space-before="12">Un</p><p data-space-after="8">Deux</p><h2 data-space-before="12" data-space-after="4">Trois</h2><p>Quatre</p><p data-space-before="6">Cinq</p>'
+        + '<ul><li><p data-space-after="5">Six</p></li></ul><p data-space-before="10">Sept</p>');
+      const spacing = (text) => {
+        const p = Array.from(parts.doc.getElementsByTagName('w:p')).find(el => Array.from(el.getElementsByTagName('w:t')).map(t => t.textContent).join('').indexOf(text) >= 0);
+        const sp = p && p.getElementsByTagName('w:spacing')[0];
+        return sp ? { before: Number(sp.getAttribute('w:before') || 0), after: Number(sp.getAttribute('w:after') || 0) } : null;
+      };
+      const got = { Un: spacing('Un'), Deux: spacing('Deux'), Trois: spacing('Trois'), Quatre: spacing('Quatre'), Cinq: spacing('Cinq'), Sept: spacing('Sept') };
+      const pass = got.Un.before === 240 && got.Deux.after === 160 && got.Trois.before === 400 && got.Trois.after === 80 && got.Quatre.before === 0 && got.Cinq.before === 120 && got.Sept.before === 300;
+      return { pass, notes: JSON.stringify(got) + ' (attendu Un 240, Trois avant 400, Quatre avant 0 (rien de réglé), Cinq 120, Sept 300)' };
+    });
+
   // --- Alignement ---
   add('docx_paragraph_alignment',
     'L\'alignement de paragraphe (gauche/centre/droite/justifié) se retrouve en <w:jc>',
@@ -265,6 +311,53 @@
       const pass = ok && def && def.format === 'decimal' && def.text === '%1.'
         && ps.every(p => !/^\s*\d+[.)]/.test(p.text)); // aucun numéro écrit en dur dans le texte
       return { pass, notes: JSON.stringify({ textes: ps.map(p => p.text), numId: ps[0].numId, def }) };
+    });
+
+  add('docx_a_boxed_paragraph_keeps_the_space_around_its_frame',
+    'Le cadre d\'un paragraphe de Word (tableau d\'une case, `data-margin-before` / `data-margin-after` en points, HORS du cadre) garde son espace dans le Word : un paragraphe vide à ligne exacte (12 pt = 240, 6 pt = 120) avant et après le tableau ; celui d\'après garde avec le suivant quand le cadre le fait ; sans espace réglé, aucun paragraphe de plus',
+    async (h) => {
+      const parts = await h.exportDocxParts('<p>Avant</p><table data-margin-before="12" data-margin-after="6" data-keep-next="true"><tbody><tr><td><p>Cadre</p></td></tr></tbody></table><p>Après</p>'
+        + '<table><tbody><tr><td><p>Nu</p></td></tr></tbody></table><p>Fin</p>');
+      const body = parts.doc.getElementsByTagName('w:body')[0];
+      const blocks = Array.from(body.children).filter(el => el.nodeName !== 'w:sectPr');
+      const describe = el => {
+        if (el.nodeName === 'w:tbl') return 'tbl';
+        const sp = el.getElementsByTagName('w:spacing')[0];
+        const text = Array.from(el.getElementsByTagName('w:t')).map(t => t.textContent).join('');
+        const exact = sp && sp.getAttribute('w:lineRule') === 'exact' && !text ? 'exact' + sp.getAttribute('w:line') + (el.getElementsByTagName('w:keepNext')[0] ? '+keep' : '') : text;
+        return exact;
+      };
+      const got = blocks.map(describe);
+      const pass = got[0] === 'Avant' && got[1] === 'exact240+keep' && got[2] === 'tbl' && got[3] === 'exact120+keep' && got[4] === 'Après' && got[5] === 'tbl' && got[6] === 'Fin';
+      return { pass, notes: JSON.stringify(got) };
+    });
+
+  add('docx_a_list_item_kept_with_the_next_one_keeps_with_it_in_word',
+    'Le paragraphe d\'un point de liste gardé avec le suivant (le titre d\'un article numéroté : `data-keep-next`) s\'écrit avec « Conserver avec le suivant » (w:keepNext) dans le Word ; les autres points non',
+    async (h) => {
+      const parts = await h.exportDocxParts('<ol><li><p data-keep-next="true">Titre</p></li><li><p>Texte</p></li></ol>');
+      const keep = text => {
+        const p = Array.from(parts.doc.getElementsByTagName('w:p')).find(el => Array.from(el.getElementsByTagName('w:t')).map(t => t.textContent).join('') === text);
+        return !!(p && p.getElementsByTagName('w:keepNext')[0]);
+      };
+      const got = { Titre: keep('Titre'), Texte: keep('Texte') };
+      return { pass: got.Titre === true && got.Texte === false, notes: JSON.stringify(got) };
+    });
+
+  add('docx_list_from_word_keeps_its_indents_and_number_text',
+    'Une liste venue de Word (retrait du texte `data-list-left` de SA liste, avance du signe `data-list-hang`, texte du numéro `data-num-text`) s\'écrit avec les mêmes retraits (le retrait des sous-listes s\'ajoute : 720 puis 1440 twips, pas 360 par cran) et le même texte de numéro (« Article %1 », la sous-liste « %* » : le numéro de l\'article qui la porte, puis le sien : « 2.%1 ») ; sans ces attributs, le cran de Word (360) et « %1. »',
+    async (h) => {
+      const parts = await h.exportDocxParts('<ul data-list-left="36" data-list-hang="18"><li><p>Aa</p><ul data-list-left="36" data-list-hang="18"><li><p>Bb</p></li></ul></li></ul>'
+        + '<ol data-list-left="0" data-list-hang="0" data-num-text="Article %n"><li><p>Cc</p></li><li><p>Dd</p><ol data-list-left="36" data-list-hang="18" data-num-text="%*"><li><p>Ee</p></li></ol></li></ol>'
+        + '<ul><li>Ff</li></ul>');
+      const ps = meaningful(h.docxParagraphs(parts.doc));
+      const numbering = h.docxNumbering(parts.part('word/numbering.xml'));
+      const of = text => { const p = ps.find(x => x.text === text); return p && p.numId ? numbering[p.numId] : null; };
+      const got = { Aa: of('Aa'), Bb: of('Bb'), Cc: of('Cc'), Ee: of('Ee'), Ff: of('Ff') };
+      const pass = got.Aa && got.Aa.indentLeft === '720' && got.Aa.hanging === '360' && got.Bb && got.Bb.indentLeft === '1440' && got.Bb.hanging === '360'
+        && got.Cc && got.Cc.text === 'Article %1' && got.Cc.indentLeft === '0' && got.Ee && got.Ee.text === '2.%1' && got.Ee.indentLeft === '720'
+        && got.Ff && got.Ff.indentLeft === '360' && got.Ff.hanging === '260';
+      return { pass, notes: JSON.stringify(got) };
     });
 
   add('docx_list_number_styles',

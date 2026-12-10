@@ -180,6 +180,45 @@
     },
   });
 
+  // Les éléments `kept` (rangs) portent « Garder avec le suivant » (js/keep-with-next.js) : leur paragraphe en est marqué.
+  const keptListHtml = (n, kept) => '<ul>' + Array.from({ length: n }, (_, i) => '<li><p' + (kept.includes(i) ? ' data-keep-next="true"' : '') + '>' + token(i) + '</p></li>').join('') + '</ul>';
+
+  cases.push({
+    id: 'list_page_cut_module_an_item_kept_with_the_next_one_forms_one_slice',
+    description: 'TablePageCut.measureList : un élément dont le paragraphe est gardé avec le suivant ne finit pas une page, il forme une tranche avec celui qui le suit (deux éléments gardés de suite : une tranche de trois) ; `starts` ne compte que le premier élément de chaque tranche, la somme des tranches reste la hauteur du bloc',
+    run: async (h) => {
+      try {
+        await loadEditor(h, keptListHtml(6, [1, 2]));
+        const list = editorList();
+        const m = TablePageCut.measureList(list, list, zoomOf(list), 1e6, null);
+        const total = list.getBoundingClientRect().height / zoomOf(list);
+        const pass = m && m.starts.join() === '0,1,4,5' && m.segs.length === 4 && Math.abs(m.segs.reduce(sum, 0) - total) < 0.01 && m.items.length === 6;
+        return { pass, notes: JSON.stringify({ starts: m && m.starts, n: m && m.segs.length }) };
+      } finally { restoreEditor(); }
+    },
+  });
+
+  cases.push({
+    id: 'list_page_cut_editor_an_item_kept_with_the_next_one_moves_to_the_next_page',
+    description: 'Éditeur : quand la page finirait sur un élément gardé avec le suivant (le titre d\'un article numéroté), la coupure passe AVANT cet élément : il reste avec celui qui le suit sur la page 2',
+    run: async (h) => {
+      try {
+        const k = 12;
+        // La page est réglée pour que l'élément k ouvre la page 2 dans la liste sans réglage ; la même page, la liste dont l'élément k-1 est gardé avec le suivant.
+        const plain = await editorCutBefore(h, intro(2) + listHtml(20), k);
+        const first = editorReport();
+        await loadEditor(h, intro(2) + keptListHtml(20, [k - 1]));
+        setPageContentHeight(plain.contentPx);
+        Editor.refreshPaginationPreview();
+        await h.sleep(400);
+        const rep = editorReport();
+        if (first.aligned[0] !== k) return { pass: false, notes: 'la liste sans réglage ne se coupe pas devant l\'élément ' + k + ' : ' + JSON.stringify(first) };
+        const pass = rep.bands === 1 && rep.aligned[0] === k - 1 && rep.overlaps === 0 && rep.textBelow;
+        return { pass, notes: JSON.stringify(Object.assign({ k }, rep)) };
+      } finally { restoreEditor(); }
+    },
+  });
+
   cases.push({
     id: 'list_page_cut_pad_rule_writes_the_margin_of_the_item_that_opens_the_page',
     description: 'TablePageCut.listPadRule écrit la marge haute de l\'élément, visé par son chemin parmi les enfants (un élément de premier niveau, un élément de sous-liste), avec !important',
