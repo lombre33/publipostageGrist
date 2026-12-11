@@ -937,6 +937,33 @@ const EditorCore = (function () {
       }));
   }
 
+  // Règle le style d'une liste (`attrs` : `bulletStyle`, `numberStyle`, `taskListStyle`, `bulletChar`...), après l'avoir posée si le curseur n'y est pas (dans chaque case d'une sélection de cases) : les boutons de style du menu
+  // Liste (js/main-toolbar.js) et la ligne « Autres formes de puces… » (js/bullet-format.js) passent par là, hors d'une liste comme dedans.
+  // Une ligne qui a une autre puce, un autre numéro ou une autre case change de genre pour elle seule, à son niveau, et sa liste neuve prend le style demandé (ListKind.convert, js/list-kind.js) ; le style d'une liste
+  // qui a déjà ce genre se règle comme avant, pour la liste entière. `after(chain)` ajoute, si on le donne, des commandes à la chaîne une fois la liste posée et son style réglé (la couleur et la taille de la puce) : tout
+  // reste UNE transaction, un seul Annuler.
+  function applyListStyle(name, command, attrs, after) {
+    const kind = ListKind.KIND_OF_LIST[name];
+    // Chaque commande de la chaîne lit l'état que la précédente a laissé : poser la liste, puis régler son style, sont deux commandes (pas la suite d'un même rappel, qui lirait encore l'état d'avant).
+    let converted = false;
+    const more = chain => (after ? after(chain) : chain);
+    return runOnSelectedCells(
+      () => more(editor.chain().focus()
+        .command(({ tr, commands }) => {
+          converted = ListKind.convert(tr, kind, attrs);
+          if (!converted && !editor.isActive(name)) commands[command]();
+          return true;
+        })
+        .command(({ commands }) => (converted ? true : commands.updateAttributes(name, attrs)))).run(),
+      chain => more(chain
+        .command(({ tr, state, commands }) => {
+          converted = ListKind.convert(tr, kind, attrs);
+          if (!converted && !isInsideNode(state.selection.$from, name)) commands[command]();
+          return true;
+        })
+        .command(({ commands }) => (converted ? true : commands.updateAttributes(name, attrs)))));
+  }
+
   // Le niveau d'un point de liste : Tab, Maj+Tab et les boutons de retrait le changent pour le point qui porte le curseur, une case à cocher (`taskItem`) comme une puce ou un numéro
   // (`listItem`) ; le plus proche quand une liste de cases est dans un point de puce. Null hors d'une liste.
   function listItemNameAt($pos) {
@@ -1094,6 +1121,6 @@ const EditorCore = (function () {
     registerFloatingPanel, hideFloatingContextToolbars, isFormFieldFocus, closeHoverMenu,
     getOpenDropdownPanel, setOpenDropdownPanel, closeDropdownPanel, wireDropdownButton,
     setColorBar, setColorIcon, createSelectionPreserver, isCellSelection, runOnSelectedCells, isInsideNode, isTextOnlyEdit, appendedFrom, APPENDED_FROM_META,
-    toggleList, isQuoteActive, quoteSelectedCells, canShiftListsInSelectedCells, shiftListsInSelectedCells, canShiftListItem, shiftListItem,
+    toggleList, applyListStyle, isQuoteActive, quoteSelectedCells, canShiftListsInSelectedCells, shiftListsInSelectedCells, canShiftListItem, shiftListItem,
   };
 })();

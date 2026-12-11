@@ -683,6 +683,18 @@ const EditorNodes = (function () {
           const set = (name, value) => { if (value == null) this.table.style.removeProperty(name); else this.table.style.setProperty(name, value + 'pt'); };
           set('margin-top', node.attrs.marginBefore);
           set('margin-bottom', node.attrs.marginAfter);
+          // Les marges exactes des cases d'un tableau de Word (`cellPadX`, `cellPadY`, px) : variables que lisent les cases (css/editor-v2.css).
+          const pad = (name, value) => { if (value == null) this.table.style.removeProperty(name); else this.table.style.setProperty(name, value + 'px'); };
+          pad('--pp-cell-pad-x', node.attrs.cellPadX);
+          pad('--pp-cell-pad-y', node.attrs.cellPadY);
+          // La place d'un tableau étroit (`tableAlign`, `tableIndent`, js/word-layout.js) : centré, à droite ou retiré de la marge de gauche.
+          const align = node.attrs.tableAlign;
+          const indent = node.attrs.tableIndent;
+          const side = (name, value) => { if (value == null) this.table.style.removeProperty(name); else this.table.style.setProperty(name, value); };
+          side('margin-left', align ? 'auto' : indent != null ? indent + 'px' : null);
+          side('margin-right', align === 'center' ? 'auto' : align === 'right' ? '0' : null);
+          if (align) this.table.setAttribute('data-table-align', align); else this.table.removeAttribute('data-table-align');
+          if (indent != null && !align) this.table.setAttribute('data-table-indent', String(indent)); else this.table.removeAttribute('data-table-indent');
           // « Garder avec le suivant » : le pagineur lit l'attribut sur le <table> que dessine la vue (KeepWithNext.isKeptElement).
           if (node.attrs.keepNext) this.table.setAttribute('data-keep-next', 'true'); else this.table.removeAttribute('data-keep-next');
         }
@@ -1863,8 +1875,8 @@ const EditorNodes = (function () {
         // de liaison pour la ligne affichée ; « all » : toute la table) et le nom montré dans le cadre. Jamais de `src` : l'image est dessinée à la Lecture et
         // à l'export (reader-mode.js:resolveCharts), pas enregistrée dans le modèle.
         chartSection: { default: null, parseHTML: el => el.getAttribute('data-chart-section') || null, renderHTML: noBareRender },
-        // Un graphique CRÉÉ dans le modèle (extensions/graphique/chart-make.js) : sa définition, un petit texte JSON (la forme, la table, la colonne des étiquettes, les colonnes à tracer), à la place du numéro
-        // de section ; les lignes tracées et le nom du cadre sont les mêmes. Jamais de `src` non plus.
+        // Un graphique CRÉÉ dans le modèle (extensions/graphique/chart-make-ui.js) : sa définition, celle du module graphique du kit (version 2), un petit texte JSON (la forme, la table, les colonnes et les réglages),
+        // à la place du numéro de section ; les lignes tracées et le nom du cadre sont les mêmes. Jamais de `src` non plus.
         chartSpec: { default: null, parseHTML: el => el.getAttribute('data-chart-spec') || null, renderHTML: noBareRender },
         chartScope: { default: null, parseHTML: el => el.getAttribute('data-chart-scope') || null, renderHTML: noBareRender },
         chartName: { default: null, parseHTML: el => el.getAttribute('data-chart-name') || null, renderHTML: noBareRender },

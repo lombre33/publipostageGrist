@@ -1,20 +1,21 @@
-// Les graphiques de la page, lus dans les réglages de Grist (chart-block.js les choisit et les dessine, chart-plot.js trace). Le widget ne recopie
+// Les graphiques de la page, lus dans les réglages de Grist (chart-block.js les choisit et les dessine, chart-section.js les donne au module graphique du kit). Le widget ne recopie
 // aucun réglage : un graphique de Grist est une section de page (`_grist_Views_section`, `parentKey` « chart ») dont le type, les options, les colonnes
 // (`_grist_Views_section_field`), le tri et les filtres enregistrés (`_grist_Filters`) se lisent à chaque affichage ; le document suit donc le graphique
 // quand la personne le change dans Grist, et retrouve ses colonnes par leur numéro interne (un renommage ne casse rien). Lire ces tables demande l'accès
 // complet, que le widget a déjà ; elles passent par GristAPI.fetchTableRows, donc par la même lecture partagée qu'une bulle pendant un rendu.
 // Les règles de sélection des lignes, de tri et de filtre sont celles de Grist (app/client/models/SectionFilter.ts, app/common/ColumnFilterFunc.ts,
 // FilterState.ts, SortFunc.ts, SortSpec.ts de grist-core 1.7.20, Apache-2.0 : voir NOTICE) ; leur code est dans js/view-source.js, que l'export en lot lit aussi pour suivre la vue
-// à laquelle le widget est relié. Ce que le widget ne sait pas encore redessiner ressort de `read` avec une raison (`unsupported`, une clé de js/i18n.js) : la liste le montre grisé.
+// à laquelle le widget est relié. Ce que le module graphique ne dessine pas (ou que le widget ne sait pas lui donner) ressort de `read` avec une raison (`unsupported`, une clé de js/i18n.js) : la liste le montre grisé.
 const ChartSource = (function () {
   // Les tables de réglages de Grist, sous le nom que `readMeta` donne à leurs lignes.
   const META_TABLES = { views: '_grist_Views', sections: '_grist_Views_section', fields: '_grist_Views_section_field', pages: '_grist_Pages', tables: '_grist_Tables', columns: '_grist_Tables_column', filters: '_grist_Filters' };
   const BY_ID = ['views', 'tables', 'columns'];
-  // Ce que chaque lecture demande : un graphique de la page toutes les tables sauf les pages (`read`), la liste des graphiques toutes (`list` : l'ordre des pages), un graphique CRÉÉ seulement les tables et leurs
-  // colonnes (`made`). Chaque table lue de plus est une lecture de Grist de plus à chaque entrée en Lecture et à chaque passe de l'éditeur.
+  // Ce que chaque lecture demande : un graphique de la page toutes les tables sauf les pages (`read`), la liste des graphiques toutes (`list` : l'ordre des pages). Chaque table lue de plus est une lecture de Grist
+  // de plus à chaque entrée en Lecture et à chaque passe de l'éditeur.
   const ALL_META = Object.keys(META_TABLES);
   const READ_META = ALL_META.filter(key => key !== 'pages');
-  const MADE_META = ['tables', 'columns'];
+  // Les types de graphique de Grist que le module dessine (chart-section.js) : la clé est la valeur de `chartType` de la section ('' veut dire barres) ; Kaplan-Meier, lui, ne se dessine pas.
+  const TYPES = ['bar', 'line', 'area', 'scatter', 'pie', 'donut'];
 
   // Les tables de réglages nommées par `keys` (toutes par défaut), lues d'un coup : { views, sections, fields, pages, tables, columns, filters } (des tableaux de lignes, sauf `views`, `tables` et
   // `columns`, rangées par identifiant dans une Map ; vides pour celles qu'on n'a pas demandées). `_grist_Filters` manque dans un très vieux document : alors pas de filtre.
@@ -63,6 +64,20 @@ const ChartSource = (function () {
     };
   }
 
+  // Les colonnes qui se tracent (la première est l'axe X, ou les noms des points d'un nuage ; les autres doivent être des nombres ou « Any » : le reste de la liste est ignoré, comme Grist).
+  const plotted = spec => spec.fields.filter((field, i) => i === 0 || field.numeric);
+  // Ce que le module ne dessine pas d'un graphique de Grist dont le type est connu : la clé de la raison, '' sinon. Les réglages d'aspect de Grist (marques, trous, anneau, taille du texte) ne sont pas redessinés
+  // et ne sont pas une raison de refuser le graphique.
+  function unsupportedBy(spec) {
+    const options = spec.options || {};
+    const values = plotted(spec).length - (spec.type === 'scatter' ? 2 : 1);
+    if (options.logYAxis) return 'chart.reason.logYAxis';
+    if (options.invertYAxis) return 'chart.reason.invertYAxis';
+    if (spec.type === 'scatter' && values > 1) return 'chart.reason.scatterSeries';
+    if ((spec.type === 'bar' || spec.type === 'line' || spec.type === 'area') && values > ChartSection.MAX_SERIES) return 'chart.reason.tooManySeries';
+    return '';
+  }
+
   // Ce que le widget lit d'une section : { id, kind, type, options, title, name, pageId, page, table, tableLabel, fields, filters, sortKeys, linkedInGrist,
   // unsupported }. `unsupported` : la clé de la raison pour laquelle il ne sait pas le redessiner, '' sinon.
   function specOf(meta, section) {
@@ -78,7 +93,7 @@ const ChartSource = (function () {
       fields: [], filters: [], sortKeys: [], linkedInGrist: !!section.linkSrcSectionRef, unsupported: '',
     };
     if (kind === 'custom') { spec.unsupported = 'chart.reason.custom'; return spec; }
-    if (ChartPlot.TYPES.indexOf(type) === -1) spec.unsupported = type === 'kaplan_meier' ? 'chart.reason.kaplan' : 'chart.reason.unknownType';
+    if (TYPES.indexOf(type) === -1) spec.unsupported = type === 'kaplan_meier' ? 'chart.reason.kaplan' : 'chart.reason.unknownType';
     else if (options.multiseries) spec.unsupported = 'chart.reason.multiseries';
     else if (options.errorBars) spec.unsupported = 'chart.reason.errorBars';
     else if (!table) spec.unsupported = 'chart.reason.noTable';
@@ -89,6 +104,7 @@ const ChartSource = (function () {
     const saved = ViewSource.savedFiltersOf(meta.filters, section.id, meta.columns);
     spec.filters = saved.filters;
     if (saved.relative && !spec.unsupported) spec.unsupported = 'chart.reason.relativeFilter';
+    if (!spec.unsupported) spec.unsupported = unsupportedBy(spec);
     // Le tri suit la colonne d'affichage de la colonne quand elle est dans le graphique (activeDisplaySortSpec de Grist).
     spec.sortKeys = ViewSource.sortKeysOf(section.sortColRefs, meta.columns, table, (column) => {
       const shown = spec.fields.find(field => field.colRef === column.id);
@@ -116,26 +132,6 @@ const ChartSource = (function () {
     return section && section.parentKey === 'chart' ? specOf(meta, section) : null;
   }
 
-  // Le graphique CRÉÉ d'après sa définition (chart-make.js : la forme, la table, la colonne des étiquettes et les colonnes à tracer, par leur identifiant) : rendu comme la section d'un graphique de la
-  // page (`specOf`), pour que `rows` et `series` le lisent sans rien savoir de la différence. Il n'a ni filtre ni tri : les lignes gardent l'ordre de la table, celui que la personne a voulu. Null quand
-  // la table ou une colonne n'existe plus (supprimée, ou renommée dans Grist : un identifiant de colonne suit son nom).
-  async function made(def) {
-    const meta = await readMeta(MADE_META);
-    const table = Array.from(meta.tables.values()).find(row => row.tableId === def.table);
-    if (!table) return null;
-    const columns = Array.from(meta.columns.values()).filter(column => column.parentId === table.id);
-    const fields = [];
-    for (const colId of [def.label].concat(def.values)) {
-      const column = columns.find(row => row.colId === colId);
-      if (!column) return null;
-      fields.push(fieldOf(meta, { colRef: column.id }));
-    }
-    return {
-      id: 0, kind: 'chart', type: def.kind, options: {}, table: table.tableId, tableLabel: tableLabelOf(meta, table), pageId: 0, page: '', title: '', name: '', fields, filters: [], sortKeys: [],
-      linkedInGrist: false, unsupported: '',
-    };
-  }
-
   // Les lignes
   // Les lignes à tracer pour la ligne `record` de la table `tableId` : `scope` « linked » (celles que trouve la règle de liaison de la table du graphique, comme
   // pour une bulle - une seule si le graphique est de la table du document) ou « all » (toute la table, comme la page de Grist), filtrées et triées comme le
@@ -155,25 +151,40 @@ const ChartSource = (function () {
   const arrange = (spec, found) => ViewSource.arrange(found, spec.filters, spec.sortKeys);
 
   // Les séries
-  // Les séries de `spec` pour ces lignes, au format de ChartPlot.figure : l'axe X d'abord, puis les colonnes qui peuvent se tracer (un nombre ou « Any ») ;
+  // Les séries d'un graphique de Grist : { label, values, pureType, … } ; la première est l'axe X. Les séries dont les valeurs d'une liste (ChoiceList, RefList : ['L', 'a', 'b']) donnent une ligne par élément, les autres
+  // colonnes recopiées (splitValuesByIndex de chartUtil.ts, à l'indice 0). `listItems` rend les éléments d'une valeur, ou null quand ce n'en est pas une.
+  function splitValues(series, listItems) {
+    if (!series[0]) return series;
+    const items = series[0].values.map(listItems);
+    return series.map((s, si) => {
+      const values = [];
+      items.forEach((list, i) => {
+        if (!list) values.push(si === 0 ? series[0].values[i] : s.values[i]);
+        else list.forEach(item => values.push(si === 0 ? item : s.values[i]));
+      });
+      return Object.assign({}, s, { values });
+    });
+  }
+
+  // Les séries de `spec` pour ces lignes, au format de ChartSection.convert : l'axe X d'abord, puis les colonnes qui peuvent se tracer (un nombre ou « Any ») ;
   // le reste de la liste des colonnes du graphique est ignoré, comme Grist.
   function series(spec, found) {
-    const plotted = spec.fields.filter((field, i) => i === 0 || field.numeric);
-    let result = plotted.map((field) => {
+    const columns = plotted(spec);
+    let result = columns.map((field) => {
       const values = found.map((row) => {
         const raw = field.displayColId in row ? row[field.displayColId] : row[field.colId];
-        // Une date arrive en secondes ; 0 et ce qui n'est pas un nombre donnent une case vide (sinon Plotly ajoute le 1er janvier 1970 à l'axe).
+        // Une date arrive en secondes ; 0 et ce qui n'est pas un nombre donnent une case vide (sinon l'axe commence au 1er janvier 1970).
         if (field.isDate) return typeof raw === 'number' && raw ? isoInTimezone(raw * 1000, field.timezone) : null;
         return raw === undefined ? null : raw;
       });
       return { label: field.label, pureType: field.pureType, colId: field.colId, values };
     });
     // Un axe X en liste (plusieurs choix, plusieurs références) donne un point par élément.
-    if (plotted.length && plotted[0].isList) result = ChartPlot.splitValues(result, value => (Array.isArray(value) && value[0] === 'L' ? value.slice(1) : null));
+    if (columns.length && columns[0].isList) result = splitValues(result, value => (Array.isArray(value) && value[0] === 'L' ? value.slice(1) : null));
     // Les autres valeurs codées (une erreur de formule, une valeur en attente) ne se tracent pas.
     result.forEach((s) => { s.values = s.values.map(value => (Array.isArray(value) ? null : value)); });
     return result;
   }
 
-  return { list, read, made, rows, series, isoInTimezone, dayEdge, ownWidgetUrl };
+  return { TYPES, list, read, rows, series, splitValues, isoInTimezone, dayEdge, ownWidgetUrl };
 })();

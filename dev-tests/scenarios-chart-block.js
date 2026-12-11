@@ -1,13 +1,15 @@
-// Suite "chart" - « Graphique de la page… » (demande d'Antoine, 2026-10-09 : intégrer dans le document un graphique réglé dans Grist), extensions/graphique/chart-plot.js, chart-source.js,
-// chart-block.js (l'extension « graphique » de Grist Factory Suite : cette suite se joue hébergée, un GFS simulé donne l'extension et la source de Plotly, cf. HOSTED_GROUPS de run-headless.mjs ;
+// Suite "chart" - « Graphique de la page… » (demande d'Antoine, 2026-10-09 : intégrer dans le document un graphique réglé dans Grist), extensions/graphique/chart-source.js, chart-section.js, chart-module.js,
+// chart-block.js (l'extension « graphique » de Grist Factory Suite : cette suite se joue hébergée, un GFS simulé donne l'extension et la source d'ECharts, cf. HOSTED_GROUPS de run-headless.mjs ;
 // l'extension absente est dans verify-chart-extension.mjs). Un graphique de Grist est une section de page lue dans les tables de réglages de Grist (`_grist_Views_section`, `_grist_Views_section_field`,
-// `_grist_Filters`, `_grist_Pages`…), puis redessinée en image PNG par Plotly 2.13.2 - le moteur de Grist - comme le QR code. Cinq moitiés :
+// `_grist_Filters`, `_grist_Pages`…), convertie en définition du module graphique du kit (celle de Grist BI, version 2) puis dessinée par ce module en image PNG, comme le QR code (consigne 131 de GFS ; Plotly,
+// le moteur de Grist, n'y est plus). Cinq moitiés :
 //  1) la LECTURE des réglages (ChartSource) : la liste des graphiques de la page et les raisons des grisés, les colonnes (libellé, colonne d'affichage d'une Référence, dates
 //     dans leur fuseau, listes), les filtres enregistrés, le tri, les lignes liées ou de toute la table ;
-//  2) le DESSIN (ChartPlot) : la figure de chaque type et de chaque option de Grist, le texte jamais lu comme du HTML, l'image PNG réellement tracée par Plotly ;
+//  2) le DESSIN (ChartSection, ChartModule) : la définition et la source littérale de chaque type et de chaque option de Grist, le moteur que GFS donne, le texte jamais lu comme du HTML, l'image PNG réellement
+//     tracée, le modèle d'Office pour les exports, le refus d'une forme que le module ne dessine pas ;
 //  3) l'ÉDITEUR : la ligne du menu de la chaîne, le nœud (attributs `data-chart-*` sans image), le cadre, la taille, la fenêtre (liste, lignes grisées, mode des lignes, aperçu,
 //     liaison à régler, graphique supprimé), la modification ;
-//  4) les RENDUS : Lecture, PDF, Word et Excel (grille) montrent la même image, une ligne sans valeur n'a pas d'image, un graphique supprimé laisse une note ;
+//  4) les RENDUS : Lecture, PDF, Word (graphique natif) et Excel (grille) montrent le même dessin, une ligne sans valeur n'a pas d'image, un graphique supprimé laisse une note ;
 //  5) les AUTRES MODES : suivi des modifications, anglais, grisage en en-tête / e-mail / macro-modèle.
 // La vraie souris et le vrai clavier à 700x400 (clair, sombre, anglais) sont dans dev-tests/verify-chart-mouse.mjs : une page.evaluate ne déclenche ni un survol ni une frappe
 // de confiance.
@@ -304,7 +306,7 @@
 
   cases.push({
     id: 'chart_series_write_dates_in_the_column_timezone_and_an_empty_date_is_an_empty_value',
-    description: 'Une date (Date en UTC, DateTime dans le fuseau de la colonne) arrive à Plotly comme l\'heure du mur de la colonne : 23 h 30 UTC un jour de mars est 00 h 30 le lendemain à Paris ; 0 est une case vide (sinon le 1er janvier 1970 étend l\'axe)',
+    description: 'Une date (Date en UTC, DateTime dans le fuseau de la colonne) arrive au module comme l\'heure du mur de la colonne : 23 h 30 UTC un jour de mars est 00 h 30 le lendemain à Paris ; 0 est une case vide (sinon le 1er janvier 1970 étend l\'axe)',
     run: async (h) => {
       const charts = [
         { id: 101, view: 11, type: 'line', title: '', table: SALES, options: {}, fields: ['Jour', 'Montant'] },
@@ -441,9 +443,9 @@
     },
   });
 
-  // === 2) Le dessin ========================================================================================================================================
-  const xs = (label, values, pureType) => ({ label, values, pureType: pureType || 'Text' });
-  const ys = (label, values) => ({ label, values, pureType: 'Numeric' });
+  // === 2) Le dessin : le module graphique du kit ===========================================================================================================
+  // Un graphique de la page devient une DÉFINITION du module (celle de Grist BI, version 2) et une source littérale { lignes, colonnes, reglages } (chart-section.js) ; le module la dessine (chart-module.js) en image PNG à trois
+  // pixels par pixel de mise en page et en modèle d'Office pour les exports. Le moteur, ECharts, est celui que Grist Factory Suite donne.
   const months = ['Janvier', 'Février', 'Mars'];
   // Les pixels d'une image PNG (adresse `data:`) : { width, height, data }.
   async function pixelsOf(src) {
@@ -459,36 +461,50 @@
     return { width: canvas.width, height: canvas.height, data: data.data };
   }
   const pixelAt = (picture, x, y) => { const i = (y * picture.width + x) * 4; return [picture.data[i], picture.data[i + 1], picture.data[i + 2], picture.data[i + 3]]; };
-  // Le nombre de pixels qui ne sont ni blancs ni transparents.
-  const inkOf = (picture) => { let n = 0; for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3] > 0 && (picture.data[i] < 235 || picture.data[i + 1] < 235 || picture.data[i + 2] < 235)) n += 1; return n; };
+  // Le nombre de pixels qui ne sont ni blancs ni transparents (dans la bande de lignes `from` à `to`, toute l'image par défaut).
+  const inkOf = (picture, from, to) => { let n = 0; const start = (from || 0) * picture.width * 4; const end = (to === undefined ? picture.height : to) * picture.width * 4; for (let i = start; i < end; i += 4) if (picture.data[i + 3] > 0 && (picture.data[i] < 235 || picture.data[i + 1] < 235 || picture.data[i + 2] < 235)) n += 1; return n; };
+  // La conversion du graphique `id` de la page (lu dans Grist, ses lignes pour la portée) : { spec, rows, converted }.
+  async function convertOf(id, scope, record) {
+    const { spec, rows } = await rowsOf(id, scope || 'all', record);
+    return { spec, rows, converted: ChartSection.convert(spec, rows) };
+  }
+  // Le dessin du module pour le graphique `id` : { converted, drawn }.
+  async function drawnOf(id, width, height, scope, record) {
+    const { converted } = await convertOf(id, scope, record);
+    if (!converted.ok) throw new Error('graphique ' + id + ' non converti : ' + converted.raison);
+    return { converted, drawn: await ChartModule.draw(converted.definition, converted.source, width || 480, height || 300) };
+  }
+  const pngPrefix = 'data:image/png;base64,';
 
   cases.push({
-    id: 'chart_library_comes_from_gfs_lazily_with_its_sri_and_is_retried_after_a_failure',
-    description: 'Plotly 2.13.2 (la version de Grist) n\'est nommé par aucun fichier de code du widget (seule la politique d\'index.html garde l\'adresse de son mode CDN, consigne GFS 007) : sa source - adresse en version fixe et empreinte SRI sha384 - est celle que Grist Factory Suite donne (ici le GFS simulé, dev-tests/gfs-stub.js), passée telle quelle au chargeur des exports et seulement au premier dessin ; sans source donnée, rien ne se charge ; un chargement qui échoue est réessayé au dessin suivant',
+    id: 'chart_library_is_echarts_from_gfs_lazily_with_its_sri_and_is_retried_after_a_failure',
+    description: 'ECharts 6.1.0 n\'est nommé par aucun fichier de code du widget (seule la politique d\'index.html garde l\'adresse de son mode CDN, consigne GFS 007) : sa source - adresse en version fixe et empreinte SRI sha384 - est celle que Grist Factory Suite donne (ici le GFS simulé, dev-tests/gfs-stub.js), passée telle quelle au chargeur des exports et seulement au premier dessin ; sans source donnée, rien ne se charge ; un chargement qui échoue est réessayé au dessin suivant ; le module du kit (kit/graphique) se charge avec lui et dessine avec',
     run: async () => {
       const stub = window.__gfsStub;
-      const given = Extensions.library(ChartPlot.LIBRARY.id);
-      const before = typeof window.Plotly;
+      const given = Extensions.library(ChartModule.LIBRARY.id);
+      const before = typeof window.echarts;
       const real = ExportCommon.loadScriptOnce;
       const seen = [];
       // 1) GFS n'a pas la bibliothèque (l'événement `extensions` sans source) : le dessin échoue sans rien charger.
       stub.requires = { graphique: [] }; stub.send(); await sleep(60);
       let unsourced = null;
-      try { ExportCommon.loadScriptOnce = (lib) => { seen.push(lib); return Promise.resolve(); }; await ChartPlot.ensureLibrary(); } catch (e) { unsourced = e.message; } finally { ExportCommon.loadScriptOnce = real; }
+      try { ExportCommon.loadScriptOnce = (lib) => { seen.push(lib); return Promise.resolve(); }; await ChartModule.ensureLibrary(); } catch (e) { unsourced = e.message; } finally { ExportCommon.loadScriptOnce = real; }
       const loadedWithoutSource = seen.length;
       // 2) La source revient : un chargement qui échoue (réseau coupé) rejette, puis le suivant réussit pour de bon.
-      stub.requires = { graphique: ['plotly'] }; stub.send(); await sleep(60);
-      const sourced = Extensions.library(ChartPlot.LIBRARY.id);
+      stub.requires = { graphique: ['echarts'] }; stub.send(); await sleep(60);
+      const sourced = Extensions.library(ChartModule.LIBRARY.id);
       let failure = null;
-      try { ExportCommon.loadScriptOnce = (lib) => { seen.push(lib); return Promise.reject(new Error('réseau coupé')); }; await ChartPlot.ensureLibrary(); } catch (e) { failure = e.message; } finally { ExportCommon.loadScriptOnce = real; }
-      await ChartPlot.ensureLibrary();
+      try { ExportCommon.loadScriptOnce = (lib) => { seen.push(lib); return Promise.reject(new Error('réseau coupé')); }; await ChartModule.ensureLibrary(); } catch (e) { failure = e.message; } finally { ExportCommon.loadScriptOnce = real; }
+      await ChartModule.ensureLibrary();
+      const made = await ChartModule.ensureKit();
       return {
-        pass: before === 'undefined' && same(ChartPlot.LIBRARY, { id: 'plotly', version: '2.13.2' })
-          && !!given && given.src === 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js' && /^sha384-[A-Za-z0-9+/]{64}$/.test(given.integrite)
+        pass: before === 'undefined' && same(ChartModule.LIBRARY, { id: 'echarts', version: '6.1.0' })
+          && !!given && given.src === 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js' && /^sha384-[A-Za-z0-9+/]{64}$/.test(given.integrite)
           && /Grist Factory Suite/.test(unsourced || '') && loadedWithoutSource === 0
           && !!sourced && seen.length === 1 && seen[0].src === sourced.src && seen[0].integrity === sourced.integrite && failure === 'réseau coupé'
-          && typeof window.Plotly === 'object' && typeof window.Plotly.toImage === 'function',
-        notes: JSON.stringify({ before, given, unsourced, loadedWithoutSource, seen, failure }),
+          && typeof window.echarts === 'object' && typeof window.echarts.init === 'function'
+          && made.kit.VERSION === 2 && typeof made.graphique.image === 'function' && typeof made.graphique.modeleOffice === 'function' && (await ChartModule.ensureKit()) === made,
+        notes: JSON.stringify({ before, given, unsourced, loadedWithoutSource, seen, failure, version: made.kit.VERSION }),
       };
     },
   });
@@ -497,11 +513,11 @@
     id: 'chart_typed_compare_orders_mixed_cell_values_like_grist',
     description: 'La comparaison des valeurs de cellule est celle de Grist : par type d\'abord (nombres, puis vide et tableaux codés, puis textes), les textes avec la langue de Grist (en-US) jamais celle du navigateur, ce qui rend le tri transitif',
     run: async () => {
-      const sortedValues = ['b', 2, null, 'a', 1, ['E', 'TypeError'], 'B', 'é', 'e', 'f'].sort(ChartPlot.typedCompare);
+      const sortedValues = ['b', 2, null, 'a', 1, ['E', 'TypeError'], 'B', 'é', 'e', 'f'].sort(ViewSource.typedCompare);
       const transitive = (() => {
         const sample = [1, '2', 'a', null, ['E'], 'A', '10', 5, ''];
         for (const a of sample) for (const b of sample) for (const c of sample) {
-          if (ChartPlot.typedCompare(a, b) <= 0 && ChartPlot.typedCompare(b, c) <= 0 && ChartPlot.typedCompare(a, c) > 0) return false;
+          if (ViewSource.typedCompare(a, b) <= 0 && ViewSource.typedCompare(b, c) <= 0 && ViewSource.typedCompare(a, c) > 0) return false;
         }
         return true;
       })();
@@ -510,141 +526,241 @@
   });
 
   cases.push({
-    id: 'chart_figure_bar_has_one_trace_per_series_with_grist_axes_colors_and_a_white_paper',
-    description: 'Barres : une trace par série Y, l\'axe X en catégories avec le nom de sa colonne, l\'axe Y sans titre quand une légende nomme plusieurs séries ; les couleurs, la police et le fond blanc du thème clair de Grist ; une abscisse répétée ne garde qu\'une barre ; les séries données ne sont pas modifiées',
-    run: async () => {
-      const series = [xs('Mois', months.concat(['Mars'])), ys('Montant', [1, 2, 3, 9]), ys('Cout', [3, 2, 1, 9])];
-      const frozen = JSON.stringify(series);
-      const fig = ChartPlot.figure('bar', series, {});
-      const one = ChartPlot.figure('bar', series.slice(0, 2), {});
+    id: 'chart_section_bar_is_a_module_definition_one_series_per_column_named_by_its_label_and_the_rows_in_the_order_of_grist',
+    description: 'Des barres : une définition du module (version 2, forme « bar », palette « grist », un point par ligne : `aggFn` « none »), une mesure par série Y ; la source littérale a une colonne par série dont l\'identifiant est le libellé de Grist, avec son type et son genre, et une ligne par barre, dans l\'ordre que Grist leur donne (ici le tri enregistré, montant décroissant) ; les réglages lus et les lignes lues ne sont pas modifiés',
+    run: async (h) => {
+      await seed(h);
+      const { spec, rows } = await rowsOf(101, 'all');
+      const frozen = JSON.stringify([spec, rows]);
+      const converted = ChartSection.convert(spec, rows);
+      const { definition, source } = converted;
       return {
-        pass: fig.data.length === 2 && fig.data.every(t => t.type === 'bar') && same(fig.data.map(t => t.name), ['Montant', 'Cout']) && same(fig.data[0].x, months) && same(fig.data[0].y, [1, 2, 3]) && same(fig.data[1].y, [3, 2, 1])
-          && fig.layout.xaxis.type === 'category' && fig.layout.xaxis.title.text === 'Mois' && fig.layout.yaxis.title.text === undefined && one.layout.yaxis.title.text === 'Montant'
-          && fig.layout.colorway[0] === '#2b78ae' && fig.layout.paper_bgcolor === '#ffffff' && fig.layout.plot_bgcolor === '#ffffff' && /Arial/.test(fig.layout.font.family) && fig.layout.font.color === '#444444'
-          && fig.layout.barmode === undefined && fig.config.displayModeBar === false && JSON.stringify(series) === frozen,
-        notes: JSON.stringify({ names: fig.data.map(t => t.name), x: fig.data[0].x, layout: fig.layout.xaxis }),
+        pass: converted.ok === true
+          && same(definition, { v: 2, type: 'bar', dimension: 'Mois', palette: 'grist', aggFn: 'none', measure: 'Montant', measures: [{ column: 'Montant', aggFn: 'none' }, { column: 'Cout', aggFn: 'none' }] })
+          && same(source.colonnes.map(column => [column.id, column.libelle, column.genre]), [['Mois', 'Mois', 'text'], ['Montant', 'Montant', 'number'], ['Cout', 'Cout', 'number']])
+          && source.colonnes.every(column => column.format === null) && same(source.reglages, {})
+          && same(source.lignes, [{ Mois: 'Mars', Montant: 300, Cout: 120 }, { Mois: 'Février', Montant: 200, Cout: 90 }, { Mois: 'Janvier', Montant: 100, Cout: 60 }, { Mois: 'Mai', Montant: 75, Cout: 30 }, { Mois: 'Avril', Montant: 50, Cout: 20 }])
+          && JSON.stringify([spec, rows]) === frozen,
+        notes: JSON.stringify({ definition, colonnes: source.colonnes.map(c => c.id), lignes: source.lignes }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_figure_bar_options_horizontal_stacked_log_and_inverted_axes',
-    description: 'Options de Grist : barres horizontales (les axes échangent leur place), empilées (`barmode relative`), axe Y logarithmique, axe Y inversé ; un axe X numérique ou une date n\'est pas forcé en catégories',
-    run: async () => {
-      const series = [xs('Mois', months), ys('Montant', [1, 2, 3]), ys('Cout', [3, 2, 1])];
-      const horizontal = ChartPlot.figure('bar', series, { orientation: 'h' });
-      const stacked = ChartPlot.figure('bar', series, { stacked: true });
-      const log = ChartPlot.figure('bar', series, { logYAxis: true, invertYAxis: true });
-      const numeric = ChartPlot.figure('bar', [xs('Année', [2024, 2025, 2026], 'Int'), ys('Montant', [1, 2, 3])], {});
-      const dated = ChartPlot.figure('bar', [xs('Jour', ['2026-03-10T00:00:00.000+00:00', '2026-03-11T00:00:00.000+00:00'], 'Date'), ys('Montant', [1, 2])], {});
+    id: 'chart_section_bar_keeps_one_bar_per_x_value_and_an_empty_cell_is_null_and_a_text_column_among_the_values_is_ignored',
+    description: 'Comme Grist : deux barres de même abscisse ne se superposent pas (la première ligne de chaque valeur de X reste) ; une cellule vide de l\'axe X est null, jamais un texte inventé ; une colonne de texte parmi les séries Y est ignorée',
+    run: async (h) => {
+      await seed(h, baseCharts().filter(c => c.id === 101).concat([{ id: 130, view: 11, type: 'bar', title: '', table: SALES, options: {}, fields: ['Famille', 'Montant'] }, { id: 131, view: 11, type: 'bar', title: '', table: SALES, options: {}, fields: ['Mois', 'Note', 'Montant'] }]));
+      const families = (await convertOf(130)).converted;
+      const withText = (await convertOf(131)).converted;
       return {
-        pass: same(horizontal.data[0].y, months) && same(horizontal.data[0].x, [1, 2, 3]) && horizontal.data[0].orientation === 'h' && horizontal.layout.yaxis.type === 'category' && horizontal.layout.yaxis.title.text === 'Mois'
-          && stacked.layout.barmode === 'relative' && log.layout.yaxis.type === 'log' && log.layout.yaxis.autorange === 'reversed'
-          && numeric.layout.xaxis.type === undefined && dated.layout.xaxis.type === undefined,
-        notes: JSON.stringify({ h: horizontal.data[0].orientation, layout: [stacked.layout.barmode, log.layout.yaxis, numeric.layout.xaxis.type, dated.layout.xaxis.type] }),
+        pass: families.ok && same(families.source.lignes, [{ Famille: 'Pain', Montant: 300 }, { Famille: 'Gâteau', Montant: 100 }, { Famille: 'Autre', Montant: 50 }, { Famille: null, Montant: 75 }])
+          && withText.ok && withText.source.lignes.length === 5 && same(withText.source.colonnes.map(column => [column.id, column.genre]), [['Mois', 'text'], ['Montant', 'number']]) && same(withText.definition.measures.map(m => m.column), ['Montant']),
+        notes: JSON.stringify({ families: families.source && families.source.lignes, text: withText.source && withText.source.colonnes }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_figure_line_and_area_sort_by_x_and_follow_the_marker_gap_and_stack_options',
-    description: 'Courbe et aire : points triés par abscisse (une courbe ne revient pas en arrière), marqueurs selon l\'option, trous reliés ou non, courbes empilées dans un même groupe (un groupe à part sous l\'axe pour des valeurs négatives), aire pleine jusqu\'à zéro',
-    run: async () => {
-      const unsorted = [xs('Jour', ['2026-03-10', '2026-01-05', '2026-02-20'], 'Date'), ys('Montant', [300, 100, 200])];
-      const plain = ChartPlot.figure('line', unsorted, { lineMarkers: false });
-      const markers = ChartPlot.figure('line', unsorted, { lineMarkers: true, lineConnectGaps: true });
-      const stacked = ChartPlot.figure('line', [unsorted[0], ys('A', [1, 2, 3]), ys('B', [-1, -2, -3])], { stacked: true });
-      const area = ChartPlot.figure('area', unsorted, {});
+    id: 'chart_section_options_horizontal_stacked_and_the_ones_the_module_does_not_draw_are_greyed_in_the_list',
+    description: 'Les options de Grist que le module sait dessiner passent dans la définition (barres couchées : `horizontal`, empilées : `stacked`) ; celles qu\'il ne dessine pas (axe Y logarithmique, axe Y inversé, plus d\'une série Y dans un nuage, plus de huit séries) grisent le graphique dans la liste avec leur raison, un type qu\'il ne connaît pas est refusé « type » : jamais un dessin faux à la place',
+    run: async (h) => {
+      const base = { view: 11, title: '', table: SALES };
+      await seed(h, [
+        Object.assign({ id: 140, type: 'bar', options: { orientation: 'h' }, fields: ['Mois', 'Montant'] }, base),
+        Object.assign({ id: 141, type: 'bar', options: { stacked: true }, fields: ['Mois', 'Montant', 'Cout'] }, base),
+        Object.assign({ id: 142, type: 'bar', options: { logYAxis: true }, fields: ['Mois', 'Montant'] }, base),
+        Object.assign({ id: 143, type: 'bar', options: { invertYAxis: true }, fields: ['Mois', 'Montant'] }, base),
+        Object.assign({ id: 144, type: 'scatter', options: {}, fields: ['Libelle', 'Cout', 'Montant', 'Montant'] }, base),
+        Object.assign({ id: 145, type: 'bar', options: {}, fields: ['Mois'].concat(Array(9).fill('Montant')) }, base),
+      ]);
+      const map = await specs();
+      const horizontal = (await convertOf(140)).converted;
+      const stacked = (await convertOf(141)).converted;
+      const unknown = ChartSection.convert({ type: 'treemap', options: {} }, []);
+      const scatterFour = (await convertOf(144)).converted;
+      const nine = (await convertOf(145)).converted;
       return {
-        pass: same(plain.data[0].x, ['2026-01-05', '2026-02-20', '2026-03-10']) && same(plain.data[0].y, [100, 200, 300]) && plain.data[0].type === 'scatter' && plain.data[0].mode === 'lines' && markers.data[0].mode === 'lines+markers'
-          && markers.data[0].connectgaps === true && stacked.data[0].stackgroup === 'A' && stacked.data[1].stackgroup === '-A' && plain.data[0].stackgroup === ''
-          && area.data[0].fill === 'tozeroy' && area.data[0].line.shape === 'spline' && same(area.data[0].y, [100, 200, 300]),
-        notes: JSON.stringify({ x: plain.data[0].x, modes: [plain.data[0].mode, markers.data[0].mode], groups: stacked.data.map(t => t.stackgroup) }),
+        pass: horizontal.ok && horizontal.definition.horizontal === true && horizontal.definition.stacked === undefined
+          && stacked.ok && stacked.definition.stacked === true && stacked.definition.horizontal === undefined
+          && map.get(142).unsupported === 'chart.reason.logYAxis' && map.get(143).unsupported === 'chart.reason.invertYAxis' && map.get(144).unsupported === 'chart.reason.scatterSeries' && map.get(145).unsupported === 'chart.reason.tooManySeries'
+          && map.get(140).unsupported === '' && map.get(141).unsupported === ''
+          && same(unknown, { ok: false, raison: 'type', reason: 'chart.reason.unknownType' })
+          && scatterFour.ok === false && scatterFour.raison === 'series' && scatterFour.reason === 'chart.reason.scatterSeries' && nine.ok === false && nine.raison === 'series' && nine.reason === 'chart.reason.tooManySeries',
+        notes: JSON.stringify({ reasons: [142, 143, 144, 145].map(id => map.get(id).unsupported), horizontal: horizontal.definition, stacked: stacked.definition, scatterFour: scatterFour.raison, nine: nine.raison }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_figure_scatter_plots_the_second_column_against_the_third_and_labels_the_points_with_the_first',
-    description: 'Nuage de points : la première colonne nomme les points, la deuxième est l\'abscisse et la troisième l\'ordonnée ; les axes portent le nom de leur colonne',
-    run: async () => {
-      const fig = ChartPlot.figure('scatter', [xs('Libellé', ['a', 'b', 'c']), ys('Coût', [10, 20, 30]), ys('Ventes', [1, 2, 3])], {});
-      const trace = fig.data[0];
+    id: 'chart_section_line_and_area_follow_the_x_axis_and_an_area_is_a_filled_line',
+    description: 'Courbe et aire : les points suivent l\'ordre de l\'axe X (une courbe ne revient pas en arrière ; une date sort en AAAA-MM-JJ, une date vide est null) ; une aire est une courbe pleine à courbe lissée (`areaFill`, `lineShape`) qui ne s\'empile jamais ; une courbe empilée de Grist est une courbe pleine empilée',
+    run: async (h) => {
+      await seed(h, baseCharts().filter(c => [102, 109].includes(c.id)).concat([{ id: 150, view: 11, type: 'line', title: '', table: SALES, options: { stacked: true }, fields: ['Jour', 'Montant', 'Cout'] }, { id: 151, view: 11, type: 'area', title: '', table: SALES, options: { stacked: true }, fields: ['Jour', 'Montant', 'Cout'] }]));
+      const line = (await convertOf(102)).converted;
+      const area = (await convertOf(109)).converted;
+      const stacked = (await convertOf(150)).converted;
+      const areaStacked = (await convertOf(151)).converted;
+      const days = line.source.lignes.map(l => l.Jour);
       return {
-        pass: fig.data.length === 1 && trace.type === 'scatter' && trace.mode === 'text+markers' && same(trace.x, [10, 20, 30]) && same(trace.y, [1, 2, 3]) && same(trace.text, ['a', 'b', 'c']) && fig.layout.xaxis.title.text === 'Coût' && fig.layout.yaxis.title.text === 'Ventes',
-        notes: JSON.stringify(trace),
+        pass: line.ok && line.definition.type === 'line' && line.definition.areaFill === undefined && line.definition.stacked === undefined && line.definition.measure === 'Montant'
+          && same(days, [null, '2026-01-05', '2026-02-20', '2026-03-10', '2026-04-02']) && line.source.colonnes[0].genre === 'date'
+          && same(line.source.lignes.map(l => l.Montant), [75, 100, 200, 300, 50])
+          && area.ok && area.definition.type === 'line' && area.definition.areaFill === true && area.definition.lineShape === 'smooth'
+          && stacked.ok && stacked.definition.type === 'line' && stacked.definition.areaFill === true && stacked.definition.stacked === true && stacked.definition.measures.length === 2
+          && areaStacked.ok && areaStacked.definition.stacked === undefined && areaStacked.definition.areaFill === true,
+        notes: JSON.stringify({ days, line: line.definition, area: area.definition, stacked: stacked.definition }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_figure_pie_and_donut_keep_label_order_count_when_there_is_no_value_and_show_the_total',
-    description: 'Secteurs et anneau : les libellés gardent leur ordre (pas de tri par taille), un libellé vide s\'écrit « - », sans colonne de valeurs on compte les occurrences, l\'anneau a le trou du réglage (75 % sinon) et son total quand le réglage est coché',
-    run: async () => {
-      const labels = xs('Famille', ['Pain', 'Gâteau', '', 'Pain']);
-      const pie = ChartPlot.figure('pie', [labels, ys('Montant', [300, 100, 75, 200])], {});
-      const counted = ChartPlot.figure('pie', [labels], {});
-      const donut = ChartPlot.figure('donut', [labels, ys('Montant', [300, 100, 75, 200])], { showTotal: true, donutHoleSize: 0.5, textSize: 30 });
-      const plain = ChartPlot.figure('donut', [labels, ys('Montant', [300, 100, 75, 200])], {});
+    id: 'chart_section_scatter_plots_the_second_column_against_the_third_and_names_the_points_with_the_first',
+    description: 'Nuage de points : la première colonne nomme les points (une étiquette), la deuxième est l\'abscisse et la troisième l\'ordonnée, un point par ligne (`aggFn` « none ») ; la définition dit l\'abscisse (`measure`) et l\'ordonnée (`measureY`)',
+    run: async (h) => {
+      await seed(h);
+      const scatter = (await convertOf(108)).converted;
       return {
-        pass: pie.data.length === 1 && pie.data[0].type === 'pie' && pie.data[0].sort === false && same(pie.data[0].labels, ['-', 'Gâteau', 'Pain', 'Pain']) && same(pie.data[0].values, [75, 100, 300, 200])
-          && same(counted.data[0].values, [1, 1, 1, 1]) && counted.data[0].name === 'Count'
-          && donut.data[0].hole === 0.5 && donut.layout.annotations.length === 1 && donut.layout.annotations[0].text === '675' && donut.layout.annotations[0].font.size === 30
-          && plain.data[0].hole === 0.75 && (plain.layout.annotations || []).length === 0,
-        notes: JSON.stringify({ labels: pie.data[0].labels, values: pie.data[0].values, hole: [donut.data[0].hole, plain.data[0].hole], notes: donut.layout.annotations }),
+        pass: scatter.ok && same(scatter.definition, { v: 2, type: 'scatter', dimension: 'Libelle', palette: 'grist', measure: 'Cout', measureY: 'Montant', aggFn: 'none' })
+          && same(scatter.source.colonnes.map(column => [column.id, column.genre]), [['Libelle', 'text'], ['Cout', 'number'], ['Montant', 'number']])
+          && scatter.source.lignes.length === 5 && same(scatter.source.lignes[0], { Libelle: 'Item 10', Cout: 120, Montant: 300 }) && scatter.source.lignes.some(line => line.Libelle === null),
+        notes: JSON.stringify({ definition: scatter.definition, first: scatter.source && scatter.source.lignes[0] }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_figure_never_reads_a_cell_or_a_name_as_html_and_refuses_a_type_it_cannot_draw',
-    description: 'Le contenu d\'une cellule, un nom de colonne ou un titre d\'axe qui contient « <b> » ou « & » ne devient jamais une balise Plotly (il s\'écrit tel quel) ; un type inconnu ou non redessiné (Kaplan-Meier) lève une erreur claire',
-    run: async () => {
-      const fig = ChartPlot.figure('bar', [xs('A&B <i>', ['<b>gras</b>', 'x & y']), ys('Total <u>', [1, 2])], {});
-      let unknown = null;
-      for (const type of ['kaplan_meier', 'treemap', '']) { try { ChartPlot.figure(type, [xs('A', ['a']), ys('B', [1])], {}); } catch (e) { unknown = (unknown || []).concat(e.message); } }
+    id: 'chart_section_pie_and_donut_keep_the_order_of_the_labels_and_count_the_rows_when_there_is_no_value_column',
+    description: 'Secteurs et anneau : la forme « pie » (l\'anneau en est une avec `donut`), la première série de valeurs seule, additionnée par étiquette (`aggFn` « sum ») ; sans colonne de valeurs chaque ligne compte pour une (`aggFn` « count » sur la colonne des étiquettes) ; les étiquettes suivent l\'ordre de Grist, une étiquette vide est null',
+    run: async (h) => {
+      await seed(h);
+      const pie = (await convertOf(103)).converted;
+      const donut = (await convertOf(104)).converted;
+      const counted = (await convertOf(113)).converted;
       return {
-        pass: same(fig.data[0].x, ['&lt;b&gt;gras&lt;/b&gt;', 'x &amp; y']) && fig.data[0].name === 'Total &lt;u&gt;' && fig.layout.xaxis.title.text === 'A&amp;B &lt;i&gt;' && Array.isArray(unknown) && unknown.length === 3 && unknown.every(m => /non pris en charge/.test(m)),
-        notes: JSON.stringify({ x: fig.data[0].x, name: fig.data[0].name, title: fig.layout.xaxis.title.text, unknown }),
+        pass: pie.ok && same(pie.definition, { v: 2, type: 'pie', dimension: 'Famille', palette: 'grist', measure: 'Montant', aggFn: 'sum' })
+          && same(pie.source.lignes.map(l => l.Famille), [null, 'Autre', 'Gâteau', 'Pain', 'Pain']) && same(pie.source.lignes.map(l => l.Montant), [75, 50, 100, 300, 200])
+          && donut.ok && donut.definition.type === 'pie' && donut.definition.donut === true && donut.definition.measure === 'Montant'
+          && counted.ok && same(counted.definition, { v: 2, type: 'pie', dimension: 'Ville', palette: 'grist', measure: 'Ville', aggFn: 'count' }) && same(counted.source.lignes.map(l => l.Ville), ['Lyon', 'Lyon', 'Nantes']),
+        notes: JSON.stringify({ pie: pie.definition, labels: pie.source && pie.source.lignes.map(l => l.Famille), counted: counted.definition }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_image_is_a_real_png_of_the_requested_proportions_on_white_with_the_text_written_as_is',
-    description: 'Plotly trace une vraie image PNG à 3 pixels par pixel de mise en page (480 x 300 donne 1 440 x 900), fond blanc opaque même dans le thème sombre, avec du tracé coloré ; le texte « <b> » est écrit tel quel dans l\'image (lu dans le SVG de la même figure)',
-    run: async () => {
-      const fig = ChartPlot.figure('bar', [xs('Mois', months), ys('Montant', [100, 200, 150])], {});
-      const uri = await ChartPlot.toImage(fig, 480, 300);
-      const picture = await pixelsOf(uri);
+    id: 'chart_section_column_ids_are_the_labels_without_dots_and_never_the_same_twice_and_cells_are_typed_for_the_module',
+    description: 'Le module nomme une série d\'après l\'identifiant de sa colonne : l\'identifiant est donc le libellé de Grist (« Chiffre d\'affaires », pas « CA »), sans point (la marque d\'une colonne dérivée chez le module : « Total. net » devient « Total․ net »), jamais deux fois le même (« (2) ») ; une date sort en AAAA-MM-JJ et une date et heure en AAAA-MM-JJTHH:MM:SS à l\'heure du mur de son fuseau, un nombre en nombre, du texte en texte',
+    run: async (h) => {
+      await seed(h, baseCharts().filter(c => c.id === 101).concat([{ id: 160, view: 11, type: 'line', title: '', table: SALES, options: {}, fields: ['Heure', 'Montant'] }]));
+      window.__gristStub.setColumnLabels(SALES, { Montant: 'Total. net', Cout: 'Total. net' });
+      let named;
+      try { named = (await convertOf(101)).converted; } finally { window.__gristStub.setColumnLabels(SALES, { Montant: 'Montant', Cout: 'Cout' }); }
+      const hours = (await convertOf(160)).converted;
+      return {
+        pass: named.ok && same(named.source.colonnes.map(column => column.id), ['Mois', 'Total․ net', 'Total․ net (2)']) && same(named.source.colonnes.map(column => column.libelle), ['Mois', 'Total. net', 'Total. net'])
+          && named.definition.measure === 'Total․ net' && same(named.definition.measures.map(m => m.column), ['Total․ net', 'Total․ net (2)']) && same(named.source.lignes[0], { Mois: 'Mars', 'Total․ net': 300, 'Total․ net (2)': 120 })
+          && hours.ok && hours.source.colonnes[0].genre === 'date' && same(hours.source.lignes.map(l => l.Heure), [null, '2026-01-05T13:00:00', '2026-02-20T10:00:00', '2026-03-11T00:30:00', '2026-04-02T02:00:00']),
+        notes: JSON.stringify({ ids: named.source && named.source.colonnes.map(c => c.id), hours: hours.source && hours.source.lignes.map(l => l.Heure) }),
+      };
+    },
+  });
+
+  cases.push({
+    id: 'chart_section_has_nothing_to_draw_without_a_value_column_or_a_number',
+    description: 'Un graphique sans colonne de valeurs (barres, courbe, nuage), ou dont aucune ligne n\'a un nombre à tracer, n\'a rien à dessiner : « vide » (le cadre reste, rien ne s\'écrit dans le document), jamais un dessin faux',
+    run: async (h) => {
+      await seed(h, baseCharts().filter(c => c.id === 101).concat([{ id: 170, view: 11, type: 'bar', title: '', table: SALES, options: {}, fields: ['Mois'] }, { id: 171, view: 11, type: 'bar', title: '', table: SALES, options: {}, fields: ['Mois', 'Note'] }]));
+      const none = (await convertOf(170)).converted;
+      const text = (await convertOf(171)).converted;
+      const noRow = ChartSection.convert((await rowsOf(101, 'all')).spec, []);
+      return { pass: none.ok === false && none.raison === 'vide' && text.ok === false && text.raison === 'vide' && noRow.ok === false && noRow.raison === 'vide', notes: JSON.stringify({ none, text, noRow }) };
+    },
+  });
+
+  cases.push({
+    id: 'chart_image_is_a_real_png_of_the_requested_proportions_on_white_with_a_title_band_when_there_is_a_title',
+    description: 'Le module trace une vraie image PNG à 3 pixels par pixel de mise en page (480 x 300 donne 1 440 x 900), fond blanc opaque même dans le thème sombre, avec du tracé coloré (les couleurs de la palette « grist ») ; une autre proportion (600 x 200) donne la sienne ; un titre est écrit en bandeau au-dessus du dessin sans changer la taille de l\'image',
+    run: async (h) => {
+      await seed(h);
+      const { converted, drawn } = await drawnOf(101, 480, 300);
+      const picture = await pixelsOf(drawn.uri);
       const corner = pixelAt(picture, 2, 2);
       const colors = new Set();
       for (let i = 0; i < picture.data.length; i += 4 * 97) colors.add(picture.data[i] + ',' + picture.data[i + 1] + ',' + picture.data[i + 2]);
-      const wide = await pixelsOf(await ChartPlot.toImage(fig, 600, 200));
-      const tricky = ChartPlot.figure('bar', [xs('Mois', ['<b>gras</b>', 'x & y']), ys('Montant', [1, 2])], {});
-      const svgUri = await window.Plotly.toImage(tricky, { format: 'svg', width: 480, height: 300 });
-      const svg = decodeURIComponent(svgUri.slice(svgUri.indexOf(',') + 1));
-      const labels = Array.from(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('.xtick text')).map(node => node.textContent);
+      const bluish = (() => { let n = 0; for (let i = 0; i < picture.data.length; i += 4) if (Math.abs(picture.data[i] - 0x2a) < 12 && Math.abs(picture.data[i + 1] - 0x78) < 12 && Math.abs(picture.data[i + 2] - 0xd6) < 12) n += 1; return n; })();
+      const wide = await pixelsOf((await drawnOf(101, 600, 200)).drawn.uri);
+      const titled = await ChartModule.draw(Object.assign({}, converted.definition, { title: 'Ventes du mois' }), converted.source, 480, 300);
+      const titledPicture = await pixelsOf(titled.uri);
+      // La bande du titre : les 90 premières lignes de l'image (32 pixels de mise en page à 3 pixels par pixel) ne portent que son texte, centré.
+      const band = inkOf(titledPicture, 0, 90);
+      const centre = (() => { let sum = 0; let n = 0; for (let y = 0; y < 90; y++) for (let x = 0; x < titledPicture.width; x++) if (pixelAt(titledPicture, x, y)[0] < 200) { sum += x; n += 1; } return n ? sum / n : -1; })();
       return {
-        pass: uri.startsWith('data:image/png;base64,') && picture.width === 1440 && picture.height === 900 && same(corner, [255, 255, 255, 255]) && inkOf(picture) > 5000 && colors.size > 4
-          && wide.width === 1800 && wide.height === 600 && labels.includes('<b>gras</b>') && labels.includes('x & y'),
-        notes: JSON.stringify({ size: [picture.width, picture.height], corner, ink: inkOf(picture), colors: colors.size, wide: [wide.width, wide.height], labels, bytes: uri.length }),
+        pass: drawn.uri.startsWith(pngPrefix) && picture.width === 1440 && picture.height === 900 && same(corner, [255, 255, 255, 255]) && inkOf(picture) > 5000 && colors.size > 4 && bluish > 3000
+          && wide.width === 1800 && wide.height === 600
+          && titledPicture.width === 1440 && titledPicture.height === 900 && same(pixelAt(titledPicture, 2, 2), [255, 255, 255, 255]) && band > 300 && Math.abs(centre - 720) < 60 && inkOf(titledPicture, 100) > 5000,
+        notes: JSON.stringify({ size: [picture.width, picture.height], corner, ink: inkOf(picture), colors: colors.size, bluish, wide: [wide.width, wide.height], band, centre, bytes: drawn.uri.length }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_image_draws_every_type_with_ink_and_no_exception',
-    description: 'Les six types se dessinent pour de vrai (barres, courbe, aire, nuage, secteurs, anneau) : une image 480 x 300 avec du tracé, y compris un graphique de deux lignes seulement et des valeurs vides',
-    run: async () => {
-      const bars = [xs('Mois', months), ys('Montant', [100, 200, 150]), ys('Cout', [50, 80, 40])];
-      const dates = [xs('Jour', ['2026-01-05T00:00:00.000+00:00', '2026-02-20T00:00:00.000+00:00', '2026-03-10T00:00:00.000+00:00'], 'Date'), ys('Montant', [100, null, 150])];
+    id: 'chart_image_draws_every_shape_of_the_page_with_ink_and_no_exception',
+    description: 'Les six types de Grist se dessinent pour de vrai (barres, courbe, aire, nuage, secteurs, anneau) : une image 480 x 300 avec du tracé, y compris un graphique d\'une seule ligne et des valeurs vides',
+    run: async (h) => {
+      await seed(h, baseCharts().filter(c => [101, 102, 103, 104, 108, 109].includes(c.id)).concat([{ id: 180, view: 11, type: 'bar', title: '', table: SALES, options: {}, fields: ['Mois', 'Montant'], filters: [{ col: 'Mois', filter: { included: ['Mars'] } }] }]));
       const checks = {};
-      for (const [type, series, options] of [['bar', bars, {}], ['line', dates, { lineMarkers: true }], ['area', dates, {}], ['scatter', [xs('P', ['a', 'b']), ys('X', [1, 2]), ys('Y', [2, 1])], {}], ['pie', bars, {}], ['donut', bars, { showTotal: true }], ['bar', [xs('Mois', ['Mars']), ys('Montant', [5])], {}]]) {
-        const picture = await pixelsOf(await ChartPlot.toImage(ChartPlot.figure(type, series, options), 480, 300));
-        checks[type + (series.length === 2 && series[0].values.length === 1 ? '-one' : '')] = [picture.width, picture.height, inkOf(picture) > 3000];
+      for (const id of [101, 102, 109, 108, 103, 104, 180]) {
+        const { drawn } = await drawnOf(id, 480, 300);
+        const picture = await pixelsOf(drawn.uri);
+        checks[id] = [picture.width, picture.height, inkOf(picture) > 3000];
       }
       return { pass: Object.values(checks).every(c => c[0] === 1440 && c[1] === 900 && c[2]), notes: JSON.stringify(checks) };
+    },
+  });
+
+  cases.push({
+    id: 'chart_image_never_reads_a_cell_or_a_name_as_html_and_the_module_refuses_what_it_cannot_draw_with_its_reason',
+    description: 'Une cellule ou un libellé qui contient « <b> » ou « & » se trace tel quel (le moteur dessine du texte dans une toile, jamais du HTML) ; ce que le module ne dessine pas (une jauge) lève une erreur de type « module » qui porte son refus (`dessin`) et dont la phrase est dite en français, puis en anglais ; une colonne absente de la source est refusée avec son nom ; aucune ligne : rien à tracer (`empty`)',
+    run: async (h) => {
+      await seed(h);
+      const columns = [{ id: 'A&B <i>', libelle: 'A&B <i>', genre: 'text', type: 'Text', format: null }, { id: 'Total <u>', libelle: 'Total <u>', genre: 'number', type: 'Numeric', format: null }];
+      const source = { lignes: [{ 'A&B <i>': '<b>gras</b>', 'Total <u>': 1 }, { 'A&B <i>': 'x & y', 'Total <u>': 2 }], colonnes: columns, reglages: {} };
+      const hostile = await ChartModule.draw({ v: 2, type: 'bar', dimension: 'A&B <i>', measure: 'Total <u>', aggFn: 'sum', palette: 'grist' }, source, 480, 300);
+      const hostilePicture = await pixelsOf(hostile.uri);
+      const failures = {};
+      const attempt = async (key, definition, given) => { try { await ChartModule.draw(definition, given || source, 480, 300); failures[key] = null; } catch (e) { failures[key] = { kind: e.kind, raison: e.refusal && e.refusal.raison, detail: e.refusal && e.refusal.detail, text: e.refusal ? ChartModule.refusalText(e.refusal) : e.message }; } };
+      await attempt('gauge', { v: 2, type: 'gauge', dimension: 'A&B <i>', measure: 'Total <u>', aggFn: 'sum' });
+      await attempt('missing', { v: 2, type: 'bar', dimension: 'Absente', measure: 'Total <u>', aggFn: 'sum' });
+      const none = await ChartModule.draw({ v: 2, type: 'bar', dimension: 'A&B <i>', measure: 'Total <u>', aggFn: 'sum' }, { lignes: [], colonnes: columns, reglages: {} }, 480, 300);
+      I18n.setLang('en');
+      await sleep(60);
+      let english;
+      try { english = ChartModule.refusalText({ raison: 'dessin' }); } finally { I18n.setLang('fr'); await sleep(60); }
+      return {
+        pass: hostilePicture.width === 1440 && inkOf(hostilePicture) > 3000
+          && failures.gauge && failures.gauge.kind === 'module' && failures.gauge.raison === 'dessin' && failures.gauge.text === I18n.t('chart.refusal.dessin') && /pas encore dessin/.test(failures.gauge.text)
+          && failures.missing && failures.missing.kind === 'module' && failures.missing.raison === 'colonne' && /Absente/.test(failures.missing.text)
+          && none.empty === true && /not drawn|can.t draw|cannot draw/i.test(english),
+        notes: JSON.stringify({ failures, english, none }),
+      };
+    },
+  });
+
+  cases.push({
+    id: 'chart_draw_gives_the_office_model_of_the_forms_that_have_one_and_none_for_the_others',
+    description: 'Le dessin d\'un graphique de la page rend aussi son modèle d\'Office (celui que Word, PowerPoint et Excel refont en graphique natif) pour les barres, les courbes, les aires, les secteurs et les anneaux : les catégories, les séries et leur couleur de la palette, le nom des axes ; le nuage de points n\'en a pas (il sort en image dans les exports)',
+    run: async (h) => {
+      await seed(h);
+      const out = {};
+      for (const id of [101, 102, 109, 103, 104, 108]) out[id] = (await drawnOf(id, 480, 300)).drawn.office || null;
+      const bar = out[101];
+      return {
+        pass: !!bar && bar.v === 1 && bar.kind === 'bar' && same(bar.categories, ['Mars', 'Février', 'Janvier', 'Mai', 'Avril']) && same(bar.series.map(s => [s.name, s.type, s.color]), [['Montant', 'column', '#2a78d6'], ['Cout', 'column', '#eb6834']])
+          && same(bar.series[0].values, [300, 200, 100, 75, 50]) && bar.axes.category === 'Mois'
+          && out[102].kind === 'line' && out[109].kind === 'area' && out[103].kind === 'pie' && out[103].series.length === 1 && out[103].series[0].colors.length === out[103].categories.length && out[104].kind === 'donut'
+          && out[108] === null,
+        notes: JSON.stringify({ kinds: Object.fromEntries(Object.entries(out).map(([id, model]) => [id, model && model.kind])), bar }),
+      };
     },
   });
 
@@ -1006,25 +1122,19 @@
   const drawnSrc = () => { const view = frameView(); const img = frameImg(); return view && img && view.classList.contains('editor-image-chart-drawn') ? (img.getAttribute('src') || '') : ''; };
   const isDrawn = () => drawnSrc() !== '';
   const labelDisplay = view => getComputedStyle(view.querySelector('.editor-image-var-label')).display;
-  // Espionne ce que le dessin reçoit : les figures (abscisses ou secteurs de la première série) et les tailles demandées à Plotly ; `fail` fait échouer le dessin.
+  // Espionne ce que le dessin reçoit : les abscisses ou étiquettes de chaque graphique dessiné (la colonne de la dimension de sa source) et les tailles demandées au module ; `fail` fait échouer le dessin.
   function spyDrawing(fail) {
-    // Un dessin déjà fait est gardé (ChartBlock.forgetDrawings) : l'essai qui compte les appels au moteur de dessin, ou le fait échouer, repart d'une mémoire vide.
+    // Un dessin déjà fait est gardé (ChartBlock.forgetDrawings) : l'essai qui compte les appels au module, ou le fait échouer, repart d'une mémoire vide.
     ChartBlock.forgetDrawings();
     const figures = [];
     const sizes = [];
-    const realFigure = ChartPlot.figure;
-    const realImage = ChartPlot.toImage;
-    ChartPlot.figure = function () {
-      const figure = realFigure.apply(this, arguments);
-      const first = figure.data[0] || {};
-      figures.push(first.x ? Array.from(first.x) : (first.labels ? Array.from(first.labels) : null));
-      return figure;
-    };
-    ChartPlot.toImage = function (figure, width, height) {
+    const realDraw = ChartModule.draw;
+    ChartModule.draw = function (definition, source, width, height) {
+      figures.push(source.lignes.map(line => line[definition.dimension]));
       sizes.push(width + 'x' + height);
-      return fail ? Promise.reject(new Error('essai')) : realImage.apply(this, arguments);
+      return fail ? Promise.reject(new Error('essai')) : realDraw.apply(this, arguments);
     };
-    return { figures, sizes, last: () => JSON.stringify(figures[figures.length - 1]), restore() { ChartPlot.figure = realFigure; ChartPlot.toImage = realImage; } };
+    return { figures, sizes, last: () => JSON.stringify(figures[figures.length - 1]), restore() { ChartModule.draw = realDraw; } };
   }
   // Attend que le cadre montre un autre dessin que `from` ; `blank` : le cadre a-t-il été vide un instant (il doit garder l'ancien dessin jusqu'au nouveau).
   async function nextDrawing(from, timeout) {
@@ -1040,7 +1150,7 @@
 
   cases.push({
     id: 'chart_editor_draws_the_chart_in_its_frame_at_the_size_set_and_the_model_stays_without_image',
-    description: 'Dans l\'éditeur, le dessin du graphique prend la place du cadre pointillé dès qu\'il est prêt : l\'image PNG que trace Plotly pour la ligne affichée (300 x 180 px, image de 900 x 540), sans trait ni libellé, aux proportions réglées, identique à celle de la Lecture ; le modèle ne gagne ni `src` ni image',
+    description: 'Dans l\'éditeur, le dessin du graphique prend la place du cadre pointillé dès qu\'il est prêt : l\'image PNG que trace le module pour la ligne affichée (300 x 180 px, image de 900 x 540), sans trait ni libellé, aux proportions réglées, identique à celle de la Lecture ; le modèle ne gagne ni `src` ni image',
     run: async (h) => {
       await seed(h);
       const style = 'width: 300px; height: 180px';
@@ -1100,7 +1210,7 @@
 
   cases.push({
     id: 'chart_editor_keeps_the_frame_of_a_linked_chart_while_no_row_is_selected_and_draws_when_one_arrives',
-    description: 'Sans ligne sélectionnée dans Grist, un graphique « lignes liées » garde son cadre pointillé (rien n\'est demandé à Plotly) ; dès qu\'une ligne arrive, il se dessine',
+    description: 'Sans ligne sélectionnée dans Grist, un graphique « lignes liées » garde son cadre pointillé (rien n\'est demandé au module) ; dès qu\'une ligne arrive, il se dessine',
     run: async (h) => {
       await seed(h);
       window.__gristStub.fireRecord(null, PAGE_TABLE);
@@ -1234,7 +1344,7 @@
 
   cases.push({
     id: 'chart_editor_keeps_the_frame_when_the_drawing_fails_and_a_click_draws_it_once_it_works_again',
-    description: 'Si le dessin échoue (bibliothèque absente, erreur de Plotly), le cadre pointillé reste sans casser l\'éditeur ni écrire dans le modèle ; un clic sur le cadre retente et le dessine',
+    description: 'Si le dessin échoue (bibliothèque absente, erreur du module), le cadre pointillé reste sans casser l\'éditeur ni écrire dans le modèle ; un clic sur le cadre retente et le dessine',
     run: async (h) => {
       await seed(h);
       const failing = spyDrawing(true);
@@ -1389,7 +1499,7 @@
     for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - rgb[0]) <= tolerance && Math.abs(data[i + 1] - rgb[1]) <= tolerance && Math.abs(data[i + 2] - rgb[2]) <= tolerance) n += 1;
     return n;
   }
-  const BAR_BLUE = [43, 120, 174];
+  const BAR_BLUE = [42, 120, 214];   // la première couleur de la palette « grist » du module (#2a78d6)
 
   cases.push({
     id: 'chart_reader_draws_the_chart_of_the_displayed_row_as_a_png_of_the_size_set_in_the_editor',
@@ -1438,11 +1548,11 @@
       const gone = await renderReader(docOf(chartHtml(999, 'linked')), recordOf(1));
       const goneNote = gone.querySelector('.error-msg');
       const kaplan = await renderReader(docOf(chartHtml(105, 'all')), recordOf(1));
-      const real = ChartPlot.toImage;
+      const real = ChartModule.draw;
       ChartBlock.forgetDrawings();   // un dessin gardé ne laisserait pas la bibliothèque manquer
-      ChartPlot.toImage = async () => { throw new Error('bibliothèque absente'); };
+      ChartModule.draw = async () => { throw new Error('bibliothèque absente'); };
       let broken;
-      try { broken = await renderReader(docOf(chartHtml(101, 'all')), recordOf(1)); } finally { ChartPlot.toImage = real; }
+      try { broken = await renderReader(docOf(chartHtml(101, 'all')), recordOf(1)); } finally { ChartModule.draw = real; }
       I18n.setLang('en');
       await sleep(100);
       let english;
@@ -1457,7 +1567,7 @@
 
   cases.push({
     id: 'chart_reader_keeps_the_picture_of_a_page_chart_for_the_same_row_and_draws_again_for_another_row_or_once_forgotten',
-    description: 'Le dessin d\'un graphique de la page est gardé tant que sa figure (le type, les valeurs tracées, les réglages), sa taille et la langue sont les mêmes : la Lecture, l\'aperçu des exports et le retour en édition le redemandent sans repasser par Plotly, avec la même image ; une autre ligne le redessine, et ChartBlock.forgetDrawings l\'oublie',
+    description: 'Le dessin d\'un graphique de la page est gardé tant que sa figure (le type, les valeurs tracées, les réglages), sa taille et la langue sont les mêmes : la Lecture, l\'aperçu des exports et le retour en édition le redemandent sans repasser par le module, avec la même image ; une autre ligne le redessine, et ChartBlock.forgetDrawings l\'oublie',
     run: async (h) => {
       await seed(h);
       const spy = spyDrawing(false);
@@ -1547,24 +1657,47 @@
     const document = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
     const media = [];
     for (const name of names) { const bytes = await zip.file(name).async('uint8array'); media.push({ name, bytes, url: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })) }); }
-    return { document, media };
+    // Les graphiques natifs de Word (word/charts/chartN.xml) : ce que le modèle d'Office du module devient dans le .docx.
+    const charts = [];
+    for (const name of Object.keys(zip.files).filter(n => /^word\/charts\/chart\d+\.xml$/.test(n))) charts.push(new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml'));
+    return { document, media, charts };
   }
+  const countTags = (doc, tag) => doc.getElementsByTagName(tag).length;
+  const seriesNames = doc => Array.from(doc.getElementsByTagName('c:ser')).map(ser => { const text = ser.getElementsByTagName('c:tx')[0]; const value = text && text.getElementsByTagName('c:v')[0]; return value ? value.textContent.trim() : ''; });
 
   cases.push({
-    id: 'chart_docx_embeds_the_same_png_as_the_reader_inline_at_the_size_set_and_a_row_without_rows_has_no_image',
-    description: 'Word : le graphique est une image PNG dans le flux du texte de 360 x 225 pt (la MÊME image que la Lecture, 1 440 x 900) ; une ligne sans vente n\'a aucune image',
+    id: 'chart_docx_makes_a_native_word_chart_of_the_page_chart_inline_at_the_size_set_and_a_row_without_rows_has_none',
+    description: 'Word : le graphique de la page dont la forme a un modèle d\'Office (barres, courbes, aires, secteurs, anneaux) est un graphique NATIF de Word dans le flux du texte, de 360 x 225 pt (sa partie word/charts/chart1.xml : un graphique à barres, ses deux séries nommées d\'après les colonnes, ses catégories), sans image PNG dans le fichier ; une ligne sans vente n\'a ni image ni graphique',
     run: async (h) => {
       await seed(h);
       const html = docOf(chartHtml(101, 'linked'));
       const filled = await docxFor(html, recordOf(1));
       const empty = await docxFor(html, { id: 99, Nom: 'Sans vente' });
       const drawings = h.docxDrawings(filled.document);
+      const chart = filled.charts[0];
+      return {
+        pass: filled.charts.length === 1 && filled.media.length === 0 && drawings.length === 1 && drawings[0].kind === 'inline' && Math.abs(drawings[0].widthPt - 360) < 0.6 && Math.abs(drawings[0].heightPt - 225) < 0.6
+          && !!chart && countTags(chart, 'c:barChart') === 1 && same(seriesNames(chart), ['Montant', 'Cout']) && /Mars/.test(chart.documentElement.textContent)
+          && empty.charts.length === 0 && empty.media.length === 0 && h.docxDrawings(empty.document).length === 0,
+        notes: JSON.stringify({ drawings: drawings.map(d => [d.kind, d.widthPt, d.heightPt]), charts: filled.charts.length, series: chart && seriesNames(chart), media: filled.media.map(m => m.name), empty: [empty.charts.length, empty.media.length] }),
+      };
+    },
+  });
+
+  cases.push({
+    id: 'chart_docx_keeps_the_png_of_a_page_chart_whose_form_has_no_office_model',
+    description: 'Word : un nuage de points (le module n\'en dit aucun modèle d\'Office) reste l\'image PNG du dessin, dans le flux du texte à la taille réglée (360 x 225 pt, la MÊME image que la Lecture, 1 440 x 900) : jamais un graphique faux à la place',
+    run: async (h) => {
+      await seed(h);
+      const html = docOf(chartHtml(108, 'all'));
+      const filled = await docxFor(html, recordOf(1));
+      const drawings = h.docxDrawings(filled.document);
       const reader = (await renderReader(html, recordOf(1))).querySelector('img').getAttribute('src');
       const picture = filled.media[0] && await pixelsOf(filled.media[0].url);
       return {
-        pass: filled.media.length === 1 && drawings.length === 1 && drawings[0].kind === 'inline' && Math.abs(drawings[0].widthPt - 360) < 0.6 && Math.abs(drawings[0].heightPt - 225) < 0.6
-          && picture.width === 1440 && picture.height === 900 && sameBytes(filled.media[0].bytes, bytesOf(reader)) && empty.media.length === 0 && h.docxDrawings(empty.document).length === 0,
-        notes: JSON.stringify({ drawings: drawings.map(d => [d.kind, d.widthPt, d.heightPt]), media: filled.media.map(m => m.name), picture: picture && [picture.width, picture.height], empty: empty.media.length }),
+        pass: filled.charts.length === 0 && filled.media.length === 1 && drawings.length === 1 && drawings[0].kind === 'inline' && Math.abs(drawings[0].widthPt - 360) < 0.6 && Math.abs(drawings[0].heightPt - 225) < 0.6
+          && picture.width === 1440 && picture.height === 900 && sameBytes(filled.media[0].bytes, bytesOf(reader)),
+        notes: JSON.stringify({ drawings: drawings.map(d => [d.kind, d.widthPt, d.heightPt]), media: filled.media.map(m => m.name), charts: filled.charts.length, picture: picture && [picture.width, picture.height] }),
       };
     },
   });
@@ -1583,24 +1716,27 @@
       const drawing = drawingName ? await zip.file(drawingName).async('string') : '';
       const pictures = [];
       for (const name of media) pictures.push(await pixelsOf(URL.createObjectURL(new Blob([await zip.file(name).async('uint8array')], { type: 'image/png' }))));
-      return { media: media.length, pictures, anchor: /<xdr:from><xdr:col>(\d+)<\/xdr:col>.*?<xdr:row>(\d+)<\/xdr:row>/.exec(drawing), ext: /<xdr:ext cx="(\d+)" cy="(\d+)"/.exec(drawing) };
+      const charts = Object.keys(zip.files).filter(n => /^xl\/charts\/chart\d+\.xml$/.test(n));
+      return { media: media.length, charts: charts.length, pictures, anchor: /<xdr:from><xdr:col>(\d+)<\/xdr:col>.*?<xdr:row>(\d+)<\/xdr:row>/.exec(drawing), ext: /<xdr:ext cx="(\d+)" cy="(\d+)"/.exec(drawing) };
     } finally {
       GridEditor.setActive(false);
     }
   }
 
   cases.push({
-    id: 'chart_xlsx_puts_the_chart_of_a_grid_cell_on_its_cell_and_a_row_without_rows_has_no_image',
-    description: 'Excel (grille) : le graphique d\'une case est une image PNG du classeur posée sur sa case (colonne B, ligne 1), aux proportions réglées (140 x 90 px) ; une ligne sans vente n\'a aucune image',
+    id: 'chart_xlsx_puts_the_native_chart_of_a_grid_cell_on_its_cell_and_a_row_without_rows_has_none',
+    description: 'Excel (grille) : le graphique d\'une case dont la forme a un modèle d\'Office est un graphique NATIF du classeur posé sur sa case (colonne B, ligne 1), aux proportions réglées (140 x 90 px), sans image PNG ; un nuage de points reste l\'image du dessin sur sa case ; une ligne sans vente n\'a ni image ni graphique',
     run: async (h) => {
       await seed(h);
       const frame = chartHtml(101, 'linked', 'Ventes par mois', 'width: 140px; height: 90px');
       const filled = await xlsxOfGrid(frame, recordOf(1));
       const empty = await xlsxOfGrid(frame, { id: 99, Nom: 'Sans vente' });
+      const scatter = await xlsxOfGrid(chartHtml(108, 'all', 'Coût et ventes', 'width: 140px; height: 90px'), recordOf(1));
       const ratio = filled.ext && Number(filled.ext[1]) / Number(filled.ext[2]);
       return {
-        pass: filled.media === 1 && filled.pictures[0].width === 420 && filled.pictures[0].height === 270 && !!filled.anchor && filled.anchor[1] === '1' && filled.anchor[2] === '0' && Math.abs(ratio - 140 / 90) < 0.02 && empty.media === 0,
-        notes: JSON.stringify({ media: filled.media, picture: filled.pictures[0] && [filled.pictures[0].width, filled.pictures[0].height], anchor: filled.anchor && filled.anchor.slice(1, 3), ext: filled.ext && filled.ext.slice(1, 3), empty: empty.media }),
+        pass: filled.charts === 1 && filled.media === 0 && !!filled.anchor && filled.anchor[1] === '1' && filled.anchor[2] === '0' && Math.abs(ratio - 140 / 90) < 0.02 && empty.media === 0 && empty.charts === 0
+          && scatter.charts === 0 && scatter.media === 1 && scatter.pictures[0].width === 420 && scatter.pictures[0].height === 270,
+        notes: JSON.stringify({ media: filled.media, charts: filled.charts, anchor: filled.anchor && filled.anchor.slice(1, 3), ext: filled.ext && filled.ext.slice(1, 3), empty: [empty.media, empty.charts], scatter: [scatter.charts, scatter.media] }),
       };
     },
   });

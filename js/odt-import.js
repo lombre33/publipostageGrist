@@ -707,13 +707,13 @@ const OdtImport = (function () {
     if (/^[▪■◾◼§▫□◻]$/.test(sign)) return { style: 'square', char: '' };
     return { style: 'disc', char: BulletFormat.normalized(sign) || '' };
   }
-  const NUMBER_STYLES = { 1: 'decimal', a: 'alpha', i: 'roman' };
+  const NUMBER_STYLES = { 1: 'decimal', a: 'alpha', i: 'roman', A: 'alpha-upper', I: 'roman-upper' };
   // La numérotation d'un niveau : { tag: 'ol', style, start } ; ce que l'éditeur ne sait pas écrire (majuscules, « 1.1 », texte autour du numéro) est compté une fois par liste et par niveau.
   function numberingOf(ctx, level, key) {
     const format = level.format;
-    const style = NUMBER_STYLES[String(format).toLowerCase()] || 'decimal';
+    const style = NUMBER_STYLES[String(format)] || NUMBER_STYLES[String(format).toLowerCase()] || 'decimal';
     const simple = (!level.prefix && (!level.suffix || /^[.)]$/.test(level.suffix))) || (level.prefix === '(' && level.suffix === ')');
-    const exact = (format === '1' || format === 'a' || format === 'i') && simple && level.display <= 1;
+    const exact = (format === '1' || format === 'a' || format === 'i' || format === 'A' || format === 'I') && simple && level.display <= 1;
     if (!exact && !ctx.fontsSeen.has('num:' + key)) { ctx.fontsSeen.add('num:' + key); count(ctx, 'numbering'); }
     return style;
   }

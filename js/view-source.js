@@ -68,8 +68,8 @@ const ViewSource = (function () {
   // L'écart du fuseau à UTC à l'instant `ms`, en millisecondes (positif à l'est de Greenwich).
   const offsetMs = (ms, timezone) => wallMs(wallClock(ms, timezone)) - Math.floor(ms / 1000) * 1000;
   const two = n => String(n).padStart(2, '0');
-  // Une date comme Grist la donne à Plotly (ChartView.ts:dateGetter, `moment.tz(ms, timezone).toISOString(true)`) : l'heure du mur dans le fuseau de la
-  // colonne, suivie de l'écart. Plotly oublie l'écart et trace l'heure écrite, qui est donc celle que la personne voit dans Grist.
+  // Une date comme Grist la donne à son graphique (ChartView.ts:dateGetter, `moment.tz(ms, timezone).toISOString(true)`) : l'heure du mur dans le fuseau de la
+  // colonne, suivie de l'écart. Le graphique de Grist oublie l'écart et trace l'heure écrite, qui est donc celle que la personne voit dans Grist.
   function isoInTimezone(ms, timezone) {
     const p = wallClock(ms, timezone);
     const offset = Math.round(offsetMs(ms, timezone) / 60000);

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Le secours d'un CDN : la copie de GFS (consigne GFS 108, contrats de GFS 5.2 point 14, kit 0.31.0 : kit/js/script-loader.js ; js/gfs-link.js `secours`, js/export-common.js `loadScriptOnce(lib, secours)`, js/native-libs.js, js/extensions.js
-// `rescue` et les chargeurs de extensions/graphique/chart-plot.js et chart-make.js), 700x400. Un GFS simulé (dev-tests/gfs-stub.js, adresse `?gfs=0`) rend `secours` dans le contexte et l'événement `extensions` ; ce script sert lui-même les « copies de
+// `rescue` et le chargeur de extensions/graphique/chart-module.js), 700x400. Un GFS simulé (dev-tests/gfs-stub.js, adresse `?gfs=0`) rend `secours` dans le contexte et l'événement `extensions` ; ce script sert lui-même les « copies de
 // GFS » (les fichiers du miroir, à /__gfs-copie/<id>/<version>/<fichier>, avec l'en-tête CORS d'un hôte comme GitHub Pages), PRIVE le navigateur du CDN de la façon que chaque cas dit (une réponse en erreur, un fichier introuvable, d'autres octets que ceux
 // que l'empreinte nomme, un hôte qui ne répond pas) et lit ce que le navigateur a vraiment demandé : l'empreinte (SRI) d'un script y est VRAIE (`realIntegrity` de dev-tests/gfs-page.mjs ; `'tout'` pour le CDN aussi), une fausse empreinte est refusée par
-// le navigateur et sa phrase de refus est lue dans la console. Pour chacune des neuf fonctions de chargement - les sept des bibliothèques natives (pdf, pdf-assemblage, zip, word, excel, markdown, qr) et les deux du graphique (Plotly, ECharts : les
-// bibliothèques que GFS donne par `bibliotheques`) -, le vrai chargeur est appelé :
+// le navigateur et sa phrase de refus est lue dans la console. Pour chacune des huit fonctions de chargement - les sept des bibliothèques natives (pdf, pdf-assemblage, zip, word, excel, markdown, qr) et celle du graphique (ECharts : la
+// bibliothèque que GFS donne par `bibliotheques`) -, le vrai chargeur est appelé :
 //  A) LE CDN ÉCHOUE (la réponse est une erreur réseau) : le navigateur demande le CDN d'abord, puis la copie de GFS, avec l'empreinte que GFS donne ; la bibliothèque marche et rien n'est dit à la personne (elle n'a rien choisi) ;
 //  B) LE CDN NE TROUVE RIEN (404) : le même ;
 //  C) LE CDN RENVOIE D'AUTRES OCTETS (l'empreinte du catalogue les refuse, pour de bon) : le navigateur les refuse, ils ne s'exécutent jamais, la copie de GFS les remplace ;
@@ -29,13 +29,12 @@ const t = await start({ name: 'verify-cdn-rescue', port: Number(process.env.CDN_
 const { check } = t;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Ce que la liste (package.json) et le catalogue (bibliotheques/catalogue.json) disent de chaque bibliothèque native, et les deux du graphique ; le fichier du miroir que le test sert comme « copie de GFS ».
+// Ce que la liste (package.json) et le catalogue (bibliotheques/catalogue.json) disent de chaque bibliothèque native, et celle du graphique ; le fichier du miroir que le test sert comme « copie de GFS ».
 const LIST = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const CATALOGUE = JSON.parse(readFileSync(join(ROOT, 'bibliotheques', 'catalogue.json'), 'utf8')).bibliotheques;
 const CACHE = join(ROOT, 'dev-tests', '.offline-cache');
 const NATIVE = Object.keys(LIST.gfs.bibliotheques);
 const CHARTS = {
-  plotly: { version: '2.13.2', cdn: 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js', file: 'plotly-basic.min.js', fake: 'window.Plotly = { copie: "de test" };' },
   echarts: { version: '6.1.0', cdn: 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js', file: 'echarts.min.js', cache: 'umd/echarts.min.js', fake: 'window.echarts = { copie: "de test" };' },
 };
 const ALL = NATIVE.concat(Object.keys(CHARTS));
@@ -47,9 +46,8 @@ const cdnOf = (id) => {
   const entry = CATALOGUE.find(item => item.id === id);
   return { src: entry.cdn.src, integrity: entry.cdn.integrite };
 };
-// Plotly : un faux fichier (le chargeur seul est sous test, pas le dessin) ; ECharts : le vrai du miroir s'il est construit ; les neuf natives : leurs fichiers du miroir.
+// ECharts : le vrai du miroir s'il est construit, sinon un faux fichier (le chargeur seul est sous test, pas le dessin) ; les natives : leurs fichiers du miroir.
 const bytesOf = (id) => {
-  if (id === 'plotly') return Buffer.from(CHARTS.plotly.fake);
   if (id === 'echarts') return existsSync(join(CACHE, CHARTS.echarts.cache)) ? readFileSync(join(CACHE, CHARTS.echarts.cache)) : Buffer.from(CHARTS.echarts.fake);
   return readFileSync(join(CACHE, mirrorOf(id)));
 };
@@ -60,7 +58,7 @@ const copyOf = (id, change) => Object.assign({ version: versionOf(id), src: copy
 const WRONG = 'sha384-' + 'A'.repeat(64);   // une empreinte bien formée, qui n'est celle d'aucun de ces fichiers
 const allSpares = change => Object.fromEntries(ALL.map(id => [id, copyOf(id, typeof change === 'function' ? change(id) : change)]));
 
-// Les neuf fonctions : le vrai chargeur que le code appelle (et le moteur d'export qui le porte, chargé comme le fait un export), et ce que la bibliothèque pose dans la page.
+// Les huit fonctions : le vrai chargeur que le code appelle (et le moteur d'export qui le porte, chargé comme le fait un export), et ce que la bibliothèque pose dans la page.
 const FUNCTIONS = [
   { id: 'pdf', libs: ['pdfmake', 'pdfmake-polices'], globals: ['pdfMake'], native: true, name: { fr: 'Export PDF' },
     run: app => app.evaluate(async () => { try { await ExportEngines.ensure('pdf'); await PdfExport.ensurePdfLibsLoaded(); return null; } catch (e) { return String(e && e.message); } }) },
@@ -76,10 +74,8 @@ const FUNCTIONS = [
     run: app => app.evaluate(async () => { try { await MarkdownImport.ensureLibLoaded(); return null; } catch (e) { return String(e && e.message); } }) },
   { id: 'qr', libs: ['qrcode-generator'], globals: ['qrcode'], native: true, name: { fr: 'QR code' },
     run: app => app.evaluate(async () => { try { await QrCode.ensureLibrary(); return null; } catch (e) { return String(e && e.message); } }) },
-  { id: 'plotly', libs: ['plotly'], globals: ['Plotly'], native: false, name: { fr: 'Graphique (Plotly)' },
-    run: app => app.evaluate(async () => { try { await Extensions.ensure('graphique'); await ChartPlot.ensureLibrary(); return null; } catch (e) { return String(e && e.message); } }) },
   { id: 'echarts', libs: ['echarts'], globals: ['echarts'], native: false, name: { fr: 'Graphique (ECharts)' },
-    run: app => app.evaluate(async () => { try { await Extensions.ensure('graphique'); await ChartMake.ensureLibrary(); return null; } catch (e) { return String(e && e.message); } }) },
+    run: app => app.evaluate(async () => { try { await Extensions.ensure('graphique'); await ChartModule.ensureLibrary(); return null; } catch (e) { return String(e && e.message); } }) },
 ];
 const NATIVES = FUNCTIONS.filter(fn => fn.native);
 const OLD_MESSAGE = fn => `Échec de chargement du script : ${cdnOf(fn.libs[0]).src}`;
@@ -105,7 +101,7 @@ const serve = async (page) => {
     if (!ALL.includes(id)) { await route.fulfill({ status: 404, body: '' }); return; }
     await route.fulfill({ status: 200, contentType: SCRIPT, headers: CORS, body: bytesOf(id) });
   });
-  // Le CDN des deux bibliothèques du graphique (le harnais ne sert qu'ECharts, et seulement quand son miroir est construit) : les mêmes octets que leur copie.
+  // Le CDN de la bibliothèque du graphique (le harnais ne sert qu'ECharts, et seulement quand son miroir est construit) : les mêmes octets que sa copie.
   for (const id of Object.keys(CHARTS)) await page.route(CHARTS[id].cdn, route => route.fulfill({ status: 200, contentType: SCRIPT, headers: CORS, body: bytesOf(id) }));
 };
 // Ce que le CDN fait de toute demande de la page, posé APRÈS l'ouverture (la dernière route posée gagne sur celles du harnais).
@@ -216,7 +212,7 @@ console.log('\nD) Le CDN ne répond pas : au bout de 3 secondes, la copie de GFS
   const held = opened.held.length;
   await release(opened);
   const still = await opened.app.evaluate(() => ({
-    globals: ['pdfMake', 'PDFLib', 'JSZip', 'docx', 'docxCharts', 'ExcelJS', 'marked', 'qrcode', 'Plotly', 'echarts'].map(name => typeof window[name]),
+    globals: ['pdfMake', 'PDFLib', 'JSZip', 'docx', 'docxCharts', 'ExcelJS', 'marked', 'qrcode', 'echarts'].map(name => typeof window[name]),
     fonts: window.pdfMake && window.pdfMake.vfs ? Object.keys(window.pdfMake.vfs).length : 0,
     createPdf: !!(window.pdfMake && typeof window.pdfMake.createPdf === 'function'),
   }));
@@ -257,8 +253,8 @@ console.log('\nF) L\'app seule (sans `gfs=` dans son adresse) : rien ne change, 
 console.log('\nG) Un GFS d\'avant la 108 (le contexte n\'a pas de `secours`) : rien ne change');
 {
   const opened = await open({ secours: null, outage: 'erreur' });
-  const none = await opened.app.evaluate(() => ({ native: __secours('pdf-lib'), plotly: __secours('plotly'), rescue: __rescue('plotly') }));
-  check('G) GfsLink.secours et Extensions.rescue rendent null', none.native === null && none.plotly === null && none.rescue === null, JSON.stringify(none));
+  const none = await opened.app.evaluate(() => ({ native: __secours('pdf-lib'), echarts: __secours('echarts'), rescue: __rescue('echarts') }));
+  check('G) GfsLink.secours et Extensions.rescue rendent null', none.native === null && none.echarts === null && none.rescue === null, JSON.stringify(none));
   for (const fn of FUNCTIONS) {
     const r = await exercise(opened, fn);
     check(`G) ${fn.id} : le CDN échoue : l'appel échoue comme avant (« ${OLD_MESSAGE(fn)} »), aucune copie demandée`, r.error === OLD_MESSAGE(fn) && r.defined.every(kind => kind === 'undefined') && copiesAsked(opened).length === 0, JSON.stringify({ error: r.error, defined: r.defined, copies: copiesAsked(opened) }));
@@ -292,7 +288,7 @@ console.log('\nI) Un secours d\'une origine que la politique ne permet pas n\'es
 {
   const evil = Object.fromEntries(ALL.map(id => [id, copyOf(id, { src: `https://evil.example/${id}.js` })]));
   const opened = await open({ secours: evil, outage: 'erreur' });
-  for (const id of ['zip', 'plotly']) {
+  for (const id of ['zip', 'echarts']) {
     const fn = FUNCTIONS.find(item => item.id === id);
     const r = await exercise(opened, fn);
     check(`I) ${id} : le CDN échoue, le secours est d'un autre site : l'appel échoue comme avant (« ${OLD_MESSAGE(fn)} »), l'autre site n'est jamais demandé`, r.error === OLD_MESSAGE(fn) && !opened.requests.some(url => url.includes('evil.example')) && r.defined.every(kind => kind === 'undefined'), JSON.stringify({ error: r.error, evil: opened.requests.filter(url => url.includes('evil.example')) }));
@@ -339,13 +335,12 @@ console.log('\nL) La lecture de `secours` : la version demandée, une entrée in
     'marked': copyOf('marked', { integrite: 'md5-abcdef==' }),                                            // un autre algorithme
     'Excel': copyOf('exceljs'),                                                                           // un nom illisible (majuscule)
     'exceljs': copyOf('exceljs', { forme: 'inconnue' }),                                                  // une forme inconnue : `script`
-    'plotly': copyOf('plotly'),
     'echarts': 'pas un objet',
   };
   const opened = await open({ secours });
   const read = await opened.app.evaluate(({ version }) => ({
     pdfLib: __secours('pdf-lib'), same: __secours('pdf-lib', version), other: __secours('pdf-lib', '0.0.0'), jszip: __secours('jszip'), marked: __secours('marked'), Excel: __secours('Excel'),
-    exceljs: __secours('exceljs'), plotly: __secours('plotly'), echarts: __secours('echarts'), unknown: __secours('inconnue'), kind: typeof window.__secours,
+    exceljs: __secours('exceljs'), echarts: __secours('echarts'), unknown: __secours('inconnue'), kind: typeof window.__secours,
   }), { version: versionOf('pdf-lib') });
   check('L) GfsLink.secours(id) rend la copie telle que GFS la donne ; avec la version de la liste, la même ; avec une autre version, null ; pour un nom que GFS ne donne pas, null', JSON.stringify(read.pdfLib) === JSON.stringify(good) && JSON.stringify(read.same) === JSON.stringify(good) && read.other === null && read.unknown === null, JSON.stringify(read));
   check('L) sans empreinte, d\'un autre algorithme, au nom illisible ou qui n\'est pas un objet : écartée (null) ; une forme inconnue vaut « script »', read.jszip === null && read.marked === null && read.Excel === null && read.echarts === null && read.exceljs && read.exceljs.forme === 'script', JSON.stringify(read));

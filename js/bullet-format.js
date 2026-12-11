@@ -7,7 +7,8 @@
 // réglage. Un des trois boutons de style de la liste (disque, cercle, carré) retire le signe choisi : un seul des deux dit la puce.
 //
 // La fenêtre : un champ « Signe » (un seul caractère, tapé ou collé), une rangée de signes courants à un clic, « Par défaut » (le style de la liste), « Valider » (un pas d'historique). La ligne
-// du menu est grisée, avec sa raison, hors d'une liste à puces.
+// du menu, « Autres formes de puces… », n'est JAMAIS grisée (demande du 11/12) : hors d'une liste à puces, « Valider » pose la liste (le texte simple, la ligne numérotée ou à case en prend la forme) avec le signe choisi,
+// comme les trois boutons de style du menu, en un seul pas d'historique (EditorCore.applyListStyle).
 //
 // Lot 9e (demande du 24/10, « Import PowerPoint sans perte ») : deux champs de plus, « Couleur » (un code #rrggbb et une rangée de teintes à un clic, pas de sélecteur natif caché) et « Taille » (en points),
 // qui se posent sur les points choisis (les points de la sélection, ou celui du curseur) et non sur toute la liste : chaque point a sa couleur et sa taille de puce (`bulletColor`, `bulletSize`, js/list-markers.js).
@@ -70,9 +71,8 @@ const BulletFormat = (function () {
     });
   }
 
-  // Les points d'une liste à puces que la sélection touche (celui du curseur quand elle est vide) : { node, pos }.
-  function itemsOf(editor) {
-    const { doc, selection } = editor.state;
+  // Les points d'une liste à puces que la sélection touche (celui du curseur quand elle est vide) : { node, pos }. `doc` et `selection` sont ceux de l'éditeur, ou ceux d'une transaction en cours.
+  function itemsAt(doc, selection) {
     const found = [];
     if (selection.empty) {
       const $from = selection.$from;
@@ -88,46 +88,30 @@ const BulletFormat = (function () {
     });
     return found;
   }
+  const itemsOf = editor => itemsAt(editor.state.doc, editor.state.selection);
   // La couleur et la taille de puce propres du premier point choisi : { color, size } (chacun null quand la puce suit son texte).
   function currentLook(editor) {
     const first = itemsOf(editor)[0];
     return { color: first ? ListMarkers.colorOf(first.node.attrs.bulletColor) : null, size: first ? ListMarkers.sizeOf(first.node.attrs.bulletSize) : null };
   }
 
-  // La ligne du menu : grisée, avec sa raison, hors d'une liste à puces.
-  // C'est la liste de la LIGNE du curseur qui compte (js/list-kind.js) : une ligne numérotée ou à case sous une puce n'a pas de puce à régler, même si sa ligne mère en a une.
-  const locked = (editor) => {
-    const own = editor ? ListKind.innermost(editor.state.selection.$from) : null;
-    return own && own.kind === 'bullet' ? null : 'bulletFormat.notHere';
-  };
-  function syncRow(row, editor) {
-    if (!row || !editor) return;
-    const reason = locked(editor);
-    row.setAttribute('aria-disabled', reason ? 'true' : 'false');
-    row.classList.toggle('v2-hover-row-disabled', !!reason);
-    row.tabIndex = reason ? -1 : 0;
-    if (reason) { row.title = I18n.t(reason); row.setAttribute('data-pp-bar-reason', reason); } else { row.removeAttribute('title'); row.removeAttribute('data-pp-bar-reason'); }
-  }
   // Le signe de la liste du curseur : celui de la liste la plus proche, null pour le style de la liste.
   const currentChar = editor => normalized(editor.getAttributes('bulletList').bulletChar);
-  // Pose le signe `raw` (null : retire le signe, la liste reprend son style) sur la liste du curseur, en un pas d'historique. `look` : { color, size } à poser sur les points choisis (une couleur « #rrggbb » et une
-  // taille « 12pt », null pour que la puce suive son texte, absent pour ne pas y toucher) dans le même pas. Faux sans rien changer quand le curseur n'est pas dans une liste à puces.
+  // Pose le signe `raw` (null : retire le signe, la liste reprend son style) sur la liste du curseur, en un pas d'historique ; hors d'une liste à puces, la liste est posée d'abord (un paragraphe, une ligne numérotée ou à case
+  // en prend la forme, pour elle seule : EditorCore.applyListStyle). `look` : { color, size } à poser sur les points choisis (une couleur « #rrggbb » et une taille « 12pt », null pour que la puce suive son texte, absent
+  // pour ne pas y toucher) dans le même pas. Faux sans rien changer quand l'éditeur n'est pas modifiable.
   function apply(editor, raw, look) {
-    if (!editor || !editor.isEditable || locked(editor)) return false;
-    const chain = editor.chain().focus().updateAttributes('bulletList', { bulletChar: normalized(raw) });
-    if (look) {
-      const targets = itemsOf(editor);
-      chain.command(({ tr }) => {
-        targets.forEach(({ node, pos }) => {
-          const attrs = Object.assign({}, node.attrs);
-          if ('color' in look) attrs.bulletColor = ListMarkers.colorOf(look.color);
-          if ('size' in look) attrs.bulletSize = ListMarkers.sizeOf(look.size);
-          tr.setNodeMarkup(pos, undefined, attrs);
-        });
-        return true;
+    if (!editor || !editor.isEditable) return false;
+    const after = look ? chain => chain.command(({ tr }) => {
+      itemsAt(tr.doc, tr.selection).forEach(({ node, pos }) => {
+        const attrs = Object.assign({}, node.attrs);
+        if ('color' in look) attrs.bulletColor = ListMarkers.colorOf(look.color);
+        if ('size' in look) attrs.bulletSize = ListMarkers.sizeOf(look.size);
+        tr.setNodeMarkup(pos, undefined, attrs);
       });
-    }
-    return chain.run();
+      return true;
+    }) : null;
+    return EditorCore.applyListStyle('bulletList', 'toggleBulletList', { bulletChar: normalized(raw) }, after) !== false;
   }
 
   // La fenêtre
@@ -244,7 +228,7 @@ const BulletFormat = (function () {
   }
 
   function open(editor) {
-    if (typeof ModalBase === 'undefined' || !editor || !editor.isEditable || locked(editor)) return false;
+    if (typeof ModalBase === 'undefined' || !editor || !editor.isEditable) return false;
     ensure();
     target = editor;
     const { label, input, presetsLabel, buttons, colorLabel, colorInput, swatchButtons, sizeLabel, sizeInput, hint, reset, cancel, ok } = refs;
@@ -285,5 +269,5 @@ const BulletFormat = (function () {
     if (changed || Object.keys(look).length) apply(target, changed ? state.value : currentChar(target), Object.keys(look).length ? look : undefined);
   }
 
-  return { createExtension, normalized, colorNormalized, sizeNormalized, markerOf, markup, syncRow, currentChar, currentLook, apply, open, PRESETS, DEFAULT_CHAR, ATTR, VAR };
+  return { createExtension, normalized, colorNormalized, sizeNormalized, markerOf, markup, currentChar, currentLook, apply, open, PRESETS, DEFAULT_CHAR, ATTR, VAR };
 })();

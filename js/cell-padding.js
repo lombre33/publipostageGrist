@@ -42,7 +42,29 @@ const CellPadding = (function () {
     const value = tableOrValue && typeof tableOrValue === 'object' && tableOrValue.getAttribute ? tableOrValue.getAttribute(ATTR) : tableOrValue;
     return normalize(value) || NORMAL;
   }
-  const pxOf = level => PX[levelOf(level)];
+  // Les marges EXACTES d'un tableau venu de Word (`w:tblCellMar` : 170 twips = 11,33 px n'est aucun des niveaux) : les attributs `data-pad-x` et `data-pad-y` (px) du `<table>` « marges de Word », posés par l'import ;
+  // null quand le tableau n'en a pas (il prend alors les chiffres de son niveau). Hors de 0 à 60 px, une marque abîmée n'est pas suivie.
+  const PAD_MAX_PX = 60;
+  function exactOf(table) {
+    if (!table || typeof table !== 'object' || !table.getAttribute || levelOf(table) !== WORD) return null;
+    const x = parseFloat(table.getAttribute('data-pad-x'));
+    const y = parseFloat(table.getAttribute('data-pad-y'));
+    return x >= 0 && y >= 0 && x <= PAD_MAX_PX && y <= PAD_MAX_PX ? { x, y } : null;
+  }
+  // Le niveau d'un tableau, suivi de ses marges exactes quand il en a (« word:11.33,11.33 ») : la clé qu'une sortie garde (le style de case de l'ODT) pour que deux tableaux aux mêmes marges aient le même style.
+  function keyOf(table) {
+    const level = levelOf(table);
+    const exact = exactOf(table);
+    return exact ? level + ':' + exact.x + ',' + exact.y : level;
+  }
+  // Les marges d'un tableau en px : celles de ses attributs exacts, ou celles d'un niveau ; `value` est un `<table>`, un niveau, ou une clé de `keyOf`.
+  function pxOf(value) {
+    if (typeof value === 'string') {
+      const match = /^word:([\d.]+),([\d.]+)$/.exec(value);
+      if (match && Number(match[1]) <= PAD_MAX_PX && Number(match[2]) <= PAD_MAX_PX) return { x: Number(match[1]), y: Number(match[2]) };
+    }
+    return exactOf(value) || PX[levelOf(value)];
+  }
   // Les attributs HTML du nœud : rien pour « Normal ».
   const markAttrs = value => (normalize(value) ? { [ATTR]: normalize(value) } : {});
 
@@ -51,7 +73,7 @@ const CellPadding = (function () {
   // d'émargement de 14 lignes tenait 9 lignes sur sa première page en Word, 7 dans le PDF (carte du 27/11 : « comme l'éditeur et le PDF »).
   function wordMargins(level) {
     const twip = px => Math.round(px * PT_PER_PX * TWIP_PER_PT);
-    const { y, x } = PX[levelOf(level)];
+    const { y, x } = pxOf(level);
     return { top: twip(y), bottom: twip(y), left: twip(x), right: twip(x) };
   }
   // La somme des marges gauche et droite d'une case de ce niveau, en twips : ce que la largeur d'une colonne garde pour son texte.
@@ -96,5 +118,5 @@ const CellPadding = (function () {
     return LEVELS.indexOf(chosen) !== -1 ? chosen : COMPACT;
   };
 
-  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, FLUSH, WORD, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, gridStartLevel, START_SETTING };
+  return { STORAGE, ATTR, COMPACT, NORMAL, LARGE, FLUSH, WORD, LEVELS, LEVEL_KEYS, LEVEL_TIP_KEYS, PX, normalize, levelOf, pxOf, exactOf, keyOf, markAttrs, wordMargins, wordSideTwip, odtMargins, cssPadding, startLevel, setStartLevel, startAttrs, gridStartLevel, START_SETTING };
 })();

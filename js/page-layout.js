@@ -257,8 +257,8 @@ const PageLayout = (function () {
   const { CUSTOM_COLORS_MAX, normalizeCustomColors } = CustomColors;
 
   // Les mises en forme gardées d'un modèle (js/format-slots.js) : trois emplacements au plus, renommables, rangés dans le JSON de la colonne Margins comme les couleurs
-  // personnalisées. Un emplacement est { name, style, block } : le nom que la personne lui donne, la mise en forme du caractère (le style de frappe, js/typing-style.js) et
-  // celle du paragraphe (type, niveau, alignement, interligne et espaces) ; l'un des deux peut manquer, pas les deux. Ici ne se vérifie que la FORME - un tableau de trois
+  // personnalisées. Un emplacement est { name, style, block, callout } : le nom que la personne lui donne, la mise en forme du caractère (le style de frappe, js/typing-style.js),
+  // celle du paragraphe (type, niveau, alignement, interligne et espaces) et l'aspect de l'encadré qui l'entoure ({ color, icon }) ; le caractère et le paragraphe : l'un des deux peut manquer, pas les deux ; l'encadré peut manquer. Ici ne se vérifie que la FORME - un tableau de trois
   // places au plus, un nom de texte court, deux objets de taille bornée - : ce que les réglages ont le droit de valoir est jugé par FormatSlots, à la lecture et à l'écriture
   // (ce module se charge avant TypingStyle et ParagraphFormat). Une place vide est null ; les places vides de la fin ne s'écrivent pas.
   const CustomFormats = (function () {
@@ -271,11 +271,13 @@ const PageLayout = (function () {
       const name = slot.name.replace(/\s+/g, ' ').trim().slice(0, CUSTOM_FORMAT_NAME_MAX).trim();
       const style = isPlain(slot.style) ? slot.style : null;
       const block = isPlain(slot.block) ? slot.block : null;
+      const callout = isPlain(slot.callout) ? slot.callout : null;
       if (!name || (!style && !block)) return null;
       // Les clés d'un côté absent ne sont pas écrites : un emplacement n'a que ce qu'il garde.
       const slim = { name };
       if (style) slim.style = style;
       if (block) slim.block = block;
+      if (callout) slim.callout = callout;
       let copy;
       try { copy = JSON.stringify(slim); } catch (error) { return null; }
       return copy.length <= CUSTOM_FORMAT_JSON_MAX ? JSON.parse(copy) : null;
@@ -290,13 +292,17 @@ const PageLayout = (function () {
   })();
   const { CUSTOM_FORMATS_MAX, CUSTOM_FORMAT_NAME_MAX, normalizeCustomFormats } = CustomFormats;
 
-  // La mise en page « comme Word » : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en mm (la valeur de `w:pgMar` de Word, 12,5 mm par défaut), ou null (absente, illisible).
+  // La mise en page « comme Word » : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en mm (la valeur de `w:pgMar` de Word, 12,5 mm par défaut), et si besoin `clear` / `clearFirst` (voir plus bas), ou null (absente, illisible).
   function normalizeWordLayout(value) {
     if (!value || typeof value !== 'object') return null;
     const clamp = (v, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n * 100) / 100)) : d; };
     const out = { header: clamp(value.header, 12.5), footer: clamp(value.footer, 12.5) };
     // `kerning` : le texte du fichier est crénelé (`w:kern`) ou non ; absent (un document importé avant ce réglage), le navigateur crène comme toujours.
     if (typeof value.kerning === 'boolean') out.kerning = value.kerning;
+    // `clear` : jusqu'où le corps descend depuis le haut de la feuille, sous les images d'un en-tête que Word habille (haut et bas) ; `clearFirst` : la même chose pour la première page quand elle a son propre en-tête (0 : rien).
+    const distance = (v) => { const n = Number(v); return v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? Math.min(200, Math.round(n * 100) / 100) : null; };
+    if (distance(value.clear) > 0) out.clear = distance(value.clear);
+    if (distance(value.clearFirst) !== null) out.clearFirst = distance(value.clearFirst);
     return out;
   }
 

@@ -148,7 +148,7 @@
       return {
         pass: I18n.getLang() === 'en' && JSON.stringify(en.labels) === JSON.stringify(['Callout…', 'Signature block']) && en.title === 'Insert a callout' && JSON.stringify(en.field) === JSON.stringify(['Type', 'Color', 'Icon'])
           && JSON.stringify(en.types) === JSON.stringify(['Note', 'Warning', 'Important']) && JSON.stringify(en.colors) === JSON.stringify(['Blue', 'Green', 'Orange', 'Red', 'Purple', 'Gray'])
-          && en.icons.length === 6 && en.icons.includes('Light bulb') && en.sample === 'Your text will appear here.' && JSON.stringify(en.buttons) === JSON.stringify(['Cancel', 'Insert'])
+          && en.icons.length === 7 && en.icons.includes('Light bulb') && en.icons.includes('Right arrow') && en.sample === 'Your text will appear here.' && JSON.stringify(en.buttons) === JSON.stringify(['Cancel', 'Insert'])
           && JSON.stringify(en.signature) === JSON.stringify(['Name and signature', 'Date']),
         notes: JSON.stringify(en),
       };
@@ -283,6 +283,52 @@
           && !!column.querySelector('.two-columns-column:first-child > .callout') && column.querySelector('.two-columns-column:last-child > .callout') === null
           && !!cell.querySelector('td:first-child > .callout') && cell.querySelector('td:last-child > .callout') === null,
         notes: JSON.stringify({ list, column: column.innerHTML.slice(0, 260), cell: cell.innerHTML.slice(0, 260) }),
+      };
+    },
+  });
+
+  cases.push({
+    id: 'co_right_arrow_icon_is_chosen_kept_and_drawn_in_every_output',
+    description: 'Icône « Flèche vers la droite » (demande du 11/12, flèche en bloc choisie sur carte) : septième icône de la fenêtre (nom français), l\'aperçu et l\'insertion l\'écrivent, le HTML la relit sans la remplacer par l\'information, le CSS de l\'éditeur et le HTML exporté la dessinent, le PDF et le Word reçoivent son PNG, distinct de celui des autres icônes',
+    run: async (h) => {
+      await setDoc(h, '<p>Texte</p>');
+      await selectText('Texte', 1);
+      await openWindow();
+      const names = Array.from(document.querySelectorAll('#pp-callout-modal .pp-callout-icon-option')).map(b => b.getAttribute('aria-label'));
+      choose('icon-option', 'arrow');
+      const preview = document.querySelector('.pp-callout-paper .callout');
+      const picked = [checked('icon-option'), preview.dataset.icon];
+      okButton().click();
+      await sleep(200);
+      const wrote = written();
+      // Relu : l'icône reste « arrow » (une clé inconnue retomberait sur l'information)
+      await setDoc(h, '<div class="callout" data-color="green" data-icon="arrow"><p>Relu</p></div>');
+      const reread = written();
+      // Le CSS : la variable de l'icône du bloc relu n'est ni celle de l'information ni vide
+      const mask = icon => { const probe = document.createElement('div'); probe.className = 'callout'; probe.dataset.icon = icon; document.body.appendChild(probe); const v = getComputedStyle(probe).getPropertyValue('--callout-icon').trim(); probe.remove(); return v; };
+      const maskArrow = mask('arrow');
+      const cssDistinct = /data:image\/svg\+xml/.test(maskArrow) && maskArrow !== mask('info') && maskArrow !== mask('star');
+      const exported = Callout.styleText();
+      // Les images du PDF et du Word : le PNG de la flèche existe, a de l'encre, et diffère de ceux des autres icônes
+      const pngs = {};
+      Callout.ICON_ORDER.forEach(key => { pngs[key] = Callout.iconPng(key, '#2563eb', 48); });
+      const arrowImage = await new Promise((ok) => { const img = new Image(); img.onload = () => ok(img); img.src = pngs.arrow; });
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 48;
+      const ctx = canvas.getContext('2d'); ctx.drawImage(arrowImage, 0, 0);
+      const data = ctx.getImageData(0, 0, 48, 48).data;
+      let ink = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 128) ink += 1;
+      const pngDistinct = Callout.ICON_ORDER.filter(key => key !== 'arrow').every(key => pngs[key] !== pngs.arrow);
+      await h.resetEditor();
+      const out = await h.exportPdfContent('<p>Avant</p><div class="callout" data-color="blue" data-icon="arrow"><p>Encadre fleche avec du texte</p></div><p>Après</p>');
+      const truth = await h.extractPdfGroundTruth(out.base64);
+      const iconImages = truth.pages[0].images.filter(i => Math.abs(i.width - 15) < 0.6 && Math.abs(i.height - 15) < 0.6);
+      return {
+        pass: names.length === 7 && names[6] === 'Flèche vers la droite' && picked.join() === 'arrow,arrow'
+          && wrote === '<div data-color="blue" data-icon="arrow" class="callout" role="note"><p>Texte</p></div>'
+          && reread === '<div data-color="green" data-icon="arrow" class="callout" role="note"><p>Relu</p></div>'
+          && cssDistinct && exported.indexOf('.callout[data-icon="arrow"]') !== -1
+          && ink > 80 && pngDistinct && iconImages.length === 1,
+        notes: JSON.stringify({ names, picked, wrote, reread, maskArrow: maskArrow.slice(0, 60), cssDistinct, ink, pngDistinct, iconImages: iconImages.length }),
       };
     },
   });
@@ -514,7 +560,7 @@
       const dialogLabel = dialog.getAttribute('role') === 'dialog' && document.getElementById(dialog.getAttribute('aria-labelledby')).textContent;
       await closeWindowIfOpen();
       return {
-        pass: info.length === 3 && info.map(i => i.label).join() === 'Type,Couleur,Icône' && info.map(i => i.radios).join() === '3,6,6' && info.every(i => i.named && i.tabStops === 1 && i.checkedCount <= 1) && dialogLabel === 'Insérer un encadré',
+        pass: info.length === 3 && info.map(i => i.label).join() === 'Type,Couleur,Icône' && info.map(i => i.radios).join() === '3,6,7' && info.every(i => i.named && i.tabStops === 1 && i.checkedCount <= 1) && dialogLabel === 'Insérer un encadré',
         notes: JSON.stringify({ info, dialogLabel }),
       };
     },

@@ -106,9 +106,9 @@
   };
   const RED_BLUE = () => png(20, 10, (g) => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, 10, 10); g.fillStyle = '#0000ff'; g.fillRect(10, 0, 10, 10); });
   const emu = pt => Math.round(pt * 12700);
-  const drawing = ({ rid = 'rIdImg1', w = 100, h = 50, anchor = false, descr = '', crop = '', rot = 0, flip = '' } = {}) =>
+  const drawing = ({ rid = 'rIdImg1', w = 100, h = 50, anchor = false, descr = '', crop = '', rot = 0, flip = '', fx = '' } = {}) =>
     `<w:r><w:drawing><wp:${anchor ? 'anchor behindDoc="0"' : 'inline distT="0" distB="0" distL="0" distR="0"'}>${anchor ? '<wp:simplePos x="0" y="0"/>' : ''}<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:docPr id="1" name="Image" descr="${esc(descr)}"/><a:graphic><a:graphicData uri="${PIC_NS}">`
-    + `<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="i"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/>${crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${rot ? ` rot="${rot}"` : ''}${flip}><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${anchor ? 'anchor' : 'inline'}></w:drawing></w:r>`;
+    + `<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="i"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}">${fx}</a:blip>${crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${rot ? ` rot="${rot}"` : ''}${flip}><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${anchor ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   const IMAGE_REL = (id, name) => ({ id, type: 'image', target: `media/${name}` });
 
   // Le fichier importé : `{ html, page, headerFooter, report }`.
@@ -298,13 +298,13 @@
     return result(bad);
   });
 
-  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en majuscules ou qui cite un autre niveau en plein texte (« %1/%2 ») est remplacée par la plus proche et comptée une fois par liste et niveau ; « 1.1 » est écrit tel quel', async () => {
+  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en chiffres avec zéro (« 01 ») ou qui cite un autre niveau en plein texte (« %1/%2 ») est remplacée par la plus proche et comptée une fois par liste et niveau ; « 1.1 » est écrit tel quel ; les majuscules (A, B, I, II) sont écrites telles quelles et ne sont plus comptées', async () => {
     const { bad, expect } = checker();
-    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'upperLetter', '%1.'), lvl(1, 'decimal', '%1/%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
+    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'decimalZero', '%1.'), lvl(1, 'decimal', '%1/%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
     const body = p('A', numPr(5, 0)) + p('B', numPr(5, 0)) + p('A.1', numPr(5, 1)) + p('A.2', numPr(5, 1));
     const out = await imported({ body, numbering });
-    expect('deux niveaux remplacés : A, B (majuscules) et « 1/2 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
-    expect('la liste est quand même là, en lettres', /<ol[^>]*data-number-style="alpha"/.test(out.html), out.html);
+    expect('deux niveaux remplacés : « 01 » (zéro) et « 1/2 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
+    expect('la liste est quand même là, en chiffres', /<ol[^>]*data-number-style="decimal"/.test(out.html) || /<ol(?![^>]*data-number-style)/.test(out.html), out.html);
     return result(bad);
   });
 
@@ -439,7 +439,7 @@
   });
 
   // Une image flottante de Word SANS habillage (`wp:wrapNone`) : `from` / `x` (points) : d'où et de combien en travers, `fromV` / `y` : en hauteur ; `behind` : derrière le texte.
-  const loose = ({ rid = 'rIdImg1', w = 100, h = 50, from = 'column', x = 0, fromV = 'paragraph', y = 0, wrap = '<wp:wrapNone/>', behind = false } = {}) => drawing({ rid, w, h, anchor: true })
+  const loose = ({ rid = 'rIdImg1', w = 100, h = 50, from = 'column', x = 0, fromV = 'paragraph', y = 0, wrap = '<wp:wrapNone/>', behind = false, fx = '' } = {}) => drawing({ rid, w, h, anchor: true, fx })
     .replace('behindDoc="0"', `behindDoc="${behind ? 1 : 0}"`)
     .replace('<wp:simplePos x="0" y="0"/>', `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${fromV}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`)
     .replace('<wp:docPr', `${wrap}<wp:docPr`);
@@ -784,6 +784,24 @@
     expect('rien de perdu au rapport (tabulations)', countOf(out.report, 'tabs') === 0, out.report);
     return result(bad);
   });
+  add('docxImport_decimal_tabs_put_the_decimal_separator_on_the_stop_and_a_bar_tab_is_not_a_stop', 'un cran décimal : le séparateur décimal du texte tombe sur le cran (colonne calée à droite, finissant au cran plus la largeur du texte après le séparateur) ; un cran « barre » n\'est pas un cran de tabulation : la tabulation saute au suivant ; rien n\'est compté perdu', async () => {
+    const { bad, expect } = checker();
+    const tabs = '<w:tabs><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="5670"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
+    const lines = [['Fournitures', '1250.50', '98.5'], ['Frais', '3.75', '14000.00'], ['Sans séparateur', '12', '7']];
+    const out = await imported({ body: lines.map(([a, b, c]) => p(r(a) + TAB + r(b) + TAB + r(c), tabs)).join('') });
+    expect('rien n\'est compté perdu', countOf(out.report, 'tabs') === 0, out.report);
+    const tables = Array.from(dom(out.html).querySelectorAll('table'));
+    const all = tables.map(t => colsOf(t.outerHTML));
+    expect('une table sans trait par ligne, de trois cases : gauche, droite, droite', all.length === 3 && all.every(cols => cols.map(c => c.align).join() === 'left,right,right'), all);
+    const [first, second, none] = all.map(cols => cols.map(c => c.width));
+    const end = (widths, n) => widths.slice(0, n).reduce((sum, w) => sum + w, 0);
+    // Les crans : 5103 twips = 340,2 px et 8222 twips = 548,1 px ; le séparateur y tombe, la colonne finit donc plus loin de la largeur du texte après lui (« .50 », « .00 », « .5 »).
+    expect('« 1250.50 » : la case finit au cran plus la largeur de « .50 » (de 10 à 40 px au-delà)', first && end(first, 2) > 340.2 + 10 && end(first, 2) < 340.2 + 40, first);
+    expect('« 3.75 » : même cran, même fin de case (« .75 » et « .50 » ont la même largeur, à 1,5 px près)', first && second && Math.abs(end(first, 2) - end(second, 2)) <= 1.5, { first, second });
+    expect('« 12 » sans séparateur : le texte finit au cran, 340,2 px', none && Math.abs(end(none, 2) - 340.2) <= 1.5, none);
+    expect('« 14000.00 » : la dernière case finit au cran de droite plus « .00 » (de 10 à 40 px au-delà)', second && end(second, 3) > 548.1 + 10 && end(second, 3) < 548.1 + 40, second);
+    return result(bad);
+  });
   add('docxImport_a_center_and_a_right_tab_make_three_aligned_cells', 'un paragraphe du corps « A [centre 4536] B [droite 9071] C » : trois cases (gauche, centre, droite), le texte du centre centré sur le cran à 1 px près ; un cran au-delà de la page laisse le paragraphe tel quel (tabulations comptées perdues)', async () => {
     const { bad, expect } = checker();
     const tabs = '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9071"/></w:tabs>';
@@ -935,6 +953,247 @@
       PageLayout.setWordLayout(was);
       PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
     }
+    return result(bad);
+  });
+
+  // Un tableau plus étroit que le texte que Word centre (`w:jc`), cale à droite ou retire de la marge (`w:tblInd`) : la place suit dans l'éditeur, le HTML enregistré (qui garde aussi sa largeur : un `style` posé
+  // par un réglage effaçait celle que la bibliothèque écrit, et le tableau s'étirait dans la Lecture, le PDF et le Word), le PDF et le Word exporté.
+  add('docxImport_a_table_centred_right_or_indented_keeps_its_place_in_the_editor_the_pdf_and_the_word_export', 'trois tableaux de 360 px : centré, retiré de 2 cm, à droite ; leur place est reprise (data-table-align, data-table-indent), l\'éditeur les pose à ces places, le HTML enregistré garde leur largeur, le PDF et le Word exporté les placent de même', async (h) => {
+    const { bad, expect } = checker();
+    const w = [1800, 1800, 1800];
+    const table = (tag, tblPr) => tbl([tr(w.map((x, j) => tc(p(tag + j), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, tblPr: `<w:tblW w:w="5400" w:type="dxa"/>${tblPr}` });
+    const out = await imported({ body: p('Avant') + table('Centre', '<w:jc w:val="center"/>') + p('Milieu') + table('Retrait', '<w:tblInd w:w="1134" w:type="dxa"/>') + p('Suite') + table('Droite', '<w:jc w:val="right"/>') + p('Fin') });
+    const tables = Array.from(dom(out.html).querySelectorAll('table'));
+    expect('trois tableaux', tables.length === 3, tables.length);
+    expect('le premier est centré', tables[0] && tables[0].getAttribute('data-table-align') === 'center', out.html.slice(0, 200));
+    expect('le deuxième est retiré de 1 134 twips (75,6 px), non centré', tables[1] && !tables[1].hasAttribute('data-table-align') && near(parseFloat(tables[1].getAttribute('data-table-indent')), 75.6, 0.1), tables[1] && tables[1].outerHTML.slice(0, 120));
+    expect('le troisième est à droite', tables[2] && tables[2].getAttribute('data-table-align') === 'right', tables[2] && tables[2].outerHTML.slice(0, 120));
+    const saved = await inEditor(out.html);
+    const savedTables = Array.from(dom(saved).querySelectorAll('table'));
+    expect('le HTML enregistré garde la largeur de chaque tableau (360 px)', savedTables.length === 3 && savedTables.every(t => /(^|;)\s*width:\s*360px/.test(t.getAttribute('style') || '')), savedTables.map(t => t.getAttribute('style')));
+    const shown = Array.from(document.querySelectorAll('.tiptap table'));
+    const column = document.querySelector('.tiptap p').getBoundingClientRect();
+    if (shown.length === 3) {
+      const [a, b, c] = shown.map(t => t.getBoundingClientRect());
+      expect('éditeur : le tableau centré est au milieu de la colonne', near(a.left - column.left, (column.width - 360) / 2, 1.5) && near(a.width, 360, 1.5), { left: a.left - column.left, width: a.width, column: column.width });
+      expect('éditeur : le tableau retiré est à 75,6 px de la marge', near(b.left - column.left, 75.6, 1.5), b.left - column.left);
+      expect('éditeur : le tableau à droite finit au bord droit de la colonne', near(column.right - c.right, 0, 1.5), column.right - c.right);
+    } else expect('trois tableaux dans l\'éditeur', false, shown.length);
+    // Le PDF : le texte de la première case de chaque tableau, l'écart de l'un à l'autre est celui des places.
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const gt = await h.extractPdfGroundTruth(pdf.base64);
+    const items = gt.pages.flatMap(page => page.textItems);
+    const at = tag => (items.find(item => item.str.indexOf(tag + '0') === 0) || {}).x;
+    const [xc, xi, xd] = [at('Centre'), at('Retrait'), at('Droite')];
+    const contentPt = column.width * 0.75;
+    expect('PDF : le tableau retiré commence 56,7 pt plus à droite que le premier de la page (retrait de 1 134 twips)', typeof xi === 'number' && typeof xc === 'number' && near(xc - xi, (contentPt - 270) / 2 - 56.7, 2.5), { xc, xi });
+    expect('PDF : le tableau à droite commence 270 pt avant le bord droit du texte', typeof xd === 'number' && typeof xi === 'number' && near(xd - xi, contentPt - 270 - 56.7, 2.5), { xd, xi });
+    // La Lecture : les mêmes places, les tableaux gardent leur largeur de 360 px.
+    await h.renderReaderMode(Editor.getHTML(), Editor.getHeaderFooterData());
+    await sleep(250);
+    const readerTables = Array.from(document.querySelectorAll('#reader-container .reader-content table'));
+    const readerColumn = document.querySelector('#reader-container .reader-content p');
+    if (readerTables.length === 3 && readerColumn) {
+      const [ra, rb, rc] = readerTables.map(t => t.getBoundingClientRect());
+      const col = readerColumn.getBoundingClientRect();
+      expect('Lecture : trois tableaux de 360 px, centré, retiré de 75,6 px, à droite', near(ra.width, 360, 1.5) && near(ra.left - col.left, (col.width - 360) / 2, 1.5) && near(rb.left - col.left, 75.6, 1.5) && near(col.right - rc.right, 0, 1.5), { widths: [ra.width, rb.width, rc.width], a: ra.left - col.left, b: rb.left - col.left, c: col.right - rc.right });
+    } else expect('Lecture : trois tableaux', false, readerTables.length);
+    // Le Word exporté : `w:jc` des deux tableaux calés, `w:tblInd` du retiré.
+    const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+    const wordTables = Array.from(parts.doc.getElementsByTagName('w:tbl'));
+    const prop = (t, name) => { const el = t.getElementsByTagName('w:tblPr')[0] && t.getElementsByTagName('w:tblPr')[0].getElementsByTagName(name)[0]; return el || null; };
+    expect('Word : trois tableaux', wordTables.length === 3, wordTables.length);
+    if (wordTables.length === 3) {
+      expect('Word : le premier est centré', prop(wordTables[0], 'w:jc') && prop(wordTables[0], 'w:jc').getAttribute('w:val') === 'center', null);
+      expect('Word : le deuxième est retiré de 1 134 twips (50 près)', prop(wordTables[1], 'w:tblInd') && near(Number(prop(wordTables[1], 'w:tblInd').getAttribute('w:w')), 1134, 50), prop(wordTables[1], 'w:tblInd') && prop(wordTables[1], 'w:tblInd').getAttribute('w:w'));
+      expect('Word : le troisième est à droite', prop(wordTables[2], 'w:jc') && prop(wordTables[2], 'w:jc').getAttribute('w:val') === 'right', null);
+      const grid = wordTables[0].getElementsByTagName('w:tblGrid')[0];
+      const total = Array.from(grid.getElementsByTagName('w:gridCol')).reduce((sum, col) => sum + Number(col.getAttribute('w:w')), 0);
+      expect('Word : le tableau garde sa largeur de 5 400 twips (60 près)', near(total, 5400, 60), total);
+    }
+    return result(bad);
+  });
+
+  // docProps/core.xml d'un fichier que l'éditeur a écrit : l'auteur « Un-named » (celui de la bibliothèque `docx`). Sans lui, un fichier est celui d'un autre auteur (Word, LibreOffice...).
+  const OWN_CORE = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Un-named</dc:creator></cp:coreProperties>';
+  const WORD_CORE = OWN_CORE.replace('Un-named', 'Marie Dupont');
+  add('docxImport_ballot_boxes_and_courier_lines_stay_text_in_a_file_another_program_wrote', 'un Word d\'un autre auteur garde ses ☐ en caractères du texte et ses lignes en Courier en paragraphes (retraits et retours à la ligne de Word : ni liste de cases décalée de 28 px, ni bloc de code gris) ; le fichier que l\'éditeur a écrit les regroupe comme avant (aller-retour)', async () => {
+    const { bad, expect } = checker();
+    const body = p(r('☐ Premier point')) + p(r('☐ Second point')) + p(r('let a = 1;', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>')) + p(r('let b = 2;', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>'));
+    const foreign = await imported({ body, parts: { 'docProps/core.xml': WORD_CORE } });
+    expect('Word d\'un autre auteur : pas de liste de cases ni de bloc de code', !/data-type="taskList"|<pre/.test(foreign.html), foreign.html.slice(0, 400));
+    expect('les quatre paragraphes sont gardés, la case en tête du texte', Array.from(sectionOf(foreign).querySelectorAll('p')).map(el => el.textContent).join('|') === '☐ Premier point|☐ Second point|let a = 1;|let b = 2;', foreign.html.slice(0, 400));
+    const noCore = await imported({ body });
+    expect('sans propriétés de document : de même (pas un fichier de l\'éditeur)', !/data-type="taskList"|<pre/.test(noCore.html), noCore.html.slice(0, 300));
+    const own = await imported({ body, parts: { 'docProps/core.xml': OWN_CORE } });
+    expect('fichier de l\'éditeur : la liste de cases et le bloc de code reviennent', /data-type="taskList"/.test(own.html) && /<pre><code>let a = 1;\nlet b = 2;<\/code><\/pre>/.test(own.html), own.html.slice(0, 500));
+    return result(bad);
+  });
+
+  add('docxImport_a_checked_box_of_a_word_form_is_not_a_finished_task_struck_through', 'un paragraphe de formulaire de Word qui commence par une case cochée (☒ ou ☑) reste lisible : sa liste de cases est en « accent sans barre » (le texte d\'un point coché n\'est ni barré ni grisé, ce n\'est pas un point terminé) ; un point coché que l\'export de l\'éditeur a écrit (texte barré et grisé) garde le style de l\'éditeur', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(r('☒ accepté')) + p(r('☐ refusé')), parts: { 'docProps/core.xml': OWN_CORE } });
+    const lists = Array.from(sectionOf(out).querySelectorAll('ul[data-type="taskList"]'));
+    expect('une liste de cases', lists.length === 1, out.html);
+    expect('sans la barre des points terminés (accentPlain)', lists[0] && lists[0].getAttribute('data-tasklist-style') === 'accentPlain', lists[0] && lists[0].outerHTML.slice(0, 160));
+    expect('le point coché est coché, l\'autre non', lists[0] && lists[0].querySelectorAll('li[data-checked="true"]').length === 1 && lists[0].querySelectorAll('li[data-checked="false"]').length === 1, lists[0] && lists[0].outerHTML);
+    const own = dom(ExportCommon.groupedBlocks(['<p>☑ <s><span style="color: #667085">fait</span></s></p>']));
+    const ownList = own.querySelector('ul[data-type="taskList"]');
+    expect('le point coché de l\'éditeur (barré, grisé) garde le style de l\'éditeur', ownList && !ownList.hasAttribute('data-tasklist-style') && ownList.querySelector('li[data-checked="true"]'), own.innerHTML);
+    return result(bad);
+  });
+
+  add('docxImport_a_framed_paragraph_keeps_its_text_at_its_indent_and_the_frame_follows_the_indents', 'un paragraphe encadré et en retrait (trait à gauche, retrait gauche 1,5 cm et droit 1 cm) a son texte au retrait, comme Word (pas 3,9 px plus loin) : le tableau d\'une case qui le porte est retiré de la marge du retrait moins la marge de la case, son texte garde sa place ; deux paragraphes encadrés de mêmes traits mais de retraits différents font deux cadres', async () => {
+    const { bad, expect } = checker();
+    const border = '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="7F7F7F"/></w:pBdr>';
+    const out = await imported({ body: p(r('Citation en retrait'), border + '<w:ind w:left="851" w:right="567"/>') + p(r('Autre retrait'), border + '<w:ind w:left="1134" w:right="567"/>') });
+    const tables = Array.from(sectionOf(out).querySelectorAll('table'));
+    expect('deux cadres (retraits différents)', tables.length === 2, out.html);
+    expect('le premier est retiré de la marge de 1,5 cm moins la marge de la case', tables[0] && near(parseFloat(tables[0].getAttribute('data-table-indent')), 851 / 15 - 3.9, 0.2), tables[0] && tables[0].outerHTML.slice(0, 200));
+    expect('le paragraphe n\'a plus de retrait dans la case', tables[0] && !/data-indent-left|padding-left|margin-left/.test(tables[0].querySelector('p').outerHTML), tables[0] && tables[0].querySelector('p').outerHTML);
+    await inEditor(out.html);
+    const tiptap = document.querySelector('#editor-container .tiptap');
+    const first = Array.from(tiptap.querySelectorAll('td p')).find(el => /Citation/.test(el.textContent));
+    if (first) {
+      const range = document.createRange();
+      range.selectNodeContents(first);
+      const edge = tiptap.getBoundingClientRect().left + parseFloat(getComputedStyle(tiptap).paddingLeft);
+      const x = range.getClientRects()[0].left - edge;
+      expect('le texte commence au retrait de 851 twips (56,7 px), à 0,6 px près', near(x, 851 / 15, 0.6), x);
+    } else expect('le paragraphe est dans l\'éditeur', false, tiptap.innerHTML.slice(0, 300));
+    return result(bad);
+  });
+
+  add('docxImport_table_rows_are_as_high_as_in_word_a_half_point_line_weighs_067_px', 'les lignes d\'un tableau de Word (trait de 0,5 pt, 0,67 px) ont dans l\'éditeur la hauteur de leur texte plus 0,67 px, pas 1 px (le navigateur arrondit tout trait au pixel entier : chaque ligne serait 0,33 px plus haute que dans Word et un long tableau couperait une ligne plus tôt) ; la dernière ligne retranche en plus l\'excédent du trait du bas du tableau', async () => {
+    const { bad, expect } = checker();
+    const w = [4000, 4000];
+    const row = i => tr(w.map(x => tc(p('Ligne ' + i), `<w:tcW w:w="${x}" w:type="dxa"/>`)));
+    const out = await imported({ body: tbl([0, 1, 2, 3, 4, 5].map(row), { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="8000" w:type="dxa"/>' }) });
+    await inEditor(out.html);
+    const table = document.querySelector('#editor-container .tiptap table');
+    const rows = table ? Array.from(table.querySelectorAll('tr')) : [];
+    expect('six lignes', rows.length === 6, rows.length);
+    if (rows.length === 6) {
+      const textHeight = rows[2].querySelector('p').getBoundingClientRect().height;
+      const heights = rows.map(el => el.getBoundingClientRect().height);
+      expect('une ligne du milieu : la hauteur du paragraphe plus 0,67 px', near(heights[2], textHeight + 0.67, 0.06) && near(heights[3], textHeight + 0.67, 0.06), [textHeight, heights]);
+      expect('la dernière ligne : la hauteur du paragraphe plus 0,34 px (le trait du bas du tableau pèse 0,33 px de trop pour le navigateur)', near(heights[5], textHeight + 0.34, 0.06), [textHeight, heights]);
+    }
+    return result(bad);
+  });
+
+  // Une image à habillage « haut et bas » : le texte reprend SOUS elle, jamais à côté. Elle restait dans la ligne de son paragraphe (le texte à sa droite : 266 px d'écart, l39 du banc), comptée perdue ; elle a maintenant son
+  // paragraphe, avant le texte, alignée ou retirée du bord de la colonne comme dans Word, dans l'éditeur, le PDF et le Word exporté.
+  add('docxImport_a_top_and_bottom_image_has_its_own_paragraph_above_the_text_it_was_anchored_to', 'image « haut et bas » à 100 pt de la colonne : un paragraphe pour elle (retrait 100 pt), puis le texte du paragraphe d\'ancrage sans image ; alignée au centre : paragraphe centré ; dans une case ou un titre : laissée dans le texte et comptée ; l\'éditeur et le PDF la placent à 100 pt du bord de la colonne', async (h) => {
+    const { bad, expect } = checker();
+    const media = { 'image1.png': RED_BLUE() };
+    const docRels = [IMAGE_REL('rIdImg1', 'image1.png')];
+    const topBottom = '<wp:wrapTopAndBottom/>';
+    const out = await imported({ body: p('Avant') + p(loose({ x: 100, w: 200, h: 120, wrap: topBottom }) + r('Texte sous l\'image')) + p('Après'), media, docRels });
+    const blocks = Array.from(sectionOf(out).children);
+    expect('quatre blocs : Avant, l\'image seule, le texte, Après', blocks.length === 4 && blocks[1].querySelector('img') && !blocks[1].textContent.trim() && !blocks[2].querySelector('img') && /Texte sous l'image/.test(blocks[2].textContent), out.html.slice(0, 700));
+    expect('le paragraphe de l\'image est retiré de 100 pt de la colonne', blocks[1] && blocks[1].getAttribute('data-indent-left') === '100', blocks[1] && blocks[1].outerHTML.slice(0, 300));
+    expect('la marque de ce paragraphe fait un point : sa ligne n\'a pas la hauteur d\'une ligne de texte (l\'image seule la remplit)', blocks[1] && blocks[1].getAttribute('data-mark-size') === '1' && blocks[2].getAttribute('data-mark-size') !== '1', blocks[1] && blocks[1].outerHTML.slice(0, 300));
+    expect('rien n\'est compté perdu', countOf(out.report, 'floatingImages') === 0, out.report);
+    const centred = loose({ x: 0, w: 200, h: 120, wrap: topBottom }).replace(/<wp:positionH[^>]*>[\s\S]*?<\/wp:positionH>/, '<wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH>');
+    const mid = await imported({ body: p(centred + r('Texte')), media, docRels });
+    const midBlocks = Array.from(sectionOf(mid).children);
+    expect('alignée au centre : son paragraphe est centré', midBlocks.length === 2 && /text-align:\s*center/.test(midBlocks[0].getAttribute('style') || '') && !midBlocks[0].getAttribute('data-indent-left'), mid.html.slice(0, 500));
+    const inCell = await imported({ body: tbl([tr([tc(p(loose({ x: 5, w: 100, h: 50, wrap: topBottom }) + r('Dans la case')))])], { grid: [4000] }), media, docRels });
+    expect('dans une case : laissée dans le texte et comptée', dom(inCell.html).querySelectorAll('td p > img').length === 1 && countOf(inCell.report, 'floatingImages') === 1, inCell.html.slice(0, 400));
+    // Dans l'éditeur réel puis le PDF : l'image à 100 pt (133 px) du bord de la colonne, le texte sous elle.
+    await inEditor(out.html);
+    await h.sleep(300);
+    const img = document.querySelector('#editor-container .tiptap img.editor-image');
+    const column = document.querySelector('#editor-container .tiptap p');
+    const text = Array.from(document.querySelectorAll('#editor-container .tiptap p')).find(el => /Texte sous/.test(el.textContent));
+    expect('éditeur : l\'image est à 133 px du bord de la colonne et le texte commence sous elle', img && column && text && near(img.getBoundingClientRect().left - column.getBoundingClientRect().left, 133.3, 1.5) && text.getBoundingClientRect().top >= img.getBoundingClientRect().bottom - 1, img && column && { dx: img.getBoundingClientRect().left - column.getBoundingClientRect().left });
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const images = [];
+    const walk = node => { if (!node || typeof node !== 'object') return; if (Array.isArray(node)) { node.forEach(walk); return; } if (node.image) images.push(node); Object.keys(node).forEach(key => { if (key !== 'image' && typeof node[key] === 'object') walk(node[key]); }); };
+    walk(pdf.content);
+    const marginLeft = images[0] && Array.isArray(images[0].margin) ? images[0].margin[0] : null;
+    expect('PDF : l\'image est à 100 pt du bord de la colonne (pas deux fois)', images.length === 1 && marginLeft !== null && near(marginLeft, 100, 1.5), { images: images.length, margin: images[0] && images[0].margin });
+    return result(bad);
+  });
+
+  // Une lettrine (la grande première lettre d'un paragraphe, `w:framePr w:dropCap`) restait un paragraphe de trois lignes à elle, la suite du texte dessous : 157 px d'écart sur le banc (l25). Sa lettre ouvre maintenant le
+  // paragraphe qui la suit, en grand.
+  add('docxImport_a_drop_cap_opens_the_paragraph_after_it_instead_of_being_a_paragraph_of_its_own', 'une lettrine « L » de 36 pt suivie de « a convention… » : un seul paragraphe « La convention… » dont la première lettre est en 36 pt ; une lettrine sans paragraphe après elle, ou de plus de trois lettres, reste un paragraphe', async () => {
+    const { bad, expect } = checker();
+    const drop = text => p(r(text, '<w:sz w:val="72"/>'), '<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:after="0" w:line="720" w:lineRule="exact"/>');
+    const out = await imported({ body: p('Avant') + drop('L') + p('a convention précise les modalités.') + p('Après') });
+    const blocks = Array.from(sectionOf(out).children);
+    expect('trois paragraphes : Avant, « La convention… », Après', blocks.length === 3 && blocks[1].textContent === 'La convention précise les modalités.', blocks.map(b => b.textContent));
+    const big = blocks[1] && blocks[1].querySelector('span[style*="font-size: 36pt"]');
+    expect('la lettre est en 36 pt, le reste du texte non', big && big.textContent === 'L' && !/font-size: 36pt/.test(blocks[1].textContent), blocks[1] && blocks[1].outerHTML.slice(0, 400));
+    const last = await imported({ body: p('Avant') + drop('L') });
+    expect('sans paragraphe après elle : elle reste un paragraphe', Array.from(sectionOf(last).children).length === 2, last.html.slice(0, 300));
+    const long = await imported({ body: drop('Lettrine') + p('suite du texte') });
+    expect('plus de trois lettres : ce n\'est pas une lettrine, deux paragraphes', Array.from(sectionOf(long).children).length === 2, long.html.slice(0, 300));
+    return result(bad);
+  });
+
+  // Les listes en lettres et en chiffres romains MAJUSCULES (« A) », « I. » : le plan d'un texte juridique) étaient remplacées par les minuscules (« a. », « i. ») et comptées perdues.
+  const UPPER_LISTS = '<w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%1)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+    + '<w:abstractNum w:abstractNumId="10"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="9"><w:abstractNumId w:val="9"/></w:num><w:num w:numId="10"><w:abstractNumId w:val="10"/></w:num>';
+  add('docxImport_upper_case_letter_and_roman_lists_keep_their_capitals_in_the_editor_the_pdf_and_the_word_export', 'listes « A) B) » et « I. II. » : `data-number-style` alpha-upper / roman-upper, rien de compté perdu ; l\'éditeur écrit « A) », « B) », « II. » ; le PDF aussi ; le Word exporté garde upperLetter et upperRoman', async (h) => {
+    const { bad, expect } = checker();
+    const item = (id, text) => p(text, numPr(id, 0));
+    const out = await imported({ body: item(9, 'Alpha') + item(9, 'Beta') + p('Entre') + item(10, 'Premier') + item(10, 'Second'), numbering: UPPER_LISTS });
+    const lists = Array.from(sectionOf(out).querySelectorAll('ol'));
+    expect('deux listes numérotées : majuscules lettres, majuscules romaines', lists.length === 2 && lists[0].getAttribute('data-number-style') === 'alpha-upper' && lists[1].getAttribute('data-number-style') === 'roman-upper', out.html.slice(0, 600));
+    expect('rien n\'est compté perdu', !countOf(out.report, 'numbering'), out.report);
+    await inEditor(out.html);
+    await h.sleep(300);
+    const markers = Array.from(document.querySelectorAll('#editor-container .tiptap ol > li > p:first-child')).map(el => getComputedStyle(el, '::before').content.replace(/["']/g, ''));
+    // `content` rend la déclaration (le compteur et son texte), pas le texte peint.
+    expect('l\'éditeur compte en lettres majuscules (« ) » derrière) puis en romains majuscules (« . » derrière)', markers.length === 4 && /upper-alpha\) \)/.test(markers[0]) && /upper-alpha\) \)/.test(markers[1]) && /upper-roman\) \./.test(markers[2]) && /upper-roman\) \./.test(markers[3]), markers);
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const gt = await h.extractPdfGroundTruth(pdf.base64);
+    const written = gt.pages[0].textItems.map(item => item.str.trim()).filter(Boolean);
+    expect('le PDF écrit A) B) I. II.', ['A)', 'B)', 'I.', 'II.'].every(mark => written.some(str => str === mark || str.indexOf(mark) === 0)), written.slice(0, 14));
+    const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+    const numbering = parts.parts['word/numbering.xml'] || '';
+    expect('le Word exporté écrit upperLetter et upperRoman', /upperLetter/.test(numbering) && /upperRoman/.test(numbering), numbering.slice(0, 300));
+    return result(bad);
+  });
+
+  // Les réglages de page que l'éditeur n'a pas (numérotation en romain ou qui recommence, en-têtes pairs et impairs, marges en miroir ou reliure, alignement vertical, numéros de ligne, en-tête propre à une section) se perdaient
+  // en silence (aucune ligne au compte rendu) : le banc d'inventaire (l06, l07, l13, l14, l16, l29) les a trouvés. Chacun est compté, dans l'ordre du compte rendu, avec son texte FR et EN.
+  add('docxImport_page_settings_the_editor_has_not_are_counted_in_the_report', 'pgNumType en romain, evenAndOddHeaders avec un en-tête pair, mirrorMargins, vAlign au centre, lnNumType, deux sections aux en-têtes différents : une ligne de compte rendu chacun, dans l\'ordre, avec ses textes FR et EN ; un document sans ces réglages n\'en compte aucun', async () => {
+    const { bad, expect } = checker();
+    const sect = (extra, refs = '<w:headerReference w:type="default" r:id="rIdH1"/>') => `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>${extra}</w:sectPr>`;
+    const headers = { 1: p('Premier'), 2: p('Second'), 3: p('Pair') };
+    const calm = await imported({ body: p('Corps'), sect: sect(''), headers });
+    expect('sans ces réglages : rien de compté', ['pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders'].every(key => !countOf(calm.report, key)), calm.report);
+    const starts = await imported({ body: p('Corps'), sect: sect('<w:pgNumType w:start="1"/>'), headers });
+    expect('une numérotation qui commence à 1 dans la première section : rien de perdu', !countOf(starts.report, 'pageNumbering'), starts.report);
+    const roman = await imported({ body: p('Corps'), sect: sect('<w:pgNumType w:fmt="lowerRoman" w:start="3"/>'), headers });
+    expect('romain, début à 3 : compté', countOf(roman.report, 'pageNumbering') === 1, roman.report);
+    const evenOdd = await imported({ body: p('Corps'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="even" r:id="rIdH3"/>'), headers, settings: '<w:evenAndOddHeaders/>' });
+    expect('en-têtes pairs et impairs : compté', countOf(evenOdd.report, 'evenOddHeaders') === 1, evenOdd.report);
+    const evenOff = await imported({ body: p('Corps'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="even" r:id="rIdH3"/>'), headers });
+    expect('un en-tête pair que Word n\'utilise pas (réglage absent) : rien de compté', !countOf(evenOff.report, 'evenOddHeaders'), evenOff.report);
+    const mirror = await imported({ body: p('Corps'), sect: sect(''), headers, settings: '<w:mirrorMargins/>' });
+    expect('marges en miroir : compté', countOf(mirror.report, 'bindingMargins') === 1, mirror.report);
+    const gutter = await imported({ body: p('Corps'), sect: sect('').replace('w:gutter="0"', 'w:gutter="567"'), headers });
+    expect('reliure de 1 cm : compté', countOf(gutter.report, 'bindingMargins') === 1, gutter.report);
+    const centred = await imported({ body: p('Corps'), sect: sect('<w:vAlign w:val="center"/>'), headers });
+    expect('page centrée verticalement : compté', countOf(centred.report, 'verticalAlign') === 1, centred.report);
+    const lines = await imported({ body: p('Corps'), sect: sect('<w:lnNumType w:countBy="1" w:restart="newPage"/>'), headers });
+    expect('numéros de ligne : compté', countOf(lines.report, 'lineNumbers') === 1, lines.report);
+    const two = await imported({ body: p('Un') + `<w:p><w:pPr>${sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>')}</w:pPr></w:p>` + p('Deux'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH2"/>'), headers });
+    expect('deux sections aux en-têtes différents : compté une fois', countOf(two.report, 'sectionHeaders') === 1, two.report);
+    const same = await imported({ body: p('Un') + `<w:p><w:pPr>${sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>')}</w:pPr></w:p>` + p('Deux'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>'), headers });
+    expect('deux sections au même en-tête : rien de compté', !countOf(same.report, 'sectionHeaders'), same.report);
+    const keys = ['pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders'];
+    expect('les six genres sont dans REPORT_KEYS, dans cet ordre, après les bordures de page', JSON.stringify(DocxImport.REPORT_KEYS.filter(key => keys.indexOf(key) >= 0)) === JSON.stringify(keys) && DocxImport.REPORT_KEYS.indexOf('pageBorders') < DocxImport.REPORT_KEYS.indexOf('pageNumbering'), DocxImport.REPORT_KEYS);
+    keys.forEach((key) => {
+      const one = I18n.t('docx.import.report.' + key, { n: 1 });
+      expect('texte FR de « ' + key + ' » écrit', one && one.indexOf('docx.import.report') < 0, one);
+    });
     return result(bad);
   });
 
@@ -1747,6 +2006,200 @@
     return result(bad);
   });
 
+  // Les retouches de couleur de Word sur une image (`a:blip` : luminosité / contraste, « Délavé », transparence, gris, noir et blanc, couleur transparente) : l'image du fichier reste en couleurs pleines, Word
+  // l'affiche autrement (le logo d'un en-tête délavé, en gris clair) ; l'import la redessine comme Word la montre, et les exports (PDF, Word) reprennent l'image redessinée.
+  // Quatre bandes de 5 points : noir, gris moyen, blanc, rouge.
+  const BANDS = () => png(20, 10, (g) => { g.fillStyle = '#000000'; g.fillRect(0, 0, 5, 10); g.fillStyle = '#808080'; g.fillRect(5, 0, 5, 10); g.fillStyle = '#ffffff'; g.fillRect(10, 0, 5, 10); g.fillStyle = '#ff0000'; g.fillRect(15, 0, 5, 10); });
+  const bands = async (src) => {
+    const px = await pixelsOf(src);
+    return { px, black: px.at(2, 5), grey: px.at(7, 5), white: px.at(12, 5), red: px.at(17, 5) };
+  };
+  const importedFx = async (fx, extra = {}) => {
+    const out = await imported({ body: p(drawing({ rid: 'rIdImg1', w: 100, h: 50, fx })), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')], ...extra });
+    const img = sectionOf(out).querySelector('img.editor-image');
+    return { out, img, src: img ? img.getAttribute('src') : '' };
+  };
+  add('docxImport_an_image_with_word_colour_effects_is_redrawn_as_word_shows_it', 'une image retouchée dans Word (`a:lum` luminosité et contraste, « Délavé » +70 % / -70 %, `a:alphaModFix` transparence, `a:grayscl`, `a:biLevel`, `a:clrChange`, `a:duotone`) est redessinée comme Word la montre, sans rien compter au compte rendu ; sans retouche (zéro), l\'image reste celle du fichier', async () => {
+    const { bad, expect } = checker();
+    const wash = await bands((await importedFx('<a:lum bright="70000" contrast="-70000"/>')).src);
+    expect('délavé : le noir devient un gris clair (≈ 216)', wash.black[3] === 255 && near(wash.black[0], 216, 8) && wash.black[0] === wash.black[1], wash.black);
+    expect('délavé : le gris moyen et le blanc deviennent blancs, le rouge rose pâle', near(wash.white[0], 255, 2) && near(wash.grey[0], 255, 4) && near(wash.red[0], 255, 2) && near(wash.red[1], 216, 8), [wash.grey, wash.white, wash.red]);
+    const half = await importedFx('<a:alphaModFix amt="50000"/>');
+    const alpha = await bands(half.src);
+    expect('transparence 50 % : le noir reste noir, à moitié transparent ; le blanc à moitié transparent aussi', near(alpha.black[3], 128, 3) && alpha.black[0] === 0 && near(alpha.white[3], 128, 3), [alpha.black, alpha.white]);
+    expect('transparence : sortie PNG', /^data:image\/png/.test(half.src));
+    const gray = await bands((await importedFx('<a:grayscl/>')).src);
+    expect('niveaux de gris : le rouge devient un gris de luminance (≈ 76), le blanc reste blanc', near(gray.red[0], 76, 6) && gray.red[0] === gray.red[1] && gray.red[1] === gray.red[2] && near(gray.white[0], 255, 2), [gray.red, gray.white]);
+    const bright = await bands((await importedFx('<a:lum bright="30000"/>')).src);
+    expect('luminosité +30 % : le noir passe à ≈ 77, le blanc reste blanc', near(bright.black[0], 77, 4) && near(bright.white[0], 255, 2), [bright.black, bright.white]);
+    const soft = await bands((await importedFx('<a:lum contrast="-40000"/>')).src);
+    expect('contraste -40 % : le noir passe à ≈ 51, le blanc à ≈ 205, le gris moyen ne bouge pas', near(soft.black[0], 51, 4) && near(soft.white[0], 205, 4) && near(soft.grey[0], 128, 3), [soft.black, soft.white, soft.grey]);
+    const hard = await bands((await importedFx('<a:lum contrast="40000"/>')).src);
+    expect('contraste +40 % : le noir reste noir, le blanc reste blanc, le gris moyen ne bouge pas', near(hard.black[0], 0, 2) && near(hard.white[0], 255, 2) && near(hard.grey[0], 128, 3), [hard.black, hard.white, hard.grey]);
+    const bilevel = await bands((await importedFx('<a:biLevel thresh="50000"/>')).src);
+    expect('noir et blanc : le gris moyen passe au blanc, le rouge (luminance 76) au noir', near(bilevel.grey[0], 255, 2) && near(bilevel.red[0], 0, 2) && near(bilevel.black[0], 0, 2), [bilevel.grey, bilevel.red]);
+    const clear = await bands((await importedFx('<a:clrChange><a:clrFrom><a:srgbClr val="FFFFFF"/></a:clrFrom><a:clrTo><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:clrTo></a:clrChange>')).src);
+    expect('couleur transparente : le blanc devient transparent, le noir et le rouge restent pleins', clear.white[3] === 0 && clear.black[3] === 255 && clear.red[3] === 255, [clear.white, clear.black, clear.red]);
+    const duo = await bands((await importedFx('<a:duotone><a:srgbClr val="000080"/><a:srgbClr val="FFFF80"/></a:duotone>')).src);
+    expect('deux tons : le noir prend le premier ton, le blanc le second', near(duo.black[0], 0, 3) && near(duo.black[2], 128, 3) && near(duo.white[0], 255, 3) && near(duo.white[1], 255, 3) && near(duo.white[2], 128, 3), [duo.black, duo.white]);
+    const plain = await importedFx('<a:lum bright="0" contrast="0"/>');
+    expect('luminosité et contraste à zéro : l\'image du fichier, telle quelle', plain.src === 'data:image/png;base64,' + BANDS(), plain.src.slice(0, 60));
+    expect('rien n\'est compté pour une retouche posée', !countOf(half.out.report, 'imageEffects') && !countOf(plain.out.report, 'imageEffects'), [half.out.report, plain.out.report]);
+    const lostFx = await importedFx('<a:hsl hue="0" sat="50000" lum="0"/>');
+    expect('une retouche que le navigateur ne sait pas poser (teinte, saturation) est comptée, l\'image reste celle du fichier', countOf(lostFx.out.report, 'imageEffects') === 1 && lostFx.src === 'data:image/png;base64,' + BANDS(), [lostFx.out.report, lostFx.src.slice(0, 40)]);
+    const twice = await imported({ body: p(drawing({ rid: 'rIdImg1', fx: '<a:grayscl/>' }) + drawing({ rid: 'rIdImg1', fx: '<a:grayscl/>' })), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+    const imgs = Array.from(sectionOf(twice).querySelectorAll('img.editor-image'));
+    expect('la même image retouchée deux fois de la même façon : deux images, une seule redessinée', imgs.length === 2 && imgs[0].getAttribute('src') === imgs[1].getAttribute('src') && imgs[0].getAttribute('src') !== 'data:image/png;base64,' + BANDS(), imgs.length);
+    return result(bad);
+  });
+
+  add('docxImport_a_washed_out_header_logo_stays_a_repeated_layer_drawn_as_word_shows_it', 'le logo d\'un en-tête délavé dans Word (`a:lum` +70 % / -70 %) reste un calque répété sur chaque page ET est redessiné en gris clair (le noir plein de l\'image du fichier n\'est pas ce que Word affiche) ; le logo non retouché garde ses couleurs', async () => {
+    const { bad, expect } = checker();
+    const hdrRels = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png'), IMAGE_REL('rIdImg2', 'image1.png')]) };
+    const sect = `<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>`;
+    const header = p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 150, h: 46, fx: '<a:lum bright="70000" contrast="-70000"/>' }) + loose({ rid: 'rIdImg2', from: 'page', x: 300, fromV: 'page', y: 20, w: 130, h: 24 }));
+    const out = await imported({ body: p(r('Corps')), sect, headers: { 1: header }, media: { 'image1.png': BANDS() }, parts: hdrRels });
+    const layers = Array.from(sectionOf(out).querySelectorAll('img.editor-image[data-repeat="true"]'));
+    expect('deux calques répétés', layers.length === 2, layers.map(img => img.outerHTML.slice(0, 100)));
+    const washed = await bands(layers[0].getAttribute('src'));
+    const kept = await bands(layers[1].getAttribute('src'));
+    expect('le premier est délavé (noir ≈ 216), le second garde son noir plein', near(washed.black[0], 216, 8) && kept.black[0] === 0, [washed.black, kept.black]);
+    return result(bad);
+  });
+
+  // Un dessin à l'ancienne (VML, `w:pict`) retouché : `grayscale` et `bilevel` de `v:imagedata` passent par le même redessin que les retouches du dessin moderne.
+  add('docxImport_a_vml_picture_with_grayscale_or_bilevel_is_redrawn_as_word_shows_it', 'une image du dessin à l\'ancienne (`v:imagedata grayscale="t"`, `bilevel="t"`) est redessinée en niveaux de gris, en noir et blanc ; sans retouche, l\'image du fichier reste telle quelle', async () => {
+    const { bad, expect } = checker();
+    const picture = attrs => p(`<w:r><w:pict><v:shape id="Image1" style="width:100pt;height:50pt"><v:imagedata r:id="rIdImg1"${attrs}/></v:shape></w:pict></w:r>`);
+    const shown = async attrs => {
+      const out = await imported({ body: picture(attrs), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+      const img = sectionOf(out).querySelector('img.editor-image');
+      return img ? img.getAttribute('src') : '';
+    };
+    const gray = await bands(await shown(' grayscale="t"'));
+    expect('grayscale : le rouge devient un gris (≈ 76), le blanc reste blanc', near(gray.red[0], 76, 6) && gray.red[0] === gray.red[1] && gray.red[1] === gray.red[2] && near(gray.white[0], 255, 2), [gray.red, gray.white]);
+    const bilevel = await bands(await shown(' bilevel="t"'));
+    expect('bilevel : noir ou blanc seulement (le gris moyen et le rouge passent d\'un côté ou de l\'autre)', [bilevel.black, bilevel.grey, bilevel.white, bilevel.red].every(c => (c[0] === 0 || c[0] === 255) && c[0] === c[1] && c[1] === c[2]), [bilevel.black, bilevel.grey, bilevel.white, bilevel.red]);
+    const plain = await shown('');
+    expect('sans retouche : l\'image du fichier', plain === 'data:image/png;base64,' + BANDS(), plain.slice(0, 60));
+    return result(bad);
+  });
+
+  // Une image ancrée dans l'en-tête que Word habille repousse le corps sous elle sur CHAQUE page (rendez-vous de la page 3 d'Antoine : le titre bleu passait sous le logo). `wordLayout.clear` (mm depuis le haut de la feuille).
+  const CLEAR_SECT = '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+  const CLEAR_RELS = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png')]) };
+  const WRAPS = { tb: '<wp:wrapTopAndBottom/>', none: '<wp:wrapNone/>', square: '<wp:wrapSquare wrapText="bothSides"/>' };
+  // Une image de 120 pt posée à 20 pt du haut de la feuille : son bas est à 140 pt (49,39 mm), sous la marge du haut (40 mm).
+  const clearImported = (wrap, { w = 100, body = p(r('Corps')) } = {}) => imported({ body, sect: CLEAR_SECT, headers: { 1: p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w, h: 120, wrap: WRAPS[wrap] })) }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+  const clearOf = out => (out.page.wordLayout || {}).clear;
+
+  add('docxImport_header_images_that_wrap_the_text_set_how_far_the_body_goes_down', 'une image d\'en-tête à habillage « haut et bas » (ou « carré » quand il ne reste pas de quoi poser une ligne à côté) fixe `wordLayout.clear` au bas de l\'image (49,4 mm) ; sans habillage, ou avec la place d\'une ligne à côté, rien ; le premier paragraphe à espace avant de 24 pt demande 8,5 mm de moins à la première page (`clearFirst`)', async () => {
+    const { bad, expect } = checker();
+    const tb = await clearImported('tb');
+    expect('haut et bas : le corps descend à 49,4 mm', near(clearOf(tb), 49.39, 0.15) && tb.page.wordLayout.clearFirst === undefined, tb.page.wordLayout);
+    expect('haut et bas : le calque de l\'image reste répété sur chaque page', sectionOf(tb).querySelectorAll('img.editor-image[data-repeat="true"]').length === 1, sectionOf(tb).innerHTML.slice(0, 300));
+    const none = await clearImported('none');
+    expect('sans habillage : rien ne repousse le corps', clearOf(none) === undefined, none.page.wordLayout);
+    const roomy = await clearImported('square', { w: 100 });
+    expect('carré, mais 7 cm libres à côté : le texte coule à côté, rien ne repousse', clearOf(roomy) === undefined, roomy.page.wordLayout);
+    const tight = await clearImported('square', { w: 460 });
+    expect('carré, sans la place d\'une ligne à côté : le corps descend sous l\'image', near(clearOf(tight), 49.39, 0.15), tight.page.wordLayout);
+    const spaced = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') });
+    expect('premier paragraphe à 24 pt d\'espace avant : la première page est repoussée de 8,5 mm de moins (40,9 mm)', near(clearOf(spaced), 49.39, 0.15) && near(spaced.page.wordLayout.clearFirst, 40.92, 0.15), spaced.page.wordLayout);
+    const roomyFirst = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="1200"/>') });
+    expect('espace avant plus grand que l\'écart : la première page garde la marge du haut (40 mm)', near(roomyFirst.page.wordLayout.clearFirst, 40, 0.15), roomyFirst.page.wordLayout);
+    return result(bad);
+  });
+
+  add('docxImport_header_clearance_is_kept_bounded_and_read_by_the_page_bands', 'la mise en page « comme Word » garde `clear` (> 0) et `clearFirst` (≥ 0) en mm, rejette le négatif, le texte, plus de 200 mm ; les bandes (`WordLayout.bands`) en tirent le haut de la bande de la page 1 et des suivantes, rien sans', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const kept = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 49.4, clearFirst: 40.9 });
+      expect('clear et clearFirst gardés', kept && kept.clear === 49.4 && kept.clearFirst === 40.9, kept);
+      const zero = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 0, clearFirst: 0 });
+      expect('clear à 0 : absent ; clearFirst à 0 : gardé (première page sans poussée)', zero && zero.clear === undefined && zero.clearFirst === 0, zero);
+      const junk = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: -3, clearFirst: 'x' });
+      expect('négatif et texte : absents', junk && junk.clear === undefined && junk.clearFirst === undefined, junk);
+      const huge = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 900 });
+      expect('plus de 200 mm : ramené à 200', huge && huge.clear === 200, huge);
+      const out = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      const bands = WordLayout.bands(null);
+      const mmPx = 96 / 25.4;
+      expect('la bande des pages d\'après : 9,4 mm de plus que la marge (35,5 px)', bands && near(bands.rest.topExtraPx, (49.39 - 40) * mmPx, 0.8), bands && bands.rest);
+      expect('la bande de la première page : 0,9 mm de plus que la marge (3,5 px)', bands && near(bands.first.topExtraPx, (40.92 - 40) * mmPx, 0.8), bands && bands.first);
+      expect('la page 1 prend la bande de la première page', bands && WordLayout.bandOfPage(bands, 1) === bands.first && WordLayout.bandOfPage(bands, 2) === bands.rest, '');
+      const plain = await clearImported('none');
+      PageLayout.setMarginsMm(Object.assign({}, plain.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(plain.page.wordLayout);
+      const flat = WordLayout.bands(null);
+      expect('sans poussée : aucune bande', flat && flat.rest.topExtraPx === 0 && flat.first.topExtraPx === 0, flat);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_header_clearance_moves_the_body_in_the_editor_the_pdf_and_the_word_export', 'un en-tête dont une image habille le texte descend le corps sous elle dans l\'éditeur réel (pages d\'après : 35,5 px de plus), dans le PDF (26,6 pt de plus sur la page 2), dans le Word exporté (ligne de poussée de l\'en-tête, première page à part quand son espace avant en retire)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const lines = n => Array.from({ length: n }, (_, i) => p(r('Ligne ' + (i + 1)), '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>')).join('');
+    try {
+      const place = async (out) => {
+        PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+        PageLayout.setWordLayout(out.page.wordLayout);
+        await inEditor(out.html);
+        Editor.setHeaderFooterData(out.headerFooter || { enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+        await sleep(500);
+      };
+      // L'éditeur : la première ligne de la page 1 est plus bas de 35,5 px avec l'image qui habille.
+      const pushed = await clearImported('tb', { body: lines(70) });
+      await place(pushed);
+      const firstPushed = document.querySelector('#editor-container .tiptap > p').getBoundingClientRect().top;
+      const plain = await clearImported('none', { body: lines(70) });
+      await place(plain);
+      const firstPlain = document.querySelector('#editor-container .tiptap > p').getBoundingClientRect().top;
+      expect('éditeur : la première ligne de la page 1 est plus bas de 35,5 px quand l\'image habille le texte', near(firstPushed - firstPlain, (49.39 - 40) * 96 / 25.4, 1.2), { pousse: firstPushed, sans: firstPlain });
+      // Le PDF : la première ligne descend de 26,6 pt.
+      const pdfOf = async (out) => {
+        await place(out);
+        const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+        const gt = await h.extractPdfGroundTruth(pdf.base64);
+        const item = gt.pages[0].textItems.find(it => it.str.indexOf('Corps') === 0);
+        return item && item.y;
+      };
+      const pdfPlain = await pdfOf(await clearImported('none'));
+      const pdfPushed = await pdfOf(await clearImported('tb'));
+      expect('PDF : la première ligne descend de 26,6 pt', typeof pdfPlain === 'number' && typeof pdfPushed === 'number' && near(pdfPushed - pdfPlain, (49.39 - 40) * 72 / 25.4, 1.5), { sans: pdfPlain, pousse: pdfPushed });
+      // Le Word exporté : une ligne exacte dans l'en-tête qui descend jusqu'au bas de l'image ; avec 24 pt d'espace avant, une première page à elle (`w:titlePg`) plus courte de 8,5 mm.
+      const headerLines = async (out) => {
+        await place(out);
+        const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+        const names = Object.keys(parts.parts).filter(name => /^word\/header\d+\.xml$/.test(name));
+        const lineTwips = names.map(name => Math.max(0, ...Array.from(parts.part(name).getElementsByTagName('w:spacing')).map(el => (el.getAttribute('w:lineRule') === 'exact' ? Number(el.getAttribute('w:line')) : 0)))).sort((a, b) => b - a);
+        return { lineTwips, titlePg: Array.from(parts.doc.getElementsByTagName('w:titlePg')).filter(el => !/^(0|false|off)$/i.test(el.getAttribute('w:val') || '')).length };
+      };
+      const mmTwip = 1440 / 25.4;
+      const rest = await headerLines(await clearImported('tb'));
+      const header = 12.5 * mmTwip;
+      expect('Word : une en-tête, sa ligne de poussée va du bord de la feuille au bas de l\'image (49,4 mm moins la distance de l\'en-tête)', rest.lineTwips.length === 1 && near(rest.lineTwips[0], 49.39 * mmTwip - header, 60) && rest.titlePg === 0, rest);
+      const spaced = await headerLines(await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') }));
+      expect('Word : avec 24 pt d\'espace avant, une première page à part (w:titlePg) dont la ligne est plus courte de 8,5 mm', spaced.lineTwips.length === 2 && spaced.titlePg === 1 && near(spaced.lineTwips[0] - spaced.lineTwips[1], 8.47 * mmTwip, 60), spaced);
+      const flat = await headerLines(await clearImported('none'));
+      expect('Word : sans habillage, aucune ligne de poussée', flat.lineTwips.every(line => line <= 20) && flat.titlePg === 0, flat);
+    } finally {
+      Editor.setHeaderFooterData({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_an_image_that_cannot_be_redrawn_stays_whole_and_is_counted', 'une image rognée que le navigateur ne sait pas redessiner (SVG, octets illisibles) reste entière et droite et est comptée une fois par emploi ; la même image rognée deux fois n\'est redessinée qu\'une fois', async () => {
     const { bad, expect } = checker();
     const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>');
@@ -2399,6 +2852,26 @@
     return result(bad);
   });
 
+  // Le point après le numéro (« 1. », « 1.1. ») est le plus courant des Word : le titre garde son numéro, son retrait et le compte des niveaux dessous (le niveau 1 « 1. » était pris pour « autre forme », marqué sans numéro : les « 1.1 » dessous devenaient « 0.1 »).
+  const DOTTED_NUMBERS = '<w:abstractNum w:abstractNumId="8">'
+    + '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="432" w:hanging="432"/></w:pPr></w:lvl>'
+    + '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="576" w:hanging="576"/></w:pPr></w:lvl>'
+    + '<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="none"/><w:lvlText w:val=""/><w:lvlJc w:val="left"/></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="8"><w:abstractNumId w:val="8"/></w:num>';
+  add('docxImport_a_numbered_heading_with_a_dot_after_its_number_keeps_the_count_of_the_levels_under_it', 'un titre 1 dont le numéro s\'écrit « 1. » (point après le numéro) est numéroté comme « 1 » : il compte, il garde sa place de numéro, et les « 1.1 » dessous ne repartent pas de 0 ; un niveau dont le texte n\'a pas de « %n » reste sans numéro', async () => {
+    const { bad, expect } = checker();
+    const body = p('Contexte', pStyle('Heading1') + numPr(8, 0)) + p('Point', pStyle('Heading2') + numPr(8, 1)) + p('Autre point', pStyle('Heading2') + numPr(8, 1)) + p('Sans texte', pStyle('Heading3') + numPr(8, 2)) + p('Objectifs', pStyle('Heading1') + numPr(8, 0)) + p('Suite', pStyle('Heading2') + numPr(8, 1));
+    const out = await imported({ body, numbering: DOTTED_NUMBERS });
+    expect('le document porte la numérotation « légale »', /^<div class="heading-numbering-config" data-style="legal"><\/div>/.test(out.html), out.html.slice(0, 200));
+    const root = sectionOf(out);
+    const first = root.querySelector('h1');
+    expect('le titre 1 « 1. » n\'est pas marqué sans numéro et garde 21,6 pt de place pour son numéro', first && !first.hasAttribute('data-unnumbered') && first.getAttribute('data-num-hang') === '21.6', first && first.outerHTML.slice(0, 300));
+    const markers = HeadingNumbering.markersFor(Array.from(root.querySelectorAll('h1, h2, h3')), 'legal');
+    expect('les marqueurs : 1, 1.1, 1.2, aucun (niveau sans numéro écrit), 2, 2.1', JSON.stringify(markers) === JSON.stringify(['1 ', '1.1 ', '1.2 ', '', '2 ', '2.1 ']), markers);
+    expect('rien n\'est compté pour une numérotation que l\'éditeur écrit', !countOf(out.report, 'numbering'), out.report);
+    return result(bad);
+  });
+
   // Le numéro d'un titre de Word (suspendu dans le retrait) : dans l'éditeur, il est au bord du titre (la suspension négative de la première ligne, héritée par la boîte du numéro, le tirait de sa propre
   // largeur hors de la marge : 29 px à gauche de la page) ; dans le PDF, le texte du titre commence au retrait (le numéro était suivi de son seul espace : 11 px trop à gauche).
   add('docxImport_word_layout_a_numbered_heading_keeps_its_number_at_the_margin_in_the_editor', 'dans l\'éditeur réel, le numéro d\'un titre de Word (retrait suspendu de 21,6 pt) ne reprend pas la suspension de la première ligne : sa boîte (28,8 px) est au bord du titre, le texte du titre à 28,8 px de lui', async () => {
@@ -2506,6 +2979,103 @@
     return result(bad);
   });
 
+  // Une forme (`wps:wsp` sans texte) : la géométrie, le fond, le trait et le placement s'écrivent à la demande.
+  const shapeRun = ({ w = 100, h = 40, x = 100, y = 50, geom = 'rect', fill = '<a:solidFill><a:srgbClr val="00FF00"/></a:solidFill>', ln = '<a:ln w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>', xfrm = '', wrap = '<wp:wrapNone/>', from = 'page', horizontal = null, content = '' } = {}) =>
+    '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="0"><wp:simplePos x="0" y="0"/>'
+    + (horizontal || `<wp:positionH relativeFrom="${from}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH>`) + `<wp:positionV relativeFrom="${from === 'page' ? 'page' : 'paragraph'}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`
+    + `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${wrap}<wp:docPr id="1" name="Forme"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">`
+    + `<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/><wps:spPr><a:xfrm${xfrm}/><a:prstGeom prst="${geom}"><a:avLst/></a:prstGeom>${fill}${ln}</wps:spPr>`
+    + (content ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : '') + '<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>';
+  add('docxImport_a_plain_shape_is_drawn_and_not_counted_lost', 'un rectangle, une ellipse, un trait ou un dégradé de Word sans texte (`wps:wsp`) est dessiné (fond, trait, retouches de luminance) et repris comme une image posée à sa place ; le compte rendu ne le dit pas perdu ; une forme que l\'éditeur ne sait pas dessiner (étoile) reste comptée parmi les formes', async () => {
+    const { bad, expect } = checker();
+    const is = (px, rgb, slack = 40) => px && px.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= slack) && px[3] > 200;
+    const rect = await imported({ body: p(shapeRun()) + p('Le texte') });
+    const rectImg = sectionOf(rect).querySelector('img.editor-image');
+    const rectPx = rectImg && await pixelsOfImage(rectImg.getAttribute('src'));
+    expect('le rectangle devient une image posée en calque à sa place (100 pt, 50 pt)', !!rectImg && rectImg.getAttribute('data-layer') && /left:\s*133\.33px/.test(rectImg.getAttribute('style')) && /top:\s*66\.67px/.test(rectImg.getAttribute('style')), rect.html.slice(0, 400));
+    expect('rien de perdu : ni forme ni zone de texte comptée', !countOf(rect.report, 'shapes') && !countOf(rect.report, 'textBoxes'), rect.report);
+    expect('son fond est vert et son trait de 2 pt rouge', rectPx && is(rectPx.at(100, 40), [0, 255, 0]) && is(rectPx.at(1, 40), [255, 0, 0]), rectPx && [rectPx.at(100, 40), rectPx.at(1, 40)]);
+    const ellipse = await imported({ body: p(shapeRun({ geom: 'ellipse' })) + p('Le texte') });
+    const ellipsePx = await pixelsOfImage(sectionOf(ellipse).querySelector('img.editor-image').getAttribute('src'));
+    expect('une ellipse : le coin reste transparent, le centre est plein', ellipsePx.at(2, 2)[3] < 30 && is(ellipsePx.at(100, 40), [0, 255, 0]), [ellipsePx.at(2, 2), ellipsePx.at(100, 40)]);
+    const line = await imported({ body: p(shapeRun({ geom: 'line', h: 0, w: 200, fill: '', ln: '<a:ln w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln>' })) + p('Le texte') });
+    const linePx = await pixelsOfImage(sectionOf(line).querySelector('img.editor-image').getAttribute('src'));
+    expect('un trait horizontal sans hauteur : une image du poids du trait, bleue au milieu', linePx.w >= 500 && linePx.h >= 2 && linePx.h <= 12 && is(linePx.at(200, Math.floor(linePx.h / 2)), [0, 0, 255]), [linePx.w, linePx.h]);
+    expect('le trait n\'est pas compté perdu', !countOf(line.report, 'shapes'), line.report);
+    const dark = await imported({ body: p(shapeRun({ ln: '', fill: '<a:solidFill><a:srgbClr val="FF0000"><a:lumMod val="50000"/></a:srgbClr></a:solidFill>' })) + p('Le texte') });
+    const darkPx = await pixelsOfImage(sectionOf(dark).querySelector('img.editor-image').getAttribute('src'));
+    const middle = darkPx.at(100, 40);
+    expect('une couleur à luminance réduite de moitié est un rouge foncé (128, 0, 0)', middle[0] > 100 && middle[0] < 156 && middle[1] < 30 && middle[2] < 30, middle);
+    const gradient = await imported({ body: p(shapeRun({ ln: '', fill: '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>' })) + p('Le texte') });
+    const gradientPx = await pixelsOfImage(sectionOf(gradient).querySelector('img.editor-image').getAttribute('src'));
+    expect('un dégradé de gauche à droite : rouge à gauche, bleu à droite', is(gradientPx.at(4, 40), [255, 0, 0], 50) && is(gradientPx.at(gradientPx.w - 5, 40), [0, 0, 255], 50), [gradientPx.w, gradientPx.at(4, 40), gradientPx.at(gradientPx.w - 5, 40)]);
+    const star = await imported({ body: p(shapeRun({ geom: 'star5' })) + p('Le texte') });
+    expect('une étoile sans texte reste comptée parmi les formes, sans image', countOf(star.report, 'shapes') === 1 && !sectionOf(star).querySelector('img'), star.report);
+    const invisible = await imported({ body: p(shapeRun({ fill: '<a:noFill/>', ln: '<a:ln><a:noFill/></a:ln>' })) + p('Le texte') });
+    expect('un rectangle sans fond ni trait ne dessine rien : pas d\'image', !sectionOf(invisible).querySelector('img'), invisible.html.slice(0, 300));
+    return result(bad);
+  });
+
+  add('docxImport_a_text_box_at_the_right_edge_with_square_wrap_floats_right_like_a_picture', 'une zone de texte à habillage carré alignée sur la marge droite flotte à droite (`data-align="right"`, sans calque, rien de compté perdu) et le texte l\'entoure dans l\'éditeur réel ; loin du bord elle reste en calque', async () => {
+    const { bad, expect } = checker();
+    const sq = '<wp:wrapSquare wrapText="bothSides"/>';
+    const right = '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>';
+    const words = Array.from({ length: 120 }, (_, i) => 'mot' + i).join(' ');
+    const out = await imported({ body: p(shapeRun({ w: 150, h: 60, from: 'column', y: 0, wrap: sq, horizontal: right, content: '<w:p><w:r><w:t>Date</w:t></w:r></w:p>', fill: '<a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill>' }) + r(words)) + p('Suite') });
+    const img = sectionOf(out).querySelector('img.editor-image');
+    expect('la zone flotte à droite, sans calque', !!img && img.getAttribute('data-align') === 'right' && !img.hasAttribute('data-layer'), out.html.slice(0, 400));
+    expect('elle est dite zone de texte, rien de plus perdu', countOf(out.report, 'textBoxes') === 1 && !countOf(out.report, 'floatingImages') && !countOf(out.report, 'shapes'), out.report);
+    await inEditor(out.html);
+    const view = document.querySelector('.tiptap .editor-image-view[data-align="right"], .tiptap img.editor-image[data-align="right"]');
+    const paragraph = document.querySelector('.tiptap p');
+    expect('l\'éditeur réel pose la zone à droite', !!view && !!paragraph, out.html.slice(0, 200));
+    if (view && paragraph) {
+      const box = view.getBoundingClientRect();
+      const column = paragraph.getBoundingClientRect();
+      expect('son bord droit est celui de la colonne (1,5 px)', Math.abs(box.right - column.right) <= 1.5, { zone: box.right, column: column.right });
+    }
+    const middle = await imported({ body: p(shapeRun({ w: 150, h: 60, from: 'column', x: 100, y: 0, wrap: sq, content: '<w:p><w:r><w:t>Date</w:t></w:r></w:p>' }) + r(words)) });
+    const inside = sectionOf(middle).querySelector('img.editor-image');
+    expect('au milieu de la colonne, l\'habillage carré ne flotte pas', !!inside && !inside.hasAttribute('data-align'), middle.html.slice(0, 300));
+    return result(bad);
+  });
+
+  // Des marges de cases qui ne sont aucun niveau de l'éditeur (170 twips = 11,33 px) : le niveau « marges de Word » avec les marges EXACTES (data-pad-x, data-pad-y), reprises par l'éditeur, la Lecture et les exports.
+  add('docxImport_table_cell_margins_that_are_no_editor_level_keep_their_exact_size', 'des marges de case de 170 twips (0,3 cm) ou qui diffèrent en haut et en bas : « marges de Word » et `data-pad-x`/`data-pad-y` exacts (px) ; l\'éditeur réel donne 11,33 px de marge haute et basse à ses cases, le Word, l\'ODT et l\'HTML exportés écrivent les mêmes marges ; un niveau choisi à la main les remplace', async () => {
+    const { bad, expect } = checker();
+    const table = (top, left, bottom = top, right = left) => tbl([tr([tc(p('A'), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('B'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000], tblPr: `<w:tblCellMar><w:top w:w="${top}" w:type="dxa"/><w:left w:w="${left}" w:type="dxa"/><w:bottom w:w="${bottom}" w:type="dxa"/><w:right w:w="${right}" w:type="dxa"/></w:tblCellMar>` });
+    const out = await imported({ body: table(170, 170) });
+    const mark = /<table[^>]*data-cell-padding="word"[^>]*data-pad-x="11\.33"[^>]*data-pad-y="11\.33"/.test(out.html);
+    expect('170 twips partout : « marges de Word » avec 11,33 px exacts', mark, out.html.slice(0, 300));
+    const split = await imported({ body: table(100, 108, 300, 108) });
+    expect('100 en haut et 300 en bas : la hauteur d\'une ligne est gardée (200 twips = 13,33 px en moyenne)', /data-pad-y="13\.33"/.test(split.html) && /data-pad-x="7\.2"/.test(split.html), split.html.slice(0, 300));
+    const exactLevel = await imported({ body: table(60, 90) });
+    expect('60 et 90 twips sont ceux du niveau normal : pas de marge exacte en plus', !/data-pad-/.test(exactLevel.html), exactLevel.html.slice(0, 300));
+    await inEditor(out.html);
+    const cell = document.querySelector('.tiptap table td');
+    const cs = cell && getComputedStyle(cell);
+    expect('l\'éditeur réel : 11,33 px en haut et en bas', cs && Math.abs(parseFloat(cs.paddingTop) - 11.33) < 0.05 && Math.abs(parseFloat(cs.paddingBottom) - 11.33) < 0.6, cs && [cs.paddingTop, cs.paddingBottom]);
+    expect('11,33 px sur les côtés (une case sans trait n\'en retire rien)', cs && Math.abs(parseFloat(cs.paddingLeft) - 11.33) < 0.05 && Math.abs(parseFloat(cs.paddingRight) - 11.33) < 0.05, cs && [cs.paddingLeft, cs.paddingRight]);
+    const saved = Editor.getHTML();
+    expect('l\'enregistrement garde les marges exactes', /data-pad-x="11\.33"/.test(saved) && /data-pad-y="11\.33"/.test(saved), saved.slice(0, 300));
+    const holder = document.createElement('div');
+    Dom.setMarkup(holder, saved);
+    const savedTable = holder.querySelector('table');
+    const words = CellPadding.wordMargins(savedTable);
+    expect('le Word exporté écrit 170 twips partout', words.top === 170 && words.bottom === 170 && words.left === 170 && words.right === 170, words);
+    expect('l\'ODT exporté : 0,3 cm', CellPadding.odtMargins(savedTable).top === '0.3cm' && CellPadding.odtMargins(CellPadding.keyOf(savedTable)).left === '0.3cm', [CellPadding.odtMargins(savedTable), CellPadding.keyOf(savedTable)]);
+    expect('l\'HTML exporté : 11.33px 11.33px', CellPadding.cssPadding(savedTable) === '11.33px 11.33px', CellPadding.cssPadding(savedTable));
+    // Un niveau choisi dans le menu « Bordures » remplace les marges exactes.
+    EditorCore.getEditor().commands.focus();
+    EditorCore.getEditor().commands.setTextSelection(4);
+    GridEditor.setCellPadding(EditorCore.getEditor(), 'large');
+    await new Promise(resolve => setTimeout(resolve, 80));
+    const after = Editor.getHTML();
+    const csAfter = getComputedStyle(document.querySelector('.tiptap table td'));
+    expect('« Large » remplace les marges exactes (8 px)', !/data-pad-/.test(after) && /data-cell-padding="large"/.test(after) && Math.abs(parseFloat(csAfter.paddingTop) - 8) < 0.05, [after.slice(0, 200), csAfter.paddingTop]);
+    return result(bad);
+  });
+
   add('docxImport_a_list_keeps_the_indent_word_gives_its_levels', 'le retrait d\'une liste de Word (`w:ind w:left` de son niveau de numérotation) est celui de la liste de l\'éditeur (`data-list-left`, en points, depuis la liste qui l\'enveloppe pour un sous-niveau), et l\'éditeur réel le garde', async () => {
     const { bad, expect } = checker();
     const out = await imported({ body: p('Un', pStyle('ListParagraph') + numPr(2, 0)) + p('Deux', pStyle('ListParagraph') + numPr(2, 1)), numbering: NUMBERING });
@@ -2545,7 +3115,7 @@
     const body = p(shape + chart + diagram) + p('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x=1</m:t></m:r></m:oMath>')
       // Une mise en forme suivie et une marque de paragraphe supprimée : l'éditeur ne suit pas ces genres de modification, elles sont acceptées et comptées.
       + p(r('Mise en forme', '<w:b/><w:rPrChange w:id="7" w:author="A"><w:rPr/></w:rPrChange>'), '<w:rPr><w:del w:id="6" w:author="A"/></w:rPr>')
-      + `<w:p><w:pPr><w:tabs><w:tab w:val="decimal" w:pos="9000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
+      + `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="12000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
       + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:bidi/><w:ind w:right="720"/>')
       // Hors d'une case un paragraphe encadré devient un cadre (essai « docxImport_bordered_paragraphs_become_one_box ») ; dans une case, l'éditeur n'a pas de tableau dans un tableau : le cadre y reste compté.
       + tbl([tr([tc(p('Encadré', '<w:pBdr><w:top w:val="single" w:sz="4" w:color="000000"/></w:pBdr>'))])], { grid: [4000] })

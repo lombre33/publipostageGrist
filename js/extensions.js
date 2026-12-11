@@ -3,7 +3,7 @@
 // réenregistre à l'identique) -, avec la raison au survol et, au clic, une fenêtre qui dit qu'il faut passer par GFS. Hébergé par GFS, le widget apprend du contexte quelles extensions sont
 // actives (js/gfs-link.js) : le code d'une extension ne se charge qu'au premier usage, et seulement si elle est active, comme les moteurs d'export (js/export-engines.js).
 // Ce registre nomme les fichiers de chaque extension à la place de balises de index.html : le widget seul n'en demande aucun, et l'outil d'audit de GFS ne les compte pas dans sa surface.
-// Les bibliothèques d'une extension (Plotly pour le graphique, le fichier « edition-live » de l'écriture en direct) ne sont ni ici, ni dans la liste ni l'import map du widget : GFS les porte et en
+// Les bibliothèques d'une extension (ECharts pour le graphique, le fichier « edition-live » de l'écriture en direct) ne sont ni ici, ni dans la liste ni l'import map du widget : GFS les porte et en
 // donne la source (`library`) ; l'extension dit seulement laquelle et en quelle version elle exige. Seule la politique de sécurité du contenu d'index.html garde l'adresse exacte de leur mode CDN (GFS ne
 // peut rien imposer à un sous-cadre). Une bibliothèque de forme « module » (le fichier assemblé de l'écriture en direct, contrats de GFS 2.6 point 8) se charge par `loadModuleLibrary`.
 const Extensions = (function () {
@@ -11,8 +11,8 @@ const Extensions = (function () {
   const REGISTRY = {
     graphique: {
       nameKey: 'extension.graphique.name',
-      version: '0.19',
-      scripts: ['chart-plot.js', 'chart-source.js', 'chart-host.js', 'chart-make.js', 'chart-office.js', 'chart-block.js', 'chart-make-ui.js'],
+      version: '0.20',
+      scripts: ['chart-source.js', 'chart-section.js', 'chart-host.js', 'chart-office.js', 'chart-module.js', 'chart-block.js', 'chart-make-ui.js'],
       styles: ['chart-block.css', 'chart-make.css'],
     },
     // L'écriture en direct du texte d'un modèle (extensions/edition/). Ses fichiers ne dépendent pas de leur ordre d'arrivée : aucun n'appelle un autre avant que l'extension soit chargée.

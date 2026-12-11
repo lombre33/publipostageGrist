@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // L'extension « graphique » (consigne GFS 005 : extensions/graphique/, js/extensions.js, js/gfs-link.js, js/chart-entry.js, css/chart-frame.css) à la vraie souris et au vrai clavier, 700x400,
-// français clair puis anglais sombre. Le graphique est une fonction de Grist Factory Suite (GFS) : le widget seul (adresse sans `gfs=`) n'en charge ni le code ni Plotly, la grise - jamais cachée,
+// français clair puis anglais sombre. Le graphique est une fonction de Grist Factory Suite (GFS) : le widget seul (adresse sans `gfs=`) n'en charge ni le code ni ECharts ni le module du kit, la grise - jamais cachée,
 // jamais perdue - et explique au clic ; hébergé par GFS (un GFS simulé, dev-tests/gfs-stub.js), il charge l'extension à son premier usage et suit les événements `extensions` de GFS.
-//  SEUL (adresse sans `gfs=`) : au démarrage aucun fichier d'extension, aucun Plotly ; le modèle qui porte un graphique s'ouvre (au démarrage, puis en changeant de modèle) avec un cadre grisé qui
+//  SEUL (adresse sans `gfs=`) : au démarrage aucun fichier d'extension, ni ECharts ni module du kit ; le modèle qui porte un graphique s'ouvre (au démarrage, puis en changeant de modèle) avec un cadre grisé qui
 //   garde son nom et dit pourquoi ; il se réenregistre avec tous ses attributs ; la ligne « Graphique de la page… » du menu est grisée, avec sa raison, et sa place ; son clic (souris ou clavier)
 //   ouvre une fenêtre simple « il faut passer par GFS » (un bouton « Fermer », Échap ferme, le focus revient) ; la Lecture et l'aperçu (ce que lisent le PDF, le Word et l'Excel) écrivent la
 //   note « [Graphique indisponible] » ; rien n'est demandé au réseau pour la fonction grisée.
@@ -87,7 +87,7 @@ const pageErrors = [];
 
 // Le graphique d'un modèle, tel que l'éditeur l'écrit : sa référence (section, portée, nom), sa taille ; jamais d'image dans le modèle.
 const CHART_IMG = '<img class="editor-image" alt="Graphique" style="width: 480px; height: 300px" data-layer="normal" data-wrap="inline" data-chart-section="101" data-chart-scope="linked" data-chart-name="Ventes par mois">';
-const FILES = ['chart-plot.js', 'chart-source.js', 'chart-host.js', 'chart-make.js', 'chart-office.js', 'chart-block.js', 'chart-make-ui.js', 'chart-block.css', 'chart-make.css'];
+const FILES = ['chart-source.js', 'chart-section.js', 'chart-host.js', 'chart-office.js', 'chart-module.js', 'chart-block.js', 'chart-make-ui.js', 'chart-block.css', 'chart-make.css'];
 // La version de cache de l'extension, celle du registre (js/extensions.js) : lue là, jamais recopiée ici, pour qu'une montée de version (chaque changement d'un fichier de extensions/graphique/) ne casse pas l'essai.
 const REGISTRY_VERSION = (() => { const source = readFileSync(join(ROOT, 'js', 'extensions.js'), 'utf8'); return /version: '([^']+)'/.exec(source.slice(source.indexOf('\n    graphique: {')))[1]; })();
 
@@ -314,8 +314,8 @@ const dialogState = page => page.evaluate(() => {
 });
 const chartWindowOpen = page => page.evaluate(() => { const m = document.getElementById('pp-chart-modal'); return !!m && m.style.display !== 'none' && m.getBoundingClientRect().height > 0; });
 const extensionRequests = requests => requests.filter(url => /\/extensions\//.test(url)).map(url => url.replace(/^https?:\/\/[^/]+/, ''));
-// Tout ce qui ferait du graphique une dépendance du démarrage : ses fichiers (dossier de l'extension ou anciens js/chart-*.js) et Plotly.
-const chartTraffic = requests => requests.filter(url => /\/extensions\/|plotly|\/js\/chart-(plot|source|block)\.js|\/css\/chart-block\.css/i.test(url));
+// Tout ce qui ferait du graphique une dépendance du démarrage : ses fichiers (dossier de l'extension ou anciens js/chart-*.js), ECharts et le module graphique du kit (kit/js/graphique/, kit/css/graphique.css).
+const chartTraffic = requests => requests.filter(url => /\/extensions\/|echarts|plotly|\/kit\/(js\/graphique\/|css\/graphique\.css)|\/js\/chart-(plot|source|block)\.js|\/css\/chart-block\.css/i.test(url));
 // Les graphiques d'un contenu HTML, tels que le modèle les écrit : leurs références, leur taille, la présence d'une image (jamais).
 const chartAttrsOf = (page, html) => page.evaluate((source) => {
   const doc = new DOMParser().parseFromString(source, 'text/html');
@@ -340,7 +340,7 @@ async function runStandalone(lang, colorScheme) {
     extensions: typeof GfsLink !== 'undefined' ? GfsLink.extensions() : null,
     active: typeof Extensions !== 'undefined' ? Extensions.isActive('graphique') : null,
     address: typeof GfsLink !== 'undefined' ? GfsLink.widgetAddress() : null,
-    chartBlock: typeof ChartBlock, plotly: typeof window.Plotly, chartPlot: typeof ChartPlot,
+    chartBlock: typeof ChartBlock, echarts: typeof window.echarts, chartModule: typeof ChartModule,
     current: typeof Templates !== 'undefined' ? Templates.getCurrentId() : null,
   }));
 
@@ -348,7 +348,7 @@ async function runStandalone(lang, colorScheme) {
   const started = await state();
   check('au démarrage, le widget seul n’est pas hébergé et n’a aucune extension active', started.hosted === false && Array.isArray(started.extensions) && started.extensions.length === 0 && started.active === false, started);
   check('… et aucune adresse de GFS : la sienne est celle de sa page (consigne 009, rien ne change seul)', started.address === '', started);
-  check('au démarrage, aucun fichier d’extension, aucun ancien chart-*.js ni Plotly n’est demandé, et le code du graphique n’est pas chargé', chartTraffic(requests).length === 0 && started.chartBlock === 'undefined' && started.chartPlot === 'undefined' && started.plotly === 'undefined', { traffic: chartTraffic(requests), started });
+  check('au démarrage, aucun fichier d’extension, aucun ancien chart-*.js, ni ECharts ni module du kit n’est demandé, et le code du graphique n’est pas chargé', chartTraffic(requests).length === 0 && started.chartBlock === 'undefined' && started.chartModule === 'undefined' && started.echarts === 'undefined', { traffic: chartTraffic(requests), started });
   await page.waitForSelector(FRAME, { timeout: 5000 }).catch(() => {});
   const frame = await frameState(page);
   // Le cadre (480 x 300 px à l'échelle de la feuille) est plus bas que le texte : la personne fait défiler le document jusqu'à lui.
@@ -528,9 +528,9 @@ async function runHostedActive(lang, colorScheme) {
   const { page, requests, natives, context } = await openPage({ hosted: true, stub: { extensions: ['graphique'] }, starId: 2, colorScheme, lang });
   const { hit, seen, click, clickRow, closeMenu, openMenu } = toolsOf(page);
   await page.evaluate(() => GfsLink.ready);
-  const started = await page.evaluate(() => ({ hosted: GfsLink.hosted, extensions: GfsLink.extensions(), active: Extensions.isActive('graphique'), loaded: Extensions.isLoaded('graphique'), calls: window.__gfsStub.calls.map(c => c.nom), block: typeof ChartBlock, plotly: typeof window.Plotly }));
+  const started = await page.evaluate(() => ({ hosted: GfsLink.hosted, extensions: GfsLink.extensions(), active: Extensions.isActive('graphique'), loaded: Extensions.isLoaded('graphique'), calls: window.__gfsStub.calls.map(c => c.nom), block: typeof ChartBlock, echarts: typeof window.echarts }));
   check('hébergé, le widget demande le contexte à GFS une fois et sait l’extension active', started.hosted === true && started.calls.filter(n => n === 'contexte').length === 1 && started.active === true && started.extensions.join() === 'graphique', started);
-  check('active mais pas encore utilisée : aucun fichier du graphique n’est demandé, ni Plotly (chargement au premier usage)', chartTraffic(requests).length === 0 && !started.loaded && started.block === 'undefined' && started.plotly === 'undefined', { traffic: chartTraffic(requests), started });
+  check('active mais pas encore utilisée : aucun fichier du graphique n’est demandé, ni ECharts ni module du kit (chargement au premier usage)', chartTraffic(requests).length === 0 && !started.loaded && started.block === 'undefined' && started.echarts === 'undefined', { traffic: chartTraffic(requests), started });
   await openMenu();
   const row = await rowState(page);
   check('la ligne « Graphique de la page… » n’est pas grisée : ni aria-disabled, ni classe, ni info-bulle de raison, la couleur de ses voisines', row.label === t.row && row.index === 8 && row.ariaDisabled === 'false' && !row.greyClass && !row.title && row.color === row.neighbourColor, row);

@@ -524,7 +524,7 @@ const HtmlExport = (function () {
     parent.appendChild(out);
   }
 
-  const LIST_STYLES = { bullet: { circle: 'circle', square: 'square' }, number: { alpha: 'lower-alpha', roman: 'lower-roman' } };
+  const LIST_STYLES = { bullet: { circle: 'circle', square: 'square' }, number: { alpha: 'lower-alpha', roman: 'lower-roman', 'alpha-upper': 'upper-alpha', 'roman-upper': 'upper-roman' } };
   function listInto(el, parent, ctx) {
     const ordered = el.localName === 'ol';
     const task = el.getAttribute('data-type') === 'taskList';

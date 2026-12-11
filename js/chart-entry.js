@@ -1,8 +1,8 @@
-// Le graphique de la page et le graphique créé vus du socle du widget. Leur dessin est l'extension « graphique » (extensions/graphique/ : chart-plot.js, chart-source.js, chart-make.js,
-// chart-office.js, chart-block.js, chart-make-ui.js et leurs feuilles de style), que Grist Factory Suite active ou non et dont les bibliothèques, Plotly pour le graphique de la page et ECharts pour le graphique créé,
-// lui viennent de GFS (js/extensions.js, js/gfs-link.js). Ce fichier garde ce qui reste quand l'extension est absente
+// Le graphique de la page et le graphique créé vus du socle du widget. Leur dessin est l'extension « graphique » (extensions/graphique/ : chart-source.js, chart-section.js, chart-host.js, chart-module.js,
+// chart-office.js, chart-block.js, chart-make-ui.js et leurs feuilles de style), que Grist Factory Suite active ou non et dont le moteur, ECharts, lui vient de GFS (js/extensions.js, js/gfs-link.js) ; le dessin lui-même est
+// celui du module graphique du kit (consigne 131 de GFS). Ce fichier garde ce qui reste quand l'extension est absente
 // et le SEUL point d'entrée par lequel le reste du widget (js/editor-nodes.js, js/main-toolbar.js, js/main.js, js/reader-mode.js) atteint le graphique :
-//  - la FORME : le nœud `img.editor-image` et ses attributs `chartSection` (un graphique de la page) ou `chartSpec` (un graphique créé : sa définition, extensions/graphique/chart-make.js),
+//  - la FORME : le nœud `img.editor-image` et ses attributs `chartSection` (un graphique de la page) ou `chartSpec` (un graphique créé : sa définition, celle du module graphique, extensions/graphique/chart-module.js),
 //    `chartScope` et `chartName` (js/editor-nodes.js) sont ceux d'une image comme les autres, la taille du cadre, le nom de la fonction. Un modèle qui porte un graphique s'ouvre et se
 //    réenregistre à l'identique, tous ses attributs compris, avec ou sans l'extension ;
 //  - le GRISÉ, sans l'extension : jamais caché. Le cadre de l'éditeur garde son nom et dit pourquoi sous lui (css/chart-frame.css) ; la Lecture et les exports écrivent la note « [Graphique
@@ -70,10 +70,11 @@ const ChartEntry = (function () {
   let loadStarted = false;
   let failedAt = 0;
 
-  function setOff(view, off) {
+  // `why` : la phrase qui dit pourquoi ce graphique-là n'est pas dessiné (extensions/graphique/chart-block.js : reasonOf) ; sans elle, c'est l'extension absente (`reason`).
+  function setOff(view, off, why) {
     view.wrap.classList.toggle('editor-image-chart-off', off);
     if (off) {
-      const text = reason();
+      const text = why || reason();
       view.wrap.title = text;
       view.varLabel.dataset.off = text;
     } else {
@@ -102,7 +103,11 @@ const ChartEntry = (function () {
     setOff(view, false);
     if (!isReady()) { startLoad(); return ''; }
     delegated.add(view);
-    return ChartBlock.paintFrame(view, attrs, repaint);
+    const drawn = ChartBlock.paintFrame(view, attrs, repaint);
+    // Un graphique que le module refuse ou ne dessine pas garde son cadre, grisé, avec la phrase qui dit pourquoi : jamais caché.
+    const why = drawn ? '' : ChartBlock.reasonOf(view);
+    if (why) setOff(view, true, why);
+    return drawn;
   }
   function releaseFrame(view) {
     if (!live.delete(view)) return;

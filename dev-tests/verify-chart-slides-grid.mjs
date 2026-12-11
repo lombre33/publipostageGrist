@@ -6,11 +6,13 @@
 //   - l'éditeur dessine les trois, y compris celui du cadre ; la ligne « Graphique de la page… » du menu de la chaîne est active (rien ne la grise dans une présentation) et entière dans le panneau ;
 //   - la BANDE des diapositives montre le dessin du graphique, pas le cadre pointillé (correction du 02/11 : la miniature copiait l'éditeur avant que le dessin n'arrive, et ne le recopiait jamais) ; une autre ligne
 //     dans Grist change le dessin de l'éditeur, la miniature le suit ;
-//   - la Lecture, le diaporama et le PowerPoint montrent la même image que l'éditeur : le PowerPoint a une image par diapositive, à la taille réglée (360 x 225 pt ; 225 x 140 pt dans le cadre), dans la diapositive,
-//     les mêmes octets que la Lecture ; une ligne sans vente n'a plus l'image des graphiques « liées » et garde celle de « toute la table ».
-//  UNE GRILLE d'une case-graphique (140 x 90) : l'éditeur la dessine, la Lecture la montre, le PDF l'embarque (420 x 270 pixels), l'Excel la pose sur sa case (B1, 140 x 90 pixels).
-//  LE GRAPHIQUE CRÉÉ (barres liées à la ligne, courbe à deux séries dans le cadre libre, secteurs sur toute la table ; une case-graphique dans la grille) : les mêmes essais, le même parcours - sa ligne est celle du
-//   menu de l'Image (« Créer un graphique… »), active dans une présentation ; l'éditeur, la bande, la Lecture, le diaporama, le PowerPoint, le PDF et l'Excel montrent le dessin de ECharts à la taille réglée.
+//   - la Lecture et le diaporama montrent la même image que l'éditeur ; le PowerPoint a UN graphique de PowerPoint par diapositive (modifiable, classeur embarqué, aucune image : le module du kit donne le modèle
+//     d'Office des barres, des courbes, des aires et des secteurs), à la taille réglée (360 x 225 pt ; 225 x 140 pt dans le cadre), dans la diapositive ; une ligne sans vente n'a plus le graphique « liées » et
+//     garde celui de « toute la table ».
+//  UNE GRILLE d'une case-graphique (140 x 90) : l'éditeur la dessine, la Lecture la montre, le PDF l'embarque (420 x 270 pixels), l'Excel la pose sur sa case (B1, 140 x 90 pixels) en graphique natif.
+//  LE GRAPHIQUE CRÉÉ (barres liées à la ligne, courbe à deux séries dans le cadre libre, secteurs sur toute la table ; une case-graphique dans la grille ; sa définition est celle du module du kit, version 2) :
+//   les mêmes essais, le même parcours - sa ligne est celle du menu de l'Image (« Créer un graphique… »), active dans une présentation ; l'éditeur, la bande, la Lecture, le diaporama, le PowerPoint, le PDF et
+//   l'Excel montrent le dessin du module (ECharts, donné par GFS) à la taille réglée.
 //  L'ANGLAIS, en sombre : la ligne du menu, et la bande qui montre le dessin.
 // Lancé par run-headless.mjs (groupe Node « chartSlidesGrid », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-chart-slides-grid.mjs
 // CHART_SLIDES_SHOTS=<dossier> : enregistre aussi des captures et les fichiers téléchargés (à relire à l'œil) ; sans lui, rien n'est écrit.
@@ -31,9 +33,12 @@ const near = (a, b, tolerance) => typeof a === 'number' && Math.abs(a - b) <= to
 
 // ---- Les deux modèles de l'essai -----------------------------------------------------------------------------------------------------------------------------------------------------------------
 const chart = (id, scope, name, style) => '<img class="editor-image" alt="Graphique" style="' + (style || 'width: 480px; height: 300px') + '" data-layer="normal" data-wrap="inline" data-chart-section="' + id + '" data-chart-scope="' + scope + '" data-chart-name="' + name + '">';
-// Le graphique créé, tel que l'éditeur l'écrit : jamais d'image, sa définition (colonnes par identifiant), les lignes, son nom.
+// Le graphique créé, tel que l'éditeur l'écrit : jamais d'image, la définition du module du kit (version 2, colonnes par identifiant), la portée des lignes, son nom.
 const made = (definition, scope, name, style) => '<img class="editor-image" alt="Graphique" style="' + (style || 'width: 480px; height: 300px') + '" data-layer="normal" data-wrap="inline" data-chart-spec="'
-  + JSON.stringify(Object.assign({ v: 1 }, definition)).replace(/"/g, '&quot;') + '" data-chart-scope="' + scope + '" data-chart-name="' + name + '">';
+  + JSON.stringify(Object.assign({ v: 2 }, definition)).replace(/"/g, '&quot;') + '" data-chart-scope="' + scope + '" data-chart-name="' + name + '">';
+const BARS = { type: 'bar', table: 'GfVentes', dimension: 'Mois', aggFn: 'sum', measure: 'Montant' };
+const LINES = { type: 'line', table: 'GfVentes', dimension: 'Mois', aggFn: 'sum', measure: 'Montant', measures: [{ column: 'Montant', aggFn: 'sum' }, { column: 'Cout', aggFn: 'sum' }] };
+const PIE = { type: 'pie', table: 'GfVentes', dimension: 'Famille', aggFn: 'sum', measure: 'Montant' };
 const BR = '<div class="page-break-marker" contenteditable="false">Saut de page</div>';
 const PROPS = '<div class="pp-slide-props" contenteditable="false" aria-hidden="true" style="display:block;height:0;margin:0;padding:0;border:0"></div>';
 const FRAME = (x, y, w, h, body) => `<div class="pp-free-frame" role="group" data-ff-x="${x}" data-ff-y="${y}" data-ff-w="${w}" data-ff-h="${h}"><div class="pp-free-frame-box"><div class="pp-free-frame-content">${body}</div></div></div>`;
@@ -44,12 +49,12 @@ const DECK = [
   '<h2>Familles</h2>', '<p>' + chart(103, 'all', 'Familles') + '</p>',
 ].join('');
 const MADE_DECK = [
-  PROPS, '<h1>Ventes</h1>', '<p>' + made({ kind: 'bar', table: 'GfVentes', label: 'Mois', values: ['Montant'] }, 'linked', 'Barres · GfVentes') + '</p>', BR,
-  '<h2>Cadre</h2>', FRAME(FRAME_AT.x, FRAME_AT.y, FRAME_AT.w, FRAME_AT.h, '<p>' + made({ kind: 'line', table: 'GfVentes', label: 'Mois', values: ['Montant', 'Cout'] }, 'all', 'Courbe · GfVentes', 'width: 300px; height: 187px') + '</p>'), BR,
-  '<h2>Familles</h2>', '<p>' + made({ kind: 'pie', table: 'GfVentes', label: 'Famille', values: ['Montant'] }, 'all', 'Secteurs · GfVentes') + '</p>',
+  PROPS, '<h1>Ventes</h1>', '<p>' + made(BARS, 'linked', 'Barres · GfVentes') + '</p>', BR,
+  '<h2>Cadre</h2>', FRAME(FRAME_AT.x, FRAME_AT.y, FRAME_AT.w, FRAME_AT.h, '<p>' + made(LINES, 'all', 'Courbe · GfVentes', 'width: 300px; height: 187px') + '</p>'), BR,
+  '<h2>Familles</h2>', '<p>' + made(PIE, 'all', 'Secteurs · GfVentes') + '</p>',
 ].join('');
 const MADE_GRID = '<table style="width: 300px;"><colgroup><col style="width: 150px;"><col style="width: 150px;"></colgroup><tbody><tr data-row-height="140" style="height: 140px"><td colwidth="150"><p>Avant</p></td><td colwidth="150"><p>'
-  + made({ kind: 'bar', table: 'GfVentes', label: 'Mois', values: ['Montant'] }, 'linked', 'Barres · GfVentes', 'width: 140px; height: 90px') + '</p></td></tr></tbody></table>';
+  + made(BARS, 'linked', 'Barres · GfVentes', 'width: 140px; height: 90px') + '</p></td></tr></tbody></table>';
 const GRID = '<table style="width: 300px;"><colgroup><col style="width: 150px;"><col style="width: 150px;"></colgroup><tbody><tr data-row-height="140" style="height: 140px"><td colwidth="150"><p>Avant</p></td><td colwidth="150"><p>'
   + chart(101, 'linked', 'Ventes par mois', 'width: 140px; height: 90px') + '</p></td></tr></tbody></table>';
 const SEED = seedModels({}) + `
@@ -198,7 +203,6 @@ async function installReaders(page) {
     };
   });
 }
-const payloadOf = src => src.replace(PNG, '');
 
 // ---- Le parcours ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 async function run(lang, colorScheme, full, kind) {
@@ -284,23 +288,21 @@ async function run(lang, colorScheme, full, kind) {
   const pptx = file ? await page.evaluate(b64 => window.__readPptx(b64), file.toString('base64')) : null;
   check(tag + 'le PowerPoint se lit : trois diapositives de 960 x 540 points', !!pptx && pptx.slides.length === 3 && pptx.size.cx === 12192000 && pptx.size.cy === 6858000, pptx && pptx.slides.length);
   if (!pptx || pptx.slides.length !== 3) return page;
-  // Le graphique de la page (importé de Grist) sort en image PNG ; le graphique CRÉÉ en graphique de PowerPoint (modifiable, classeur embarqué), sans la moindre image.
-  const pic = pptx.slides.map(s => (created ? s.charts : s.pictures));
-  check(tag + (created ? 'un seul objet par diapositive : le graphique, un graphique de PowerPoint (pas une image)' : 'une seule image par diapositive : le graphique'),
-    pic.every(list => list.length === 1) && (!created || (pptx.slides.every(s => s.pictures.length === 0) && pptx.media === 0)), pic.map(list => list.length));
-  if (created) {
-    check(tag + 'chaque graphique de PowerPoint a sa partie et son classeur embarqué (« Modifier les données » ouvre Excel) : barres, courbe, secteurs',
-      pic.every(list => list[0].workbook && list[0].series >= 1) && pptx.slides.map(s => s.charts[0].kinds[0]).join() === 'c:barChart,c:lineChart,c:pieChart', pic.map(list => [list[0].target, list[0].workbook, list[0].series, list[0].kinds]));
-  }
+  // Le graphique de la page (importé de Grist) comme le graphique CRÉÉ sortent en graphique de PowerPoint (modifiable, classeur embarqué), sans la moindre image : c'est le modèle d'Office que donne le module du kit.
+  const pic = pptx.slides.map(s => s.charts);
+  check(tag + 'un seul objet par diapositive : le graphique, un graphique de PowerPoint (pas une image)',
+    pic.every(list => list.length === 1) && pptx.slides.every(s => s.pictures.length === 0) && pptx.media === 0, [pic.map(list => list.length), pptx.media]);
+  const WANTED_KINDS = created ? 'c:barChart,c:lineChart,c:pieChart' : 'c:barChart,c:barChart,c:pieChart';
+  check(tag + 'chaque graphique de PowerPoint a sa partie et son classeur embarqué (« Modifier les données » ouvre Excel) : ' + (created ? 'barres, courbe, secteurs' : 'barres, barres, secteurs'),
+    pic.every(list => list[0].workbook && list[0].series >= 1) && pptx.slides.map(s => s.charts[0].kinds[0]).join() === WANTED_KINDS, pic.map(list => [list[0].target, list[0].workbook, list[0].series, list[0].kinds]));
   const inside = p => p.x >= 0 && p.y >= 0 && p.x + p.cx <= pptx.size.cx && p.y + p.cy <= pptx.size.cy;
-  check(tag + 'les images ont la taille réglée : 360 x 225 points dans le texte (480 x 300 px), 225 x 140 points dans le cadre (300 x 187 px), toutes dans la diapositive',
+  check(tag + 'les graphiques ont la taille réglée : 360 x 225 points dans le texte (480 x 300 px), 225 x 140 points dans le cadre (300 x 187 px), tous dans la diapositive',
     near(pic[0][0].cx / EMU, 360, 1) && near(pic[0][0].cy / EMU, 225, 1) && near(pic[1][0].cx / EMU, 225, 1) && near(pic[1][0].cy / EMU, 140.25, 1) && near(pic[2][0].cx / EMU, 360, 1) && near(pic[2][0].cy / EMU, 225, 1) && pic.every(list => inside(list[0])),
     pic.map(list => [list[0].x / EMU, list[0].y / EMU, list[0].cx / EMU, list[0].cy / EMU]));
   const frame = pic[1][0];
-  check(tag + 'l\'image du cadre est DANS le cadre : entre son bord gauche (60 pt) et son bord droit (400 pt), son bord haut (120 pt) et son bord bas (350 pt)',
+  check(tag + 'le graphique du cadre est DANS le cadre : entre son bord gauche (60 pt) et son bord droit (400 pt), son bord haut (120 pt) et son bord bas (350 pt)',
     frame.x / EMU >= FRAME_AT.x - 0.5 && (frame.x + frame.cx) / EMU <= FRAME_AT.x + FRAME_AT.w + 0.5 && frame.y / EMU >= FRAME_AT.y - 0.5 && (frame.y + frame.cy) / EMU <= FRAME_AT.y + FRAME_AT.h + 0.5, [frame.x / EMU, frame.y / EMU, (frame.x + frame.cx) / EMU, (frame.y + frame.cy) / EMU]);
-  check(tag + 'l\'image du texte est sous le titre de sa diapositive (pas par-dessus)', pic[0][0].y / EMU > 40 && pic[2][0].y / EMU > 40, [pic[0][0].y / EMU, pic[2][0].y / EMU]);
-  if (!created) check(tag + 'les images de l\'archive sont les MÊMES octets que celles de la Lecture (PNG)', pic.every((list, i) => list[0].png === payloadOf(reading[i].src) && list[0].png.length > 1000), pic.map((list, i) => list[0].png === payloadOf(reading[i].src)));
+  check(tag + 'le graphique du texte est sous le titre de sa diapositive (pas par-dessus)', pic[0][0].y / EMU > 40 && pic[2][0].y / EMU > 40, [pic[0][0].y / EMU, pic[2][0].y / EMU]);
 
   // Une ligne sans vente : plus d'image pour « liées », celle de « toute la table » reste.
   await fire(page, NO_SALE);
@@ -308,8 +310,8 @@ async function run(lang, colorScheme, full, kind) {
   const bare = await exportAs(page, 'pptx');
   await keep(`presentation-sans-vente-${FILE}${lang}-${colorScheme}.pptx`, bare);
   const without = bare ? await page.evaluate(b64 => window.__readPptx(b64), bare.toString('base64')) : null;
-  const objectsOf = s => (created ? s.charts : s.pictures).length;
-  check(tag + 'une ligne sans vente : la diapositive 1 n\'a plus ' + (created ? 'de graphique' : 'd\'image') + ' (le graphique « liées » disparaît, comme une image sans pièce jointe), les deux autres gardent le leur',
+  const objectsOf = s => s.charts.length;
+  check(tag + 'une ligne sans vente : la diapositive 1 n\'a plus de graphique (le graphique « liées » disparaît, comme une image sans pièce jointe), les deux autres gardent le leur',
     !!without && without.slides.length === 3 && objectsOf(without.slides[0]) === 0 && objectsOf(without.slides[1]) === 1 && objectsOf(without.slides[2]) === 1, without && without.slides.map(objectsOf));
 
   // 4) Une grille.
@@ -330,13 +332,8 @@ async function run(lang, colorScheme, full, kind) {
   const sheet = await exportAs(page, 'xlsx');
   await keep(`grille-${FILE}${lang}-${colorScheme}.xlsx`, sheet);
   const xlsx = sheet ? await page.evaluate(b64 => window.__readXlsx(b64), sheet.toString('base64')) : null;
-  if (created) {
-    check(tag + 'l\'Excel de la grille pose le graphique créé sur sa case (colonne B, ligne 1), à 140 x 90 pixels : un graphique natif d\'Excel (un seul, d\'une forme), aucune image dans le classeur, et ses données dans une feuille de plus, la dernière',
-      !!xlsx && xlsx.media === 0 && xlsx.charts === 1 && xlsx.kinds[0].length === 1 && xlsx.col === 1 && xlsx.row === 0 && near(xlsx.cx / 9525, 140, 1) && near(xlsx.cy / 9525, 90, 1) && xlsx.sheets.length === 2 && xlsx.sheets[1] === T.chartSheet, xlsx);
-  } else {
-    check(tag + 'l\'Excel de la grille pose l\'image du graphique sur sa case (colonne B, ligne 1), à 140 x 90 pixels, une seule image de 420 x 270 pixels dans le classeur',
-      !!xlsx && xlsx.media === 1 && xlsx.charts === 0 && xlsx.col === 1 && xlsx.row === 0 && near(xlsx.cx / 9525, 140, 1) && near(xlsx.cy / 9525, 90, 1) && xlsx.pictures[0].width === 420 && xlsx.pictures[0].height === 270, xlsx);
-  }
+  check(tag + 'l\'Excel de la grille pose le graphique ' + (created ? 'créé ' : 'de la page ') + 'sur sa case (colonne B, ligne 1), à 140 x 90 pixels : un graphique natif d\'Excel (un seul, d\'une forme), aucune image dans le classeur, et ses données dans une feuille de plus, la dernière',
+    !!xlsx && xlsx.media === 0 && xlsx.charts === 1 && xlsx.kinds[0].length === 1 && xlsx.col === 1 && xlsx.row === 0 && near(xlsx.cx / 9525, 140, 1) && near(xlsx.cy / 9525, 90, 1) && xlsx.sheets.length === 2 && xlsx.sheets[1] === T.chartSheet, xlsx);
   return page;
 }
 

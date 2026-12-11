@@ -4,7 +4,8 @@
 // remplacée est l'adresse de l'API Grist, servie par le faux Grist du dépôt (le vrai fichier est vérifié à part, en 3).
 //   1) le widget démarre, s'édite, se lit et exporte (PDF, lot en un seul PDF, Word, Excel, QR code, graphique de la page, archive ZIP, impression par le navigateur : son conteneur dans la page) sans que le
 //      navigateur refuse quoi que ce soit. Le graphique est une extension de Grist Factory Suite (extensions/graphique/) : la page s'ouvre « hébergée » (`?gfs=0`) avec un GFS simulé
-//      (dev-tests/gfs-stub.js) qui donne l'extension et la source de Plotly, ici en copie vendorisée : un fichier de l'origine de la page, que `'self'` laisse passer sans que la politique le nomme ;
+//      (dev-tests/gfs-stub.js) qui donne l'extension et la source d'ECharts, ici en copie vendorisée : un fichier de l'origine de la page, que `'self'` laisse passer sans que la politique le nomme ; le dessin est celui du module
+//      graphique du kit (import map `kit/graphique`, fichiers de l'origine de la page), qui reçoit ECharts de l'app ;
 //   2) ce que du HTML piégé, posé tel quel dans la page (comme si le filtre avait laissé passer), n'arrive plus à faire : gestionnaire en ligne, script en ligne, script d'une autre
 //      adresse ou d'une bibliothèque non figée, balise de base, cadre (hors les deux lecteurs vidéo que nomme frame-src), objet, formulaire, adresse javascript: ; et dans le conteneur de l'impression par le navigateur (arbre ombre de la page : plus de cadre à bac à sable, c'est la politique de la page qui le protège) ;
 //   3) le VRAI fichier d'API de Grist (docs.getgrist.com/grist-plugin-api.js) s'évalue sous la politique : c'est un bundle de développement dont chaque module passe par eval(), le faux
@@ -18,9 +19,9 @@
 //      entier n'en demande aucune (et la politique les refuse maintenant aussi) ;
 //   8) la seconde balise de politique (js/csp-narrow.js) : `https:` est ouvert pour le serveur de Grist, qu'on ne peut pas nommer ; dès que son adresse est connue (le jeton d'accès), une seconde politique le
 //      referme à cette seule origine : une image ou une connexion vers un autre hôte est refusée, celles du serveur de Grist et des deux dossiers de polices passent, une seule fois par page, jamais pour une adresse mal formée ;
-//   7) le mode CDN de GFS (consigne GFS 007) : GFS ne peut imposer aucune politique à un sous-cadre, la politique de la page garde donc l'adresse EXACTE de Plotly 2.13.2 (celle du catalogue de GFS) et rien d'autre pour le
+//   7) le mode CDN de GFS (consigne GFS 007) : GFS ne peut imposer aucune politique à un sous-cadre, la politique de la page garde donc l'adresse EXACTE d'ECharts 6.1.0 (celle du catalogue de GFS, consigne 131) et rien d'autre pour le
 //      graphique. La source que GFS donne en CDN se charge avec son empreinte ; avec une fausse empreinte le navigateur la refuse (l'extension la lui transmet bien) ; un autre fichier de jsDelivr - une autre
-//      version de Plotly, un autre paquet - est refusé par la politique : jsDelivr n'y est pas ouvert en entier ;
+//      version d'ECharts, un autre paquet - est refusé par la politique : jsDelivr n'y est pas ouvert en entier ;
 //   9) l'éditeur ne vient plus d'aucun CDN (consigne 107 de GFS, 25/11) : sa copie figée (vendor/editeur/) est un fichier de l'origine de la page, `script-src` ne nomme plus aucun hôte pour lui, le parcours entier ne demande
 //      rien à son ancien CDN, et un script ou un import de cet ancien CDN est refusé par la politique ;
 // Lancé par run-headless.mjs (script Node « cspLoad », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-csp.mjs
@@ -164,20 +165,20 @@ await context.addInitScript(() => {
   // Le faux Grist donne un jeton dont l'adresse est celle d'un serveur en https (comme un vrai) : js/csp-narrow.js la retient dès le démarrage, et tout ce qui suit tourne sous la politique REFERMÉE à ce serveur.
   window.__preSeedGristStub = (stub) => { stub.state.tokenBaseUrl = 'https://grist.test/api/docs/doc1'; };
 });
-// Un GFS simulé donne l'extension « graphique » et la source de Plotly : d'abord la copie vendorisée, un fichier de l'ORIGINE de la page (`'self'` la laisse passer sans que la politique la nomme) ;
+// Un GFS simulé donne l'extension « graphique » et la source d'ECharts : d'abord la copie vendorisée, un fichier de l'ORIGINE de la page (`'self'` la laisse passer sans que la politique la nomme) ;
 // en 7), l'adresse de jsDelivr, que la politique nomme. Les octets sont ceux de jsDelivr (la version et l'empreinte que GFS donne), pris une fois : la page les reçoit de l'une ou de l'autre adresse.
-const PLOTLY_CDN = 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js';
-let plotlyBytes = null;
-const servePlotly = async route => {
-  if (!plotlyBytes) { const response = await route.fetch({ url: PLOTLY_CDN }); plotlyBytes = { status: response.status(), headers: response.headers(), body: await response.body() }; }
-  await route.fulfill({ status: plotlyBytes.status, headers: { ...plotlyBytes.headers, 'access-control-allow-origin': '*' }, body: plotlyBytes.body });
+const ECHARTS_CDN = 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js';
+let echartsBytes = null;
+const serveEcharts = async route => {
+  if (!echartsBytes) { const response = await route.fetch({ url: ECHARTS_CDN }); echartsBytes = { status: response.status(), headers: response.headers(), body: await response.body() }; }
+  await route.fulfill({ status: echartsBytes.status, headers: { ...echartsBytes.headers, 'access-control-allow-origin': '*' }, body: echartsBytes.body });
 };
 await context.addInitScript({ path: join(ROOT, 'dev-tests', 'gfs-stub.js') });
 await context.addInitScript(() => { window.__gfsStub.mode = 'vendorise'; });
-await context.route('**/vendor/plotly/2.13.2/plotly-basic.min.js', servePlotly);
+await context.route('**/vendor/echarts/6.1.0/echarts.min.js', serveEcharts);
 // Un faux lecteur pour les deux sites que `frame-src` nomme : rien n'est demandé aux vrais (le cloud ne les joint pas, et l'essai ne regarde que la politique).
 for (const pattern of ['https://www.youtube-nocookie.com/**', 'https://player.vimeo.com/**']) await context.route(pattern, route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>faux lecteur</title><p>faux lecteur</p>' }));
-await context.route(PLOTLY_CDN, servePlotly);
+await context.route(ECHARTS_CDN, serveEcharts);
 // Le faux serveur de Grist (jeton, lecture légère, pièces jointes) et les deux dossiers de polices de jsDelivr : rien n'est demandé aux vrais ; l'essai ne regarde que la politique.
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const OPEN_CORS = { 'access-control-allow-origin': '*' };
@@ -211,7 +212,13 @@ const reader = await page.evaluate(async () => {
 });
 check('la Lecture affiche le modèle', /Lecture sous politique/.test(reader), reader);
 
-const exportsRun = await page.evaluate(async () => {
+// Les lignes que le module graphique reçoit de l'app (la forme de `source` que l'app lui donne : lignes, colonnes, réglages).
+const CHART_SOURCE = {
+  lignes: [{ Mois: 'Janvier', Montant: 3 }, { Mois: 'Février', Montant: 5 }],
+  colonnes: [{ id: 'Mois', libelle: 'Mois', type: 'Text', genre: 'text' }, { id: 'Montant', libelle: 'Montant', type: 'Numeric', genre: 'number' }],
+  reglages: {},
+};
+const exportsRun = await page.evaluate(async (CHART_SOURCE) => {
   const out = {};
   const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out[name] = 'ERREUR ' + (e && e.message || e); } };
   let pdf = null;
@@ -246,8 +253,8 @@ const exportsRun = await page.evaluate(async () => {
   await step('chart', async () => {
     await GfsLink.ready;
     await Extensions.ensure('graphique');
-    const fig = ChartPlot.figure('bar', [{ label: 'Mois', values: ['Janvier', 'Février'], pureType: 'Text' }, { label: 'Montant', values: [3, 5], pureType: 'Numeric' }], {});
-    return /^data:image\/png/.test(await ChartPlot.toImage(fig, 480, 300));
+    const drawn = await ChartModule.draw({ v: 2, type: 'bar', dimension: 'Mois', measure: 'Montant', aggFn: 'sum' }, CHART_SOURCE, 480, 300);
+    return /^data:image\/png/.test(drawn.uri || '') && !!drawn.office;
   });
   // L'impression par le navigateur (js/print-export.js) : le conteneur posé dans la page (arbre ombre) reprend les feuilles de style de la page sous la politique, y rend la Lecture et la
   // découpe en feuilles ; la règle @page est dans l'en-tête de la page, la classe d'impression sur <html>.
@@ -261,8 +268,8 @@ const exportsRun = await page.evaluate(async () => {
     } finally { job.dispose(); }
   });
   return out;
-});
-for (const [name, label] of [['images', 'images du document (adresse data: lue sur place, décodée par une adresse blob:, embarquée dans Word et dans le PDF)'], ['moteurs', 'les moteurs du widget (PDF, fusion, feuilles, Word, Excel, format des nombres, Markdown : js/export-engines.js, au premier export)'], ['pdf', 'PDF (pdfmake, polices du dépôt)'], ['zip', 'archive ZIP (JSZip)'], ['pdfMerge', 'PDF unique (pdf-lib)'], ['docx', 'Word (docx)'], ['docxCharts', 'Word, graphiques natifs (docx/charts, le second fichier de docx)'], ['xlsx', 'Excel (ExcelJS)'], ['markdownImport', 'import Markdown (marked, avec son empreinte)'], ['qr', 'QR code (qrcode-generator)'], ['chart', 'graphique de la page (l\'extension de GFS, puis Plotly en copie vendorisée de l\'origine de la page)'], ['print', 'impression par le navigateur (conteneur et feuilles prêts dans la page, sans cadre ni fichier : la fenêtre du navigateur s\'ouvre ensuite)']]) {
+}, CHART_SOURCE);
+for (const [name, label] of [['images', 'images du document (adresse data: lue sur place, décodée par une adresse blob:, embarquée dans Word et dans le PDF)'], ['moteurs', 'les moteurs du widget (PDF, fusion, feuilles, Word, Excel, format des nombres, Markdown : js/export-engines.js, au premier export)'], ['pdf', 'PDF (pdfmake, polices du dépôt)'], ['zip', 'archive ZIP (JSZip)'], ['pdfMerge', 'PDF unique (pdf-lib)'], ['docx', 'Word (docx)'], ['docxCharts', 'Word, graphiques natifs (docx/charts, le second fichier de docx)'], ['xlsx', 'Excel (ExcelJS)'], ['markdownImport', 'import Markdown (marked, avec son empreinte)'], ['qr', 'QR code (qrcode-generator)'], ['chart', 'graphique de la page (l\'extension de GFS, ECharts en copie vendorisée de l\'origine de la page, le dessin du module graphique du kit)'], ['print', 'impression par le navigateur (conteneur et feuilles prêts dans la page, sans cadre ni fichier : la fenêtre du navigateur s\'ouvre ensuite)']]) {
   check('export : ' + label + ' se charge et produit son fichier sous la politique', exportsRun[name] === true, exportsRun[name]);
 }
 check('rien n\'a été refusé pendant tout ce parcours (aucune violation, aucun message du navigateur)', (await violations()).length === 0 && consoleRefusals.length === 0, { violations: await violations(), consoleRefusals });
@@ -517,21 +524,21 @@ check('dans un cadre à bac à sable sans allow-same-origin : aucun script du wi
   const cdnPage = await context.newPage();
   await cdnPage.goto(`${BASE}/index.html?gfs=0`, { waitUntil: 'load' });
   await cdnPage.waitForFunction(() => typeof Extensions !== 'undefined' && typeof GfsLink !== 'undefined', null, { timeout: 60000 });
-  const cdn = await cdnPage.evaluate(async () => {
+  const cdn = await cdnPage.evaluate(async (source) => {
     await GfsLink.ready;
     window.__gfsStub.mode = 'cdn'; window.__gfsStub.send();
     await Extensions.ensure('graphique');
-    const out = { source: (Extensions.library('plotly') || {}).src || null };
-    try { await ChartPlot.ensureLibrary(); out.loaded = typeof window.Plotly === 'object' && typeof window.Plotly.toImage === 'function'; } catch (e) { out.loaded = false; out.error = String(e && e.message || e).slice(0, 140); }
-    out.drawn = out.loaded ? /^data:image\/png/.test(await ChartPlot.toImage(ChartPlot.figure('bar', [{ label: 'Mois', values: ['Janvier', 'Février'], pureType: 'Text' }, { label: 'Montant', values: [3, 5], pureType: 'Numeric' }], {}), 480, 300)) : false;
+    const out = { source: (Extensions.library('echarts') || {}).src || null };
+    try { await ChartModule.ensureLibrary(); out.loaded = typeof window.echarts === 'object' && typeof window.echarts.init === 'function'; } catch (e) { out.loaded = false; out.error = String(e && e.message || e).slice(0, 140); }
+    try { out.drawn = out.loaded ? /^data:image\/png/.test((await ChartModule.draw({ v: 2, type: 'bar', dimension: 'Mois', measure: 'Montant', aggFn: 'sum' }, source, 480, 300)).uri || '') : false; } catch (e) { out.drawn = false; out.error = String(e && e.message || e).slice(0, 140); }
     out.violations = window.__cspViolations.map(v => v.directive + ' ' + v.blocked);
     return out;
-  });
-  check('mode CDN : la source de Plotly que GFS donne (l\'adresse du catalogue, sur jsDelivr) passe la politique de la page, qui la nomme, avec son empreinte : le graphique se dessine, aucune violation',
-    cdn.source === PLOTLY_CDN && cdn.loaded === true && cdn.drawn === true && cdn.violations.length === 0, cdn);
+  }, CHART_SOURCE);
+  check('mode CDN : la source d\'ECharts que GFS donne (l\'adresse du catalogue, sur jsDelivr) passe la politique de la page, qui la nomme, avec son empreinte : le graphique se dessine, aucune violation',
+    cdn.source === ECHARTS_CDN && cdn.loaded === true && cdn.drawn === true && cdn.violations.length === 0, cdn);
   await cdnPage.close();
 
-  // Une fausse empreinte (au bon format, pour que le navigateur la prenne en compte) : refusée, Plotly absent. Hors du miroir hors-ligne, qui neutralise la propriété `integrity` des scripts.
+  // Une fausse empreinte (au bon format, pour que le navigateur la prenne en compte) : refusée, ECharts absent. Hors du miroir hors-ligne, qui neutralise la propriété `integrity` des scripts.
   if (!OFFLINE) {
     const wrongPage = await context.newPage();
     await wrongPage.goto(`${BASE}/index.html?gfs=0`, { waitUntil: 'load' });
@@ -543,11 +550,11 @@ check('dans un cadre à bac à sable sans allow-same-origin : aucun script du wi
       window.__gfsStub.mode = 'cdn'; window.__gfsStub.send();
       await Extensions.ensure('graphique');
       const out = {};
-      try { await ChartPlot.ensureLibrary(); out.rejected = false; } catch (e) { out.rejected = true; }
-      out.plotly = typeof window.Plotly;
+      try { await ChartModule.ensureLibrary(); out.rejected = false; } catch (e) { out.rejected = true; }
+      out.echarts = typeof window.echarts;
       return out;
     });
-    check('mode CDN : avec une fausse empreinte la source est refusée par le navigateur (l\'extension transmet bien l\'empreinte que GFS donne) : Plotly reste absent', wrong.rejected === true && wrong.plotly === 'undefined', wrong);
+    check('mode CDN : avec une fausse empreinte la source est refusée par le navigateur (l\'extension transmet bien l\'empreinte que GFS donne) : ECharts reste absent', wrong.rejected === true && wrong.echarts === 'undefined', wrong);
     await wrongPage.close();
   }
 
@@ -558,13 +565,13 @@ check('dans un cadre à bac à sable sans allow-same-origin : aucun script du wi
   const others = await otherPage.evaluate(async () => {
     const fakeHash = 'sha384-' + 'A'.repeat(64);
     const results = {};
-    for (const [name, src] of [['autreVersion', 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.1/plotly-basic.min.js'], ['autrePaquet', 'https://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js']]) {
+    for (const [name, src] of [['autreVersion', 'https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js'], ['autrePaquet', 'https://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js']]) {
       try { await ExportCommon.loadScriptOnce({ src, integrity: fakeHash }); results[name] = 'chargé'; } catch (e) { results[name] = 'refusé'; }
     }
     results.violations = window.__cspViolations.map(v => v.directive + ' ' + v.blocked);
     return results;
   });
-  check('mode CDN : une autre version de Plotly et un autre paquet de jsDelivr sont refusés par la politique de la page : seule l\'adresse exacte du catalogue de GFS y entre',
+  check('mode CDN : une autre version d\'ECharts et un autre paquet de jsDelivr sont refusés par la politique de la page : seule l\'adresse exacte du catalogue de GFS y entre',
     others.autreVersion === 'refusé' && others.autrePaquet === 'refusé' && others.violations.length === 2 && others.violations.every(v => /^script-src/.test(v)), others);
   await otherPage.close();
 }

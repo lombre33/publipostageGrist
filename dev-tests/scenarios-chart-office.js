@@ -1,20 +1,23 @@
-// Suite "chartOffice" - le graphique CRÉÉ (« Créer un graphique… ») en graphique NATIF de Word, de PowerPoint et d'Excel (lots 3 à 5 du module de graphiques, demande du 02/11 : « modifiable dans Word, PowerPoint et Excel »),
-// extensions/graphique/chart-office.js (le modèle d'Office : les séries, leurs couleurs et leurs types, que les exports lisent sans rien savoir d'ECharts), extensions/graphique/chart-block.js (le modèle posé dans
-// l'attribut `data-chart-office` de l'image, à la Lecture et à l'export) et js/docx-export.js (la `ChartRun` de docx/charts, chargée à la demande). Joué hébergé comme les suites « chart » et « chartMake » : un GFS simulé
-// donne l'extension « graphique » et la source d'ECharts (cf. HOSTED_GROUPS de run-headless.mjs) ; le document de Grist est celui de dev-tests/scenarios-chart-block.js (`window.__chartFixture`). Trois parties :
-//  1) le MODÈLE : ce que ChartOffice.model garde de chacune des sept premières formes (étiquettes, séries, couleurs, types, empilé, couché, valeurs affichées, titre, axes, échelle d'un radar, abscisses en dates), et ce qu'il refuse ;
-//  2) le TRANSPORT : l'attribut de l'image à la Lecture (et pas sur un graphique de la page), absent du HTML, du Markdown et du PDF ;
+// Suite "chartOffice" - le graphique CRÉÉ (« Créer un graphique… ») ou venu de la page, en graphique NATIF de Word, de PowerPoint et d'Excel (lots 3 à 5 du module de graphiques, demande du 02/11 : « modifiable dans Word,
+// PowerPoint et Excel »), refaite pour la consigne 131 de GFS : le dessin est celui du module graphique du kit (extensions/graphique/chart-module.js), qui rend avec le PNG un modèle NEUTRE (`modeleOffice` : les catégories,
+// les séries et leur couleur, sorti du même plan que le dessin) que extensions/graphique/chart-office.js traduit en celui des exports ; extensions/graphique/chart-block.js le pose dans l'attribut `data-chart-office` de
+// l'image (à la Lecture et à l'export) et js/docx-export.js (la `ChartRun` de docx/charts, chargée à la demande), js/pptx-export.js et js/xlsx-export.js le lisent. Joué hébergé comme les suites « chart » et « chartMake » : un
+// GFS simulé donne l'extension « graphique » et la source d'ECharts (cf. HOSTED_GROUPS de run-headless.mjs) ; le document de Grist est celui de dev-tests/scenarios-chart-block.js (`window.__chartFixture`). Sept parties :
+//  1) le MODÈLE : ce que le module dit de chacune de ses formes (barres, courbe, aire, secteurs, anneau, histogramme : un modèle ; nuage, radar, cascade, entonnoir, barres + courbe : aucun) et ce que
+//     ChartOffice.fromModule en garde (étiquettes, séries, couleurs, types, empilé, couché, valeurs affichées, titre, axes), ce qu'il refuse et ses limites ;
+//  2) le TRANSPORT : l'attribut de l'image à la Lecture (un graphique créé ET un graphique de la page, quand sa forme a un modèle), absent du HTML, du Markdown et du PDF ;
 //  3) le WORD, lu dans le .docx GÉNÉRÉ (dézippé : word/charts/chartN.xml, le classeur embarqué, word/document.xml), jamais dans les objets de docx.js : chaque forme a son élément d'Office, un graphique mêlé a ses deux
 //     éléments, aucune image PNG pour un graphique natif, la taille réglée, des identifiants de dessin tous différents, et le repli sur l'image PNG quand Word ne saurait pas lire le graphique.
 //  4) le POWERPOINT (lot 4) : le .pptx généré, dézippé (ppt/charts/chartN.xml, le classeur embarqué, la diapositive et ses relations), la place et la taille de l'image, un cadre de diapositive, le repli sur l'image PNG (lien, rotation, modèle refusé),
-//     le moteur Word demandé seulement pour un graphique créé, et la limite de l'import (« graphique non repris »).
+//     le moteur Word demandé seulement pour un graphique natif, et la limite de l'import (« graphique non repris »).
 //  5) l'EXCEL (lot 5) : le .xlsx généré, relu (dézippé et par ExcelJS) : le graphique natif ancré sur la case de l'image, à sa taille, ses formules vers la feuille « Données des graphiques » (la dernière) dont les cellules disent ce que le
 //     graphique a en cache, le dessin partagé avec des images, un classeur de plusieurs enregistrements (un bloc de données par graphique, la feuille renommée si un enregistrement a son nom, un enregistrement en échec qui n'en laisse rien),
 //     et le repli sur l'image PNG (modèle illisible, archive qui refuse).
-//  6) l'ENTONNOIR et la JAUGE (lot 6) : Office n'a pas ces formes, l'image PNG reste dans les trois exports et un graphique en barres posé à côté reste natif.
-//  7) la CASCADE (lot 7, décision d'Antoine du 03/11 : « seulement la cascade ») : Office n'a pas la sienne que les bibliothèques savent écrire, elle sort en COLONNES EMPILÉES dont la série « Base » est invisible et dont
-//     toutes les colonnes se calculent, par formules, d'une seule colonne de montants que la personne modifie : le modèle, les formules (évaluées ici, avant et après la modification d'un montant, contre le tracé que doit
-//     avoir la cascade), les options de la ChartRun, le Word, le PowerPoint et l'Excel lus dans l'archive (base sans remplissage, aucune marque, classeur et cache qui disent la même chose), et les replis sur l'image.
+//  6) les formes SANS modèle (lot 6) : nuage de points, radar, cascade, entonnoir et barres + courbe n'ont pas de modèle d'Office chez le module : l'image PNG reste dans les trois exports et un graphique en barres posé à côté
+//     reste natif ; la jauge, que le module ne dessine pas, n'a pas d'image (la Lecture dit « Graphique indisponible »).
+//  7) la CASCADE (lot 7, décision d'Antoine du 03/11 : « seulement la cascade ») : le module ne dit pas encore de modèle d'Office pour la cascade (section 6), mais les exports savent la refaire - en colonnes empilées dont la série
+//     « Base » est invisible et dont toutes les colonnes se calculent, par formules, d'une seule colonne de montants que la personne modifie - dès qu'il le dira : ces essais lui donnent des modèles faits à la main (le chemin
+//     entier : options de la ChartRun, Word, PowerPoint et Excel lus dans l'archive, formules évaluées avant et après la modification d'un montant, replis sur l'image).
 // Le rendu réel (LibreOffice) est vérifié à part.
 (function () {
   const cases = [];
@@ -44,124 +47,140 @@
   const recordOf = id => Object.assign({}, window.__chartFixture.clients.find(r => r.id === id));
   const NO_SALE = { id: 99, Nom: 'Sans vente' };
 
-  // === Les séries des essais du modèle ========================================================================================================================
-  const xs = (label, values, pureType) => ({ label, values, pureType: pureType || 'Text' });
-  const ys = (colId, values, label) => ({ colId, label: label || colId, values, pureType: 'Numeric' });
-  const MONTHS = xs('Mois', ['Mars', 'Janvier', 'Février']);
-  const AMOUNT = ys('Montant', [300, 100, 200]);
-  const COST = ys('Cout', [120, 60, 90]);
-  const def = (kind, extra) => ChartMake.normalize(Object.assign({ kind, table: SALES, label: 'Mois', values: ['Montant', 'Cout'] }, extra || {}));
-  const modelOf = (kind, series, extra) => ChartOffice.model(def(kind, extra), series);
+  // === Les définitions et les dessins des essais ============================================================================================================
+  // Des définitions de la version 2 (celle du module) sur les ventes du document de Grist : le client 1 a deux ventes (Mars 300, coût 120 ; Janvier 100, coût 60), toute la table en a cinq.
+  const def = (type, extra) => Object.assign({ v: 2, type, table: SALES, dimension: 'Mois', measure: 'Montant', aggFn: 'sum' }, extra || {});
+  const two = (type, extra) => Object.assign({ v: 2, type, table: SALES, dimension: 'Mois', aggFn: 'sum', measures: [{ column: 'Montant', aggFn: 'sum' }, { column: 'Cout', aggFn: 'sum' }] }, extra || {});
+  const HISTOGRAM = { v: 2, type: 'histogram', table: SALES, measure: 'Montant' };
+  const SCATTER = { v: 2, type: 'scatter', table: SALES, dimension: 'Mois', aggFn: 'sum', measure: 'Montant', measureY: 'Cout' };
+  const COMBO = { v: 2, type: 'combo', table: SALES, dimension: 'Mois', aggFn: 'sum', measure: 'Montant', measureY: 'Cout', aggFnY: 'sum' };
+  const BLUE = '#2a78d6';     // les deux premières couleurs du jeu « standard » du module
+  const ORANGE = '#eb6834';
+  // Les formes que le module dit en modèle d'Office (une partie de graphique natif chacune), avec l'élément d'Office qui les porte ; celles qui n'en ont pas (l'image PNG reste).
+  const NATIVE = [
+    ['barres', def('bar'), 'c:barChart'], ['barres couchées', def('bar', { horizontal: true }), 'c:barChart'], ['courbe', def('line'), 'c:lineChart'], ['aire', def('line', { areaFill: true }), 'c:areaChart'],
+    ['secteurs', def('pie', { dimension: 'Famille' }), 'c:pieChart'], ['anneau', def('pie', { dimension: 'Famille', donut: true }), 'c:doughnutChart'], ['histogramme', HISTOGRAM, 'c:barChart'],
+  ];
+  const PICTURES = [['nuage de points', SCATTER], ['radar', def('radar')], ['cascade', def('waterfall')], ['entonnoir', def('funnel', { dimension: 'Famille' })], ['barres + courbe', COMBO]];
+  // Ce que le widget garde du dessin d'une définition : { uri, office } (le PNG, et le modèle des exports quand la forme en a un).
+  const drawOf = (definition, scope, record) => GristAPI.withReadPass(() => ChartBlock.drawMade(definition, scope || 'linked', PAGE_TABLE, record || recordOf(1), 480, 300));
+  const officeOf = async (definition, scope, record) => (await drawOf(definition, scope, record)).office || null;
   const names = model => model.series.map(s => s.name);
+  const colors = model => model.series.map(s => s.color);
 
   // === 1) Le modèle ===========================================================================================================================================
   cases.push({
-    id: 'chart_office_model_bar_keeps_the_table_order_the_colors_the_types_and_what_the_drawing_shows',
-    description: 'Barres : les étiquettes dans l\'ordre de la table (des mois ne sont pas triés), une série par colonne avec son nom, sa couleur du jeu (ou la sienne) et son type « column » ; le titre, « empilé », « couché », les valeurs affichées ; le nom de l\'axe des étiquettes, celui de l\'axe des valeurs seulement pour une série seule ; une colonne mêlée à une courbe a le type « line » ; le texte du modèle se relit à l\'identique en JSON',
-    run: async () => {
-      const two = modelOf('bar', [MONTHS, AMOUNT, COST]);
-      const one = modelOf('bar', [MONTHS, AMOUNT], { values: ['Montant'] });
-      const dressed = modelOf('bar', [MONTHS, AMOUNT, COST], { title: 'Ventes', stack: true, labels: true, palette: 'warm', colors: { Cout: '#00a3a3' } });
-      const lying = modelOf('bar', [MONTHS, AMOUNT], { values: ['Montant'], horizontal: true });
-      const mixed = modelOf('bar', [MONTHS, AMOUNT, COST], { mix: { Cout: 'line' } });
+    id: 'chart_office_model_bar_keeps_the_order_of_the_drawing_the_colors_the_types_and_what_the_drawing_shows',
+    description: 'Barres : les étiquettes dans l\'ordre du dessin (des mois ne sont pas triés), une série par mesure avec son nom, sa couleur du jeu (ou la sienne) et son type « column » ; le titre, « couché », les valeurs affichées ; « empilé » avec une série par valeur de la colonne des séries ; le nom de l\'axe des étiquettes, celui de l\'axe des valeurs seulement pour une série seule ; une mesure tracée en courbe a le type « line » ; toute la table donne toutes les lignes ; le modèle se relit tel quel après le JSON',
+    run: async (h) => {
+      await seed(h);
+      const one = await officeOf(def('bar'));
+      const both = await officeOf(two('bar'));
+      const dressed = await officeOf(def('bar', { title: 'Ventes', horizontal: true, valueLabels: true }));
+      const mixed = await officeOf(two('bar', { measures: [{ column: 'Montant', aggFn: 'sum', color: '#00a3a3' }, { column: 'Cout', aggFn: 'sum', type: 'line' }] }));
+      const grouped = await officeOf(def('bar', { seriesColumn: 'Famille', stacked: true }));
+      const whole = await officeOf(def('bar'), 'all');
       return {
-        pass: two.v === 1 && two.kind === 'bar' && same(two.categories, ['Mars', 'Janvier', 'Février']) && same(names(two), ['Montant', 'Cout']) && same(two.series[0].values, [300, 100, 200]) && same(two.series[1].values, [120, 60, 90])
-          && same(two.series.map(s => s.type), ['column', 'column']) && same(two.series.map(s => s.color), ['#2b78ae', '#fe945b']) && same(two.axes, { category: 'Mois', value: '' }) && !two.stacked && !two.horizontal && !two.labels && !two.title
-          && one.axes.value === 'Montant' && same(one.axes, { category: 'Mois', value: 'Montant' })
-          && dressed.title === 'Ventes' && dressed.stacked === true && dressed.labels === true && dressed.series[0].color === '#a32a1f' && dressed.series[1].color === '#00a3a3'
-          && lying.horizontal === true && same(mixed.series.map(s => s.type), ['column', 'line']) && same(JSON.parse(JSON.stringify(dressed)), dressed),
-        notes: JSON.stringify({ two, dressed: [dressed.title, dressed.stacked, dressed.labels, dressed.series.map(s => s.color)], mixed: mixed.series.map(s => s.type) }),
+        pass: !!one && one.v === 1 && one.kind === 'bar' && same(one.categories, ['Mars', 'Janvier']) && same(names(one), ['Montant']) && same(one.series[0].values, [300, 100]) && same(colors(one), [BLUE]) && one.series[0].type === 'column'
+          && same(one.axes, { category: 'Mois', value: 'Montant' }) && !one.stacked && !one.horizontal && !one.labels && !one.title
+          && !!both && same(names(both), ['Montant', 'Cout']) && same(both.series[1].values, [120, 60]) && same(colors(both), [BLUE, ORANGE]) && same(both.axes, { category: 'Mois', value: '' }) && same(both.series.map(s => s.type), ['column', 'column'])
+          && !!dressed && dressed.title === 'Ventes' && dressed.horizontal === true && dressed.labels === true
+          && !!mixed && same(colors(mixed), ['#00a3a3', ORANGE]) && same(mixed.series.map(s => s.type), ['column', 'line']) && mixed.kind === 'bar'
+          && !!grouped && grouped.stacked === true && same(names(grouped), ['Pain', 'Gâteau']) && same(grouped.series.map(s => s.values), [[300, null], [null, 100]]) && grouped.axes.value === ''
+          && !!whole && same(whole.categories, ['Mars', 'Janvier', 'Février', 'Avril', 'Mai']) && same(whole.series[0].values, [300, 100, 200, 50, 75])
+          && same(JSON.parse(JSON.stringify(dressed)), dressed),
+        notes: JSON.stringify({ one, both, dressed: dressed && [dressed.title, dressed.horizontal, dressed.labels], mixed: mixed && mixed.series.map(s => [s.color, s.type]), grouped: grouped && grouped.series, whole: whole && whole.categories }),
       };
     },
   });
 
   cases.push({
     id: 'chart_office_model_line_and_area_follow_the_order_of_the_drawing_and_an_area_is_a_filled_line',
-    description: 'Courbe et aire : des étiquettes de texte gardent l\'ordre de la table, des nombres ou des dates sont rangés dans l\'ordre de l\'axe en emportant les valeurs de chaque série (comme le dessin) ; la série d\'une aire est du type « area », une colonne mêlée à des barres « column » ; une série sans valeur à un endroit y laisse un vide (null)',
-    run: async () => {
-      const text = modelOf('line', [MONTHS, AMOUNT]);
-      const numbers = modelOf('line', [xs('Quantité', [30, 10, 20], 'Numeric'), ys('Montant', [3, 1, 2])], { label: 'Quantité', values: ['Montant'] });
-      const dates = modelOf('area', [xs('Jour', ['2026-03-10', '2026-01-05', '2026-02-20'], 'Date'), ys('Montant', [3, 1, 2])], { label: 'Jour', values: ['Montant'] });
-      const areaMixed = modelOf('area', [MONTHS, AMOUNT, COST], { mix: { Cout: 'bar' } });
-      const gap = modelOf('line', [MONTHS, ys('Montant', [300, null, 200])], { values: ['Montant'] });
+    description: 'Courbe et aire : les étiquettes (du texte ou des dates) sont dans l\'ordre où le dessin les montre, avec les valeurs de chaque série ; la série d\'une aire est du type « area » (empilée avec une colonne de séries) et celle d\'une courbe « line » ; une série sans valeur à un endroit y laisse un vide (null)',
+    run: async (h) => {
+      await seed(h);
+      const line = await officeOf(def('line'));
+      const dates = await officeOf(def('line', { dimension: 'Jour' }));
+      const area = await officeOf(def('line', { areaFill: true }));
+      const stacked = await officeOf(def('line', { areaFill: true, seriesColumn: 'Famille', stacked: true }));
       return {
-        pass: same(text.categories, ['Mars', 'Janvier', 'Février']) && same(text.series[0].values, [300, 100, 200]) && text.series[0].type === 'line'
-          && same(numbers.categories, ['10', '20', '30']) && same(numbers.series[0].values, [1, 2, 3])
-          && same(dates.categories, ['2026-01-05', '2026-02-20', '2026-03-10']) && same(dates.series[0].values, [1, 2, 3]) && dates.series[0].type === 'area'
-          && same(areaMixed.series.map(s => s.type), ['area', 'column']) && same(gap.series[0].values, [300, null, 200]),
-        notes: JSON.stringify({ text: text.categories, numbers: [numbers.categories, numbers.series[0].values], dates: [dates.categories, dates.series[0].values], areaMixed: areaMixed.series.map(s => s.type), gap: gap.series[0].values }),
+        pass: !!line && line.kind === 'line' && same(line.categories, ['Mars', 'Janvier']) && same(line.series[0].values, [300, 100]) && line.series[0].type === 'line' && same(line.axes, { category: 'Mois', value: 'Montant' })
+          && !!dates && same(dates.categories, ['2026-03-10', '2026-01-05']) && same(dates.series[0].values, [300, 100]) && dates.axes.category === 'Jour'
+          && !!area && area.kind === 'area' && area.series[0].type === 'area' && !area.stacked
+          && !!stacked && stacked.kind === 'area' && stacked.stacked === true && same(names(stacked), ['Pain', 'Gâteau']) && stacked.series.every(s => s.type === 'area') && same(stacked.series.map(s => s.values), [[300, null], [null, 100]]),
+        notes: JSON.stringify({ line, dates: dates && dates.categories, area: area && [area.kind, area.series[0].type], stacked: stacked && stacked.series }),
       };
     },
   });
 
   cases.push({
     id: 'chart_office_model_pie_and_donut_add_up_the_parts_like_the_drawing_with_the_colors_of_the_set',
-    description: 'Secteurs et anneau : une part par étiquette (deux lignes de même étiquette n\'en font qu\'une, les valeurs s\'additionnent), les parts sans valeur positive sont laissées, une seule série dont `colors` donne la couleur de chaque part dans l\'ordre du jeu choisi ; sans colonne de valeurs chaque ligne compte pour un ; l\'anneau est de la forme « donut »',
-    run: async () => {
-      const family = xs('Famille', ['Pain', 'Gâteau', 'Pain', 'Autre', 'Vide']);
-      const pie = modelOf('pie', [family, ys('Montant', [300, 100, 50, 0, null])], { label: 'Famille', values: ['Montant'] });
-      const donut = modelOf('donut', [family, ys('Montant', [300, 100, 50, 0, null])], { label: 'Famille', values: ['Montant'], palette: 'cool', labels: true });
-      const counted = modelOf('pie', [xs('Famille', ['Pain', 'Gâteau', 'Pain'])], { label: 'Famille', values: [] });
+    description: 'Secteurs et anneau : une part par étiquette dans l\'ordre du dessin, une seule série dont `colors` donne la couleur de chaque part dans l\'ordre du jeu de couleurs ; sans mesure chaque ligne compte pour un ; l\'anneau est de la forme « donut » ; les valeurs affichées se lisent ; pas d\'axes',
+    run: async (h) => {
+      await seed(h);
+      const pie = await officeOf(def('pie', { dimension: 'Famille' }));
+      const donut = await officeOf(def('pie', { dimension: 'Famille', donut: true, valueLabels: true }));
+      const counted = await officeOf({ v: 2, type: 'pie', table: SALES, dimension: 'Famille', aggFn: 'count' });
+      const okabe = await officeOf(def('pie', { dimension: 'Famille', palette: 'okabe' }));
       return {
-        pass: pie.kind === 'pie' && same(pie.categories, ['Pain', 'Gâteau']) && pie.series.length === 1 && same(pie.series[0].values, [350, 100]) && pie.series[0].name === 'Montant'
-          && same(pie.series[0].colors, ['#2b78ae', '#fe945b']) && donut.kind === 'donut' && donut.labels === true && same(donut.series[0].colors, ['#1d6b73', '#2f6fb0'])
-          && same(counted.categories, ['Pain', 'Gâteau']) && same(counted.series[0].values, [2, 1]),
-        notes: JSON.stringify({ pie: [pie.categories, pie.series[0].values, pie.series[0].colors], donut: donut.series[0].colors, counted: counted.series[0].values }),
+        pass: !!pie && pie.kind === 'pie' && same(pie.categories, ['Pain', 'Gâteau']) && pie.series.length === 1 && same(pie.series[0].values, [300, 100]) && pie.series[0].name === 'Montant' && same(pie.series[0].colors, [BLUE, ORANGE]) && !pie.axes
+          && !!donut && donut.kind === 'donut' && donut.labels === true && same(donut.series[0].colors, [BLUE, ORANGE])
+          && !!counted && same(counted.categories, ['Pain', 'Gâteau']) && same(counted.series[0].values, [1, 1])
+          && !!okabe && same(okabe.series[0].colors, ['#0072b2', '#d55e00']),
+        notes: JSON.stringify({ pie, donut: donut && [donut.kind, donut.labels], counted: counted && counted.series[0].values, okabe: okabe && okabe.series[0].colors }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_office_model_radar_has_the_scale_of_the_drawing_and_a_gap_is_the_bottom_of_the_scale',
-    description: 'Radar : une branche par étiquette, un polygone par colonne (type « line »), l\'échelle du dessin (de zéro, ou du plus petit négatif, au plus grand « beau » nombre : 300 donne 500) ; une valeur absente est le bas de l\'échelle',
-    run: async () => {
-      const plain = modelOf('radar', [MONTHS, AMOUNT, COST]);
-      const negative = modelOf('radar', [MONTHS, ys('Montant', [30, -8, null])], { values: ['Montant'] });
+    id: 'chart_office_model_histogram_is_a_bar_chart_of_its_classes_and_the_other_shapes_have_no_model',
+    description: 'Histogramme : un graphique en barres dont chaque étiquette est une classe (« 100 – 150 ») et dont la série compte les lignes de la classe ; nuage de points, radar, cascade, entonnoir et barres + courbe : le module ne dit pas de modèle d\'Office (`image-seule`), le dessin reste une image PNG sans modèle',
+    run: async (h) => {
+      await seed(h);
+      const histogram = await officeOf(HISTOGRAM);
+      const out = [];
+      for (const [why, definition] of PICTURES) {
+        const drawn = await drawOf(definition);
+        out.push({ why, png: String(drawn.uri || '').startsWith('data:image/png;base64,'), office: drawn.office === undefined ? null : drawn.office });
+      }
       return {
-        pass: plain.kind === 'radar' && same(plain.categories, ['Mars', 'Janvier', 'Février']) && same(plain.scale, { min: 0, max: 500 }) && same(names(plain), ['Montant', 'Cout']) && plain.series.every(s => s.type === 'line')
-          && same(negative.scale, { min: -10, max: 50 }) && same(negative.series[0].values, [30, -8, -10]),
-        notes: JSON.stringify({ plain: [plain.scale, plain.categories], negative: [negative.scale, negative.series[0].values] }),
+        pass: !!histogram && histogram.kind === 'bar' && same(histogram.categories, ['100 – 150', '150 – 200', '200 – 250', '250 – 300']) && same(histogram.series[0].values, [1, 0, 0, 1]) && histogram.series[0].name === 'Lignes'
+          && out.length === 5 && out.every(o => o.png && o.office === null),
+        notes: JSON.stringify({ histogram: histogram && [histogram.categories, histogram.series[0].values, histogram.series[0].name], out }),
       };
     },
   });
 
   cases.push({
-    id: 'chart_office_model_scatter_keeps_numbers_and_dates_on_the_x_axis_and_has_no_model_for_text',
-    description: 'Nuage : les points (abscisse, valeur) de chaque colonne, ceux qui n\'ont pas de valeur ou d\'abscisse laissés ; des dates sont des numéros de série d\'Excel (le 10/03/2026 est 46 091) et `xDates` le dit ; une abscisse de texte n\'a pas de place dans un nuage d\'Office : pas de modèle (le graphique reste l\'image)',
+    id: 'chart_office_from_module_translates_the_neutral_model_and_refuses_what_office_cannot_say',
+    description: 'ChartOffice.fromModule (fonction pure) : traduit le modèle neutre du module (type, catégories, séries { nom, valeurs, couleur, trace, couleurs }) ; null pour une forme inconnue, aucune série, aucune étiquette ou plus de 2 000 étiquettes (2 000 passent) ; une couleur illisible devient le bleu du jeu, une étiquette vide « - », une valeur qui n\'est pas un nombre null, les couleurs des parts d\'un secteur sont complétées ; le nom de l\'axe est le libellé de la colonne ; le modèle donné n\'est jamais modifié',
     run: async () => {
-      const numeric = modelOf('scatter', [xs('Cout', [120, 60, null, 90], 'Numeric'), ys('Montant', [300, 100, 5, null])], { label: 'Cout', values: ['Montant'] });
-      const dated = modelOf('scatter', [xs('Jour', ['2026-03-10', '2026-01-05T12:00:00.000+01:00'], 'Date'), ys('Montant', [3, 1])], { label: 'Jour', values: ['Montant'] });
-      const text = modelOf('scatter', [MONTHS, AMOUNT], { values: ['Montant'] });
+      const module = extra => Object.assign({ type: 'bar', categories: ['A', 'B'], series: [{ nom: 'S', valeurs: [1, 2], couleur: '#112233' }] }, extra || {});
+      const source = { colonnes: [{ id: 'm', libelle: 'Mois du devis' }] };
+      const many = Array.from({ length: ChartOffice.MAX_CATEGORIES + 1 }, (v, i) => 'M' + i);
+      const rough = ChartOffice.fromModule(module({ categories: ['A', '', null], series: [{ nom: null, valeurs: [1, 'x', NaN], couleur: 'rouge', trace: 'line' }, { nom: 'T', valeurs: [3, 4, 5], couleur: '#AABBCC', trace: 'bar' }] }), { dimension: 'm', valueLabels: true, title: 'Titre du graphique' }, source);
+      const parts = ChartOffice.fromModule({ type: 'pie', categories: ['a', 'b', 'c'], series: [{ nom: 'Parts', valeurs: [1, 2, 3], couleur: '#2a78d6', couleurs: ['#111111', 'pas une couleur'] }] }, {}, source);
+      const untouched = module({ categories: ['A', 'B'] });
+      const before = JSON.stringify(untouched);
+      const kept = ChartOffice.fromModule(untouched, { dimension: 'm' }, source);
+      const titled = ChartOffice.fromModule(module({ titre: 'Du module' }), { title: 'De la définition' }, source);
       return {
-        pass: same(numeric.series[0].points, [[120, 300], [60, 100]]) && !numeric.xDates && numeric.series[0].values === undefined && same(numeric.axes, { category: 'Cout', value: 'Montant' })
-          && dated.xDates === true && same(dated.series[0].points, [[46091, 3], [46027.5, 1]]) && text === null,
-        notes: JSON.stringify({ numeric: numeric.series[0].points, dated: dated.series[0].points, text }),
-      };
-    },
-  });
-
-  cases.push({
-    id: 'chart_office_model_is_none_for_what_the_shape_cannot_say_and_never_changes_the_series',
-    description: 'Pas de modèle (null) pour une forme inconnue, une définition absente, aucune série, plus de 2 000 étiquettes ; les séries données ne sont jamais modifiées (le dessin les relit) ; une courbe n\'a pas son ordre rangé sur place',
-    run: async () => {
-      const many = xs('Mois', Array.from({ length: ChartOffice.MAX_CATEGORIES + 1 }, (v, i) => 'M' + i));
-      const limit = xs('Mois', Array.from({ length: ChartOffice.MAX_CATEGORIES }, (v, i) => 'M' + i));
-      const values = n => ys('Montant', Array.from({ length: n }, (v, i) => i));
-      const before = JSON.stringify([xs('Quantité', [30, 10, 20], 'Numeric'), ys('Montant', [3, 1, 2])]);
-      const series = [xs('Quantité', [30, 10, 20], 'Numeric'), ys('Montant', [3, 1, 2])];
-      modelOf('line', series, { label: 'Quantité', values: ['Montant'] });
-      return {
-        pass: ChartOffice.model({ kind: 'treemap' }, [MONTHS, AMOUNT]) === null && ChartOffice.model(null, [MONTHS, AMOUNT]) === null && ChartOffice.model(def('bar'), []) === null
-          && modelOf('bar', [many, values(many.values.length)], { values: ['Montant'] }) === null && !!modelOf('bar', [limit, values(limit.values.length)], { values: ['Montant'] })
-          && JSON.stringify(series) === before && ChartOffice.VERSION === 1,
-        notes: JSON.stringify({ limit: ChartOffice.MAX_CATEGORIES, unchanged: JSON.stringify(series) === before }),
+        pass: ChartOffice.VERSION === 1 && same(ChartOffice.KINDS, ['bar', 'line', 'area', 'pie', 'donut']) && ChartOffice.MAX_CATEGORIES === 2000
+          && ChartOffice.fromModule(null, {}, source) === null && ChartOffice.fromModule(module({ type: 'treemap' }), {}, source) === null && ChartOffice.fromModule(module({ series: [] }), {}, source) === null
+          && ChartOffice.fromModule(module({ categories: [] }), {}, source) === null && ChartOffice.fromModule(module({ categories: many }), {}, source) === null
+          && !!ChartOffice.fromModule(module({ categories: many.slice(0, ChartOffice.MAX_CATEGORIES), series: [{ nom: 'S', valeurs: [1], couleur: '#112233' }] }), {}, source)
+          && !!rough && same(rough.categories, ['A', '-', '-']) && same(rough.series[0].values, [1, null, null]) && rough.series[0].color === BLUE && rough.series[0].name === '' && same(rough.series.map(s => s.type), ['line', 'column']) && rough.series[1].color === '#aabbcc'
+          && rough.labels === true && rough.title === 'Titre du graphique' && same(rough.axes, { category: 'Mois du devis', value: '' })
+          && !!parts && same(parts.series[0].colors, ['#111111', '#2a78d6', '#2a78d6']) && !parts.axes && !!kept && same(kept.axes, { category: 'Mois du devis', value: 'S' }) && JSON.stringify(untouched) === before
+          && !!titled && titled.title === 'Du module',
+        notes: JSON.stringify({ rough, parts: parts && parts.series[0].colors, kept: kept && kept.axes }),
       };
     },
   });
 
   // === 2) Le transport : l'attribut de l'image ===============================================================================================================
   const madeHtml = (definition, scope, style) => '<img class="editor-image" alt="Graphique" style="' + (style || 'width: 480px; height: 300px') + '" data-layer="normal" data-wrap="inline" data-chart-spec="'
-    + ChartMake.stringify(definition).replace(/"/g, '&quot;') + '" data-chart-scope="' + (scope || 'linked') + '" data-chart-name="' + ChartMake.nameOf(definition) + '">';
+    + JSON.stringify(definition).replace(/"/g, '&quot;') + '" data-chart-scope="' + (scope || 'linked') + '" data-chart-name="' + ChartModule.nameOf(definition) + '">';
   const docOf = (...blocks) => '<p>Avant</p>' + blocks.map(block => '<p>' + block + '</p>').join('') + '<p>Après</p>';
   async function renderReader(html, record) {
     const reader = document.getElementById('reader-container');
@@ -172,28 +191,35 @@
   const hideReader = () => { document.getElementById('reader-container').style.display = 'none'; };
 
   cases.push({
-    id: 'chart_office_reader_carries_the_model_of_the_row_on_the_image_and_a_page_chart_has_none',
-    description: 'Lecture : l\'image d\'un graphique créé porte `data-chart-office` (le modèle de la ligne affichée : client 1 a deux ventes, Mars et Janvier ; client 2, Février et Avril), lisible en JSON, de la forme du graphique ; le graphique de la page (importé de Grist) n\'en porte pas ; une ligne sans vente n\'a pas d\'image ; l\'aperçu des exports (ReaderMode.preview) le porte aussi',
+    id: 'chart_office_reader_carries_the_model_of_the_row_on_the_image_for_a_made_chart_and_a_page_chart_when_its_shape_has_one',
+    description: 'Lecture : l\'image d\'un graphique créé porte `data-chart-office` (le modèle de la ligne affichée : client 1 a deux ventes, Mars et Janvier ; client 2, Février et Avril), lisible en JSON, de la forme du graphique ; le graphique de la page (importé de Grist) en porte un aussi quand sa forme en a un (barres, courbe, aire, secteurs, anneau) et n\'en porte pas sinon (nuage de points) ; une ligne sans vente n\'a pas d\'image ; l\'aperçu des exports (ReaderMode.preview) le porte aussi',
     run: async (h) => {
       await seed(h);
-      const html = docOf(madeHtml(def('bar', { values: ['Montant'], title: 'Ventes' }), 'linked'));
-      const pageChart = docOf('<img class="editor-image" alt="Graphique" style="width: 480px; height: 300px" data-layer="normal" data-wrap="inline" data-chart-section="101" data-chart-scope="all" data-chart-name="Ventes par mois">');
+      const html = docOf(madeHtml(def('bar', { title: 'Ventes' }), 'linked'));
+      const pageChart = id => docOf('<img class="editor-image" alt="Graphique" style="width: 480px; height: 300px" data-layer="normal" data-wrap="inline" data-chart-section="' + id + '" data-chart-scope="all" data-chart-name="Page">');
       const read = async (source, record) => { const content = await renderReader(source, record); const img = content.querySelector('img'); return img ? { raw: img.getAttribute('data-chart-office'), src: img.getAttribute('src') } : null; };
       const one = await read(html, recordOf(1));
       const two = await read(html, recordOf(2));
       const none = await read(html, NO_SALE);
-      const page = await read(pageChart, recordOf(1));
+      const bars = await read(pageChart(101), recordOf(1));
+      const pie = await read(pageChart(103), recordOf(1));
+      const scatter = await read(pageChart(108), recordOf(1));
       hideReader();
       const box = document.createElement('div');
       box.innerHTML = await ReaderMode.preview(html, PAGE_TABLE, recordOf(1));
       const previewed = box.querySelector('img');
       const first = one && JSON.parse(one.raw);
       const second = two && JSON.parse(two.raw);
+      const page = bars && bars.raw && JSON.parse(bars.raw);
+      const parts = pie && pie.raw && JSON.parse(pie.raw);
       return {
         pass: !!first && first.v === 1 && first.kind === 'bar' && first.title === 'Ventes' && same(first.categories, ['Mars', 'Janvier']) && same(first.series[0].values, [300, 100]) && first.series[0].name === 'Montant'
           && !!second && same(second.categories, ['Février', 'Avril']) && same(second.series[0].values, [200, 50])
-          && one.src.startsWith('data:image/png;base64,') && none === null && !!page && page.raw === null && page.src.startsWith('data:image/png') && !!previewed && previewed.getAttribute('data-chart-office') === one.raw,
-        notes: JSON.stringify({ first: first && [first.kind, first.categories, first.series[0].values], second: second && second.categories, none, page: page && page.raw, previewed: !!previewed }),
+          && one.src.startsWith('data:image/png;base64,') && none === null && !!previewed && previewed.getAttribute('data-chart-office') === one.raw
+          && !!page && page.kind === 'bar' && page.categories.length === 5 && page.series.length >= 1 && bars.src.startsWith('data:image/png;base64,')
+          && !!parts && (parts.kind === 'pie' || parts.kind === 'donut')
+          && !!scatter && scatter.raw === null && scatter.src.startsWith('data:image/png;base64,'),
+        notes: JSON.stringify({ first: first && [first.kind, first.categories, first.series[0].values], second: second && second.categories, none, page: page && [page.kind, page.title, page.categories, page.series.map(s => s.name)], pie: parts && [parts.kind, parts.categories], scatter: scatter && scatter.raw, previewed: !!previewed }),
       };
     },
   });
@@ -203,7 +229,7 @@
     description: 'Le HTML, le Markdown et le PDF exportés d\'un graphique créé gardent l\'image seule : ni l\'attribut `data-chart-office`, ni le texte de son modèle',
     run: async (h) => {
       await seed(h);
-      const html = docOf(madeHtml(def('bar', { values: ['Montant'] }), 'linked'));
+      const html = docOf(madeHtml(def('bar'), 'linked'));
       const record = recordOf(1);
       const page = await h.exportHtml(html, null, record, PAGE_TABLE, '');
       const fragment = await h.exportHtml(html, null, record, PAGE_TABLE, '', { fragment: true });
@@ -286,10 +312,10 @@
 
   cases.push({
     id: 'chart_office_docx_bar_is_a_native_chart_with_its_data_and_workbook_inline_at_the_size_set_and_no_picture',
-    description: 'Word : le graphique créé (barres, client 1) est un graphique natif de Word dans le flux du texte, de 360 x 225 pt, avec ses deux séries (nom, couleur du jeu, étiquettes dans l\'ordre de la table, valeurs), un classeur embarqué que « Modifier les données » ouvre dans Excel, son type de contenu et sa relation déclarés, et aucune image PNG ; une ligne sans vente n\'a rien',
+    description: 'Word : le graphique créé (barres, client 1) est un graphique natif de Word dans le flux du texte, de 360 x 225 pt, avec ses deux séries (nom, couleur du jeu, étiquettes dans l\'ordre du dessin, valeurs), un classeur embarqué que « Modifier les données » ouvre dans Excel, son type de contenu et sa relation déclarés, et aucune image PNG ; une ligne sans vente n\'a rien',
     run: async (h) => {
       await seed(h);
-      const html = docOf(madeHtml(def('bar', { values: ['Montant', 'Cout'] }), 'linked'));
+      const html = docOf(madeHtml(two('bar'), 'linked'));
       const filled = await docxOf(html, recordOf(1));
       const empty = await docxOf(html, NO_SALE);
       const drawings = chartDrawings(filled.doc);
@@ -302,7 +328,7 @@
       return {
         pass: filled.charts.length === 1 && drawings.length === 1 && box.nodeName === 'wp:inline' && Math.abs(Number(extent.getAttribute('cx')) / 12700 - 360) < 0.6 && Math.abs(Number(extent.getAttribute('cy')) / 12700 - 225) < 0.6
           && same(plotsOf(filled.charts[0]), ['c:barChart']) && tagsOf(filled.charts[0], 'c:barDir')[0].getAttribute('val') === 'col' && series.length === 2
-          && same(series.map(s => s.name), ['Montant', 'Cout']) && same(series.map(s => s.color), ['2B78AE', 'FE945B']) && same(series[0].cats, ['Mars', 'Janvier']) && same(series[0].vals, [300, 100]) && same(series[1].vals, [120, 60])
+          && same(series.map(s => s.name), ['Montant', 'Cout']) && same(series.map(s => s.color), ['2A78D6', 'EB6834']) && same(series[0].cats, ['Mars', 'Janvier']) && same(series[0].vals, [300, 100]) && same(series[1].vals, [120, 60])
           && filled.media.length === 0 && filled.workbooks.length === 1 && /Target="\.\.\/embeddings\/[^"]+\.xlsx"/.test(rels) && hasOverride
           && empty.charts.length === 0 && empty.media.length === 0 && chartDrawings(empty.doc).length === 0,
         notes: JSON.stringify({ charts: filled.charts.length, drawings: drawings.map(d => d.nodeName), size: extent && [extent.getAttribute('cx') / 12700, extent.getAttribute('cy') / 12700], series, media: filled.media, workbooks: filled.workbooks, rels, hasOverride, empty: [empty.charts.length, empty.media.length] }),
@@ -311,43 +337,43 @@
   });
 
   cases.push({
-    id: 'chart_office_docx_every_shape_has_its_native_chart_of_office',
-    description: 'Word : chacune des sept formes devient son graphique d\'Office - barres (colonnes), barres couchées (barDir « bar »), courbe, aire, nuage, secteurs, anneau, radar ; chacune est le seul graphique du .docx, sans image PNG',
+    id: 'chart_office_docx_every_shape_with_a_model_has_its_native_chart_of_office',
+    description: 'Word : chacune des formes que le module dit en modèle devient son graphique d\'Office - barres (colonnes), barres couchées (barDir « bar »), courbe, aire, secteurs, anneau, histogramme (des colonnes) ; chacune est le seul graphique du .docx, sans image PNG',
     run: async (h) => {
       await seed(h);
-      const shapes = [
-        ['bar', { values: ['Montant'] }, 'c:barChart'], ['bar', { values: ['Montant'], horizontal: true }, 'c:barChart'], ['line', { values: ['Montant'] }, 'c:lineChart'], ['area', { values: ['Montant'] }, 'c:areaChart'],
-        ['scatter', { label: 'Cout', values: ['Montant'] }, 'c:scatterChart'], ['pie', { label: 'Famille', values: ['Montant'] }, 'c:pieChart'], ['donut', { label: 'Famille', values: ['Montant'] }, 'c:doughnutChart'], ['radar', { values: ['Montant', 'Cout'] }, 'c:radarChart'],
-      ];
       const out = [];
-      for (const [kind, extra, tag] of shapes) {
-        const result = await docxOf(docOf(madeHtml(def(kind, extra), 'linked')), recordOf(1));
-        out.push({ kind: kind + (extra.horizontal ? ' couché' : ''), tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, media: result.media.length, dir: result.charts[0] && tagsOf(result.charts[0], 'c:barDir')[0] ? tagsOf(result.charts[0], 'c:barDir')[0].getAttribute('val') : null });
+      for (const [why, definition, tag] of NATIVE) {
+        const result = await docxOf(docOf(madeHtml(definition, 'linked')), recordOf(1));
+        out.push({ why, tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, media: result.media.length, dir: result.charts[0] && tagsOf(result.charts[0], 'c:barDir')[0] ? tagsOf(result.charts[0], 'c:barDir')[0].getAttribute('val') : null });
       }
       return {
-        pass: out.every(o => o.charts === 1 && o.media === 0 && same(o.plots, [o.tag])) && out[0].dir === 'col' && out[1].dir === 'bar',
+        pass: out.length === 7 && out.every(o => o.charts === 1 && o.media === 0 && same(o.plots, [o.tag])) && out[0].dir === 'col' && out[1].dir === 'bar' && out[6].dir === 'col',
         notes: JSON.stringify(out),
       };
     },
   });
 
   cases.push({
-    id: 'chart_office_docx_bars_and_a_line_stacked_with_values_title_and_axis_names',
-    description: 'Word : des barres mêlées à une courbe sont un graphique à deux éléments sur les mêmes axes (barres empilées, courbe par-dessus), avec le titre, le nom de l\'axe des étiquettes (« Mois »), les valeurs affichées de chaque série, la couleur choisie d\'une série et celle des jeux pour l\'autre',
+    id: 'chart_office_docx_bars_mixed_with_a_line_or_stacked_by_series_have_title_axis_names_and_values',
+    description: 'Word : des barres mêlées à une courbe sont un graphique à deux éléments sur les mêmes axes (barres, courbe par-dessus), avec le titre, le nom de l\'axe des étiquettes (« Mois »), les valeurs affichées de chaque série, la couleur choisie d\'une série et celle du jeu pour l\'autre ; des barres « empilées » par colonne de séries sont un seul élément « stacked » à une série par valeur (Pain, Gâteau)',
     run: async (h) => {
       await seed(h);
-      const html = docOf(madeHtml(def('bar', { values: ['Montant', 'Cout'], mix: { Cout: 'line' }, stack: true, labels: true, title: 'Ventes du client', colors: { Cout: '#00a3a3' } }), 'linked'));
+      const html = docOf(madeHtml(two('bar', { title: 'Ventes du client', valueLabels: true, measures: [{ column: 'Montant', aggFn: 'sum' }, { column: 'Cout', aggFn: 'sum', type: 'line', color: '#00a3a3' }] }), 'linked'));
       const result = await docxOf(html, recordOf(1));
       const chart = result.charts[0];
       const bar = chart && tagsOf(chart, 'c:barChart')[0];
       const line = chart && tagsOf(chart, 'c:lineChart')[0];
       const titles = chart ? textsOf(chart, 'a:t') : [];
       const series = chart ? seriesOf(chart) : [];
+      const grouped = await docxOf(docOf(madeHtml(def('bar', { seriesColumn: 'Famille', stacked: true }), 'linked')), recordOf(1));
+      const stackedBars = grouped.charts[0] && tagsOf(grouped.charts[0], 'c:barChart')[0];
+      const groupedSeries = grouped.charts[0] ? seriesOf(grouped.charts[0]) : [];
       return {
-        pass: !!chart && same(plotsOf(chart), ['c:barChart', 'c:lineChart']) && tagsOf(bar, 'c:grouping')[0].getAttribute('val') === 'stacked' && tagsOf(bar, 'c:ser').length === 1 && tagsOf(line, 'c:ser').length === 1
-          && titles.includes('Ventes du client') && titles.includes('Mois') && tagsOf(chart, 'c:showVal').some(n => n.getAttribute('val') === '1') && same(series.map(s => s.name), ['Montant', 'Cout']) && series[0].color === '2B78AE' && series[1].color === '00A3A3'
-          && result.media.length === 0,
-        notes: JSON.stringify({ plots: chart && plotsOf(chart), grouping: bar && tagsOf(bar, 'c:grouping')[0].getAttribute('val'), titles, series }),
+        pass: !!chart && same(plotsOf(chart), ['c:barChart', 'c:lineChart']) && tagsOf(bar, 'c:grouping')[0].getAttribute('val') === 'clustered' && tagsOf(bar, 'c:ser').length === 1 && tagsOf(line, 'c:ser').length === 1
+          && titles.includes('Ventes du client') && titles.includes('Mois') && tagsOf(chart, 'c:showVal').some(n => n.getAttribute('val') === '1') && same(series.map(s => s.name), ['Montant', 'Cout']) && series[0].color === '2A78D6' && series[1].color === '00A3A3'
+          && result.media.length === 0
+          && !!stackedBars && tagsOf(stackedBars, 'c:grouping')[0].getAttribute('val') === 'stacked' && same(groupedSeries.map(s => s.name), ['Pain', 'Gâteau']) && grouped.media.length === 0,
+        notes: JSON.stringify({ plots: chart && plotsOf(chart), grouping: bar && tagsOf(bar, 'c:grouping')[0].getAttribute('val'), titles, series, grouped: groupedSeries }),
       };
     },
   });
@@ -512,22 +538,18 @@
   });
 
   cases.push({
-    id: 'chart_office_pptx_every_shape_has_its_native_chart_of_office',
-    description: 'PowerPoint : chacune des sept formes de la vraie chaîne (la ligne 1 du client) devient son graphique d\'Office - barres, barres couchées, courbe, aire, nuage, secteurs, anneau, radar - seul objet de la diapositive de son espèce, sans image PNG',
+    id: 'chart_office_pptx_every_shape_with_a_model_has_its_native_chart_of_office',
+    description: 'PowerPoint : chacune des formes que le module dit en modèle, dans la vraie chaîne (la ligne 1 du client), devient son graphique d\'Office - barres, barres couchées, courbe, aire, secteurs, anneau, histogramme - seul objet de la diapositive de son espèce, sans image PNG',
     run: async (h) => {
       await seed(h);
-      const shapes = [
-        ['bar', { values: ['Montant'] }, 'c:barChart'], ['bar', { values: ['Montant'], horizontal: true }, 'c:barChart'], ['line', { values: ['Montant'] }, 'c:lineChart'], ['area', { values: ['Montant'] }, 'c:areaChart'],
-        ['scatter', { label: 'Cout', values: ['Montant'] }, 'c:scatterChart'], ['pie', { label: 'Famille', values: ['Montant'] }, 'c:pieChart'], ['donut', { label: 'Famille', values: ['Montant'] }, 'c:doughnutChart'], ['radar', { values: ['Montant', 'Cout'] }, 'c:radarChart'],
-      ];
       const out = [];
-      for (const [kind, extra, tag] of shapes) {
-        const result = await pptxOf(docOf(madeHtml(def(kind, extra), 'linked')), recordOf(1));
+      for (const [why, definition, tag] of NATIVE) {
+        const result = await pptxOf(docOf(madeHtml(definition, 'linked')), recordOf(1));
         const dir = result.charts[0] && tagsOf(result.charts[0], 'c:barDir')[0];
-        out.push({ kind: kind + (extra.horizontal ? ' couché' : ''), tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, frames: chartFrames(result.slides[0]).length, pics: tagsOf(result.slides[0], 'p:pic').length, media: result.media.length, dir: dir ? dir.getAttribute('val') : null });
+        out.push({ why, tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, frames: chartFrames(result.slides[0]).length, pics: tagsOf(result.slides[0], 'p:pic').length, media: result.media.length, dir: dir ? dir.getAttribute('val') : null });
       }
       return {
-        pass: out.every(o => o.charts === 1 && o.frames === 1 && o.pics === 0 && o.media === 0 && same(o.plots, [o.tag])) && out[0].dir === 'col' && out[1].dir === 'bar',
+        pass: out.length === 7 && out.every(o => o.charts === 1 && o.frames === 1 && o.pics === 0 && o.media === 0 && same(o.plots, [o.tag])) && out[0].dir === 'col' && out[1].dir === 'bar',
         notes: JSON.stringify(out),
       };
     },
@@ -584,7 +606,7 @@
 
   cases.push({
     id: 'chart_office_pptx_asks_for_the_word_engine_only_for_a_presentation_with_a_created_chart',
-    description: 'PowerPoint : le moteur Word (qui fabrique le graphique) n\'est demandé que pour une présentation qui porte un graphique créé : du texte, une image ordinaire ou un graphique de la page n\'en veulent pas ; un graphique créé le demande, pour un deuxième aussi sans rien de plus',
+    description: 'PowerPoint : le moteur Word (qui fabrique le graphique) n\'est demandé que pour une présentation qui porte un graphique natif : du texte ou une image ordinaire n\'en veulent pas ; un graphique créé le demande, pour un deuxième aussi sans rien de plus',
     run: async () => {
       const asked = [];
       const original = ExportEngines.ensure;
@@ -689,7 +711,7 @@
     description: 'Excel (grille) : le graphique créé de la case B1 (140 x 90 px) est un graphique natif d\'Excel posé sur cette case, à cette taille, sans image PNG ; ses formules visent la feuille « Données des graphiques », la dernière du classeur, dont les cellules disent ce que le graphique a en cache ; une ligne sans vente n\'a ni graphique ni feuille de données',
     run: async (h) => {
       await seed(h);
-      const html = gridHtml('Avant', madeHtml(def('bar', { values: ['Montant', 'Cout'] }), 'linked', SMALL));
+      const html = gridHtml('Avant', madeHtml(two('bar'), 'linked', SMALL));
       const filled = await xlsxOf(html, recordOf(1));
       const empty = await xlsxOf(html, NO_SALE);
       const found = filled.drawings[0] ? sheetCharts(filled.drawings[0]) : [];
@@ -704,7 +726,7 @@
       return {
         pass: filled.charts.length === 1 && filled.media.length === 0 && filled.drawings.length === 1 && found.length === 1 && found[0].col === 1 && found[0].row === 0 && Math.abs(found[0].w - 140) < 0.6 && Math.abs(found[0].h - 90) < 0.6
           && found[0].name === I18n.t('xlsx.chart.name') + ' 1' && found[0].alt === 'Graphique'
-          && same(plotsOf(chart), ['c:barChart']) && same(series.map(s => s.name), ['Montant', 'Cout']) && same(series.map(s => s.color), ['2B78AE', 'FE945B']) && same(series[0].cats, ['Mars', 'Janvier']) && same(series[0].vals, [300, 100]) && same(series[1].vals, [120, 60])
+          && same(plotsOf(chart), ['c:barChart']) && same(series.map(s => s.name), ['Montant', 'Cout']) && same(series.map(s => s.color), ['2A78D6', 'EB6834']) && same(series[0].cats, ['Mars', 'Janvier']) && same(series[0].vals, [300, 100]) && same(series[1].vals, [120, 60])
           && tagsOf(chart, 'c:externalData').length === 0 && same(brokenFormulas(filled.book, chart), [])
           && filled.sheets.length === 2 && filled.sheets[1] === I18n.t('xlsx.chart.sheet') && data.getCell(1, 1).value === I18n.t('xlsx.chart.name') + ' 1' && data.getCell(2, 2).value === 'Montant'
           && overrides.indexOf('/xl/charts/chart1.xml application/vnd.openxmlformats-officedocument.drawingml.chart+xml') >= 0 && overrides.indexOf('/xl/drawings/drawing1.xml application/vnd.openxmlformats-officedocument.drawing+xml') >= 0
@@ -717,22 +739,18 @@
   });
 
   cases.push({
-    id: 'chart_office_xlsx_every_shape_has_its_native_chart_of_office_with_formulas_that_hold',
-    description: 'Excel : chacune des sept formes de la vraie chaîne (la ligne 1 du client) devient son graphique d\'Office dans le classeur - barres, barres couchées, courbe, aire, nuage, secteurs, anneau, radar - sans image PNG, et les cellules que visent ses formules disent ce que le graphique a en cache',
+    id: 'chart_office_xlsx_every_shape_with_a_model_has_its_native_chart_of_office_with_formulas_that_hold',
+    description: 'Excel : chacune des formes que le module dit en modèle, dans la vraie chaîne (la ligne 1 du client), devient son graphique d\'Office dans le classeur - barres, barres couchées, courbe, aire, secteurs, anneau, histogramme - sans image PNG, et les cellules que visent ses formules disent ce que le graphique a en cache',
     run: async (h) => {
       await seed(h);
-      const shapes = [
-        ['bar', { values: ['Montant'] }, 'c:barChart'], ['bar', { values: ['Montant'], horizontal: true }, 'c:barChart'], ['line', { values: ['Montant'] }, 'c:lineChart'], ['area', { values: ['Montant'] }, 'c:areaChart'],
-        ['scatter', { label: 'Cout', values: ['Montant'] }, 'c:scatterChart'], ['pie', { label: 'Famille', values: ['Montant'] }, 'c:pieChart'], ['donut', { label: 'Famille', values: ['Montant'] }, 'c:doughnutChart'], ['radar', { values: ['Montant', 'Cout'] }, 'c:radarChart'],
-      ];
       const out = [];
-      for (const [kind, extra, tag] of shapes) {
-        const result = await xlsxOf(gridHtml(madeHtml(def(kind, extra), 'linked', SMALL)), recordOf(1));
+      for (const [why, definition, tag] of NATIVE) {
+        const result = await xlsxOf(gridHtml(madeHtml(definition, 'linked', SMALL)), recordOf(1));
         const dir = result.charts[0] && tagsOf(result.charts[0], 'c:barDir')[0];
-        out.push({ kind: kind + (extra.horizontal ? ' couché' : ''), tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, media: result.media.length, sheets: result.sheets.length, dir: dir && dir.getAttribute('val'), broken: result.charts[0] ? brokenFormulas(result.book, result.charts[0]) : ['aucun graphique'] });
+        out.push({ why, tag, plots: result.charts[0] ? plotsOf(result.charts[0]) : [], charts: result.charts.length, media: result.media.length, sheets: result.sheets.length, dir: dir && dir.getAttribute('val'), broken: result.charts[0] ? brokenFormulas(result.book, result.charts[0]) : ['aucun graphique'] });
       }
       return {
-        pass: out.every(o => o.charts === 1 && o.media === 0 && o.sheets === 2 && same(o.plots, [o.tag]) && o.broken.length === 0) && out[0].dir === 'col' && out[1].dir === 'bar',
+        pass: out.length === 7 && out.every(o => o.charts === 1 && o.media === 0 && o.sheets === 2 && same(o.plots, [o.tag]) && o.broken.length === 0) && out[0].dir === 'col' && out[1].dir === 'bar',
         notes: JSON.stringify(out),
       };
     },
@@ -777,23 +795,23 @@
     description: 'Excel (un seul classeur) : deux enregistrements, deux feuilles, chacune son graphique ; une seule feuille de données, la dernière, avec un bloc par graphique (« Graphique 1 », « Graphique 2 ») dont les lignes ne se recouvrent pas ; un enregistrement qui porte déjà le nom de cette feuille la laisse devenir « … (2) » ; écrit deux fois, le classeur donne deux fichiers pareils',
     run: async (h) => {
       await seed(h);
-      const html = gridHtml('Avant', madeHtml(def('bar', { values: ['Montant', 'Cout'] }), 'linked', SMALL));
-      const two = await workbookOf(html, [[recordOf(1), 'Fiche un'], [recordOf(2), 'Fiche deux']]);
+      const html = gridHtml('Avant', madeHtml(two('bar'), 'linked', SMALL));
+      const both = await workbookOf(html, [[recordOf(1), 'Fiche un'], [recordOf(2), 'Fiche deux']]);
       const clash = await workbookOf(html, [[recordOf(1), I18n.t('xlsx.chart.sheet')], [recordOf(2), 'Fiche deux']]);
-      const dataSheet = two.book.worksheets[two.book.worksheets.length - 1];
+      const dataSheet = both.book.worksheets[both.book.worksheets.length - 1];
       const heads = chartHeads(dataSheet);
       const refs = chart => tagsOf(chart, 'c:f').map(f => /\$(\d+)(?::\$[A-Z]+\$(\d+))?$/.exec(f.textContent)).map(m => [Number(m[1]), Number(m[2] || m[1])]);
       const rangesOf = chart => { const all = refs(chart); return [Math.min(...all.map(r => r[0])), Math.max(...all.map(r => r[1]))]; };
-      const [first, second] = [rangesOf(two.charts[0]), rangesOf(two.charts[1])];
+      const [first, second] = [rangesOf(both.charts[0]), rangesOf(both.charts[1])];
       const sheetNames = clash.sheets;
-      const again = await two.again();
+      const again = await both.again();
       return {
-        pass: two.failures.length === 0 && same(two.sheets.slice(0, 2), ['Fiche un', 'Fiche deux']) && two.sheets.length === 3 && two.sheets[2] === I18n.t('xlsx.chart.sheet') && two.charts.length === 2 && two.media.length === 0 && two.drawings.length === 2
+        pass: both.failures.length === 0 && same(both.sheets.slice(0, 2), ['Fiche un', 'Fiche deux']) && both.sheets.length === 3 && both.sheets[2] === I18n.t('xlsx.chart.sheet') && both.charts.length === 2 && both.media.length === 0 && both.drawings.length === 2
           && heads.length === 2 && dataSheet.getCell(heads[0], 1).value === I18n.t('xlsx.chart.name') + ' 1' && dataSheet.getCell(heads[1], 1).value === I18n.t('xlsx.chart.name') + ' 2' && first[1] < heads[1] && second[0] > heads[1] && first[1] < second[0]
-          && two.charts.every(chart => brokenFormulas(two.book, chart).length === 0)
+          && both.charts.every(chart => brokenFormulas(both.book, chart).length === 0)
           && same(sheetNames, [I18n.t('xlsx.chart.sheet'), 'Fiche deux', I18n.t('xlsx.chart.sheet') + ' (2)']) && clash.charts.every(chart => brokenFormulas(clash.book, chart).length === 0)
           && again.charts.length === 2 && again.sheets.length === 3 && again.media.length === 0,
-        notes: JSON.stringify({ failures: two.failures, sheets: two.sheets, charts: two.charts.length, heads, first, second, clash: sheetNames, again: [again.charts.length, again.sheets] }),
+        notes: JSON.stringify({ failures: both.failures, sheets: both.sheets, charts: both.charts.length, heads, first, second, clash: sheetNames, again: [again.charts.length, again.sheets] }),
       };
     },
   });
@@ -804,8 +822,8 @@
     run: async (h) => {
       await seed(h);
       const picture = plainPicture.replace('DATA', PNG());
-      const bad = gridHtml(madeHtml(def('bar', { values: ['Montant'] }), 'linked', SMALL), picture);
-      const good = gridHtml(madeHtml(def('line', { values: ['Montant'] }), 'linked', SMALL));
+      const bad = gridHtml(madeHtml(def('bar'), 'linked', SMALL), picture);
+      const good = gridHtml(madeHtml(def('line'), 'linked', SMALL));
       const original = ExcelJS.Workbook.prototype.addImage;
       const warn = console.warn;
       console.warn = () => {};
@@ -898,33 +916,38 @@
     },
   });
 
-  // === 6) L'entonnoir et la jauge (lot 6) =====================================================================================================================
-  // Office n'a pas ces deux formes : ChartOffice.model dit « pas de modèle » (null), l'image ne porte pas `data-chart-office` et Word, PowerPoint et Excel gardent l'image PNG, telle qu'avant ; un graphique en barres
-  // posé à côté reste un graphique natif (le moteur de Word ne se charge que pour lui, mais l'image de l'autre est gardée). La cascade, elle, a son modèle depuis le lot 7 (section 7).
-  const LOT6 = [['funnel', { values: ['Montant'] }], ['gauge', { values: ['Montant'], max: 500 }]];
+  // === 6) Les formes sans modèle (lot 6) ======================================================================================================================
+  // Le module ne dit pas de modèle d'Office pour le nuage de points, le radar, la cascade, l'entonnoir et les barres + courbe (`image-seule`) : l'image ne porte pas `data-chart-office` et Word, PowerPoint et Excel gardent
+  // l'image PNG, telle qu'avant ; un graphique en barres posé à côté reste un graphique natif (le moteur de Word ne se charge que pour lui, mais l'image de l'autre est gardée). La jauge, elle, n'est pas dessinée du tout :
+  // le module la refuse (`dessin`), la Lecture met « [Graphique indisponible] » à la place de l'image.
 
   cases.push({
-    id: 'chart_office_funnel_and_gauge_have_no_office_model_and_stay_a_picture_in_word_powerpoint_and_excel',
-    description: 'Entonnoir, jauge : ChartOffice.model ne les connaît pas (null), l\'image de la Lecture ne porte pas `data-chart-office` et reste un PNG ; le .docx, le .pptx et le classeur n\'ont aucun graphique natif (ni pièce de graphique, ni classeur embarqué, ni feuille de données) mais UNE image PNG chacun',
+    id: 'chart_office_scatter_radar_waterfall_funnel_and_combo_have_no_office_model_and_stay_a_picture_in_word_powerpoint_and_excel',
+    description: 'Nuage de points, radar, cascade, entonnoir, barres + courbe : l\'image de la Lecture ne porte pas `data-chart-office` et reste un PNG ; le .docx, le .pptx et le classeur n\'ont aucun graphique natif (ni pièce de graphique, ni classeur embarqué, ni feuille de données) mais UNE image PNG chacun ; la jauge, que le module ne dessine pas, n\'a pas d\'image : la Lecture dit « [Graphique indisponible] » et les exports n\'ont ni graphique ni image',
     run: async (h) => {
       await seed(h);
       const out = [];
-      for (const [kind, extra] of LOT6) {
-        const html = docOf(madeHtml(def(kind, extra), 'linked'));
+      for (const [why, definition] of PICTURES) {
+        const html = docOf(madeHtml(definition, 'linked'));
         const content = await renderReader(html, recordOf(1));
         const img = content.querySelector('img');
         const word = await docxOf(html, recordOf(1));
         const slides = await pptxOf(html, recordOf(1));
-        const book = await xlsxOf(gridHtml(madeHtml(def(kind, extra), 'linked', SMALL)), recordOf(1));
+        const book = await xlsxOf(gridHtml(madeHtml(definition, 'linked', SMALL)), recordOf(1));
         out.push({
-          kind, model: ChartOffice.model(def(kind, extra), [MONTHS, AMOUNT]), office: img ? img.getAttribute('data-chart-office') : 'aucune image', png: !!img && (img.getAttribute('src') || '').startsWith('data:image/png;base64,'),
+          why, office: img ? img.getAttribute('data-chart-office') : 'aucune image', png: !!img && (img.getAttribute('src') || '').startsWith('data:image/png;base64,'),
           word: [word.charts.length, word.workbooks.length, word.media.length], pptx: [slides.charts.length, slides.workbooks.length, slides.media.length], xlsx: [book.charts.length, book.sheets.length, book.media.length],
         });
       }
+      const gaugeHtml = docOf(madeHtml(def('gauge'), 'linked'));
+      const gaugeContent = await renderReader(gaugeHtml, recordOf(1));
+      const gauge = { images: gaugeContent.querySelectorAll('img').length, note: (gaugeContent.textContent.match(/\[Graphique indisponible\]/g) || []).length };
       hideReader();
+      const gaugeWord = await docxOf(gaugeHtml, recordOf(1));
       return {
-        pass: out.length === 2 && out.every(o => o.model === null && o.office === null && o.png && same(o.word, [0, 0, 1]) && same(o.pptx, [0, 0, 1]) && same(o.xlsx, [0, 1, 1])),
-        notes: JSON.stringify(out),
+        pass: out.length === 5 && out.every(o => o.office === null && o.png && same(o.word, [0, 0, 1]) && same(o.pptx, [0, 0, 1]) && same(o.xlsx, [0, 1, 1]))
+          && gauge.images === 0 && gauge.note === 1 && gaugeWord.charts.length === 0 && gaugeWord.media.length === 0,
+        notes: JSON.stringify({ out, gauge, gaugeWord: [gaugeWord.charts.length, gaugeWord.media.length] }),
       };
     },
   });
@@ -934,12 +957,12 @@
     description: 'Un entonnoir et un graphique en barres dans le même document : Word, PowerPoint et Excel ont UN graphique natif (les barres, avec son classeur) et UNE image PNG (l\'entonnoir) ; le classeur a sa feuille de données',
     run: async (h) => {
       await seed(h);
-      const funnel = madeHtml(def('funnel', { values: ['Montant'] }), 'linked');
-      const bars = madeHtml(def('bar', { values: ['Montant'] }), 'linked');
+      const funnel = madeHtml(def('funnel', { dimension: 'Famille' }), 'linked');
+      const bars = madeHtml(def('bar'), 'linked');
       const html = docOf(funnel, bars);
       const word = await docxOf(html, recordOf(1));
       const slides = await pptxOf(html, recordOf(1));
-      const book = await xlsxOf(gridHtml(madeHtml(def('funnel', { values: ['Montant'] }), 'linked', SMALL), madeHtml(def('bar', { values: ['Montant'] }), 'linked', SMALL)), recordOf(1));
+      const book = await xlsxOf(gridHtml(madeHtml(def('funnel', { dimension: 'Famille' }), 'linked', SMALL), madeHtml(def('bar'), 'linked', SMALL)), recordOf(1));
       return {
         pass: word.charts.length === 1 && word.media.length === 1 && same(plotsOf(word.charts[0]), ['c:barChart']) && word.workbooks.length === 1
           && slides.charts.length === 1 && slides.media.length === 1 && slides.workbooks.length === 1
@@ -951,14 +974,30 @@
 
   // === 7) La cascade (lot 7) ===================================================================================================================================
   // Office n'a pas de cascade que les bibliothèques sachent écrire : elle sort en colonnes empilées (une série « Base » sans remplissage porte chaque marche à sa hauteur) et toutes les colonnes se calculent, par formules,
-  // de la seule colonne des montants du classeur (« Modifier les données » : changer un montant redessine la cascade). Les essais lisent l'archive générée, jamais les objets des bibliothèques, et ÉVALUENT les formules
-  // (un petit évaluateur ci-dessous) : ce qu'Excel dessinera du classeur est comparé au tracé que doit avoir la cascade, avant et après la modification d'un montant.
+  // de la seule colonne des montants du classeur (« Modifier les données » : changer un montant redessine la cascade). Le module ne dit pas encore de modèle d'Office pour la cascade (section 6 : elle reste l'image PNG) :
+  // ces essais gardent prêt le chemin des exports avec des modèles faits à la main, de la forme que le module n'a qu'à rendre le jour où il la dira. Ils lisent l'archive générée, jamais les objets des bibliothèques, et
+  // ÉVALUENT les formules (un petit évaluateur ci-dessous) : ce qu'Excel dessinera du classeur est comparé au tracé que doit avoir la cascade, avant et après la modification d'un montant.
   const NAMES = ['Chiffre d\'affaires', 'Remises', 'Coûts de production', 'Frais généraux', 'Autres frais', 'Divers'];
-  // Le modèle d'une cascade de ces montants (avec sa marche « Total » sauf `total: false`), `names` : le nom des marches.
-  const cascade = (amounts, extra, names) => modelOf('waterfall', [xs('Poste', names || NAMES.slice(0, amounts.length)), ys('Montant', amounts)], Object.assign({ values: ['Montant'], total: true }, extra || {}));
+  // Les neuf textes qu'un modèle de cascade porte (les noms des séries et des colonnes de calcul, dans la langue de la personne) et les trois couleurs (hausse, baisse, total).
+  const WF_TEXTS = { base: 'Base', up: 'Hausse', down: 'Baisse', total: 'Total', upBelow: 'Hausse (sous zéro)', downBelow: 'Baisse (sous zéro)', low: 'Bas de la marche', high: 'Haut de la marche', note: 'Modifiez la colonne « {name} » ({col}) : les autres colonnes se calculent.' };
+  const WF_COLORS = ['#2b78ae', '#fe945b', '#3a936e'];   // un bleu foncé (encre blanche), un orange clair (encre noire), un vert : l'encre des valeurs suit la clarté de la couleur
+  // Le modèle d'une cascade de ces montants (avec sa marche « Total » sauf `total: false`), `names` : le nom des marches ; la marche « Total » n'a pas de montant (null : c'est la somme des autres).
+  const cascade = (amounts, extra, names) => {
+    const options = Object.assign({ total: true, title: '', labels: false, colors: WF_COLORS }, extra || {});
+    const steps = (names || NAMES.slice(0, amounts.length)).slice();
+    const model = {
+      v: 1, kind: 'waterfall', categories: options.total ? steps.concat([WF_TEXTS.total]) : steps, axes: { category: 'Poste', value: 'Montant' },
+      series: [{ name: 'Montant', color: options.colors[0], type: 'column', values: options.total ? amounts.concat([null]) : amounts.slice() }],
+      waterfall: { colors: options.colors.slice(), texts: Object.assign({}, WF_TEXTS) },
+    };
+    if (options.total) model.waterfall.total = true;
+    if (options.title) model.title = options.title;
+    if (options.labels) model.labels = true;
+    return model;
+  };
   const WF_MARGIN = cascade([1000, -150, -600, -120], { title: 'Marge', labels: true });                                          // le cumul reste positif, avec son total
   const WF_CASH = cascade([50, -120, 60, -5], { title: 'Trésorerie', labels: true }, ['Solde initial', 'Achats', 'Ventes', 'Intérêts']); // le cumul passe sous zéro à la 2e marche, qui passe zéro
-  const WF_CROSS = cascade([30, -80, 100, -90], { labels: true, palette: 'cool' }, ['Départ', 'Perte', 'Gain', 'Perte 2']);         // trois marches passent zéro
+  const WF_CROSS = cascade([30, -80, 100, -90], { labels: true, colors: ['#1d6b73', '#2f6fb0', '#8563cc'] }, ['Départ', 'Perte', 'Gain', 'Perte 2']);   // trois marches passent zéro
   const WF_UPS = cascade([10, 20, 5], { total: false }, ['A', 'B', 'C']);                                                          // des hausses seules, sans total
   const WF_DECIMALS = cascade([10.5, -2.25, 1.75], { labels: true }, ['Recettes', 'Dépenses', 'Subvention']);
   const r6 = n => Math.round(n * 1e6) / 1e6;
@@ -1093,29 +1132,6 @@
   const nameOfSeries = model => DocxExport.waterfallOf(model).series.map(s => s.name);
 
   cases.push({
-    id: 'chart_office_model_waterfall_keeps_the_steps_the_amounts_the_three_colors_and_the_texts_of_the_workbook',
-    description: 'Cascade : le modèle garde le nom de chaque marche (« Total » à la fin avec « Afficher le total »), une seule série dont `values` donne le montant de chaque marche (null pour « Total », la somme des autres), les trois couleurs du jeu (hausse, baisse, total) et les neuf textes du classeur dans la langue de la personne ; une ligne sans montant n\'est pas une marche ; sans marche ni colonne de montants, pas de modèle (l\'image reste) ; le texte du modèle se relit à l\'identique',
-    run: async () => {
-      const keys = ['base', 'up', 'down', 'total', 'upBelow', 'downBelow', 'low', 'high', 'note'];
-      const firstThree = name => { const palette = ChartMake.paletteOf(def('waterfall', name ? { palette: name } : {})); return [0, 1, 2].map(at => palette[at % palette.length]); };
-      const gap = modelOf('waterfall', [xs('Poste', ['A', 'B', 'C']), ys('Montant', [5, null, -2])], { values: ['Montant'] });
-      const warm = cascade([1, 2], { palette: 'warm' }, ['A', 'B']);
-      const noColumn = ChartOffice.model(def('waterfall', { values: [] }), [xs('Poste', ['A', 'B'])]);
-      const noStep = modelOf('waterfall', [xs('Poste', ['A', 'B']), ys('Montant', [null, null])], { values: ['Montant'], total: true });
-      return {
-        pass: WF_MARGIN.v === 1 && WF_MARGIN.kind === 'waterfall' && WF_MARGIN.title === 'Marge' && WF_MARGIN.labels === true && same(WF_MARGIN.categories, NAMES.slice(0, 4).concat([I18n.t('chart.waterfall.total')]))
-          && WF_MARGIN.series.length === 1 && WF_MARGIN.series[0].name === 'Montant' && same(WF_MARGIN.series[0].values, [1000, -150, -600, -120, null]) && same(WF_MARGIN.axes, { category: 'Poste', value: 'Montant' })
-          && WF_MARGIN.waterfall.total === true && same(WF_MARGIN.waterfall.colors, firstThree()) && same(Object.keys(WF_MARGIN.waterfall.texts), keys)
-          && keys.every(key => WF_MARGIN.waterfall.texts[key] === I18n.t('chart.waterfall.' + key) && WF_MARGIN.waterfall.texts[key].length > 0)
-          && same(WF_UPS.categories, ['A', 'B', 'C']) && WF_UPS.waterfall.total === undefined && same(WF_UPS.series[0].values, [10, 20, 5])
-          && same(gap.categories, ['A', 'C']) && same(gap.series[0].values, [5, -2]) && same(warm.waterfall.colors, firstThree('warm')) && warm.waterfall.colors[0] !== WF_MARGIN.waterfall.colors[0]
-          && noColumn === null && noStep === null && same(JSON.parse(JSON.stringify(WF_MARGIN)), WF_MARGIN),
-        notes: JSON.stringify({ margin: [WF_MARGIN.categories, WF_MARGIN.series[0].values, WF_MARGIN.waterfall.colors, Object.keys(WF_MARGIN.waterfall.texts)], gap: [gap.categories, gap.series[0].values], noColumn, noStep }),
-      };
-    },
-  });
-
-  cases.push({
     id: 'chart_office_waterfall_sheet_has_one_column_of_amounts_and_formulas_that_redraw_it_when_an_amount_is_edited',
     description: 'Cascade : la feuille du classeur n\'a qu\'une colonne de saisie (les montants des marches) ; Base, Hausse, Baisse, Total, les deux « sous zéro » et le bas et le haut de chaque marche sont des FORMULES, de valeur en cache exacte ; évaluées, les colonnes empilées dessinent le tracé de la cascade (cumul positif, cumul négatif, marches qui passent zéro, hausses seules, décimales) et le redessinent après la modification de montants (une hausse devenue baisse, un cumul qui passe sous zéro)',
     run: async () => {
@@ -1148,7 +1164,7 @@
         pass: out.every(o => o.inputs && o.formulas > 0 && o.cached && o.before && o.after)
           && same(out[0].series, names) && same(out[3].series, names.filter(name => name !== 'Total')) && out[0].amountColumn === 'I' && out[3].amountColumn === 'H'
           && same(head, [null, 'Base', 'Hausse', 'Baisse', 'Total', 'Hausse (sous zéro)', 'Baisse (sous zéro)', null, 'Montant', 'Bas de la marche', 'Haut de la marche'])
-          && margin.grid[margin.grid.length - 1][0].text === I18n.t('chart.waterfall.note').split('{name}').join('Montant').split('{col}').join('I') && ups.grid[0][7] && ups.grid[0][7].text === 'Montant',
+          && margin.grid[margin.grid.length - 1][0].text === WF_TEXTS.note.split('{name}').join('Montant').split('{col}').join('I') && ups.grid[0][7] && ups.grid[0][7].text === 'Montant',
         notes: JSON.stringify(out),
       };
     },
@@ -1304,35 +1320,6 @@
           && !!unfinished && refused >= 1 && unfinished.charts.length === 1 && unfinished.media.length === 0 && unfinished.workbooks.length === 1 && series.length === 6 && series[0].color === 'FFFFFF' && /^Base/.test(series[0].name)
           && warned.some(text => /cascade|graphique natif/.test(text)),
         notes: JSON.stringify({ out, refused, unfinished: unfinished && [unfinished.charts.length, unfinished.media.length, series.map(s => [s.name, s.color])], warned: warned.length }),
-      };
-    },
-  });
-
-  cases.push({
-    id: 'chart_office_waterfall_of_the_real_chain_is_native_in_word_powerpoint_and_excel',
-    description: 'Cascade de la vraie chaîne (le client 1, « Afficher le total » et les valeurs) : la Lecture pose `data-chart-office` (modèle « waterfall » : Mars, Janvier et « Total ») sur l\'image PNG ; le .docx, le .pptx et le classeur ont chacun UN graphique natif en colonnes empilées et son classeur, aucune image PNG, la feuille de données dans l\'Excel ; une ligne sans vente n\'a rien',
-    run: async (h) => {
-      await seed(h);
-      const extra = { values: ['Montant'], total: true, labels: true };
-      const html = docOf(madeHtml(def('waterfall', extra), 'linked'));
-      const content = await renderReader(html, recordOf(1));
-      const img = content.querySelector('img');
-      const model = img && JSON.parse(img.getAttribute('data-chart-office') || 'null');
-      const png = !!img && (img.getAttribute('src') || '').startsWith('data:image/png;base64,');
-      hideReader();
-      const word = await docxOf(html, recordOf(1));
-      const slides = await pptxOf(html, recordOf(1));
-      const book = await xlsxOf(gridHtml(madeHtml(def('waterfall', extra), 'linked', SMALL)), recordOf(1));
-      const empty = await docxOf(html, NO_SALE);
-      const names = ['Base', 'Hausse', 'Baisse', 'Total', 'Hausse (sous zéro)', 'Baisse (sous zéro)'];
-      const stacked = chart => !!chart && same(plotsOf(chart), ['c:barChart']) && tagsOf(chart, 'c:grouping')[0].getAttribute('val') === 'stacked' && same(seriesOf(chart).map(s => s.name), names);
-      return {
-        pass: !!model && model.kind === 'waterfall' && same(model.categories, ['Mars', 'Janvier', I18n.t('chart.waterfall.total')]) && same(model.series[0].values, [300, 100, null]) && model.waterfall.total === true && png
-          && word.charts.length === 1 && word.media.length === 0 && word.workbooks.length === 1 && stacked(word.charts[0])
-          && slides.charts.length === 1 && slides.media.length === 0 && slides.workbooks.length === 1 && stacked(slides.charts[0])
-          && book.charts.length === 1 && book.media.length === 0 && book.sheets.length === 2 && book.sheets[1] === I18n.t('xlsx.chart.sheet') && stacked(book.charts[0])
-          && empty.charts.length === 0 && empty.media.length === 0,
-        notes: JSON.stringify({ model: model && [model.kind, model.categories, model.series[0].values], png, word: [word.charts.length, word.media.length, word.workbooks.length], pptx: [slides.charts.length, slides.media.length, slides.workbooks.length], xlsx: [book.charts.length, book.media.length, book.sheets], empty: [empty.charts.length, empty.media.length] }),
       };
     },
   });

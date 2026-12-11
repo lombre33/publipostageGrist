@@ -888,10 +888,12 @@ const PdfExport = (function () {
       // Réutilise la même conversion chiffre→lettre/romain que la numérotation des titres plutôt que d'en réécrire une.
       const numberStyle = parent.getAttribute('data-number-style');
       // Le texte du numéro d'une liste de Word (« Article 1 », « 1.2 », « (a) », js/word-layout.js `numText`).
-      const written = parent.hasAttribute('data-num-text') && WordLayout.numberText(parent.getAttribute('data-num-text'), listCountsOf(node), numberStyle, (count, type) => (type === 'lower-roman' ? HeadingNumbering.formatCounterValue(count, 'upper-roman').toLowerCase() : HeadingNumbering.formatCounterValue(count, type)));
+      const written = parent.hasAttribute('data-num-text') && WordLayout.numberText(parent.getAttribute('data-num-text'), listCountsOf(node), numberStyle, (count, type) => (type === 'lower-roman' ? HeadingNumbering.formatCounterValue(count, 'upper-roman').toLowerCase() : type === 'upper-alpha' ? HeadingNumbering.formatCounterValue(count, 'lower-alpha').toUpperCase() : HeadingNumbering.formatCounterValue(count, type)));
       if (written) return written;
       if (numberStyle === 'alpha') return HeadingNumbering.formatCounterValue(n, 'lower-alpha') + '. ';
       if (numberStyle === 'roman') return HeadingNumbering.formatCounterValue(n, 'upper-roman').toLowerCase() + '. ';
+      if (numberStyle === 'alpha-upper') return HeadingNumbering.formatCounterValue(n, 'lower-alpha').toUpperCase() + '. ';
+      if (numberStyle === 'roman-upper') return HeadingNumbering.formatCounterValue(n, 'upper-roman') + '. ';
       return n + '. ';
     }
     // Le signe choisi dans « Puce… » (js/bullet-format.js) l'emporte sur le style de la liste ; un signe que la police du texte n'a pas passe par le repli de police (markerRuns).
@@ -1426,6 +1428,15 @@ const PdfExport = (function () {
   // Ce qui contient un tableau sans que celui-ci passe d'une page à l'autre : une case, une liste, une citation, un encadré, une colonne.
   const PAGE_FLOW_BREAKERS = 'td, th, li, blockquote, .callout, .two-columns-column';
 
+  // Un tableau centré, à droite ou retiré de la marge (`w:jc`, `w:tblInd` de Word) : sa distance, en pt, au bord gauche de ce qui le contient (la marge de l'éditeur rend ces places, les exports les relisent). 0 sans marque.
+  function tableOwnIndentPt(node) {
+    if (!node.hasAttribute('data-table-align') && !node.hasAttribute('data-table-indent')) return 0;
+    const parent = node.parentElement;
+    if (!parent) return 0;
+    const inset = (parseFloat(getComputedStyle(parent).paddingLeft) || 0) + (parseFloat(getComputedStyle(parent).borderLeftWidth) || 0);
+    return Math.max(0, node.getBoundingClientRect().left - parent.getBoundingClientRect().left - inset) * PX_TO_PT;
+  }
+
   function tableFrom(node, pageBreakBefore, rootRect, inMainFlow, indentPt, boxWidthPt) {
     const rows = ExportCommon.tableRows(node);
     const rawRows = rows.length ? rows : Array.from(node.querySelectorAll('tr'));
@@ -1434,7 +1445,9 @@ const PdfExport = (function () {
     // Un tableau dont aucune case n'a de trait (le tableau sans trait d'un paragraphe à tabulations, d'un en-tête de Word) n'a pas de trait à réserver : pdfmake compte la largeur de chaque trait même quand il
     // ne le dessine pas (une ligne de plus de 0,5 pt par tableau, 1,7 px par ligne de tabulation sur une page de texte tabulé).
     const linePt = bordersAllNone(rawRows) ? 0 : TABLE_LINE_PT;
-    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt, linePt);
+    // La place d'un tableau plus étroit que le texte (`data-table-align`, `data-table-indent` : js/word-layout.js) est prise sur le tableau mesuré : sa distance au bord gauche de ce qui le contient.
+    const ownIndent = tableOwnIndentPt(node);
+    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, (indentPt || 0) + ownIndent, boxWidthPt, linePt);
     // Les réglages de la grille (hauteur d'une ligne, alignement vertical, bords, quadrillage, saut de page avant une ligne) se lisent sur la marque
     // de l'enregistrement de tout tableau, grille ou tableau de document : un tableau que personne n'a réglé n'en porte aucune et sort comme avant, sauf
     // la hauteur de ses lignes, qui est celle de l'écran (`rowHeightsPt`).
@@ -1447,7 +1460,7 @@ const PdfExport = (function () {
     const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads, linePt) : null;
     const isGrid = hasRowHeights && exportsGridModel;
     const t = {
-      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0, linePt,
+      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: (indentPt || 0) + ownIndent, linePt,
       // La grille ouverte : pas de suite de texte ni de page, donc ni lignes de titres reprises, ni lignes gardées entières. Un tableau à sauts de page
       // avant une ligne est coupé en morceaux (tableBlocksFrom), grille ou tableau de document.
       isGrid,
@@ -1735,11 +1748,11 @@ const PdfExport = (function () {
     // Les lignes de titres restent au premier morceau (jamais toutes les lignes de lui : pdfmake ne reprend rien au-dessus de rien) ; la dernière
     // ligne, seule, n'en reprend pas.
     const heights = table.table.heights;
-    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [0, tableMarginTopPt(), 0, 0] });
+    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [table.margin[0], tableMarginTopPt(), 0, 0] });
     const baseLayout = table.layout;
     const tail = Object.assign({}, table, {
       table: Object.assign({}, table.table, { body: body.slice(-1), headerRows: 0 }, heights ? { heights: heights.slice(-1) } : {}),
-      margin: [0, 0, 0, tableMarginPt()],
+      margin: [table.margin[0], 0, 0, tableMarginPt()],
       layout: Object.assign({}, baseLayout, { hLineWidth: (i, tableNode) => (i === 0 && tableNode.pageBreak !== 'before' ? 0 : baseLayout.hLineWidth(i, tableNode)) }),
       _keepTail: true,
       _keepUnitPt: tailPt,
@@ -3105,11 +3118,20 @@ const PdfExport = (function () {
 
   // Une rangée d'images : le bloc de l'image seule (« bloc » ou centrée, ou seule sur sa ligne), sinon une rangée de colonnes qui mêle les images
   // et les mots de leur ligne, aux x mesurés.
+  // Le retrait que « Paragraphe… » écrit sur un paragraphe est AUSSI son `padding-left` (voir measureIndentPt) : une image mesurée dans le paragraphe l'a déjà dans sa position, et applyParagraphFormat le
+  // rajoute au bloc ; il se retire donc de la position mesurée (une image « haut et bas » retirée de 100 pt tombait à 200 pt).
+  function ownIndentPt(node) {
+    const format = node.tagName === 'P' ? ParagraphFormat.readOf(node) : null;
+    if (!format || !format.indentLeft) return 0;
+    return Math.min((parseFloat(getComputedStyle(node).paddingLeft) || 0) * PX_TO_PT, format.indentLeft);
+  }
+
   function imageRowBlock(f, row, followed) {
     const { words, strut, originLeftPx, textAlign, baseStyle, node, cuts } = f;
+    const ownPt = ownIndentPt(node);
     if (row.own) {
       const { img, rect } = row.items[0];
-      return marginedImage(img, [Math.max(0, (rect.left - originLeftPx) * PX_TO_PT), 0, 0, 0]);
+      return marginedImage(img, [Math.max(0, (rect.left - originLeftPx) * PX_TO_PT - ownPt), 0, 0, 0]);
     }
     // Les morceaux de la ligne, de gauche à droite : chaque image, et les mots que deux images (ou le bord de la ligne) ne séparent pas.
     const sequence = [];
@@ -3129,7 +3151,7 @@ const PdfExport = (function () {
         ? buildJustifiedLine(node, it.words, cuts.before(it.firstIdx), cuts.after(it.lastIdx), (it.right - it.left) * PX_TO_PT, baseStyle)
         : extractRunsBetween(node, cuts.before(it.firstIdx), cuts.after(it.lastIdx), baseStyle);
     });
-    const leftPt = Math.max(0, (sequence[0].left - originLeftPx) * PX_TO_PT);
+    const leftPt = Math.max(0, (sequence[0].left - originLeftPx) * PX_TO_PT - ownPt);
     if (sequence.length === 1 && sequence[0].kind === 'img') {
       // Une image seule sur sa ligne : son haut, et sous elle ce que la ligne garde sous la ligne de base.
       const { img, rect } = sequence[0];
@@ -6308,7 +6330,12 @@ const PdfExport = (function () {
   // `pages` : les pages du document (`{ orientation, format }`, PageSections.pagesIn) quand elles ne sont pas toutes celle où il commence.
   async function buildHeaderFooterPdfChunks(headerFooterData, pages) {
     const empty = { enabled: false, differentFirstPage: false, header: { default: null, first: null }, footer: { default: null, first: null }, topExtraPt: 0, bottomExtraPt: 0 };
-    if (!headerFooterData || !headerFooterData.enabled) return empty;
+    if (!headerFooterData || !headerFooterData.enabled) {
+      // Sans en-tête ni pied, les images d'en-tête que Word habille (`wordLayout.clear`) repoussent quand même le corps sous elles : la bande du haut (et le décalage de la première page) suit les mêmes mesures que l'éditeur.
+      const clearing = WordLayout.bands(null);
+      if (clearing && (clearing.rest.topExtraPx > 0 || clearing.first.topExtraPx > 0)) return Object.assign({}, empty, { topExtraPt: clearing.rest.topExtraPx * PX_TO_PT, firstTopShiftPt: (clearing.first.topExtraPx - clearing.rest.topExtraPx) * PX_TO_PT });
+      return empty;
+    }
     async function resolveZone(html) {
       if (!PageLayout.hasZoneContent(html)) return { content: null, heightPt: 0 };
       // Une image d'en-tête ou de pied dont le src est une URL externe doit passer par inlineEditorImagesAsDataUri, comme celles du corps : pdfmake

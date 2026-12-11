@@ -204,6 +204,7 @@ const ImageIo = (function () {
   const RESHAPE_STRETCH_TOLERANCE = 0.01;  // un écart de proportions sous 1 % n'est pas corrigé
   const RESHAPE_FIT_TRIGGER = 0.8;         // `fit` : une image qui dépasse sa taille maximale de moins d'un quart est laissée telle quelle (la recoder abîmerait pour quelques octets)
   const RESHAPE_JPEG_QUALITY = 0.92;
+  const CLEAR_TOLERANCE = 16;              // `effects.clear` : l'écart par canal sous lequel un point a « la couleur à rendre transparente » (un JPEG ne rend jamais deux fois le même blanc)
   // Le sens horaire en degrés, ramené à [0, 360[ ; un tour entier, ou un écart sous un centième de degré, ne tourne rien.
   function turnOf(degrees) {
     const turn = ((Number(degrees) || 0) % 360 + 360) % 360;
@@ -217,9 +218,57 @@ const ImageIo = (function () {
     if (out.t + out.b > 0.99) { const k = 0.99 / (out.t + out.b); out.t *= k; out.b *= k; }
     return out;
   }
+  // Les retouches de couleur d'une image, telles que Word les écrit (`a:blip`) : { lin: [pente, décalage] (la couleur sortie = pente × entrée + décalage, de 0 à 1 : luminosité et contraste), gray (niveaux de
+  // gris), bilevel (seuil de 0 à 1 : noir et blanc), duo ([[r, g, b], [r, g, b]] : les deux tons où le gris est ramené), clear ([r, g, b] : la couleur rendue transparente), alpha (de 0 à 1 : opacité) } ;
+  // null quand il n'y en a aucune.
+  function effectsOf(fx) {
+    if (!fx || typeof fx !== 'object') return null;
+    const out = {};
+    if (Array.isArray(fx.lin) && fx.lin.length === 2 && fx.lin.every(Number.isFinite) && (Math.abs(fx.lin[0] - 1) > 1e-4 || Math.abs(fx.lin[1]) > 1e-4)) out.lin = [fx.lin[0], fx.lin[1]];
+    if (fx.gray) out.gray = true;
+    if (Number.isFinite(fx.bilevel)) out.bilevel = Math.min(1, Math.max(0, fx.bilevel));
+    if (Array.isArray(fx.duo) && fx.duo.length === 2 && fx.duo.every(c => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite))) out.duo = fx.duo;
+    if (Array.isArray(fx.clear) && fx.clear.length === 3 && fx.clear.every(Number.isFinite)) out.clear = fx.clear;
+    if (Number.isFinite(fx.alpha) && fx.alpha < 0.999) out.alpha = Math.min(1, Math.max(0, fx.alpha));
+    return Object.keys(out).length ? out : null;
+  }
+  // Une retouche qui rend des points transparents impose le PNG : un JPEG n'a pas de transparence.
+  function effectsNeedAlpha(fx) {
+    return !!fx && (fx.alpha !== undefined || fx.clear !== undefined);
+  }
+  // Pose les retouches sur le dessin du canvas, point par point : couleur à rendre transparente, puis gris / deux tons / noir et blanc, puis luminosité et contraste, puis l'opacité (dans l'ordre de Word).
+  function paintEffects(g, width, height, fx) {
+    const imageData = g.getImageData(0, 0, width, height);
+    const px = imageData.data;
+    const table = fx.lin ? new Uint8ClampedArray(256) : null;
+    if (table) for (let i = 0; i < 256; i++) table[i] = Math.round((fx.lin[0] * (i / 255) + fx.lin[1]) * 255);
+    const toGray = fx.gray || fx.duo || fx.bilevel !== undefined;
+    for (let i = 0; i < px.length; i += 4) {
+      let red = px[i];
+      let green = px[i + 1];
+      let blue = px[i + 2];
+      if (fx.clear && Math.abs(red - fx.clear[0]) <= CLEAR_TOLERANCE && Math.abs(green - fx.clear[1]) <= CLEAR_TOLERANCE && Math.abs(blue - fx.clear[2]) <= CLEAR_TOLERANCE) { px[i + 3] = 0; continue; }
+      if (toGray) {
+        const y = 0.299 * red + 0.587 * green + 0.114 * blue;
+        if (fx.bilevel !== undefined) { red = green = blue = y / 255 >= fx.bilevel ? 255 : 0; }
+        else if (fx.duo) {
+          const t = y / 255;
+          red = fx.duo[0][0] + (fx.duo[1][0] - fx.duo[0][0]) * t;
+          green = fx.duo[0][1] + (fx.duo[1][1] - fx.duo[0][1]) * t;
+          blue = fx.duo[0][2] + (fx.duo[1][2] - fx.duo[0][2]) * t;
+        } else { red = green = blue = y; }
+      }
+      if (table) { red = table[Math.round(red)]; green = table[Math.round(green)]; blue = table[Math.round(blue)]; }
+      px[i] = red;
+      px[i + 1] = green;
+      px[i + 2] = blue;
+      if (fx.alpha !== undefined) px[i + 3] = Math.round(px[i + 3] * fx.alpha);
+    }
+    g.putImageData(imageData, 0, 0);
+  }
   // `source` : l'adresse (data:, blob:), le Blob ou l'image décodée à redessiner ; `spec` : { crop: { l, t, r, b } (parts de 0 à 1 ôtées de chaque bord), flipH, flipV (miroir), turn (degrés, sens
   // horaire, tout angle), ratio (largeur / hauteur voulue de la partie gardée, avant la rotation : l'image est alors étirée dans la dimension qui grandit, rien n'est perdu ; 0 : telle quelle),
-  // quality (JPEG), fit ({ w, h } : la taille MAXIMALE en points de l'image rendue ; une image plus grande d'au moins un quart y est ramenée, jamais agrandie, sauf un GIF qu'un canvas aplatirait) }. Le miroir se fait avant la rotation, comme dans Word et PowerPoint. Rend { src, width, height } (l'image redessinée en adresse de données et ses points) ou `null`
+  // effects (les retouches de couleur : voir `effectsOf`), quality (JPEG), fit ({ w, h } : la taille MAXIMALE en points de l'image rendue ; une image plus grande d'au moins un quart y est ramenée, jamais agrandie, sauf un GIF qu'un canvas aplatirait) }. Le miroir se fait avant la rotation, comme dans Word et PowerPoint. Rend { src, width, height } (l'image redessinée en adresse de données et ses points) ou `null`
   // quand il n'y a rien à faire (aucun réglage, ou une image vectorielle qu'un canvas ne rendrait qu'en perdant son dessin) ; lève une erreur quand l'image ne se décode pas. Un JPEG reste
   // JPEG tant que l'image ne reçoit pas de coins vides (un tour d'un autre angle qu'un quart de tour) ; le reste sort en PNG.
   async function reshape(source, spec) {
@@ -231,6 +280,7 @@ const ImageIo = (function () {
     const turn = turnOf(options.turn);
     const flipH = !!options.flipH;
     const flipV = !!options.flipV;
+    const effects = effectsOf(options.effects);
     const img = await load(source);
     const sw = img.naturalWidth;
     const sh = img.naturalHeight;
@@ -251,7 +301,7 @@ const ImageIo = (function () {
     const fit = options.fit;
     const fitScale = fit && fit.w > 0 && fit.h > 0 && !(typeof source === 'string' && /^data:image\/gif/i.test(source)) ? Math.min(1, fit.w / outW, fit.h / outH) : 1;
     const resized = fitScale < RESHAPE_FIT_TRIGGER;
-    if (!cropped && !flipH && !flipV && !turn && outW === cw && outH === ch && !resized) return null;
+    if (!cropped && !flipH && !flipV && !turn && !effects && outW === cw && outH === ch && !resized) return null;
     // La taille de l'image tournée : un quart de tour échange la largeur et la hauteur, un autre angle donne la boîte qui enveloppe l'image (ses coins restent vides).
     const radians = turn * Math.PI / 180;
     const quarter = turn % 90 === 0;
@@ -284,8 +334,9 @@ const ImageIo = (function () {
       g.scale(flipH ? -1 : 1, flipV ? -1 : 1);
       g.drawImage(img, sx, sy, cw, ch, -drawW / 2, -drawH / 2, drawW, drawH);
     }
+    if (effects) paintEffects(g, canvas.width, canvas.height, effects);
     const jpeg = typeof source === 'string' ? /^data:image\/jpe?g/i.test(source) : (source instanceof Blob && /jpe?g/i.test(source.type));
-    const keepsJpeg = jpeg && (!turn || quarter);
+    const keepsJpeg = jpeg && (!turn || quarter) && !effectsNeedAlpha(effects);
     const src = keepsJpeg ? await canvasDataUri(canvas, 'image/jpeg', options.quality || RESHAPE_JPEG_QUALITY) : await canvasDataUri(canvas, 'image/png');
     const result = { src, width: canvas.width, height: canvas.height };
     // La mémoire du canvas est rendue tout de suite : sans cela elle attend le prochain ramasse-miettes (64 Mo pour 16 millions de points), et des centaines d'images à la suite l'accumulent.
@@ -294,5 +345,5 @@ const ImageIo = (function () {
     return result;
   }
 
-  return { fetchBlob, toDataUri, canvasDataUri, load, draw, pngBlob, lighten, reshape, turnOf };
+  return { fetchBlob, toDataUri, canvasDataUri, load, draw, pngBlob, lighten, reshape, turnOf, effectsOf };
 })();

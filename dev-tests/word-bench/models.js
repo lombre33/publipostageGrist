@@ -505,6 +505,299 @@
     return { body, styles: styles({ extra: tocStyles }), sect: SECT() };
   });
 
+  // ============================================================================================================================================================================================
+  // M. OÙ commence le corps de chaque page (11/12, Antoine : « une superposition en début de 3ème page » : le titre bleu posé sur le logo d'en-tête). Le banc ne comparait que depuis la PREMIÈRE LIGNE de chaque
+  // page ; il compare maintenant où elle commence sur la feuille (`haut` : écart éditeur - référence, page par page). Trois sections (portrait, paysage, portrait) sous un en-tête à deux images : ancrées sans
+  // habillage, haut et bas, habillage carré, en ligne ; le corps de la section 3 s'ouvre sur un titre bleu, comme le compte rendu.
+  // ============================================================================================================================================================================================
+  const topDoc = (seed, headerOf, { top = 1417, header = 708, extraRefs = '' } = {}) => {
+    const B = brick(); const rand = rngOf(seed);
+    const portrait = SECT({ top, header, refs: refs(true, false) });
+    const land = SECT({ top, header, landscape: true, refs: refs(true, false) });
+    const rows = Array.from({ length: 4 }, (_, i) => B.tr(['Décision', 'Porteur', 'Échéance'].map((h, c) => B.tc(B.para(i === 0 ? h : sentence(rand, 3, 8), '<w:jc w:val="left"/>', i === 0 ? '<w:b/>' : ''), `<w:tcW w:w="${[8000, 3000, 2600][c]}" w:type="dxa"/>`))));
+    const wide = B.tbl(rows, { grid: [8000, 3000, 2600], tblPr: '<w:tblW w:w="13600" w:type="dxa"/><w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + '</w:tblBorders>' });
+    const body = B.para('Comité Innovation #47', '<w:pStyle w:val="Title"/><w:spacing w:before="480" w:after="240"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>') + speech(B, rand, 3) + `<w:p><w:pPr>${portrait}</w:pPr></w:p>`
+      + B.para('Relevé des décisions', '<w:pStyle w:val="TitreBleu"/>') + wide + `<w:p><w:pPr>${land}</w:pPr></w:p>`
+      + B.para('Mi-Parcours InnovationS : validation de la demande de prolongation InnovationS, retours sur le questionnaire', '<w:pStyle w:val="TitreBleu"/>') + speech(B, rand, 16);
+    return { body, styles: TIMES(TITLE_STYLE), media: KMEDIA(B), headers: { 1: headerOf(B) }, headerRels: KRELS, sect: portrait };
+  };
+  add('m01-debut-de-page-images-sans-habillage', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées SANS habillage (marge haute 2 cm) : où commence le corps de chaque page', () => topDoc(131, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 })), { top: 1134 }));
+  add('m02-debut-de-page-images-haut-et-bas', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées à habillage « haut et bas » (marge haute 2 cm) : le corps descend sous les images, à chaque page', () => topDoc(132, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 6, fromV: 'page', y: 20, wrap: 'wrapTopAndBottom', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, wrap: 'wrapTopAndBottom', id: 2 })), { top: 1134 }));
+  add('m03-debut-de-page-images-en-ligne', 'reconstitution', 'Trois sections sous un en-tête à deux images EN LIGNE séparées par une tabulation (marge haute 2 cm) : l\'en-tête repousse le corps à chaque page', () => topDoc(133, B => B.p(B.F.drawing({ rid: 'rIdLogo', w: 195, h: 60 }) + B.tab + B.F.drawing({ rid: 'rIdCr', w: 130, h: 24 }), '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>'), { top: 1134 }));
+  add('m04-debut-de-page-images-habillage-carre', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées à habillage carré (marge haute 2 cm) : le texte du corps les contourne', () => topDoc(134, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 0, fromV: 'page', y: 20, wrap: 'wrapSquare', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, wrap: 'wrapSquare', id: 2 })), { top: 1134 }));
+
+  // ============================================================================================================================================================================================
+  // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
+  // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges
+  // différentes, caractères mis en forme, caractères spéciaux, espacement contextuel, listes à redémarrage, marges en miroir, centrage vertical de la page, bordures de page, numéros de ligne, titres numérotés,
+  // liens et signets, tabulations décimales, lettrine, en-tête par section) : la référence est LibreOffice, le banc dit ce qui s'écarte.
+  // ============================================================================================================================================================================================
+  const small = (B, rand, w, tblPr, rows = 3) => B.tbl(Array.from({ length: rows }, () => B.tr(w.map(x => B.tc(B.para(sentence(rand, 2, 4)), `<w:tcW w:w="${x}" w:type="dxa"/>`)))), { grid: w, style: 'TableGrid', tblPr: `<w:tblW w:w="${w.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${tblPr}` });
+  add('l01-tableaux-centre-indente-droite', 'inventaire', 'Trois tableaux étroits : centré, indenté de 2 cm, aligné à droite', () => {
+    const B = brick(); const rand = rngOf(201); const w = [1800, 1800, 1800];
+    return { body: flow(B, 2011, 2) + small(B, rand, w, '<w:jc w:val="center"/>') + flow(B, 2012, 1) + small(B, rand, w, '<w:tblInd w:w="1134" w:type="dxa"/>') + flow(B, 2013, 1) + small(B, rand, w, '<w:jc w:val="right"/>') + flow(B, 2014, 2), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l02-tableau-hauteurs-de-ligne', 'inventaire', 'Lignes de tableau : hauteur exacte, au moins, ne pas couper, alignement vertical au centre', () => {
+    const B = brick(); const rand = rngOf(202); const w = [3024, 3024, 3024];
+    // Une ligne à hauteur exacte porte un texte qui tient dans sa hauteur (Word rogne ce qui dépasse : le texte caché n'a pas de sens dans un document modifiable).
+    const row = (trPr, text, short) => B.tr(w.map((x, j) => B.tc(B.para(j === 0 ? text : (short ? 'Texte court' : sentence(rand, 2, 5))), `<w:tcW w:w="${x}" w:type="dxa"/><w:vAlign w:val="${j === 1 ? 'center' : 'top'}"/>`)), trPr);
+    const rows = [row('<w:trHeight w:val="1200" w:hRule="atLeast"/>', 'Au moins 2,1 cm'), row('<w:trHeight w:val="500" w:hRule="exact"/>', 'Exacte 0,9 cm', true), row('<w:cantSplit/>', sentence(rand, 22, 30)), row('<w:trHeight w:val="1700" w:hRule="exact"/>', 'Exacte 3 cm', true), row('', 'Sans hauteur')];
+    return { body: flow(B, 2021, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2022, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l03-tableau-imbrique', 'inventaire', 'Un tableau dans la case d’un autre tableau', () => {
+    const B = brick(); const rand = rngOf(203); const inner = [1500, 1500];
+    const nested = B.tbl([B.tr(inner.map(x => B.tc(B.para(sentence(rand, 2, 3)), `<w:tcW w:w="${x}" w:type="dxa"/>`))), B.tr(inner.map(x => B.tc(B.para(sentence(rand, 2, 3)), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: inner, style: 'TableGrid', tblPr: '<w:tblW w:w="3000" w:type="dxa"/>' });
+    const w = [4536, 4536];
+    const rows = [B.tr([B.tc(B.para(sentence(rand, 8, 12)), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para('Tableau intérieur :') + nested + B.para(''), '<w:tcW w:w="4536" w:type="dxa"/>')]), B.tr([B.tc(B.para(sentence(rand, 3, 5)), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 5)), '<w:tcW w:w="4536" w:type="dxa"/>')])];
+    return { body: flow(B, 2031, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2032, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l04-tableau-largeurs-en-pourcentage', 'inventaire', 'Tableau à 100 % de la largeur, colonnes à 20 / 30 / 50 %, mise en page fixe', () => {
+    const B = brick(); const rand = rngOf(204); const pct = [1000, 1500, 2500]; const w = [1814, 2722, 4536];
+    const rows = Array.from({ length: 5 }, () => B.tr(pct.map(x => B.tc(B.para(sentence(rand, 3, 8)), `<w:tcW w:w="${x}" w:type="pct"/>`))));
+    return { body: flow(B, 2041, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="fixed"/>' }) + flow(B, 2042, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l05-image-haut-et-bas', 'inventaire', 'Image à habillage « haut et bas » au milieu du texte', () => {
+    const B = brick();
+    return { body: flow(B, 2051, 3, [3, 4]) + B.p(B.loose({ from: 'column', x: 100, w: 200, h: 120, wrap: '<wp:wrapTopAndBottom/>' }) + B.r(paragraphText(rngOf(2052), 3))) + flow(B, 2053, 8, [2, 4]), styles: styles({ after: 120 }), media: { 'image1.png': B.logo('HAUT-BAS', 400, 240, '#2e75b6') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+  add('l06-numeros-de-page-romains', 'inventaire', 'Pied « Page n » en chiffres romains, la numérotation commence à 3', () => {
+    const B = brick();
+    return { body: flow(B, 2061, TEXT_PAGES), styles: styles(), footers: { 1: B.p(B.r('Page ') + B.fld('PAGE', 'iii'), '<w:jc w:val="center"/>') }, sect: SECT({ refs: refs(false, true), extra: '<w:pgNumType w:fmt="lowerRoman" w:start="3"/>' }) };
+  });
+  add('l07-entetes-pairs-et-impairs', 'inventaire', 'En-têtes différents sur les pages paires et impaires', () => {
+    const B = brick();
+    const evenRef = '<w:headerReference w:type="even" r:id="rIdH3"/>';
+    return { body: flow(B, 2071, TEXT_PAGES), styles: styles(), settings: '<w:evenAndOddHeaders/>', headers: { 1: B.p(B.r('PAGE IMPAIRE – convention'), '<w:jc w:val="right"/>'), 3: B.p(B.r('PAGE PAIRE – direction du développement'), '<w:jc w:val="left"/>') }, sect: SECT({ refs: refs(true, false) + evenRef }) };
+  });
+  add('l08-sections-aux-marges-differentes', 'inventaire', 'Deux sections : la seconde a des marges plus larges à gauche et plus étroites en haut', () => {
+    const B = brick();
+    const first = SECT();
+    return { body: flow(B, 2081, 6) + `<w:p><w:pPr>${first}</w:pPr></w:p>` + B.para('Seconde section', '<w:pStyle w:val="Heading1"/>') + flow(B, 2082, 8), styles: styles({ after: 100 }), sect: SECT({ left: 2835, right: 1134, top: 850 }) };
+  });
+  add('l09-caracteres-mis-en-forme', 'inventaire', 'Soulignements variés, barré, petites capitales, capitales, exposant, indice, surlignage, espacement, échelle, position', () => {
+    const B = brick(); const rand = rngOf(209);
+    const run = (label, rPr) => B.r(label + ' ', rPr) + B.r(sentence(rand, 4, 7) + ' ');
+    const lines = [
+      run('Double souligné', '<w:u w:val="double"/>'), run('Pointillé', '<w:u w:val="dotted"/>'), run('Vague', '<w:u w:val="wave"/>'), run('Mots seuls', '<w:u w:val="words"/>'), run('Barré', '<w:strike/>'), run('Double barré', '<w:dstrike/>'),
+      run('Petites capitales', '<w:smallCaps/>'), run('Capitales', '<w:caps/>'), run('Surligné jaune', '<w:highlight w:val="yellow"/>'), run('Surligné cyan', '<w:highlight w:val="cyan"/>'), run('Couleur rouge', '<w:color w:val="C00000"/>'),
+      run('Espacement 2 pt', '<w:spacing w:val="40"/>'), run('Étiré 150 %', '<w:w w:val="150"/>'), run('Resserré 70 %', '<w:w w:val="70"/>'), run('Relevé', '<w:position w:val="8"/>'), run('Abaissé', '<w:position w:val="-8"/>'),
+      run('Exposant', '<w:vertAlign w:val="superscript"/>'), run('Indice', '<w:vertAlign w:val="subscript"/>'), run('Gras italique', '<w:b/><w:i/>'), run('Corps 16', '<w:sz w:val="32"/>'), run('Ombré', '<w:shadow/>'), run('Contour', '<w:outline/>'),
+    ];
+    return { body: lines.map(l => B.p(l, '<w:spacing w:after="160"/>')).join('') + flow(B, 2091, 3), styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('l10-caracteres-speciaux', 'inventaire', 'Espaces insécables, tiret insécable, trait d’union facultatif, saut de ligne, tabulations, symbole Wingdings', () => {
+    const B = brick(); const rand = rngOf(210);
+    const long = 'Le montant de 12 500 € doit être versé avant le 15 janvier ; ' + paragraphText(rand, 2);
+    const body = B.p(B.r(long)) + B.p(B.r('Premier-') + '<w:r><w:noBreakHyphen/></w:r>' + B.r('insécable et ') + B.r('inter') + '<w:r><w:softHyphen/></w:r>' + B.r('nationalisation ' + paragraphText(rand, 2)))
+      + B.p(B.r('Ligne un') + '<w:r><w:br/></w:r>' + B.r('ligne deux') + '<w:r><w:br/></w:r>' + B.r('ligne trois ' + sentence(rand, 3, 6)))
+      + B.p(B.r('A') + B.tab + B.r('B') + B.tab + B.tab + B.r('C') + B.tab + B.r('fin de ligne'))
+      + B.p(B.r('Symbole : ') + '<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>' + B.r(' puis du texte'));
+    return { body: body + flow(B, 2101, 4), styles: styles({ after: 140 }), sect: SECT() };
+  });
+  add('l11-espacement-contextuel', 'inventaire', 'Espacement entre paragraphes de même style supprimé (contextualSpacing) et espaces avant/après', () => {
+    const B = brick(); const rand = rngOf(211);
+    const style = '<w:style w:type="paragraph" w:styleId="SansEspace"><w:name w:val="SansEspace"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="240"/><w:contextualSpacing/></w:pPr></w:style>';
+    let body = flow(B, 2111, 1, [2, 3]);
+    for (let i = 0; i < 5; i++) body += B.para(sentence(rand, 6, 12), '<w:pStyle w:val="SansEspace"/>');
+    body += flow(B, 2112, 2, [2, 3], '<w:spacing w:before="480" w:after="120"/>');
+    for (let i = 0; i < 4; i++) body += B.para(sentence(rand, 6, 12), '<w:spacing w:before="300" w:after="300"/><w:contextualSpacing/>');
+    return { body: body + flow(B, 2113, 6), styles: styles({ after: 100, extra: style }), sect: SECT() };
+  });
+  add('l12-listes-redemarrage-et-formats', 'inventaire', 'Listes : numérotation qui reprend à 5, lettres majuscules, romains, texte « Étape n : », redémarrage', () => {
+    const B = brick(); const rand = rngOf(212);
+    const lv = (i, fmt, text, start = 1, left = 720, hanging = 360) => `<w:lvl w:ilvl="${i}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl>`;
+    const numbering = `<w:abstractNum w:abstractNumId="0">${lv(0, 'decimal', '%1.', 5)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lv(0, 'upperLetter', '%1)')}</w:abstractNum>`
+      + `<w:abstractNum w:abstractNumId="2">${lv(0, 'upperRoman', '%1.', 1, 900, 540)}</w:abstractNum><w:abstractNum w:abstractNumId="3">${lv(0, 'decimal', 'Étape %1 :', 1, 1134, 1134)}</w:abstractNum>`
+      + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="3"/></w:num>'
+      + '<w:num w:numId="5"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>';
+    const item = (id, n) => Array.from({ length: n }, () => B.para(sentence(rand, 5, 12), `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`)).join('');
+    return { body: flow(B, 2121, 1, [2, 3]) + item(1, 3) + flow(B, 2122, 1, [1, 2]) + item(2, 3) + item(3, 3) + flow(B, 2123, 1, [1, 2]) + item(4, 3) + flow(B, 2124, 1, [1, 2]) + item(5, 3) + flow(B, 2125, 5), styles: styles({ after: 100 }), numbering, sect: SECT() };
+  });
+  add('l13-marges-en-miroir-et-reliure', 'inventaire', 'Marges en miroir avec une reliure de 1 cm', () => {
+    const B = brick();
+    return { body: flow(B, 2131, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: styles(), settings: '<w:mirrorMargins/>', sect: SECT({ left: 1701, right: 1134 }).replace('w:gutter="0"', 'w:gutter="567"') };
+  });
+  add('l14-page-de-garde-centree-verticalement', 'inventaire', 'Première section centrée verticalement (page de garde) puis texte courant', () => {
+    const B = brick();
+    const cover = B.para('Rapport annuel', '<w:pStyle w:val="Title"/>') + B.para('Direction du développement', '<w:jc w:val="center"/>');
+    const first = SECT({ extra: '<w:vAlign w:val="center"/>' });
+    return { body: cover + `<w:p><w:pPr>${first}</w:pPr></w:p>` + flow(B, 2141, 8), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l15-bordures-de-page', 'inventaire', 'Bordure de page simple de 1,5 pt à 24 pt du bord', () => {
+    const B = brick();
+    const borders = '<w:pgBorders w:offsetFrom="page">' + ['top', 'left', 'bottom', 'right'].map(s => `<w:${s} w:val="single" w:sz="12" w:space="24" w:color="1F3864"/>`).join('') + '</w:pgBorders>';
+    return { body: flow(B, 2151, 12), styles: styles(), sect: SECT().replace(/(<w:pgMar [^>]*\/>)/, '$1' + borders) };
+  });
+  add('l16-numeros-de-ligne', 'inventaire', 'Numéros de ligne en marge, redémarrés à chaque page', () => {
+    const B = brick();
+    return { body: flow(B, 2161, 6), styles: styles(), sect: SECT({ extra: '<w:lnNumType w:countBy="1" w:restart="newPage"/>' }) };
+  });
+  add('l17-titres-numerotes-multiniveaux', 'inventaire', 'Titres 1 et 2 liés à une liste à plusieurs niveaux (1., 1.1, 1.1.1)', () => {
+    const B = brick(); const rand = rngOf(217);
+    const lv = (i, text) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading${i + 1}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${432 + 144 * i}" w:hanging="${432 + 144 * i}"/></w:pPr></w:lvl>`;
+    const numbering = `<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/>${lv(0, '%1.')}${lv(1, '%1.%2')}${lv(2, '%1.%2.%3')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`;
+    const num = (i) => `<w:numPr><w:ilvl w:val="${i}"/><w:numId w:val="1"/></w:numPr>`;
+    let body = '';
+    ['Contexte', 'Objectifs', 'Moyens'].forEach((t, i) => { body += B.para(t, '<w:pStyle w:val="Heading1"/>' + num(0)) + flow(B, 2171 + i, 1, [2, 3]); [1, 2].forEach((k) => { body += B.para('Point ' + k, '<w:pStyle w:val="Heading2"/>' + num(1)) + flow(B, 2175 + i * 3 + k, 1, [2, 3]); }); body += B.para('Détail', '<w:pStyle w:val="Heading3"/>' + num(2)) + flow(B, 2180 + i, 1, [2, 3]); });
+    return { body, styles: styles({ after: 100 }), numbering, sect: SECT() };
+  });
+  add('l18-liens-et-signets', 'inventaire', 'Lien externe, lien interne vers un signet, renvoi (REF), signet sur un titre', () => {
+    const B = brick(); const rand = rngOf(218);
+    const link = `<w:hyperlink r:id="rIdLink1"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>https://www.example.org/page</w:t></w:r></w:hyperlink>`;
+    const inner = `<w:hyperlink w:anchor="cible"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>aller à la cible</w:t></w:r></w:hyperlink>`;
+    const body = B.p(B.r('Voir ') + link + B.r(' ou bien ') + inner + B.r('. ' + sentence(rand, 4, 8))) + flow(B, 2181, 3) + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="cible"/><w:r><w:t>La cible</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>'
+      + B.p(B.r('Rappel : voir « ') + B.fld('REF cible \\h', 'La cible') + B.r(' » plus haut.')) + flow(B, 2182, 3);
+    return { body, styles: styles({ after: 120 }), docRels: [{ id: 'rIdLink1', type: 'hyperlink', target: 'https://www.example.org/page', external: true }], sect: SECT() };
+  });
+  add('l22-tabulations-decimales', 'inventaire', 'Tabulations décimales et barre (tableau de montants sans tableau)', () => {
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="9000"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
+    const amounts = [['Fournitures', '1250.50', '98.5'], ['Déplacements', '12480.00', '1204.25'], ['Prestations', '3.75', '14000.00'], ['Frais de gestion', '999.99', '7.05']];
+    return { body: flow(B, 2221, 2) + B.p(B.r('Poste') + B.tab + B.r('Prévu') + B.tab + B.r('Réalisé'), `${tabs}<w:spacing w:after="60"/>`, '') + amounts.map(([a, b, c]) => B.p(B.r(a) + B.tab + B.r(b) + B.tab + B.r(c), `${tabs}<w:spacing w:after="60"/>`)).join('') + flow(B, 2222, 3), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l25-lettrine', 'inventaire', 'Lettrine de trois lignes en tête de paragraphe', () => {
+    const B = brick(); const rand = rngOf(225);
+    const drop = B.p(B.r('L', '<w:sz w:val="72"/>'), '<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:after="0" w:line="720" w:lineRule="exact"/>');
+    return { body: flow(B, 2251, 1) + drop + B.p(B.r('a convention précise les modalités de reversement. ' + paragraphText(rand, 4)), '<w:jc w:val="both"/>') + flow(B, 2252, 4), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l29-en-tete-different-par-section', 'inventaire', 'Deux sections : chacune son en-tête, la seconde avec une première page différente', () => {
+    const B = brick();
+    const first = SECT({ refs: refs(true, false) });
+    const secondRefs = '<w:headerReference w:type="default" r:id="rIdH2"/><w:headerReference w:type="first" r:id="rIdH3"/><w:titlePg/>';
+    return { body: flow(B, 2291, 6) + `<w:p><w:pPr>${first}</w:pPr></w:p>` + flow(B, 2292, 12), styles: styles({ after: 100 }), headers: { 1: B.p(B.r('PREMIÈRE PARTIE'), '<w:jc w:val="right"/>'), 2: B.p(B.r('SECONDE PARTIE'), '<w:jc w:val="right"/>'), 3: B.p(B.r('OUVERTURE DE LA SECONDE PARTIE'), '<w:jc w:val="center"/>') }, sect: SECT({ refs: secondRefs }) };
+  });
+
+  // ============================================================================================================================================================================================
+  // M. Suite de l'inventaire (11/12, lot 31) : ce que les documents de bureau réels font encore et que le banc ne regardait pas - styles de tableau à mise en forme conditionnelle, tableaux ajustés au contenu,
+  // longs documents de 8 à 10 pages (la dérive des coupures s'y accumule), zones de texte et formes, contrôles de contenu, colonnes avec filet, bordures de cases mêlées, héritage des styles (basedOn, bascules),
+  // images rognées / tournées / dans une case, listes dans des cases de tableau, espacement automatique, petites images dans le fil du texte.
+  // ============================================================================================================================================================================================
+  const GRID = (sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'], color = '4F81BD', sz = 4) => `<w:tblBorders>${sides.map(s => `<w:${s} w:val="single" w:sz="${sz}" w:space="0" w:color="${color}"/>`).join('')}</w:tblBorders>`;
+  add('l30-style-de-tableau-conditionnel', 'inventaire', 'Tableau à style de Word : ligne de titre, bandes de lignes, première colonne, ligne de total (tblStylePr)', () => {
+    const B = brick(); const rand = rngOf(230);
+    const style = '<w:style w:type="table" w:styleId="GrilleBleue"><w:name w:val="Grille bleue"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblStyleRowBandSize w:val="1"/>' + GRID() + '</w:tblPr>'
+      + '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="4F81BD"/></w:tcPr></w:tblStylePr>'
+      + '<w:tblStylePr w:type="lastRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="4F81BD"/></w:tcBorders></w:tcPr></w:tblStylePr>'
+      + '<w:tblStylePr w:type="firstCol"><w:rPr><w:b/></w:rPr></w:tblStylePr>'
+      + '<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DCE6F1"/></w:tcPr></w:tblStylePr></w:style>';
+    const w = [2400, 2200, 2200, 2272];
+    const row = (cells) => B.tr(cells.map((t, j) => B.tc(B.para(t, j > 0 ? '<w:jc w:val="right"/>' : ''), `<w:tcW w:w="${w[j]}" w:type="dxa"/>`)));
+    const rows = [row(['Poste', '2022', '2023', '2024']), row(['Personnel', '120 000', '128 400', '131 000']), row(['Fonctionnement', '45 300', '47 250', '52 800']), row(['Investissement', '18 000', '22 500', '19 400']), row(['Total', '183 300', '198 150', '203 200'])];
+    return { body: flow(B, 2301, 2) + B.tbl(rows, { grid: w, style: 'GrilleBleue', tblPr: '<w:tblW w:w="9072" w:type="dxa"/><w:tblLook w:val="04E0" w:firstRow="1" w:lastRow="1" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>' }) + flow(B, 2302, 3), styles: styles({ after: 120, extra: style }), sect: SECT() };
+  });
+  add('l31-tableau-ajuste-au-contenu', 'inventaire', 'Tableau « ajusté au contenu » (largeur automatique, colonnes selon le texte) à côté d\'un tableau à largeur fixe', () => {
+    const B = brick(); const rand = rngOf(231);
+    const w = [1100, 4700, 2100, 1172];
+    const cell = (t, j, extra = '') => B.tc(B.para(t), `<w:tcW w:w="${w[j]}" w:type="dxa"/>${extra}`);
+    const rows = [B.tr(['N°', 'Désignation de l\'opération financée', 'Montant', 'État'].map((t, j) => cell(t, j, '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>')))]
+      .concat(Array.from({ length: 6 }, (_, i) => B.tr([String(i + 1), sentence(rand, 4, 11), String(10000 + i * 3750) + ' €', ['payé', 'engagé', 'prévu'][i % 3]].map((t, j) => cell(t, j)))));
+    return { body: flow(B, 2311, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="autofit"/>' }) + flow(B, 2312, 2) + B.tbl(rows.slice(0, 4), { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/><w:tblLayout w:type="fixed"/>' }) + flow(B, 2313, 2), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  // Un long document : ce que fait un rapport de huit à dix pages (titres, textes, listes, tableaux) ; les coupures s'y décalent d'une ligne par page quand une mesure est fausse.
+  const longDocument = (B, seed, { tables = true, lists = true, jc = '' } = {}) => {
+    const rand = rngOf(seed); let body = B.para('Rapport d\'activité annuel', '<w:pStyle w:val="Title"/>');
+    for (let i = 1; i <= 6; i++) {
+      body += B.para(`${i}. ${sentence(rand, 2, 4).replace(/\.$/, '')}`, '<w:pStyle w:val="Heading1"/>');
+      body += flow(B, seed + i * 10, 2, [3, 6], jc);
+      body += B.para(`${i}.1 ${sentence(rand, 2, 3).replace(/\.$/, '')}`, '<w:pStyle w:val="Heading2"/>');
+      body += flow(B, seed + i * 10 + 1, 2, [2, 5], jc);
+      if (lists) for (let k = 0; k < 4; k++) body += item(B, sentence(rand, 6, 14), 1, k === 2 ? 1 : 0, '<w:spacing w:after="60"/>');
+      if (tables) {
+        const w = [3000, 3036, 3036];
+        body += B.para('Tableau ' + i + ' : répartition', '<w:keepNext/><w:spacing w:before="160" w:after="60"/>', '<w:b/>');
+        body += B.tbl(Array.from({ length: 4 }, () => B.tr(w.map(x => B.tc(B.para(sentence(rand, 2, 5)), `<w:tcW w:w="${x}" w:type="dxa"/>`)))), { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
+      }
+      body += flow(B, seed + i * 10 + 2, 2, [3, 5], jc);
+    }
+    return body;
+  };
+  add('l32-long-rapport-calibri', 'inventaire', 'Long rapport (8 à 10 pages) : Calibri 11, titres 1 et 2, puces, tableaux, interligne 1,08', () => {
+    const B = brick(); return { body: longDocument(B, 2320), styles: styles({ font: 'Calibri', size: 22, after: 160, line: 259 }), numbering: LISTS, sect: SECT() };
+  });
+  add('l33-long-document-times-justifie', 'inventaire', 'Long document justifié (8 à 10 pages) : Times 12, titres, puces, tableaux', () => {
+    const B = brick(); return { body: longDocument(B, 2330, { jc: '<w:jc w:val="both"/>' }), styles: styles({ font: 'Times New Roman', size: 24, after: 120, line: 264 }), numbering: LISTS, sect: SECT({ top: 1134, bottom: 1134, left: 1304, right: 1304 }) };
+  });
+  add('l42-document-de-quarante-pages', 'inventaire', 'Document de 40 pages et plus : Calibri 11, quatre rapports de suite (titres, puces, tableaux, interligne 1,08), dérive des coupures sur la durée', () => {
+    const B = brick();
+    const body = [2420, 2421, 2422, 2423].map(seed => longDocument(B, seed)).join('');
+    return { body, styles: styles({ font: 'Calibri', size: 22, after: 160, line: 259 }), numbering: LISTS, sect: SECT() };
+  });
+  add('l34-long-document-arial-sans-tableaux', 'inventaire', 'Long texte (8 pages) : Arial 10, titres, puces, sans tableau, interligne 1,15', () => {
+    const B = brick(); return { body: longDocument(B, 2340, { tables: false }), styles: styles({ font: 'Arial', size: 20, after: 140, line: 276 }), numbering: LISTS, sect: SECT({ left: 1701, right: 1134 }) };
+  });
+  // Une forme DrawingML (`wps:wsp`) ancrée : rectangle, ligne ou zone de texte.
+  const wsp = (B, { w, h, x = 0, y = 0, fromH = 'column', fromV = 'paragraph', fill = '', line = '', text = '', prst = 'rect', wrap = '<wp:wrapSquare wrapText="bothSides"/>', id = 1 }) =>
+    '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+    + `<wp:positionH relativeFrom="${fromH}"><wp:posOffset>${B.emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${fromV}"><wp:posOffset>${B.emu(y)}</wp:posOffset></wp:positionV>`
+    + `<wp:extent cx="${B.emu(w)}" cy="${B.emu(h)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>${wrap}<wp:docPr id="${id}" name="Forme ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">`
+    + `<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr${text ? ' txBox="1"' : ''}/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${B.emu(w)}" cy="${B.emu(h)}"/></a:xfrm><a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>`
+    + `${fill ? `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>` : '<a:noFill/>'}<a:ln w="${line ? 12700 : 0}">${line ? `<a:solidFill><a:srgbClr val="${line}"/></a:solidFill>` : '<a:noFill/>'}</a:ln></wps:spPr>`
+    + `${text ? `<wps:txbx><w:txbxContent>${text}</w:txbxContent></wps:txbx>` : ''}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="t"/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>`;
+  add('l35-zone-de-texte-et-formes', 'inventaire', 'Zone de texte à droite (habillage carré), rectangle plein et trait entre deux paragraphes', () => {
+    const B = brick();
+    const box = wsp(B, { w: 170, h: 90, x: 283.5, y: 0, fill: 'FFF2CC', line: 'BF9000', text: B.para('À retenir', '<w:jc w:val="center"/>', '<w:b/>') + B.para('Date limite de dépôt : 30 septembre.') });
+    const rect = wsp(B, { w: 120, h: 40, x: 0, y: 6, fill: '1F4E79', wrap: '<wp:wrapTopAndBottom/>', id: 2 });
+    const rule = wsp(B, { w: 400, h: 0, x: 0, y: 0, line: '7F7F7F', prst: 'line', wrap: '<wp:wrapTopAndBottom/>', id: 3 });
+    return { body: B.p(box + B.r(sentence(rngOf(235), 40, 50))) + flow(B, 2351, 2) + B.p(rect + B.r('Un rectangle plein bleu précède ce paragraphe.')) + flow(B, 2352, 2) + B.p(rule + B.r('Un trait gris suit ce paragraphe.')) + flow(B, 2353, 3), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l36-controles-de-contenu', 'inventaire', 'Contrôles de contenu : liste déroulante, date, texte avec indication, case à cocher (sdt) en ligne et en bloc', () => {
+    const B = brick(); const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const ph = (t) => `<w:r><w:rPr><w:color w:val="808080"/></w:rPr><w:t>${t}</w:t></w:r>`;
+    const inline = (pr, content) => `<w:sdt><w:sdtPr>${pr}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+    const drop = inline('<w:alias w:val="Service"/><w:dropDownList><w:listItem w:displayText="Direction" w:value="d"/><w:listItem w:displayText="Finances" w:value="f"/></w:dropDownList>', B.r('Finances'));
+    const date = inline('<w:alias w:val="Date"/><w:showingPlcHdr/><w:date><w:dateFormat w:val="dd/MM/yyyy"/><w:lid w:val="fr-FR"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>', ph('Cliquez pour choisir une date.'));
+    const text = inline('<w:alias w:val="Nom"/><w:showingPlcHdr/><w:text/>', ph('Cliquez pour saisir le nom.'));
+    const check = (on) => inline(`<w14:checkbox xmlns:w14="${W14}"><w14:checked w14:val="${on ? 1 : 0}"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox>`, `<w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" w:hAnsi="MS Gothic"/></w:rPr><w:t>${on ? '☒' : '☐'}</w:t></w:r>`);
+    const block = `<w:sdt><w:sdtPr><w:alias w:val="Bloc"/></w:sdtPr><w:sdtContent>${B.para('Un paragraphe dans un contrôle de bloc.', '<w:jc w:val="both"/>')}${B.para('Et un second paragraphe dans le même contrôle.')}</w:sdtContent></w:sdt>`;
+    return { body: B.p(B.r('Service : ') + drop + B.r('   Date : ') + date + B.r('   Nom : ') + text) + B.p(check(true) + B.r(' accepté   ') + check(false) + B.r(' refusé')) + block + flow(B, 2361, 3), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l37-colonnes-avec-filet-et-largeurs-inegales', 'inventaire', 'Texte à une colonne, puis trois colonnes avec filet, puis deux colonnes inégales (3 cm / 9 cm), puis une colonne (sections continues)', () => {
+    const B = brick(); const rand = rngOf(237);
+    const one = SECT();
+    const three = SECT({ cols: '<w:cols w:num="3" w:sep="1" w:space="425"/>', extra: '<w:type w:val="continuous"/>' });
+    const two = SECT({ cols: '<w:cols w:num="2" w:space="567" w:equalWidth="0"><w:col w:w="2500" w:space="567"/><w:col w:w="6005"/></w:cols>', extra: '<w:type w:val="continuous"/>' });
+    return { body: flow(B, 2371, 2) + `<w:p><w:pPr>${one}</w:pPr></w:p>` + flow(B, 2372, 4, [2, 4]) + `<w:p><w:pPr>${three}</w:pPr></w:p>` + flow(B, 2373, 4, [2, 4]) + `<w:p><w:pPr>${two}</w:pPr></w:p>` + flow(B, 2374, 3), styles: styles({ after: 100 }), sect: SECT({ extra: '<w:type w:val="continuous"/>' }) };
+  });
+  add('l38-bordures-de-cases-melees', 'inventaire', 'Tableau aux bordures de cases mêlées : traits fins, moyens, couleurs, cases sans trait, fonds', () => {
+    const B = brick(); const w = [2268, 2268, 2268, 2268];
+    const bd = (sides, sz, color) => B.cellBorders(sides, sz, color);
+    const c = (t, extra) => B.tc(B.para(t), `<w:tcW w:w="2268" w:type="dxa"/>${extra}`);
+    const rows = [
+      B.tr([c('Fin noir', bd(['top', 'left', 'bottom', 'right'], 4, 'auto')), c('Moyen rouge', bd(['top', 'left', 'bottom', 'right'], 12, 'C00000')), c('Bleu bas', bd(['bottom'], 8, '0070C0')), c('Sans trait', '')]),
+      B.tr([c('Haut vert', bd(['top'], 16, '00B050')), c('Gauche et droite', bd(['left', 'right'], 8, '7030A0')), c('Fond jaune', bd(['top', 'left', 'bottom', 'right'], 4, '7F7F7F') + '<w:shd w:val="clear" w:color="auto" w:fill="FFFF99"/>'), c('Fond gris', '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>')]),
+      B.tr([c(sentence(rngOf(238), 6, 9), bd(['bottom'], 4, 'auto')), c('', bd(['bottom'], 4, 'auto')), c('Orange', bd(['top', 'left', 'bottom', 'right'], 24, 'ED7D31')), c('Fin', bd(['top', 'left', 'bottom', 'right'], 2, 'auto'))]),
+    ];
+    return { body: flow(B, 2381, 2) + B.tbl(rows, { grid: w, tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2382, 3), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l39-heritage-des-styles', 'inventaire', 'Styles hérités (basedOn en chaîne), style de caractère, bascule italique style + style de caractère, mise en forme directe par-dessus', () => {
+    const B = brick(); const rand = rngOf(239);
+    const extra = '<w:style w:type="paragraph" w:styleId="Corps"><w:name w:val="Corps"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="CorpsRetrait"><w:name w:val="Corps retrait"/><w:basedOn w:val="Corps"/><w:pPr><w:ind w:left="567" w:firstLine="284"/></w:pPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Citation"><w:name w:val="Citation"/><w:basedOn w:val="CorpsRetrait"/><w:next w:val="Corps"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="7F7F7F"/></w:pBdr><w:ind w:left="851" w:right="567" w:firstLine="0"/></w:pPr><w:rPr><w:i/><w:color w:val="404040"/></w:rPr></w:style>'
+      + '<w:style w:type="character" w:styleId="Accent"><w:name w:val="Accent"/><w:rPr><w:b/><w:color w:val="C00000"/></w:rPr></w:style>'
+      + '<w:style w:type="character" w:styleId="Emphase"><w:name w:val="Emphase"/><w:rPr><w:i/></w:rPr></w:style>';
+    const mixed = (style, t) => B.p(B.r(sentence(rand, 4, 8) + ' ') + `<w:r><w:rPr><w:rStyle w:val="Accent"/></w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>` + B.r(' ' + sentence(rand, 4, 8) + ' ') + `<w:r><w:rPr><w:rStyle w:val="Emphase"/></w:rPr><w:t xml:space="preserve">${t.toLowerCase()}</w:t></w:r>` + B.r(' ' + sentence(rand, 6, 12)), `<w:pStyle w:val="${style}"/>`);
+    return { body: B.para('Héritage des styles', '<w:pStyle w:val="Heading1"/>') + mixed('Corps', 'Mot accentué') + mixed('CorpsRetrait', 'Retrait') + mixed('Citation', 'Citation') + B.para(sentence(rand, 14, 20), '<w:pStyle w:val="Citation"/><w:ind w:left="1134"/><w:jc w:val="right"/>', '<w:i w:val="0"/>') + mixed('Corps', 'Fin'), styles: styles({ after: 0, extra }), sect: SECT() };
+  });
+  add('l40-images-rognee-tournee-en-case', 'inventaire', 'Images : rognée (srcRect), tournée de 15°, retournée, dans la case d\'un tableau, petite image dans le fil du texte', () => {
+    const B = brick(); const rand = rngOf(240);
+    const crop = '<a:srcRect l="15000" t="20000" r="15000" b="0"/>';
+    const cell = (inner, w) => B.tc(inner, `<w:tcW w:w="${w}" w:type="dxa"/>`);
+    const table = B.tbl([B.tr([cell(B.p(B.F.drawing({ rid: 'rIdImg1', w: 120, h: 70 })) + B.para('Légende de l\'image en case'), 4536), cell(B.para(sentence(rand, 12, 18)), 4536)])], { grid: [4536, 4536], style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
+    return { body: B.p(B.F.drawing({ rid: 'rIdImg1', w: 200, h: 100, crop }), '<w:jc w:val="center"/><w:spacing w:before="120" w:after="120"/>')
+      + flow(B, 2401, 1) + B.p(B.F.drawing({ rid: 'rIdImg1', w: 160, h: 80, rot: 900000 }), '<w:jc w:val="center"/><w:spacing w:before="240" w:after="240"/>') + flow(B, 2402, 1)
+      + B.p(B.F.drawing({ rid: 'rIdImg1', w: 120, h: 60, flip: ' flipH="1"' }), '<w:spacing w:after="120"/>') + table
+      + B.p(B.r('Une petite image ') + B.F.drawing({ rid: 'rIdImg2', w: 14, h: 14 }) + B.r(' dans le fil du texte, comme une icône ') + B.F.drawing({ rid: 'rIdImg2', w: 14, h: 14 }) + B.r(' répétée : ' + sentence(rand, 14, 20)), '<w:spacing w:before="160"/>') + flow(B, 2403, 3),
+    styles: styles({ after: 120 }), media: { 'image1.png': B.logo('IMG', 480, 240, '#ED7D31'), 'image2.png': B.logo('i', 56, 56, '#0070C0') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png'), B.F.IMAGE_REL('rIdImg2', 'image2.png')], sect: SECT() };
+  });
+  add('l41-listes-dans-un-tableau-et-espacement-automatique', 'inventaire', 'Listes à puces et numérotées dans les cases d\'un tableau ; espaces automatiques (beforeAutospacing) et en lignes (beforeLines)', () => {
+    const B = brick(); const rand = rngOf(241); const w = [4536, 4536];
+    const cell = (inner) => B.tc(inner, '<w:tcW w:w="4536" w:type="dxa"/>');
+    const rows = [B.tr([cell(B.para('Objectifs', '', '<w:b/>') + [0, 1, 2].map(i => item(B, sentence(rand, 4, 9), 1, 0, '<w:spacing w:after="40"/>')).join('')), cell(B.para('Étapes', '', '<w:b/>') + [0, 1, 2, 3].map(i => item(B, sentence(rand, 3, 7), 2, i === 2 ? 1 : 0, '<w:spacing w:after="40"/>')).join(''))])];
+    return { body: flow(B, 2411, 1) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' })
+      + B.para('Espacement automatique de part et d\'autre', '<w:spacing w:beforeAutospacing="1" w:afterAutospacing="1"/>') + B.para(sentence(rand, 8, 12), '<w:spacing w:beforeAutospacing="1" w:afterAutospacing="1"/>')
+      + B.para('Une ligne avant et une ligne après', '<w:spacing w:before="0" w:beforeLines="100" w:after="0" w:afterLines="100"/>') + flow(B, 2412, 3), styles: styles({ after: 80 }), numbering: LISTS, sect: SECT() };
+  });
+
   window.WordBench = {
     models,
     sentence, paragraphText, rngOf,

@@ -97,6 +97,20 @@ const GridEditor = (function () {
     // `data-grid-lines`, la marque de l'enregistrement.
     function withTableAttributes(TableExtension) {
       return TableExtension.extend({
+        // La bibliothèque donne au <table> enregistré sa largeur (`width` : la somme de ses colonnes, ou `min-width`) SEULEMENT quand aucun réglage n'a posé son propre `style` : un tableau que Word a décalé, centré
+        // ou espacé (js/word-layout.js : `margin-left`, `margin-top`...) perdait sa largeur et, plus étroit que le texte, s'étirait à toute la largeur dans la Lecture, le PDF et le Word exporté. Elle est remise.
+        renderHTML(args) {
+          const out = this.parent ? this.parent(args) : null;
+          try {
+            const table = out && out[0] === 'div' ? out[2] : out;
+            const attrs = table && table[1];
+            if (attrs && typeof attrs.style === 'string' && !/(^|;)\s*(min-)?width\s*:/.test(attrs.style) && Array.isArray(table[2])) {
+              const widths = table[2].slice(2).map(col => (col && col[1] && /^width:\s*([\d.]+)px/.exec(col[1].style || '')) || null);
+              if (widths.length && widths.every(Boolean)) attrs.style = attrs.style.replace(/;?\s*$/, '') + '; width: ' + widths.reduce((sum, found) => sum + parseFloat(found[1]), 0) + 'px';
+            }
+          } catch (e) { /* le tableau s'enregistre comme la bibliothèque l'écrit */ }
+          return out;
+        },
         addAttributes() {
           const parent = this.parent ? this.parent() : {};
           return Object.assign({}, parent, {
@@ -892,7 +906,7 @@ const GridEditor = (function () {
       const info = scopedTable(ed);
       if (!info || !CellPadding.LEVELS.includes(level)) return false;
       if (cellPaddingLevel(ed) === level) return true;
-      ed.view.dispatch(ed.state.tr.setNodeMarkup(info.pos, undefined, Object.assign({}, info.node.attrs, { cellPadding: CellPadding.normalize(level) })));
+      ed.view.dispatch(ed.state.tr.setNodeMarkup(info.pos, undefined, Object.assign({}, info.node.attrs, { cellPadding: CellPadding.normalize(level), cellPadX: null, cellPadY: null })));
       return true;
     }
 

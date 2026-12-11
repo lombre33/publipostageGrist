@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Graphique de la page (extensions/graphique/ : chart-block.js, chart-source.js, chart-plot.js, chart-block.css ; js/chart-entry.js, js/search-select.js) : le panneau de 700x400, à la VRAIE souris (page.mouse) et au VRAI
+// Graphique de la page (extensions/graphique/ : chart-block.js, chart-source.js, chart-module.js, chart-section.js, chart-block.css ; js/chart-entry.js, js/search-select.js) : le panneau de 700x400, à la VRAIE souris (page.mouse) et au VRAI
 // clavier (frappe, flèches, Tab, Entrée, Échap), en clair, en sombre et en anglais. Ce que scenarios-chart-block.js ne peut pas voir depuis la page :
 //  - le survol de l'icône chaîne ouvre le menu « Lien et blocs de contenu » : ses onze lignes, « Graphique de la page… » en neuvième, « Vidéo… » puis « Diapositive d’une présentation… » (qui défile), dont les neuf premières tiennent dans le panneau et sont au premier plan ;
 //  - un clic sur la ligne ouvre la fenêtre : elle tient dans 700x400 sans défiler (titre, liste, indication, lignes à tracer, aperçu, boutons) ; « Insérer » est grisé tant qu'aucun graphique n'est choisi ;
@@ -88,7 +88,7 @@ const pageErrors = [];
 const consoleProblems = [];
 page.on('pageerror', e => { pageErrors.push(e.message); console.log('[pageerror]', e.message); });
 // Un avertissement de ProseMirror ou de TipTap, ou du module du graphique, trahit un geste qui n'a pas la forme attendue : aucun ne doit sortir pendant le parcours.
-page.on('console', m => { if ((m.type() === 'warning' || m.type() === 'error') && /TextSelection|Invalid content|RangeError|ChartBlock|chart-block|ChartSource|ChartPlot/i.test(m.text())) consoleProblems.push(m.text()); });
+page.on('console', m => { if ((m.type() === 'warning' || m.type() === 'error') && /TextSelection|Invalid content|RangeError|ChartBlock|chart-block|ChartSource|ChartModule|ChartSection/i.test(m.text())) consoleProblems.push(m.text()); });
 if (OFFLINE) {
   for (const [re, rel] of UMD_ROUTES) {
     await page.route(re, async route => route.fulfill({
@@ -104,7 +104,7 @@ if (OFFLINE) {
   await page.route('**://fonts.gstatic.com/**', route => route.fulfill({ status: 200, body: '' }));
 }
 
-// Le graphique est une extension de Grist Factory Suite (extensions/graphique/) : la page s'ouvre « hébergée » (`?gfs=0`), un GFS simulé (dev-tests/gfs-stub.js) donne l'extension et la source de Plotly, et le
+// Le graphique est une extension de Grist Factory Suite (extensions/graphique/) : la page s'ouvre « hébergée » (`?gfs=0`), un GFS simulé (dev-tests/gfs-stub.js) donne l'extension et la source d'ECharts, et le
 // script attend que son code soit chargé. Le widget seul (ligne grisée, fenêtre « il faut passer par GFS ») est dans dev-tests/verify-chart-extension.mjs.
 await page.addInitScript({ path: join(ROOT, 'dev-tests', 'gfs-stub.js') });
 await page.goto(`${BASE}/_test-harness.html?gfs=0`, { waitUntil: 'load' });

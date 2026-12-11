@@ -6,6 +6,7 @@
 //  - une application est une seule étape d'historique ; rien à peindre (curseur seul, image) ne la consomme pas ;
 //  - armé d'un clic (une application), d'un double-clic (reste armé), arrêté par Échap ou par un nouveau clic ; grisé en e-mail et en macro-modèle, et un pinceau armé s'arrête ;
 //  - les touches : la première arme, la seconde peint la sélection du moment.
+//  - l'encadré (js/callout.js, demande du 11/12) : retenu d'un curseur ou d'un paragraphe entier (pas d'un mot), posé autour des paragraphes peints en entier (liste, cases, légende, texte déjà encadré), en une étape d'historique ; une source sans encadré n'en retire jamais un.
 // Le vrai clic, le vrai glissé, le triple-clic et les touches réelles à 700x400 sont dans dev-tests/verify-format-painter-mouse.mjs : une sélection posée par programme ne dit pas
 // si ProseMirror a suivi la souris au relâchement.
 (function () {
@@ -581,6 +582,228 @@
       }
       resetChoice();
       return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  // L'encadré (js/callout.js) suit le pinceau comme le paragraphe (demande d'Antoine du 11/12, carte « Avec le paragraphe, comme Word ») : retenu d'un curseur ou d'un paragraphe entier, posé autour des
+  // paragraphes peints en entier, en une transaction ; un mot seul ne reçoit que son texte ; un texte déjà dans un encadré en prend l'aspect ; une source sans encadré n'en retire jamais un.
+  const CALLOUT = '<div class="callout" data-color="amber" data-icon="warning"><p><strong>Attention</strong> : le dossier est à déposer.</p></div>';
+  const calloutsOf = () => { const out = []; editor().state.doc.descendants((node, pos) => { if (node.type.name === 'callout') out.push({ pos, color: node.attrs.color, icon: node.attrs.icon, text: node.textContent, blocks: node.childCount }); }); return out; };
+  const spanOf = (first, last) => { const a = range(first); const b = range(last); return { from: a.from, to: b.to }; };
+  const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const undoOnce = async () => { editor().commands.undo(); await sleep(80); };
+
+  cases.push({
+    id: 'fp_callout_is_kept_from_a_caret_or_a_whole_paragraph_and_put_around_whole_paragraphs_in_one_undo_step',
+    description: 'Copier depuis le curseur d\'un encadré « Attention » (orange, triangle) : le pinceau retient sa couleur et son icône ; peindre deux paragraphes pris en entier les met ensemble dans un encadré identique, en UNE étape d\'historique (un Ctrl+Z rend le document d\'avant) ; un paragraphe entier de l\'encadré copié le retient aussi',
+    run: async (h) => {
+      await load(CALLOUT + '<p>Cible un</p><p>Cible deux</p><p>Mot seul ici</p>');
+      const before = Editor.getHTML();
+      await caretIn('le dossier');
+      FormatPainter.copy();
+      const fromCaret = FormatPainter.peek().callout;
+      FormatPainter.arm(false);
+      const span = spanOf('Cible un', 'Cible deux');
+      await select(span.from, span.to);
+      const painted = FormatPainter.apply();
+      const after = calloutsOf();
+      const afterHtml = Editor.getHTML();
+      await undoOnce();
+      const undone = Editor.getHTML();
+      // un paragraphe entier (triple-clic) de l'encadré copié le retient aussi
+      await selectBlockOf('le dossier');
+      FormatPainter.copy();
+      const fromBlock = FormatPainter.peek().callout;
+      finish();
+      const bad = [];
+      if (!sameJson(fromCaret, { color: 'amber', icon: 'warning' })) bad.push('curseur : ' + JSON.stringify(fromCaret));
+      if (!sameJson(fromBlock, { color: 'amber', icon: 'warning' })) bad.push('paragraphe entier : ' + JSON.stringify(fromBlock));
+      if (!painted) bad.push('apply a rendu faux');
+      if (after.length !== 2 || after[1].color !== 'amber' || after[1].icon !== 'warning' || after[1].blocks !== 2 || after[1].text !== 'Cible unCible deux') bad.push('après : ' + JSON.stringify(after));
+      if (after[0] && after[0].text.indexOf('Attention') !== 0) bad.push('la source a bougé : ' + JSON.stringify(after[0]));
+      if (/Mot seul ici/.test(afterHtml.split('Cible deux')[1] || '') && /callout[^>]*>[^]*Mot seul/.test(afterHtml.split('Cible deux</p></div>')[0] || '')) bad.push('le paragraphe suivant est entré dans l\'encadré');
+      if (undone !== before) bad.push('un seul Ctrl+Z ne rend pas le document : ' + undone);
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_callout_is_not_kept_from_a_word_and_a_word_painted_gets_its_text_formatting_only',
+    description: 'Comme le paragraphe : un mot sélectionné dans l\'encadré ne retient pas l\'encadré ; un mot peint avec un encadré retenu ne reçoit que sa mise en forme de texte, son paragraphe n\'est pas entouré',
+    run: async (h) => {
+      await load(CALLOUT + '<p>Mot seul ici</p><p>Autre</p>');
+      await selectText('le dossier');
+      FormatPainter.copy();
+      const fromWord = FormatPainter.peek().callout;
+      // Un encadré retenu depuis le curseur, posé sur un mot : le paragraphe n'est pas entouré.
+      await caretIn('le dossier');
+      FormatPainter.copy();
+      const kept = FormatPainter.peek().callout;
+      FormatPainter.arm(false);
+      await selectText('Mot');
+      const painted = FormatPainter.apply();
+      const count = calloutsOf().length;
+      // Une mise en forme gardée de la même façon (js/format-slots.js) se pose pareil : sur un mot, rien autour.
+      finish();
+      const bad = [];
+      if (fromWord !== null) bad.push('un mot a retenu l\'encadré : ' + JSON.stringify(fromWord));
+      if (!kept) bad.push('le curseur ne retient plus l\'encadré');
+      if (!painted) bad.push('le mot n\'est pas peint');
+      if (count !== 1) bad.push(count + ' encadrés après avoir peint un mot');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_text_already_in_a_callout_takes_its_color_and_icon_without_a_second_callout',
+    description: 'Peindre un paragraphe qui est déjà dans un encadré vert (coche) avec l\'encadré orange retenu change la couleur et l\'icône de CET encadré (pas d\'encadré dans un encadré) ; une sélection qui couvre l\'encadré vert et le paragraphe qui le suit change l\'un et entoure l\'autre ; un seul Ctrl+Z',
+    run: async (h) => {
+      await load(CALLOUT + '<div class="callout" data-color="green" data-icon="check"><p>Déjà là</p></div><p>Après</p>');
+      const before = Editor.getHTML();
+      await caretIn('le dossier');
+      FormatPainter.copy();
+      FormatPainter.arm(true);
+      await selectBlockOf('Déjà là');
+      FormatPainter.apply();
+      const first = calloutsOf();
+      await undoOnce();
+      const undoneFirst = Editor.getHTML();
+      const span = spanOf('Déjà là', 'Après');
+      await select(span.from, span.to);
+      FormatPainter.apply();
+      const second = calloutsOf();
+      await undoOnce();
+      const undoneSecond = Editor.getHTML();
+      finish();
+      const bad = [];
+      if (first.length !== 2 || first[1].color !== 'amber' || first[1].icon !== 'warning' || first[1].text !== 'Déjà là') bad.push('encadré repeint : ' + JSON.stringify(first));
+      if (undoneFirst !== before) bad.push('Ctrl+Z (1) : ' + undoneFirst);
+      if (second.length !== 3 || second[1].color !== 'amber' || second[1].text !== 'Déjà là' || second[2].color !== 'amber' || second[2].text !== 'Après') bad.push('encadré repeint + paragraphe entouré : ' + JSON.stringify(second));
+      if (undoneSecond !== before) bad.push('Ctrl+Z (2) : ' + undoneSecond);
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_a_source_without_callout_never_removes_the_targets_callout',
+    description: 'Non-régression : une mise en forme sans encadré (une source ordinaire, la forme d\'avant ce lot, « Effacer la mise en forme ») peint le texte d\'un encadré sans lui retirer son encadré, sa couleur ni son icône',
+    run: async (h) => {
+      await load('<p><strong>Gras</strong> ordinaire</p>' + CALLOUT);
+      await caretIn('Gras');
+      FormatPainter.copy();
+      const none = FormatPainter.peek().callout;
+      FormatPainter.arm(false);
+      await selectBlockOf('le dossier');
+      FormatPainter.apply();
+      const afterCopy = calloutsOf();
+      // la forme que gardaient les places avant ce lot : sans clé `callout`
+      FormatPainter.paint(editor(), { marks: [], block: { type: 'paragraph', level: null, align: null, spacing: { lineHeight: null, spaceBefore: null, spaceAfter: null, indentLeft: null, indentFirst: null } } });
+      const afterOld = calloutsOf();
+      await selectBlockOf('le dossier');
+      FormatPainter.clearSelection();
+      await sleep(60);
+      const afterClear = calloutsOf();
+      const marks = marksOf('le dossier');
+      finish();
+      const bad = [];
+      if (none !== null) bad.push('une source sans encadré en retient un : ' + JSON.stringify(none));
+      [['copier', afterCopy], ['ancienne forme', afterOld], ['effacer', afterClear]].forEach(([name, list]) => {
+        if (list.length !== 1 || list[0].color !== 'amber' || list[0].icon !== 'warning') bad.push(name + ' : ' + JSON.stringify(list));
+      });
+      if (marks !== '') bad.push('« Effacer » n\'a pas effacé le texte : ' + marks);
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_callout_goes_around_a_whole_list_never_inside_an_item_and_a_caption_stays_out',
+    description: 'Un paragraphe d\'élément de liste peint en entier : c\'est la liste entière qui entre dans l\'encadré (un élément ne reçoit pas un encadré comme premier enfant) ; une légende garde sa mise en page fixe et n\'est pas entourée ; deux paragraphes qui ne se suivent pas dans l\'encadré font un encadré chacun',
+    run: async (h) => {
+      await load(CALLOUT + '<ul><li><p>Puce a</p></li><li><p>Puce b</p></li></ul><p data-caption="true">Légende</p><p>Fin</p>');
+      await caretIn('le dossier');
+      FormatPainter.copy();
+      FormatPainter.arm(true);
+      await selectBlockOf('Puce a');
+      FormatPainter.apply();
+      const list = calloutsOf();
+      const listInside = editor().state.doc.child(1).type.name === 'callout' && editor().state.doc.child(1).child(0).type.name === 'bulletList';
+      await undoOnce();
+      const span = spanOf('Légende', 'Fin');
+      await select(span.from, span.to);
+      FormatPainter.apply();
+      const caption = calloutsOf();
+      finish();
+      const bad = [];
+      if (list.length !== 2 || !listInside || list[1].text.indexOf('Puce aPuce b') !== 0) bad.push('liste : ' + JSON.stringify(list));
+      if (caption.length !== 2 || caption[1].text !== 'Fin') bad.push('légende : ' + JSON.stringify(caption));
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_callout_goes_inside_each_selected_table_cell_and_the_table_stays_whole',
+    description: 'Des cases de tableau sélectionnées reçoivent chacune l\'encadré autour de leur texte, dans la case ; le tableau n\'entre pas dans un encadré et garde ses quatre cases ; un Ctrl+Z',
+    run: async (h) => {
+      await load(CALLOUT + '<table><tbody><tr><td><p>case un</p></td><td><p>case deux</p></td></tr><tr><td><p>case trois</p></td><td><p>case quatre</p></td></tr></tbody></table>');
+      const before = Editor.getHTML();
+      await caretIn('le dossier');
+      FormatPainter.copy();
+      const cells = () => { const out = []; editor().state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') out.push(pos); }); return out; };
+      const at = cells();
+      editor().chain().focus().setCellSelection({ anchorCell: at[0], headCell: at[1] }).run();
+      await sleep(60);
+      const painted = FormatPainter.apply();
+      await sleep(60);
+      const tableCells = cells().length;
+      const inCells = [];
+      editor().state.doc.descendants((node, pos) => { if (node.type.name === 'callout') { const $pos = editor().state.doc.resolve(pos); inCells.push($pos.parent.type.name + ':' + node.textContent); } });
+      let topLevelTable = false; editor().state.doc.forEach(child => { if (child.type.name === 'table') topLevelTable = true; });
+      await undoOnce();
+      const undone = Editor.getHTML();
+      finish();
+      const bad = [];
+      if (!painted) bad.push('apply a rendu faux');
+      if (tableCells !== 4 || !topLevelTable) bad.push('le tableau a changé : ' + tableCells + ' cases');
+      if (!sameJson(inCells, ['doc:Attention : le dossier est à déposer.', 'tableCell:case un', 'tableCell:case deux'])) bad.push('encadrés : ' + JSON.stringify(inCells));
+      if (undone !== before) bad.push('Ctrl+Z : ' + undone);
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fp_callout_painted_with_track_changes_on_leaves_the_same_trace_as_the_callout_window_and_no_error',
+    description: 'Suivi des modifications allumé : peindre un encadré laisse la même trace que le geste de la fenêtre « Insérer un encadré » sur la même sélection, sans erreur ; le texte est toujours dans le document',
+    run: async (h) => {
+      const tracking = document.getElementById('v2-btn-track-changes');
+      const start = CALLOUT + '<p>Cible suivie</p>';
+      const normalized = () => Editor.getHTML().replace(/data-id="\d+"/g, 'data-id="n"');
+      const traced = async paint => {
+        await load(start);
+        if (!Editor.isTrackChangesOn()) tracking.click();
+        await sleep(80);
+        await paint();
+        await sleep(80);
+        const html = normalized();
+        if (Editor.isTrackChangesOn()) tracking.click();
+        await sleep(80);
+        return html;
+      };
+      let error = null;
+      let viaPainter = '';
+      let viaWindow = '';
+      try {
+        viaWindow = await traced(async () => { await selectBlockOf('Cible suivie'); Callout.wrapSelection(editor(), { color: 'amber', icon: 'warning' }); });
+        viaPainter = await traced(async () => {
+          await caretIn('le dossier');
+          FormatPainter.copy();
+          FormatPainter.arm(false);
+          await selectBlockOf('Cible suivie');
+          FormatPainter.apply();
+        });
+      } catch (e) { error = String(e && e.message || e); }
+      finish();
+      const pass = error === null && viaPainter === viaWindow && /Cible suivie/.test(viaPainter) && (viaPainter.match(/class="callout"/g) || []).length >= 2;
+      return { pass, notes: JSON.stringify({ error, viaPainter, viaWindow }) };
     },
   });
 

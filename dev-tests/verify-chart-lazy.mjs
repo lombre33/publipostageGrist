@@ -19,9 +19,9 @@
 //  LE DESSIN AU REPOS (carte du 03/11 « Dessiner les graphiques restants au repos, après l'ouverture ? » : « Oui, au repos, un à la fois ») : les parcours ci-dessus le coupent (ChartBlock.setIdleDrawing(false)) ; une page neuve le laisse
 //  permis : après l'ouverture et deux secondes de repos, les cadres que personne ne voit se dessinent un à un (au moins 240 ms entre deux, aucune tâche de plus de 150 ms : un dessin prend de 30 à 100 ms d'un seul tenant, pas plusieurs d'un coup), des touches pressées arrêtent la file, et la première Lecture
 //  ne dessine plus rien.
-//  LA TOILE : ChartMake.toImage rend la même image qu'avant (octet pour octet, 1440 x 900 pour 480 x 300 à trois pixels par pixel) et remet à zéro toutes les toiles qu'il a créées (leur mémoire est rendue tout de suite) ;
-//  six dessins demandés ensemble encodent leur PNG hors du fil principal (`toBlob`), un à la fois (deux encodages en attente garderaient chacun leurs toiles de 5 Mo).
-//  LA LECTURE DES RÉGLAGES : un graphique créé (ChartSource.made) lit deux tables de Grist, `_grist_Tables` et `_grist_Tables_column` ; un graphique de la page (`read`) toutes sauf `_grist_Pages` ; la liste (`list`) les sept.
+//  LA TOILE : ChartModule.draw (extensions/graphique/chart-module.js : le dessin du module graphique du kit, qui reçoit ECharts de l'app) rend une image PNG de 1440 x 900 pour 480 x 300 (trois pixels par pixel), la même à chaque fois,
+//  et remet à zéro toutes les toiles qu'il a créées (leur mémoire est rendue tout de suite) ; six dessins demandés ensemble rendent les six mêmes images et ne laissent aucune toile pleine derrière eux.
+//  LA LECTURE DES RÉGLAGES : un graphique créé (ChartHostSource.sourceOf : ses lignes et ses colonnes) ne lit aucune table de réglages de Grist de plus que la table elle-même ; un graphique de la page (`read`) toutes sauf `_grist_Pages` ; la liste (`list`) les sept.
 // Lancé par run-headless.mjs (groupe Node « chartLazy », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-chart-lazy.mjs
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -34,12 +34,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PNG = /^data:image\/png;base64,/;
 const N = 40;   // les diapositives de la présentation
 const M = 6;    // les sections du document
-const KINDS = ['bar', 'line', 'area', 'pie', 'donut'];
+// Les cinq formes du module que l'essai trace : barres, courbes, aires (la courbe remplie), secteurs, anneaux (les secteurs creusés).
+const SHAPES = [{ type: 'bar' }, { type: 'line' }, { type: 'line', areaFill: true }, { type: 'pie' }, { type: 'pie', donut: true }];
 
 // ---- Les deux modèles de l'essai -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
-// Le graphique créé, tel que l'éditeur l'écrit : jamais d'image, sa définition (colonnes par identifiant), les lignes, son nom. Un titre à chacun : une définition, donc un dessin, à chacun.
+// Le graphique créé, tel que l'éditeur l'écrit : jamais d'image, sa définition (celle du module graphique du kit, version 2 : les colonnes par identifiant), les lignes, son nom. Un titre à chacun : une définition, donc un dessin, à chacun.
 const made = (title, k, table = 'GfVentes', width = 480, height = 300) => '<img class="editor-image" alt="Graphique" style="width: ' + width + 'px; height: ' + height + 'px" data-layer="normal" data-wrap="inline" data-chart-spec="'
-  + JSON.stringify({ v: 1, kind: KINDS[k % KINDS.length], table, label: 'Mois', values: ['Montant'], title }).replace(/"/g, '&quot;') + '" data-chart-scope="all" data-chart-name="' + title + '">';
+  + JSON.stringify(Object.assign({ v: 2, table, dimension: 'Mois', aggFn: 'sum', measure: 'Montant', title }, SHAPES[k % SHAPES.length])).replace(/"/g, '&quot;') + '" data-chart-scope="all" data-chart-name="' + title + '">';
 const BR = '<div class="page-break-marker" contenteditable="false">Saut de page</div>';
 const PROPS = '<div class="pp-slide-props" contenteditable="false" aria-hidden="true" style="display:block;height:0;margin:0;padding:0;border:0"></div>';
 const slides = [PROPS];
@@ -80,17 +81,18 @@ async function openApp(idle = false) {
   await page.addScriptTag({ path: join(ROOT, 'dev-tests', 'scenarios-chart-block.js') });
   await page.evaluate(async () => { await GfsLink.ready; await Extensions.loadAll(); await window.__chartFixture.seed({ resetEditor: async () => {} }); });
   // Cinq tables de plus pour le document à cinq tables : les colonnes et les lignes de GfVentes, un nom chacune.
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     for (let k = 1; k <= 5; k++) {
       window.__gristStub.setVariables('GfV' + k, { Mois: 'Text', Montant: 'Numeric' });
       window.__gristStub.setRows('GfV' + k, [{ id: 1, Mois: 'Janvier', Montant: 10 * k }, { id: 2, Mois: 'Février', Montant: 20 * k }, { id: 3, Mois: 'Mars', Montant: 15 * k }]);
     }
+    await GristAPI.refreshSchema();   // la liste des tables que le graphique consulte avant de lire une table
   });
-  // Le compte des dessins : chaque appel du moteur (ECharts) pour un graphique créé, posé avant l'ouverture du modèle, avec l'heure où il commence ; les tâches longues (50 ms et plus) ; le plus long intervalle entre deux images.
+  // Le compte des dessins : chaque appel du module graphique (ChartModule.draw) pour un graphique, posé avant l'ouverture du modèle, avec l'heure où il commence ; les tâches longues (50 ms et plus) ; le plus long intervalle entre deux images.
   await page.evaluate(() => {
     window.__draws = { n: 0, at: [] };
-    const real = ChartMake.toImage;
-    ChartMake.toImage = function () { window.__draws.n += 1; window.__draws.at.push(performance.now()); return real.apply(this, arguments); };
+    const real = ChartModule.draw;
+    ChartModule.draw = function () { window.__draws.n += 1; window.__draws.at.push(performance.now()); return real.apply(this, arguments); };
     window.__long = [];
     try { new PerformanceObserver((list) => { list.getEntries().forEach((e) => window.__long.push({ at: e.startTime, ms: e.duration })); }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* pas de tâche longue à compter */ }
     window.__fps = { last: 0, max: 0 };
@@ -454,64 +456,63 @@ console.log('  (' + bigRead.total + ' dessins en tout après la Lecture, ' + BIG
 check('la première Lecture montre les ' + BIG + ' images (PNG), dessinées au plus une fois chacune de plus que celles qui manquaient', bigRead.ready && bigRead.images.length === BIG && bigRead.images.every(src => PNG.test(src)) && bigRead.total < bigTotal + 2 * (BIG - 64) + 10, { images: bigRead.images.length, dessinsApresLaLecture: bigRead.total });
 
 // ---- La toile : la même image, et plus aucune toile pleine derrière ----------------------------------------------------------------------------------------------------------------------------------
-console.log('\nLa toile d\'ECharts');
+console.log('\nLe dessin du module graphique');
 const canvas = await page.evaluate(async () => {
-  const option = { animation: false, backgroundColor: '#ffffff', xAxis: { type: 'category', data: ['a', 'b', 'c'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [3, 5, 2] }] };
+  const definition = { v: 2, type: 'bar', dimension: 'Mois', aggFn: 'sum', measure: 'Montant' };
+  const source = {
+    lignes: [{ Mois: 'a', Montant: 3 }, { Mois: 'b', Montant: 5 }, { Mois: 'c', Montant: 2 }],
+    colonnes: [{ id: 'Mois', libelle: 'Mois', type: 'Text', genre: 'text' }, { id: 'Montant', libelle: 'Montant', type: 'Numeric', genre: 'number' }],
+    reglages: {},
+  };
   const created = [];
   const real = document.createElement;
   document.createElement = function (tag) { const el = real.apply(this, arguments); if (String(tag).toLowerCase() === 'canvas') created.push(el); return el; };
-  let uri = '';
-  try { uri = await ChartMake.toImage(option, 480, 300); } finally { document.createElement = real; }
-  // Le dessin tel qu'il se faisait avant (ni toile remise à zéro, ni rien d'autre) : l'image doit être la même, octet pour octet.
-  const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;pointer-events:none;width:480px;height:300px';
-  document.body.appendChild(host);
-  const chart = window.echarts.init(host, null, { renderer: 'canvas', width: 480, height: 300, devicePixelRatio: ChartMake.SCALE });
-  chart.setOption(option, true);
-  const reference = chart.renderToCanvas({ type: 'png', pixelRatio: ChartMake.SCALE, backgroundColor: '#ffffff' }).toDataURL('image/png');
-  chart.dispose();
-  host.remove();
-  const size = await new Promise((ok) => { const img = new Image(); img.onload = () => ok({ width: img.naturalWidth, height: img.naturalHeight }); img.onerror = () => ok({ width: 0, height: 0 }); img.src = uri; });
-  return { png: uri.slice(0, 22), same: uri === reference, bytes: uri.length, size, canvases: created.length, full: created.filter(c => c.width !== 0 || c.height !== 0).map(c => c.width + 'x' + c.height) };
+  let first = null;
+  let second = null;
+  try { first = await ChartModule.draw(definition, source, 480, 300); second = await ChartModule.draw(definition, source, 480, 300); } finally { document.createElement = real; }
+  const size = await new Promise((ok) => { const img = new Image(); img.onload = () => ok({ width: img.naturalWidth, height: img.naturalHeight }); img.onerror = () => ok({ width: 0, height: 0 }); img.src = first.uri; });
+  return { png: first.uri.slice(0, 22), same: first.uri === second.uri, bytes: first.uri.length, size, canvases: created.length, full: created.filter(c => c.width !== 0 || c.height !== 0).map(c => c.width + 'x' + c.height) };
 });
-check('ChartMake.toImage rend une image PNG de 1440 x 900 pixels pour 480 x 300 (trois pixels par pixel)', PNG.test(canvas.png) && canvas.size.width === 1440 && canvas.size.height === 900, canvas);
-check('c\'est la même image, octet pour octet, que celle du dessin d\'avant (sans toile remise à zéro)', canvas.same && canvas.bytes > 1000, { memeImage: canvas.same, octets: canvas.bytes });
+check('ChartModule.draw rend une image PNG de 1440 x 900 pixels pour 480 x 300 (trois pixels par pixel)', PNG.test(canvas.png) && canvas.size.width === 1440 && canvas.size.height === 900, canvas);
+check('deux dessins de la même chose rendent la même image, octet pour octet', canvas.same && canvas.bytes > 1000, { memeImage: canvas.same, octets: canvas.bytes });
 check('toutes les toiles que le dessin a créées sont ramenées à zéro (leur mémoire est rendue tout de suite, pas au prochain ramasse-miettes)', canvas.canvases >= 2 && canvas.full.length === 0, canvas);
 
-// Six dessins demandés ensemble (un export, la bande et la Lecture à la fois) : l'encodage du PNG se fait hors du fil principal (`toBlob`), et deux dessins qui l'attendraient ensemble garderaient chacun leurs toiles de 5 Mo.
+// Six dessins demandés ensemble (un export, la bande et la Lecture à la fois) : les six images sont les mêmes et aucune toile de 5 Mo ne reste pleine derrière eux.
 const queued = await page.evaluate(async () => {
-  const option = { animation: false, backgroundColor: '#ffffff', xAxis: { type: 'category', data: ['a', 'b', 'c'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [3, 5, 2] }] };
-  const realBlob = HTMLCanvasElement.prototype.toBlob;
-  let open = 0, peak = 0, calls = 0;
-  HTMLCanvasElement.prototype.toBlob = function (callback, ...rest) { calls += 1; open += 1; peak = Math.max(peak, open); return realBlob.call(this, (blob) => { open -= 1; callback(blob); }, ...rest); };
+  const definition = { v: 2, type: 'bar', dimension: 'Mois', aggFn: 'sum', measure: 'Montant' };
+  const source = {
+    lignes: [{ Mois: 'a', Montant: 3 }, { Mois: 'b', Montant: 5 }, { Mois: 'c', Montant: 2 }],
+    colonnes: [{ id: 'Mois', libelle: 'Mois', type: 'Text', genre: 'text' }, { id: 'Montant', libelle: 'Montant', type: 'Numeric', genre: 'number' }],
+    reglages: {},
+  };
   const created = [];
   const realCreate = document.createElement;
   document.createElement = function (tag) { const el = realCreate.apply(this, arguments); if (String(tag).toLowerCase() === 'canvas') created.push(el); return el; };
-  let uris = [];
-  try { uris = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ChartMake.toImage(option, 480, 300))); } finally { HTMLCanvasElement.prototype.toBlob = realBlob; document.createElement = realCreate; }
-  return { calls, peak, png: uris.every(u => /^data:image\/png;base64,/.test(u)), same: uris.every(u => u === uris[0]), canvases: created.length, full: created.filter(c => c.width !== 0 || c.height !== 0).length };
+  let drawn = [];
+  try { drawn = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ChartModule.draw(definition, source, 480, 300))); } finally { document.createElement = realCreate; }
+  const uris = drawn.map(d => d.uri);
+  return { count: uris.length, png: uris.every(u => /^data:image\/png;base64,/.test(u)), same: uris.every(u => u === uris[0]), canvases: created.length, full: created.filter(c => c.width !== 0 || c.height !== 0).length };
 });
-check('six dessins demandés ensemble : l\'encodage du PNG se fait hors du fil principal (toBlob), un dessin à la fois (jamais deux encodages en même temps), les six images sont les mêmes et aucune toile ne reste pleine', queued.calls === 6 && queued.peak === 1 && queued.png && queued.same && queued.canvases >= 12 && queued.full === 0, queued);
+check('six dessins demandés ensemble : les six images sont des PNG, les mêmes, et aucune toile ne reste pleine', queued.count === 6 && queued.png && queued.same && queued.canvases >= 6 && queued.full === 0, queued);
 
-// ---- La lecture des réglages : deux tables pour un graphique créé ---------------------------------------------------------------------------------------------------------------------------------
+// ---- La lecture des réglages : aucune table de réglages de plus pour un graphique créé ---------------------------------------------------------------------------------------------------------------
 console.log('\nLes tables de réglages de Grist');
 const reads = await page.evaluate(async () => {
   const names = [];
   const real = GristAPI.fetchTableRows;
   GristAPI.fetchTableRows = function (name) { names.push(String(name)); return real.apply(this, arguments); };
   try {
-    const def = ChartMake.normalize({ kind: 'bar', table: 'GfVentes', label: 'Mois', values: ['Montant'] });
-    const spec = await GristAPI.withReadPass(() => ChartSource.made(def));
-    const forMade = names.splice(0).filter(n => /^_grist_/.test(n));
+    const sourced = await GristAPI.withReadPass(() => ChartHostSource.sourceOf({ scope: 'all', table: 'GfVentes' }));
+    const forMade = names.splice(0);
     const pageChart = await GristAPI.withReadPass(() => ChartSource.read(101));
     const forRead = names.splice(0).filter(n => /^_grist_/.test(n));
     const list = await GristAPI.withReadPass(() => ChartSource.list());
     const forList = names.splice(0).filter(n => /^_grist_/.test(n));
-    return { madeFound: !!spec && Array.isArray(spec.fields) && spec.fields.length > 0, readFound: !!pageChart, listFound: list.length > 0, forMade: forMade.sort(), forRead: forRead.sort(), forList: forList.sort() };
+    return { madeFound: !!sourced && !!sourced.source && sourced.source.lignes.length === 5 && sourced.source.colonnes.length > 0, readFound: !!pageChart, listFound: list.length > 0, forMade: forMade.sort(), forRead: forRead.sort(), forList: forList.sort() };
   } finally { GristAPI.fetchTableRows = real; }
 });
-check('un graphique créé (ChartSource.made) se lit, avec ses colonnes', reads.madeFound, reads);
-check('il ne lit que deux tables de réglages : _grist_Tables et _grist_Tables_column', JSON.stringify(reads.forMade) === JSON.stringify(['_grist_Tables', '_grist_Tables_column']), reads.forMade);
+check('les lignes d\'un graphique créé (ChartHostSource.sourceOf) se lisent, avec leurs colonnes', reads.madeFound, reads);
+check('elles ne lisent que la table du graphique : aucune table de réglages de Grist (_grist_...)', JSON.stringify(reads.forMade) === JSON.stringify(['GfVentes']), reads.forMade);
 check('un graphique de la page (ChartSource.read) se lit et ne lit pas les pages (_grist_Pages)', reads.readFound && reads.forRead.length === 6 && reads.forRead.indexOf('_grist_Pages') === -1 && reads.forRead.indexOf('_grist_Views_section_field') >= 0, reads.forRead);
 check('la liste des graphiques (ChartSource.list) lit les sept tables, les pages dont elle a besoin pour l\'ordre', reads.listFound && reads.forList.length === 7 && reads.forList.indexOf('_grist_Pages') >= 0, reads.forList);
 

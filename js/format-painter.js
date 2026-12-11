@@ -13,6 +13,9 @@
 //    partielle ne copie que le caractère. Elle n'est posée que sur les paragraphes peints en entier (triple-clic, ou sélection qui les couvre) :
 //    peindre un mot ne recentre pas son paragraphe. Les puces, les tableaux et les images ne sont pas de la mise en forme de texte ; un paragraphe de
 //    légende garde son type.
+//  - l'encadré (js/callout.js) qui entoure la source, avec le paragraphe : sa couleur et son icône (jamais son texte), retenues dans les mêmes cas que le paragraphe (curseur ou paragraphe entier). Ils entourent d'un encadré
+//    identique les paragraphes peints en entier (ensemble, quand ils se suivent) ; un texte déjà dans un encadré en prend la couleur et l'icône, au lieu d'en recevoir un deuxième. Une source sans encadré n'en retire
+//    jamais un à la cible (« Retirer l'encadré » est un geste à part) ; un mot seul, peint, ne reçoit que sa mise en forme de texte.
 // Une application est une seule transaction : un seul Ctrl+Z la défait.
 // Le menu du pinceau a deux lignes à cocher en tête, comme le menu Mode lecture (js/clean-reading.js) : « Copier la mise en forme » (cochée au départ : le geste de toujours) et « Effacer la mise en forme ». Le
 // bouton fait ce que dit la ligne cochée ; cocher ne fait rien d'autre. « Effacer » remet la sélection au naturel, comme peindre un texte ordinaire : ni gras, italique, souligné, barré, exposant, indice, ni police, taille,
@@ -33,7 +36,7 @@ const FormatPainter = (function () {
   let editor = null;
   let button = null;
   let wired = false;
-  // { marks: [Mark], block: { type, level, align } | null } : la dernière mise en forme copiée, gardée tant qu'on n'en copie pas une autre.
+  // { marks: [Mark], block: { type, level, align, spacing } | null, callout: { color, icon } | null } : la dernière mise en forme copiée, gardée tant qu'on n'en copie pas une autre.
   let snapshot = null;
   let armed = false; // le pinceau attend la prochaine sélection
   let sticky = false; // armé par un double-clic : il le reste après chaque application
@@ -62,23 +65,29 @@ const FormatPainter = (function () {
       && !(mark.type.name === 'textStyle' && Object.keys(mark.attrs).every(key => mark.attrs[key] == null || mark.attrs[key] === '')));
   }
 
-  // Ce que la sélection donne à copier : les marques de son premier caractère (ou celles que la frappe prendrait, au curseur), le paragraphe de la
-  // source quand elle est un curseur ou couvre ce paragraphe.
+  // Ce que la sélection donne à copier : les marques de son premier caractère (ou celles que la frappe prendrait, au curseur), le paragraphe et l'encadré de
+  // la source quand elle est un curseur ou couvre ce paragraphe (l'encadré : celui qui entoure ce paragraphe, sa couleur et son icône).
   function capture(state) {
     const { selection, doc } = state;
     let marks = null;
     let block = null;
     let whole = false;
     let indentable = true;
+    let callout = null;
     if (selection.empty) {
       marks = state.storedMarks || selection.$from.marks();
-      if (selection.$from.parent.isTextblock) { block = selection.$from.parent; whole = true; indentable = ParagraphFormat.indentableAt(selection.$from); }
+      if (selection.$from.parent.isTextblock) { block = selection.$from.parent; whole = true; indentable = ParagraphFormat.indentableAt(selection.$from); callout = Callout.attrsAt(selection.$from); }
     } else {
       selection.ranges.some(range => {
         const from = range.$from.pos;
         const to = range.$to.pos;
         doc.nodesBetween(from, to, (node, pos) => {
-          if (!block && node.isTextblock) { block = node; whole = coversBlock(from, to, pos, node); indentable = ParagraphFormat.indentableAt(doc.resolve(pos)); }
+          if (!block && node.isTextblock) {
+            block = node;
+            whole = coversBlock(from, to, pos, node);
+            indentable = ParagraphFormat.indentableAt(doc.resolve(pos));
+            callout = Callout.attrsAt(doc.resolve(pos + 1));
+          }
           if (!marks && node.isInline) marks = node.marks;
           return !(block && marks);
         });
@@ -88,12 +97,12 @@ const FormatPainter = (function () {
     const paragraph = block && whole && PARAGRAPH_TYPES.indexOf(block.type.name) !== -1
       ? { type: block.type.name, level: block.attrs.level || null, align: block.attrs.textAlign || null, spacing: spacingOf(block, indentable) }
       : null;
-    return { marks: formatMarksOf(marks), block: paragraph };
+    return { marks: formatMarksOf(marks), block: paragraph, callout: block && whole ? callout : null };
   }
 
   // La transaction qui pose `snap` sur la sélection : les marques de caractère d'abord (celles de la cible retirées, celles de la source posées),
-  // puis le paragraphe de chaque bloc de texte peint en entier. { tr, reachable } : `reachable` dit s'il y avait du contenu en ligne (du texte, une
-  // bulle) à mettre en forme.
+  // puis le paragraphe de chaque bloc de texte peint en entier, enfin l'encadré autour des paragraphes peints en entier. { tr, reachable } :
+  // `reachable` dit s'il y avait du contenu en ligne (du texte, une bulle) à mettre en forme.
   function paintTransaction(state, snap, onSelection) {
     const { doc, schema } = state;
     const selection = onSelection || state.selection;
@@ -101,12 +110,19 @@ const FormatPainter = (function () {
     const ranges = selection.ranges.map(range => [range.$from.pos, range.$to.pos]).filter(([from, to]) => to > from);
     let reachable = false;
     const blocks = [];
+    const framed = []; // par plage : les paragraphes peints en entier, à mettre dans l'encadré de la source
     ranges.forEach(([from, to]) => {
+      const whole = [];
       doc.nodesBetween(from, to, (node, pos) => {
         if (node.isInline) reachable = true;
-        else if (snap.block && node.isTextblock && PARAGRAPH_TYPES.indexOf(node.type.name) !== -1 && coversBlock(from, to, pos, node)) blocks.push({ node, pos });
+        else if (node.isTextblock && PARAGRAPH_TYPES.indexOf(node.type.name) !== -1 && coversBlock(from, to, pos, node)) {
+          if (snap.block) blocks.push({ node, pos });
+          // Une légende garde sa mise en page fixe : elle n'entre pas dans un encadré.
+          if (snap.callout && !node.attrs.caption) whole.push({ node, pos });
+        }
         return true;
       });
+      framed.push(whole);
     });
     ranges.forEach(([from, to]) => {
       FORMAT_MARKS.forEach(name => { if (schema.marks[name]) tr.removeMark(from, to, schema.marks[name]); });
@@ -136,6 +152,8 @@ const FormatPainter = (function () {
       }
       if (type !== node.type || JSON.stringify(attrs) !== JSON.stringify(node.attrs)) tr.setNodeMarkup(pos, type, attrs);
     });
+    // L'encadré en dernier, de la plage la plus basse du document à la plus haute (les cases d'un tableau ne sont pas rangées dans l'ordre du document) : entourer des blocs décale ce qui les suit, pas ce qui les précède.
+    if (snap.callout) framed.filter(list => list.length).sort((a, b) => b[0].pos - a[0].pos).forEach(list => Callout.paintInTransaction(tr, list, snap.callout));
     return { tr, reachable };
   }
 
@@ -325,7 +343,7 @@ const FormatPainter = (function () {
     isArmed: () => armed,
     isSticky: () => armed && sticky,
     hasCopy: () => !!snapshot,
-    // Ce qui a été copié, en clair (les tests le lisent) : les marques de caractère et le paragraphe.
-    peek: () => (snapshot ? { marks: snapshot.marks.map(mark => ({ type: mark.type.name, attrs: Object.assign({}, mark.attrs) })), block: snapshot.block ? Object.assign({}, snapshot.block) : null } : null),
+    // Ce qui a été copié, en clair (les tests le lisent) : les marques de caractère, le paragraphe et l'encadré.
+    peek: () => (snapshot ? { marks: snapshot.marks.map(mark => ({ type: mark.type.name, attrs: Object.assign({}, mark.attrs) })), block: snapshot.block ? Object.assign({}, snapshot.block) : null, callout: snapshot.callout ? Object.assign({}, snapshot.callout) : null } : null),
   };
 })();

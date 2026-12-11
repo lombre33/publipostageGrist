@@ -168,7 +168,6 @@ const LockBarCauses = (function () {
     'bottomAnchor.notHere': placeFinding('lockBubble.bar.chk.notTopBlock', 'lockBubble.bar.fix.place.topBlock'),
     'paragraphFormat.notHere': placeFinding('lockBubble.bar.chk.noParagraph', 'lockBubble.bar.fix.place.paragraph'),
     'textDirection.notHere': placeFinding('lockBubble.bar.chk.noText', 'lockBubble.bar.fix.place.text'),
-    'bulletFormat.notHere': place => ({ checks: [no(t('lockBubble.bar.chk.notBullet'), t('lockBubble.bar.chk.cursorIn', { place: placeText(place) }))], fix: t('lockBubble.bar.fix.place.bullet') }),
     'bookmark.notHere': placeFinding('lockBubble.bar.chk.notFirstLevel', 'lockBubble.bar.fix.place.bookmark'),
     'headingStyle.notHere': placeFinding('lockBubble.bar.chk.notOneHeading', 'lockBubble.bar.fix.place.heading'),
     'headingStyle.none': headingLevelFinding('lockBubble.bar.chk.noOwnStyle', 'lockBubble.bar.fix.headingOwn'),

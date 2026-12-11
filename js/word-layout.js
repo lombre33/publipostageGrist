@@ -45,7 +45,7 @@ const WordLayout = (function () {
   // « 1.2. »). Des lettres, des chiffres, des espaces et de la ponctuation, jamais de guillemet, de barre oblique inverse, de point-virgule, d'accolade ni de chevron : le modèle passe dans une variable CSS (`--pp-num-content`).
   const NUM_TEXT = /^([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})(%[n*])([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})$/;
   const boundedNumText = raw => (typeof raw === 'string' && NUM_TEXT.test(raw) ? raw : null);
-  const COUNTER_TYPES = { decimal: 'decimal', alpha: 'lower-alpha', roman: 'lower-roman' };
+  const COUNTER_TYPES = { decimal: 'decimal', alpha: 'lower-alpha', roman: 'lower-roman', 'alpha-upper': 'upper-alpha', 'roman-upper': 'upper-roman' };
   // Le `content` CSS du numéro : « 'Article ' counter(list-item, decimal) ' ' », le compteur des points de la liste (`list-item`) ; « %* » prend les compteurs de toutes les listes qui contiennent celle-ci. null : un modèle refusé.
   function numContentCss(template, numberStyle) {
     const m = NUM_TEXT.exec(template || '');
@@ -55,7 +55,7 @@ const WordLayout = (function () {
     const counter = m[2] === '%*' ? "counters(list-item, '.', decimal)" : 'counter(list-item, ' + type + ')';
     return [literal(m[1]), counter, literal(m[3] + ' ')].filter(Boolean).join(' ');
   }
-  // Le numéro écrit, pour les exports (le PDF) : `counts` les numéros des listes qui contiennent le point, du plus haut au sien ; `format(n, 'lower-alpha' | 'lower-roman' | 'decimal')` écrit un numéro.
+  // Le numéro écrit, pour les exports (le PDF) : `counts` les numéros des listes qui contiennent le point, du plus haut au sien ; `format(n, 'lower-alpha' | 'lower-roman' | 'upper-alpha' | 'upper-roman' | 'decimal')` écrit un numéro.
   function numberText(template, counts, numberStyle, format) {
     const m = NUM_TEXT.exec(template || '');
     if (!m || !counts.length) return null;
@@ -129,6 +129,31 @@ const WordLayout = (function () {
               default: null,
               parseHTML: node => { const n = parseFloat(node.getAttribute('data-margin-after')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
               renderHTML: attrs => (attrs.marginAfter == null ? {} : { 'data-margin-after': String(attrs.marginAfter), style: 'margin-bottom: ' + attrs.marginAfter + 'pt' }),
+            },
+            // La place d'un tableau plus étroit que le texte (`w:jc` et `w:tblInd` de Word) : centré ou calé à droite (`tableAlign`, `data-table-align`), ou retiré de la marge de gauche (`tableIndent`, px,
+            // `data-table-indent`). Rendu en `margin-left` et `margin-right` du tableau, que les exports lisent sur le tableau mesuré ; `null` : contre la marge de gauche, comme avant.
+            tableAlign: {
+              default: null,
+              parseHTML: node => { const v = node.getAttribute('data-table-align'); return v === 'center' || v === 'right' ? v : null; },
+              renderHTML: attrs => (attrs.tableAlign ? { 'data-table-align': attrs.tableAlign, style: attrs.tableAlign === 'center' ? 'margin-left: auto; margin-right: auto' : 'margin-left: auto; margin-right: 0' } : {}),
+            },
+            tableIndent: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-table-indent')); return Number.isFinite(n) && n > 0 && n <= 1500 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.tableIndent == null ? {} : { 'data-table-indent': String(attrs.tableIndent), style: 'margin-left: ' + attrs.tableIndent + 'px' }),
+            },
+            // Les marges EXACTES des cases d'un tableau de Word (`w:tblCellMar`, px : `cellPadX` sur les côtés, `cellPadY` en haut et en bas), `data-pad-x` et `data-pad-y` : 170 twips font 11,33 px, qu'aucun niveau de
+            // marges de l'éditeur (js/cell-padding.js) ne donne ; chaque ligne du tableau en gardait 3 px de moins (cumulés sur toutes les lignes). Posées avec le niveau « marges de Word » ; rendues en variables
+            // `--pp-cell-pad-*` que css/editor-v2.css lit pour les cases. `null` : les marges du niveau.
+            cellPadX: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-pad-x')); return Number.isFinite(n) && n >= 0 && n <= 60 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.cellPadX == null ? {} : { 'data-pad-x': String(attrs.cellPadX), style: '--pp-cell-pad-x: ' + attrs.cellPadX + 'px' }),
+            },
+            cellPadY: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-pad-y')); return Number.isFinite(n) && n >= 0 && n <= 60 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.cellPadY == null ? {} : { 'data-pad-y': String(attrs.cellPadY), style: '--pp-cell-pad-y: ' + attrs.cellPadY + 'px' }),
             },
             // « Garder avec le suivant » d'un paragraphe encadré de Word (un titre à filet : son cadre est un tableau d'une case) : le tableau reste sur la page du bloc qui le suit (js/keep-with-next.js).
             keepNext: {
@@ -291,9 +316,13 @@ const WordLayout = (function () {
     const footerHeightPx = enabled ? zoneHeightPx(data.footer && data.footer[variant], onLate) : 0;
     const headerTopPx = word.header * MM_TO_PX;
     const footerBottomPx = word.footer * MM_TO_PX;
+    // Les images ancrées dans l'en-tête que Word habille (haut et bas) repoussent le corps sous elles, quel que soit le texte de l'en-tête (`wordLayout.clear`, mm depuis le haut de la feuille) : la bande est le plus grand des deux.
+    const clearMm = variant === 'first' && word.clearFirst !== undefined ? word.clearFirst : word.clear;
+    const clearExtraPx = clearMm > 0 ? Math.max(0, clearMm * MM_TO_PX - margins.top) : 0;
+    const zoneExtraPx = headerHeightPx ? Math.max(0, headerTopPx + headerHeightPx - margins.top) : 0;
     return {
-      headerHeightPx, footerHeightPx, headerTopPx, footerBottomPx,
-      topExtraPx: headerHeightPx ? Math.max(0, headerTopPx + headerHeightPx - margins.top) : 0,
+      headerHeightPx, footerHeightPx, headerTopPx, footerBottomPx, zoneExtraPx,
+      topExtraPx: Math.max(clearExtraPx, zoneExtraPx),
       bottomExtraPx: footerHeightPx ? Math.max(0, footerBottomPx + footerHeightPx - margins.bottom) : 0,
     };
   }
@@ -303,7 +332,9 @@ const WordLayout = (function () {
     const enabled = !!(data && data.enabled);
     const margins = PageLayout.getMarginsPx();
     const rest = bandFor(data, enabled, 'default', word, margins, onLate);
-    const first = enabled && data.differentFirstPage ? bandFor(data, enabled, 'first', word, margins, onLate) : rest;
+    let first = rest;
+    if (enabled && data.differentFirstPage) first = bandFor(data, enabled, 'first', word, margins, onLate);
+    else if (word.clearFirst !== undefined) first = Object.assign({}, rest, { topExtraPx: Math.max(rest.zoneExtraPx, word.clearFirst > 0 ? Math.max(0, word.clearFirst * MM_TO_PX - margins.top) : 0) });
     return Object.assign({}, rest, { rest, first });
   }
   // La bande de la page `n` (à partir de 1) : celle de la première page pour la page 1, la même ailleurs.

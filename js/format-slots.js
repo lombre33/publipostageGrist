@@ -1,7 +1,8 @@
 // Les mises en forme gardées (menu au survol du pinceau, js/format-slots-menu.js) : trois emplacements dans le modèle et trois pour tout le document Grist, renommables, comme les couleurs
 // personnalisées des menus de couleur (js/color-store.js : « Couleurs du modèle » et « Couleurs partagées »). Un emplacement garde ce que le pinceau de mise en forme copie (js/format-painter.js) :
 // la mise en forme du caractère (gras, italique, souligné, barré, exposant, indice, police, taille, couleur, surlignage, espacement des lettres, petites capitales, ombre, contour) du premier
-// caractère de la sélection ou du curseur, et celle du paragraphe (type, niveau de titre, alignement, interligne, espaces et retraits) quand la source est un curseur ou un paragraphe entier.
+// caractère de la sélection ou du curseur, et celle du paragraphe (type, niveau de titre, alignement, interligne, espaces et retraits) et de l'encadré qui l'entoure (sa couleur et son icône, js/callout.js)
+// quand la source est un curseur ou un paragraphe entier.
 // L'appliquer, c'est peindre la sélection comme le pinceau le fait, en une seule transaction : un seul Ctrl + Z la défait.
 //
 // Chaque portée (« où elle vit ») dit où ses trois emplacements sont gardés :
@@ -11,8 +12,8 @@
 //    `textFormats`), sans table de plus. Le changement vaut tout de suite pour les lecteurs et s'écrit dans Grist ensuite (Templates.updateDocumentSettings). Le geste se range dans Ctrl + Z avec
 //    les actions du document (SettingsHistory) : défaire ne remet que ce que le geste avait posé, jamais par-dessus le geste d'une autre personne.
 //
-// Un emplacement est { name, style, block } : le nom (40 caractères au plus), le style de caractère que garde le style de frappe (TypingStyle.normalize : seuls les réglages connus, aux valeurs sûres) et le
-// paragraphe ({ type: 'paragraph' | 'heading', level?, align?, spacing? }). Il est relu d'un JSON qu'une autre version ou une autre personne a pu écrire : tout est revu à la lecture (`cleanSlot`), et ce qui
+// Un emplacement est { name, style, block, callout } : le nom (40 caractères au plus), le style de caractère que garde le style de frappe (TypingStyle.normalize : seuls les réglages connus, aux valeurs sûres), le
+// paragraphe ({ type: 'paragraph' | 'heading', level?, align?, spacing? }) et l'aspect de l'encadré qui l'entoure ({ color, icon } de la palette de js/callout.js ; absent : pas d'encadré, et la place n'en retire jamais un). Il est relu d'un JSON qu'une autre version ou une autre personne a pu écrire : tout est revu à la lecture (`cleanSlot`), et ce qui
 // ne tient pas debout n'est pas un emplacement. Les trois places sont toujours rendues, `null` pour une place vide.
 const FormatSlots = (function () {
   const MAX = PageLayout.CUSTOM_FORMATS_MAX;
@@ -52,16 +53,25 @@ const FormatSlots = (function () {
     return block;
   }
 
+  // L'encadré d'un emplacement : { color, icon }, une couleur ET une icône que la palette de l'encadré connaît (Callout.hasColor / hasIcon : la liste n'est écrite qu'à un endroit), sinon null.
+  function cleanCallout(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (typeof raw.color !== 'string' || typeof raw.icon !== 'string' || !Callout.hasColor(raw.color) || !Callout.hasIcon(raw.icon)) return null;
+    return { color: raw.color, icon: raw.icon };
+  }
+
   // Un emplacement relu : null si ce n'en est pas un (pas de nom, ni caractère ni paragraphe). Le style d'un texte sans réglage est `{}` : « texte ordinaire » est une mise en forme, qui efface celle de la cible.
   function cleanSlot(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const name = cleanName(raw.name);
     const style = raw.style && typeof raw.style === 'object' ? (TypingStyle.normalize(raw.style) || {}) : null;
     const block = cleanBlock(raw.block);
+    const callout = cleanCallout(raw.callout);
     if (!name || (!style && !block)) return null;
     const slot = { name };
     if (style) slot.style = style;
     if (block) slot.block = block;
+    if (callout) slot.callout = callout;
     return slot;
   }
   // Les MAX places d'une liste, chacune relue.
@@ -77,11 +87,13 @@ const FormatSlots = (function () {
     return kept;
   }
 
-  // La mise en forme que copie le pinceau (`FormatPainter.capture`), sous la forme qu'on garde. Le style est toujours là, vide pour un texte ordinaire ; le paragraphe seulement quand la source le donne.
+  // La mise en forme que copie le pinceau (`FormatPainter.capture`), sous la forme qu'on garde. Le style est toujours là, vide pour un texte ordinaire ; le paragraphe et l'encadré seulement quand la source les donne.
   function slotOf(snapshot, name) {
     const slot = { name, style: TypingStyle.styleOfMarks(snapshot.marks) || {} };
     const block = snapshot.block ? cleanBlock(snapshot.block) : null;
     if (block) slot.block = block;
+    const callout = cleanCallout(snapshot.callout);
+    if (callout) slot.callout = callout;
     return slot;
   }
   // Et l'inverse : de quoi peindre (`FormatPainter.paint`) avec cet emplacement, pour le schéma de l'éditeur.
@@ -92,7 +104,7 @@ const FormatSlots = (function () {
       align: slot.block.align || null,
       spacing: SPACING_KEYS.reduce((spacing, key) => Object.assign(spacing, { [key]: slot.block.spacing && slot.block.spacing[key] != null ? slot.block.spacing[key] : null }), {}),
     } : null;
-    return { marks: slot.style ? TypingStyle.marksOf(schema, slot.style) : [], block };
+    return { marks: slot.style ? TypingStyle.marksOf(schema, slot.style) : [], block, callout: slot.callout ? { color: slot.callout.color, icon: slot.callout.icon } : null };
   }
 
   // --- Les portées ---

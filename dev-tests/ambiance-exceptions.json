@@ -39,7 +39,7 @@
     {"fichier": "css/text-expansion.css", "selecteur": ".*", "categorie": "neutre"},
     {"fichier": "extensions/diapositives/slide-show.css", "selecteur": ".*", "categorie": "neutre"},
     {"fichier": "extensions/diapositives/slide-transitions.css", "selecteur": ".*", "categorie": "neutre"},
-    {"fichier": "extensions/graphique/chart-make.css", "selecteur": ".*", "categorie": "neutre"},
+    {"fichier": "extensions/graphique/chart-make.css", "selecteur": ".*", "categorie": "apercu"},
     {"fichier": "css/color-palette.css", "selecteur": "pp-color-area|pp-color-hue(?!::)", "categorie": "choix"},
     {"fichier": "css/color-palette.css", "selecteur": "pp-color-thumb|pp-color-hue::|cp-forget", "categorie": "neutre"},
     {"fichier": "css/versions-history.css", "selecteur": "pp-versions-sheet", "categorie": "apercu"},

@@ -400,7 +400,7 @@ const ExportCommon = (function () {
     if (!found || /<\/?(?:p|ul|ol|li|table|blockquote|h[1-6])\b/.test(found[2])) return null;
     const checked = found[1] !== '☐';
     const look = checked ? TASK_CHECKED_LOOK.exec(found[2]) : null;
-    return { checked, inner: look ? look[1] : found[2] };
+    return { checked, looked: !!look, inner: look ? look[1] : found[2] };
   }
   // Les paragraphes d'un bloc de code que Word et OpenDocument écrivent un par ligne : tout le texte du paragraphe dans UNE série de caractères à police à chasse fixe (Courier New, Consolas, Cousine...) ; `codeEntryOf` lit
   // le texte de la ligne (déjà échappé), `groupedBlocks(blocks)` rend les blocs avec leurs points de liste de cases (☐ ☑ ☒) réunis en liste de cases à cocher et leurs lignes de code réunies en un bloc de code.
@@ -427,8 +427,10 @@ const ExportCommon = (function () {
     flush();
     return out;
   }
+  // Un point coché que l'export de l'éditeur a écrit porte la marque barrée et grisée (`looked`) : la liste garde le style de l'éditeur (coché = barré). Un point coché d'un autre programme (une case ☒ de formulaire de Word) n'est pas un point terminé : la liste est « accent sans barre », le texte reste lisible.
   function taskListHtml(entries) {
-    return '<ul data-type="taskList">' + entries.map(entry => '<li data-type="taskItem" data-checked="' + (entry.checked ? 'true' : 'false') + '"><label><input type="checkbox"' + (entry.checked ? ' checked' : '')
+    const plain = entries.some(entry => entry.checked && !entry.looked);
+    return '<ul data-type="taskList"' + (plain ? ' data-tasklist-style="accentPlain"' : '') + '>' + entries.map(entry => '<li data-type="taskItem" data-checked="' + (entry.checked ? 'true' : 'false') + '"><label><input type="checkbox"' + (entry.checked ? ' checked' : '')
       + '><span></span></label><div><p>' + (entry.inner || '') + '</p></div></li>').join('') + '</ul>';
   }
   function codeLinesOf(node) {
