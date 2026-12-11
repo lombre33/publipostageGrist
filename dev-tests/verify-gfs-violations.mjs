@@ -31,7 +31,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const MODEL_HTML = '<p>Contenu A</p>';
 const SEED = seedModels({});
-const KIT_VERSION = JSON.parse(readFileSync(join(ROOT, 'kit', 'package.json'), 'utf8')).version;
+// La version que le kit annonce à GFS dans son `relais` : la constante `KIT_VERSION` de kit/js/violations-message.js, que l'app n'écrit pas. Le `package.json` du kit la précède quand le kit oublie de la monter (le kit 0.49.0 annonçait encore « 0.48.0 »,
+// signalé à GFS sur la page) : l'essai suit ce que le kit dit, qui est ce que l'app envoie, et note l'écart au lieu d'en faire un rouge qui n'est pas celui de l'app.
+const KIT_ANNOUNCED = /export const KIT_VERSION = '([^']+)'/.exec(readFileSync(join(ROOT, 'kit', 'js', 'violations-message.js'), 'utf8'))[1];
+const KIT_PACKAGE = JSON.parse(readFileSync(join(ROOT, 'kit', 'package.json'), 'utf8')).version;
+const KIT_VERSION = KIT_ANNOUNCED;
+if (KIT_ANNOUNCED !== KIT_PACKAGE) console.log('  note - le kit annonce ' + KIT_ANNOUNCED + ' à GFS (kit/js/violations-message.js) alors que son package.json dit ' + KIT_PACKAGE + ' : l\'écart est celui du kit');
 // Ce que la console dit du relais ou du lien (tout le reste du bruit d'une page, les erreurs de chargement d'un fichier absent comprises, n'est pas l'affaire de cet essai) ; « Kit : … est chargé deux fois » en fait partie.
 const OURS = /GfsViolations|GfsLink|violations|securite|Kit :/i;
 

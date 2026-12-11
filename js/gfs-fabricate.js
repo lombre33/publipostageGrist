@@ -3,8 +3,11 @@
 //
 //   fabriquer { de: { app }, modele, format: 'png'|'pdf', table, lignes: [numéros de ligne], periode?: { du, au, libelle }, valeurs?: { nom: valeur }, nom? }
 //     -> { fichier: File, nom?, modele?: { app: 'publipostage', id, type } }
-//        ou une erreur : GFS_INTROUVABLE (le modèle n'existe pas), GFS_ACCES (la table ne se lit pas), GFS_ANNULE (la personne a refusé la création des tables dans la fenêtre de GFS), le reste GFS_ECHEC ;
+//        ou une erreur : GFS_INTROUVABLE (le modèle n'existe pas), GFS_ACCES (la table ne se lit pas, ou l'export n'est pas permis à la personne), GFS_ANNULE (la personne a refusé la création des tables dans la fenêtre de GFS), le reste GFS_ECHEC ;
 //        chaque erreur porte une phrase en clair dans la langue de la page (js/i18n-texts-export.js, `fab.err.*`), que GFS rend telle quelle à l'app qui demande.
+//   fabriquer { de: { app: 'gfs' }, modele: '<numéro de ligne, en texte>', format: 'docx'|'xlsx'|'pptx'|'eml', nom?, valeurs? }      (consigne 130 : « Télécharger en ZIP » dans l'explorateur de GFS ; ni `table` ni `lignes`)
+//     -> le fichier du modèle dans son format, sans table ni ligne : un format par genre de modèle (document : docx, grille : xlsx, présentation : pptx, email : eml), jamais un macro-modèle. Aucune ligne n'est lue : un champ lié à une ligne de Grist
+//        sort VIDE, comme « Exporter » sans ligne choisie (le choix du porteur, 11/12) ; la personne a le droit d'exporter (GFS_ACCES, `fab.err.noExportRight`), aucune fenêtre ne s'ouvre (le rappel des images sans texte alternatif non plus) et aucune table n'est créée.
 //
 // Rien ne vient avec l'appel que des numéros de ligne : la table se lit ici, dans Grist (GristAPI.fetchTableRows), et rien n'est lu qui ne soit pas celle de l'appel, les tables que le modèle met en page et celles de ses liens.
 //
@@ -33,7 +36,13 @@
 const GfsFabricate = (function () {
   const APP = 'publipostage';        // l'identifiant de cette app chez GFS : `modele.app` de la réponse
   const LINES_MAX = 5000;
-  const MIME = { png: 'image/png', pdf: 'application/pdf' };
+  const MIME = {
+    png: 'image/png', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', eml: 'message/rfc822',
+  };
+  // Les fichiers que GFS demande dans le format du modèle, sans table ni ligne : le genre de modèle que chaque format écrit - un seul format par genre.
+  const FILE_TYPES = { docx: 'document', xlsx: 'grille', pptx: 'presentation', eml: 'email' };
+  const FILE_FORMATS = { document: 'docx', grille: 'xlsx', presentation: 'pptx', email: 'eml' };
   const NAMES_POLL_MS = 300;
 
   let hooks = null;                  // ce que js/main.js donne (init)
@@ -48,12 +57,15 @@ const GfsFabricate = (function () {
   const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 
   // La demande telle que GFS la donne, lue sans rien supposer (un champ de plus ne casse rien ; une forme hors règle est refusée avec sa phrase). Les lignes sont des entiers d'au moins 1, une fois chacun, dans l'ordre demandé.
+  // Un fichier dans le format du modèle (`docx`, `xlsx`, `pptx`, `eml`) ne demande que le modèle : GFS ne donne alors ni table ni lignes (le kit les rend vides, `table` et `lignes` sont ignorés), `file` est vrai et `table` vaut ''.
   function readCall(args) {
     const given = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+    const asFile = Object.prototype.hasOwnProperty.call(FILE_TYPES, given.format);
     const lines = Array.isArray(given.lignes) ? given.lignes : null;
-    if (!isText(given.modele, 200) || !isText(given.table, 100) || (given.format !== 'png' && given.format !== 'pdf')
-      || !lines || lines.length > LINES_MAX || !lines.every(line => Number.isInteger(line) && line >= 1)) throw failure('GFS_ECHEC', 'fab.err.badCall');
-    const call = { modele: given.modele.trim(), table: given.table, format: given.format, lignes: Array.from(new Set(lines)) };
+    if (!isText(given.modele, 200)) throw failure('GFS_ECHEC', 'fab.err.badCall');
+    if (!asFile && (!isText(given.table, 100) || (given.format !== 'png' && given.format !== 'pdf')
+      || !lines || lines.length > LINES_MAX || !lines.every(line => Number.isInteger(line) && line >= 1))) throw failure('GFS_ECHEC', 'fab.err.badCall');
+    const call = asFile ? { modele: given.modele.trim(), table: '', format: given.format, lignes: [], file: true } : { modele: given.modele.trim(), table: given.table, format: given.format, lignes: Array.from(new Set(lines)) };
     const period = given.periode;
     if (period && typeof period === 'object' && isText(period.libelle, 120)) call.periode = { du: String(period.du || ''), au: String(period.au || ''), libelle: period.libelle };
     if (isText(given.nom, 120)) call.nom = given.nom;
@@ -227,11 +239,41 @@ const GfsFabricate = (function () {
     });
   }
 
+  // La réponse : le fichier rendu, nommé d'après le modèle, et le modèle que GFS peut ouvrir de son explorateur.
+  function answer(call, tpl, made) {
+    const base = (made.filename || tpl.nom || call.format).trim();
+    const reply = {
+      fichier: new File([made.blob], base + '.' + call.format, { type: MIME[call.format] }),
+      modele: { app: APP, id: String(tpl.id), type: tpl.typeModele || 'document' },
+    };
+    // GFS nomme le fichier d'après la demande (`nom`, puis le libellé de la période) quand l'app n'en dit pas ; le nom que le modèle donne à son document vient avant le nom du modèle, jamais avant ce que l'app qui demande a choisi.
+    if (!call.nom && !call.periode && made.filename) reply.nom = made.filename;
+    return reply;
+  }
+
+  // Le fichier d'un modèle ENREGISTRÉ dans son format, sans table ni ligne (consigne 130) : GFS ne désigne le modèle que par le numéro de sa ligne, la personne doit pouvoir exporter, et le modèle est du genre que ce format écrit.
+  async function fileOf(call) {
+    if (!AccessRights.get().canExport) throw failure('GFS_ACCES', 'fab.err.noExportRight');
+    if (!/^\d+$/.test(call.modele)) throw failure('GFS_INTROUVABLE', 'fab.err.modelMissing', { modele: call.modele });
+    await Templates.whenComplete();
+    const tpl = await storedModel(call.modele);
+    const type = tpl.typeModele || 'document';
+    if (type !== FILE_TYPES[call.format]) {
+      if (!FILE_FORMATS[type]) throw failure('GFS_ECHEC', 'fab.err.failed');
+      throw failure('GFS_ECHEC', 'fab.err.formatMismatch', { name: tpl.nom, format: '.' + call.format, expected: '.' + FILE_FORMATS[type] });
+    }
+    let made;
+    try { made = await AppValues.run(AppValues.fromCall(call), () => hooks.render({ tpl, format: call.format, tableId: '', rows: [] })); }
+    catch (e) { throw renderFailure(e, tpl); }
+    return answer(call, tpl, made);
+  }
+
   async function work(args) {
     const call = readCall(args);
     if (!(await startedPage())) throw failure('GFS_ECHEC', 'fab.err.notStarted');
     await whenHooked;
     try {
+      if (call.file) return await fileOf(call);
       const rows = await readCallRows(call);
       // La liste entière des documents : le nom d'une copie déjà rangée ne se cherche pas dans une liste partielle (lecture légère).
       await Templates.whenComplete();
@@ -243,14 +285,7 @@ const GfsFabricate = (function () {
       try { made = await AppValues.run(AppValues.fromCall(call), () => hooks.render({ tpl, format: call.format, tableId: main, rows: documents })); }
       catch (e) { throw renderFailure(e, tpl); }
       finally { release(); }
-      const base = (made.filename || tpl.nom || call.format).trim();
-      const reply = {
-        fichier: new File([made.blob], base + '.' + call.format, { type: MIME[call.format] }),
-        modele: { app: APP, id: String(tpl.id), type: tpl.typeModele || 'document' },
-      };
-      // GFS nomme le fichier d'après la demande (`nom`, puis le libellé de la période) quand l'app n'en dit pas ; le nom que le modèle donne à son document vient avant le nom du modèle, jamais avant ce que l'app qui demande a choisi.
-      if (!call.nom && !call.periode && made.filename) reply.nom = made.filename;
-      return reply;
+      return answer(call, tpl, made);
     } catch (e) {
       if (e && typeof e.code === 'string' && /^GFS_[A-Z_]{1,40}$/.test(e.code)) throw e;
       if (GristAPI.isTablesDeclined(e) || GristAPI.isHostDeclined(e)) throw failure('GFS_ANNULE', 'fab.err.declined');

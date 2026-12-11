@@ -358,10 +358,18 @@ const TemplateGalleryModal = (function () {
     return Dialogs.choose({ title: I18n.t('dialog.pack.conflictTitle'), message: conflictMessage(conflicts, entry), choices: [], cancelLabel: I18n.t('common.close') });
   }
 
-  // Un modèle qui vient sans ses tables (`pack.existing`, `tables: false` au catalogue : les agendas de Calendrier+) ne les crée jamais : les tables qui manquent au document, et qui les crée (l'app dont le modèle vient).
-  function showAbsent(tables, entry = currentEntry) {
-    const message = [I18n.t('dialog.pack.absentIntro', { name: entryName(entry), tables: tables.join(', ') }), '', I18n.t('dialog.pack.absentAdvice')].join('\n');
-    return Dialogs.choose({ title: I18n.t('dialog.pack.absentTitle'), message, choices: [], cancelLabel: I18n.t('common.close') });
+  // Un modèle qui vient sans ses tables (`pack.existing`, `tables: false` au catalogue : les agendas de Calendrier+) ne les crée jamais : les tables qui manquent au document, et qui les crée (l'app dont le modèle vient). « Jamais d'impasse » (consigne GFS 129) : la fenêtre porte
+  // le bouton « Ouvrir Calendrier+ » (GfsGestures.openApp : cette app s'enregistre, puis Calendrier+ s'ouvre dans ce document ; le choix de la personne qui annule, ou une app non installée, laisse la galerie en place avec sa phrase au coin d'état). Hors de GFS le bouton est grisé et le message dit pourquoi.
+  const ABSENT_APP = 'calendrier';   // l'identifiant de l'app qui crée les tables des agendas, chez GFS
+  async function showAbsent(tables, entry = currentEntry) {
+    const alone = !GfsGestures.canReach();
+    const lines = [I18n.t('dialog.pack.absentIntro', { name: entryName(entry), tables: tables.join(', ') }), '', I18n.t('dialog.pack.absentAdvice')];
+    if (alone) lines.push('', I18n.t('gfs.gesture.alone'));
+    const choices = [{ value: 'open', label: I18n.t('dialog.pack.openApp', { app: I18n.t('gfs.app.' + ABSENT_APP) }), primary: true, unavailable: alone ? I18n.t('gfs.gesture.alone') : '' }];
+    const chosen = await Dialogs.choose({ title: I18n.t('dialog.pack.absentTitle'), message: lines.join('\n'), choices, cancelLabel: I18n.t('common.close') });
+    if (chosen !== 'open') return;
+    const outcome = await GfsGestures.openApp(ABSENT_APP);
+    if (outcome.text) host.setStatus(outcome.text, true);
   }
 
   async function useWithPack() {

@@ -355,6 +355,10 @@
     } catch (e) {
       console.warn('[main] dossier de GFS non écrit pour le document', id, e);
       setStatus(I18n.t('status.gfsFolderNotSaved'), true);
+      // Et le geste qui va avec (consigne GFS 129, « jamais d'impasse ») : le bandeau « Montrer dans la liste » ouvre l'explorateur de GFS sur le document, d'où la personne le déplace.
+      // Le type du document : la liste n'a pas encore la ligne que l'enregistrement vient de créer, c'est alors celui du document à l'écran (celui qu'on vient d'enregistrer).
+      const stored = Templates.byId(id);
+      GfsGestures.showFolderProblem({ id, type: (stored && stored.typeModele) || (Templates.isCurrent(id) ? currentTypeModele : 'document') });
     }
   }
 
@@ -1459,6 +1463,8 @@
     GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
     // L'appel `fabriquer` de GFS (consigne 123 : une autre app, Calendrier+, demande un PNG ou un PDF d'un modèle, cette page tourne alors cachée dans un second cadre) : js/gfs-fabricate.js s'est inscrit auprès de GfsLink à son chargement ; il reçoit ici ce qu'il lui faut de cette page.
     GfsFabricate.init({ render: renderStored, isReadOnly });
+    // Les boutons « jamais d'impasse » vers GFS (consigne 129 : Réglages, « Montrer dans la liste », « Ouvrir Calendrier+ ») : leurs phrases d'échec vont au coin d'état.
+    GfsGestures.init({ say: (text, isError) => setStatus(text, isError) });
     PdfReading.init({ leave: leaveForPdf, show: () => switchMode('read'), say: (text, isError) => setStatus(text, isError), layoutChanged: () => refreshPageFitZoom() });
     PdfReading.onChange(onPdfReadingChange);
     PdfReading.onLocksChanged(applyPdfLocks);
@@ -1559,7 +1565,7 @@
     // `importing` : un fichier ou un modèle de départ que GFS donne va s'ouvrir juste après (« Nouveau > Importer », « Nouveau > Depuis un modèle ») : il se pose dans l'éditeur, le départ est en Édition.
     await switchMode(startMode({ blank: gfsBlankOpened || gfsBlankType !== null, importing: !!opening && (opening.raison === 'importer' || opening.raison === 'modele'), hasTemplate: startupTemplateId !== undefined }));
     FirstContact.ready();
-    FrameMemory.wire({ currentId: () => Templates.getCurrentId() });   // dès ici, le cadre qui part garde le document de l'écran (js/frame-memory.js)
+    FrameMemory.wire({ currentId: () => Templates.getCurrentId(), onChange: Templates.onCurrentChange });   // dès ici, le cadre qui part garde le document de l'écran, à chaque ouverture (js/frame-memory.js, consigne GFS 128)
     PerfTrace.mark('démarrage : widget prêt');
     // Le document s'est ouvert depuis sa seule ligne : la table entière se lit maintenant, en fond (js/early-open.js). Un PDF à lire passe avant elle : elle se lit quand le PDF est à l'écran (readPdfAtStartup).
     if (!pdfFirst) EarlyOpen.finish();

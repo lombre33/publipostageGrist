@@ -59,6 +59,18 @@
 //   réglage que le test pose (`{}` : un GFS dont la fenêtre « Choisir une personne dans l'annuaire » rend `null`, la personne annule) : `reponse` (la personne choisie `{ nom, email, titre, telephone, annuaire }`, `null` quand elle annule, ou une fonction `(rang, args) =>
 //   réponse`), `erreur` ({ code, message } : l'appel est refusé, `GFS_REFUSE` quand l'app ne déclare pas `actions.personnes.choisir`), `delai` (millisecondes avant la réponse : le temps que la personne prend), `silence` (vrai : GFS ne répond jamais). Il tient le contrat : `titre`
 //   est un texte d'une ligne de 120 signes au plus (sinon `GFS_REFUSE`), un second appel pendant le premier est refusé (`GFS_REFUSE`). `personnesAppels` garde ce qu'il a reçu, `{ rang, args }`, dans l'ordre ; `personnesEnCours` compte les fenêtres ouvertes.
+//   window.__gfsStub.fenetreReglages : l'appel `reglages { section }` (contrats 5.4 point 23, consigne 129 ; le kit 0.49.0 l'enveloppe en `GfsLink.openSettings`) - null : un GFS d'avant ce geste, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de
+//   réglage que le test pose (`{}` : une fenêtre « Langue » ou « Thème » que la personne ferme aussitôt) : `delai` (millisecondes que la fenêtre reste ouverte), `attente` (vrai : elle reste ouverte jusqu'à `fermerFenetre()`), `erreur` ({ code, message } : l'appel est
+//   refusé, `GFS_INACTIF` quand l'app est remplacée pendant la fenêtre), `reponse` (remplace `{ ferme: true }` : une valeur, ou une fonction `(rang, args) => valeur`), `silence` (vrai : la fenêtre ne se ferme jamais). Il tient le contrat : `section` vaut `langue` ou `theme`
+//   (sinon `GFS_REFUSE`), un second appel pendant que la fenêtre est ouverte - ou que la fenêtre des apps l'est, voir `ouvrirApp` - est refusé (`GFS_REFUSE`) : une fenêtre de GFS à la fois pour les apps. `fenetreReglagesAppels` garde ce qu'il a reçu, `{ rang, args }`, dans
+//   l'ordre ; `fenetreApps` compte les fenêtres ouvertes ; `fermerFenetre()` ferme celles qui attendent (`attente`) et la réponse `{ ferme: true }` revient.
+//   window.__gfsStub.ouvrirApp : l'appel `ouvrirApp { app }` (contrats 5.4 point 25, consigne 129 ; le kit 0.49.0 l'enveloppe en `GfsLink.openApp`) - null : un GFS d'avant ce geste, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de réglage :
+//   `apps` ({ '<id>': 'installee' | 'absente' } : les apps que GFS connaît - une autre est `GFS_INTROUVABLE` ; une app `absente` ouvre la fenêtre des apps sur sa ligne pendant `delai`, puis `GFS_ANNULE` : elle n'est toujours pas disponible ; sans `apps`, toute app est
+//   installée), `delai`, `erreur` ({ code, message } : `GFS_ACCES` quand l'accès complet manque), `reponse` (remplace `{ ouvert: true }` : `{ ouvert: false }` quand la personne annule la question de l'app qui demandait), `silence`. `app` est un identifiant de 1 à 64
+//   signes (sinon `GFS_REFUSE`). `ouvrirAppAppels` garde ce qu'il a reçu, `{ rang, args }`.
+//   window.__gfsStub.montrer : l'appel `montrer { app, fichier: { id, type } }` (contrats 5.4 point 26, consigne 129 ; le kit 0.49.0 l'enveloppe en `GfsLink.showFile`) - null : un GFS d'avant ce geste, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de
+//   réglage : `fichiers` ([{ app, id, type }] : ce que la liste de GFS contient - un fichier qui n'y est plus est `GFS_INTROUVABLE`, et GFS le dit lui-même à la personne ; sans `fichiers`, tout fichier y est), `delai`, `erreur` ({ code, message } : `GFS_ACCES` quand
+//   l'accès complet manque), `reponse` (remplace `{ montre: true }`), `silence`. Il tient la forme d'`ouvrir` : `app` un identifiant, `fichier.id` et `fichier.type` des textes non vides (sinon `GFS_REFUSE`). `montrerAppels` garde ce qu'il a reçu, `{ rang, args }`.
 //   window.__gfsStub.ranger : l'appel `ranger { fichier, nom, type?, lot?, suivants?, dossier? }` (contrats 5.4 point 9, consigne 043) - null : un GFS d'avant la consigne 043, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de réglage que le
 //   test pose (`{}` : un GFS qui sait ranger) : `quandPris` ('copie' par défaut, 'remplace' ou 'ignore', ou une fonction `(nom, args, rang) => …` : ce que la personne répond à la fenêtre « Ce nom est déjà pris »), `erreur` ({ code, message } : toutes les
 //   demandes échouent ainsi), `erreurs` ({ rang: { code, message } } : celle-là seule, `rang` compté de 1 dans l'ordre des appels), `delai` (millisecondes avant la réponse : le temps que la personne prend). Il tient le contrat : le nom reçoit « .pdf » s'il lui
@@ -129,6 +141,14 @@
     personnes: null,
     personnesAppels: [],
     personnesEnCours: 0,
+    fenetreReglages: null,
+    fenetreReglagesAppels: [],
+    fenetreApps: 0,
+    fenetreAttente: [],
+    ouvrirApp: null,
+    ouvrirAppAppels: [],
+    montrer: null,
+    montrerAppels: [],
     ranger: null,
     section: null,
     sectionAppels: [],
@@ -481,6 +501,64 @@
         stub.post({ type: 'reponse', id: message.id, data: reply === undefined ? null : reply });
       }, setting.delai || 0);
     },
+    // Les trois gestes « jamais d'impasse » (contrats 5.4 points 23, 25 et 26) : voir `fenetreReglages`, `ouvrirApp` et `montrer` plus haut. Rien n'est ouvert dans la page : le stub rend ce que le test a posé, après la vérification de la forme.
+    // Un réglage absent (null) : un GFS d'avant, `GFS_INCONNU`. `reply` : la réponse du contrat ; `erreur` et `reponse` du réglage la remplacent ; `silence` : GFS ne répond jamais.
+    gestureAnswer(message, setting, rang, reply, done) {
+      if (setting.silence) return;
+      setTimeout(() => {
+        if (done) done();
+        if (setting.erreur) { stub.post({ type: 'erreur', id: message.id, code: setting.erreur.code || 'GFS_ECHEC', message: setting.erreur.message || 'erreur' }); return; }
+        const given = typeof setting.reponse === 'function' ? setting.reponse(rang, message.args) : setting.reponse;
+        stub.post({ type: 'reponse', id: message.id, data: given === undefined ? reply : given });
+      }, setting.delai || 0);
+    },
+    // L'appel `reglages { section }` : la fenêtre « Langue » ou « Thème » s'ouvre par-dessus l'app et l'appel se tient jusqu'à sa fermeture (`delai`, ou `fermerFenetre()` avec `attente`).
+    openSettings(message) {
+      const rang = stub.fenetreReglagesAppels.push({ rang: stub.fenetreReglagesAppels.length + 1, args: message.args });
+      const setting = stub.fenetreReglages;
+      const fail = (code, text) => stub.post({ type: 'erreur', id: message.id, code, message: text });
+      if (!setting) { fail('GFS_INCONNU', 'appel inconnu : reglages'); return; }
+      const section = message.args && message.args.section;
+      if (section !== 'langue' && section !== 'theme') { fail('GFS_REFUSE', 'reglages : section vaut langue ou theme'); return; }
+      if (stub.fenetreApps > 0) { fail('GFS_REFUSE', 'reglages : une fenêtre de GFS est déjà ouverte pour les apps'); return; }
+      stub.fenetreApps += 1;
+      const close = () => { stub.fenetreApps -= 1; };
+      if (setting.attente) { stub.fenetreAttente.push(() => stub.gestureAnswer(message, Object.assign({}, setting, { delai: 0, silence: false }), rang, { ferme: true }, close)); return; }
+      stub.gestureAnswer(message, setting, rang, { ferme: true }, close);
+    },
+    // La personne ferme la fenêtre de GFS que le test a laissée ouverte (`attente`) : les appels qui attendent reçoivent leur réponse.
+    fermerFenetre() { const waiting = stub.fenetreAttente.splice(0); waiting.forEach((answer) => answer()); },
+    // L'appel `ouvrirApp { app }` : GFS ouvre l'autre app dans ce document (une app non installée : la fenêtre des apps s'ouvre sur sa ligne, l'appel attend sa fermeture).
+    openApp(message) {
+      const rang = stub.ouvrirAppAppels.push({ rang: stub.ouvrirAppAppels.length + 1, args: message.args });
+      const setting = stub.ouvrirApp;
+      const fail = (code, text) => stub.post({ type: 'erreur', id: message.id, code, message: text });
+      if (!setting) { fail('GFS_INCONNU', 'appel inconnu : ouvrirApp'); return; }
+      const app = message.args && message.args.app;
+      if (typeof app !== 'string' || !/^[A-Za-z0-9_~-]{1,64}$/.test(app)) { fail('GFS_REFUSE', 'ouvrirApp : app est l\'identifiant d\'une app du catalogue'); return; }
+      const state = setting.apps ? setting.apps[app] : 'installee';
+      if (!state) { fail('GFS_INTROUVABLE', 'ouvrirApp : app inconnue : ' + app); return; }
+      if (state === 'absente') {
+        if (stub.fenetreApps > 0) { fail('GFS_REFUSE', 'ouvrirApp : une fenêtre de GFS est déjà ouverte pour les apps'); return; }
+        stub.fenetreApps += 1;
+        stub.gestureAnswer(message, Object.assign({ erreur: { code: 'GFS_ANNULE', message: 'ouvrirApp : l\'app n\'est pas disponible' } }, setting), rang, null, () => { stub.fenetreApps -= 1; });
+        return;
+      }
+      stub.gestureAnswer(message, setting, rang, { ouvert: true });
+    },
+    // L'appel `montrer { app, fichier: { id, type } }` : l'explorateur s'ouvre sur le dossier du fichier, sa ligne choisie ; l'app reste en place derrière.
+    showFile(message) {
+      const rang = stub.montrerAppels.push({ rang: stub.montrerAppels.length + 1, args: message.args });
+      const setting = stub.montrer;
+      const fail = (code, text) => stub.post({ type: 'erreur', id: message.id, code, message: text });
+      if (!setting) { fail('GFS_INCONNU', 'appel inconnu : montrer'); return; }
+      const args = message.args || {};
+      const file = args.fichier || {};
+      const text = (value) => typeof value === 'string' && value.length > 0;
+      if (!/^[A-Za-z0-9_~-]{1,64}$/.test(String(args.app)) || !text(file.id) || !text(file.type)) { fail('GFS_REFUSE', 'montrer : app, fichier.id et fichier.type sont des textes non vides'); return; }
+      if (setting.fichiers && !setting.fichiers.some((one) => one.app === args.app && String(one.id) === file.id && one.type === file.type)) { fail('GFS_INTROUVABLE', 'montrer : ce fichier n\'est plus dans la liste'); return; }
+      stub.gestureAnswer(message, setting, rang, { montre: true });
+    },
     post(message) { deliver(Object.assign({ gfs: CONTRACT }, message), '*'); },
     // Un appel de GFS vers l'app (contrats 5.1) : la promesse rend la réponse ou l'erreur de l'app.
     call(nom, args) {
@@ -557,6 +635,12 @@
       stub.locate(message);
     } else if (message.nom === 'choisirPersonne') {
       stub.choosePerson(message);
+    } else if (message.nom === 'reglages') {
+      stub.openSettings(message);
+    } else if (message.nom === 'ouvrirApp') {
+      stub.openApp(message);
+    } else if (message.nom === 'montrer') {
+      stub.showFile(message);
     } else if (message.nom === 'securite') {
       // Sans `id` : GFS n'a rien à répondre ; l'appel est déjà dans `calls`.
     } else if (message.nom === 'installer') {

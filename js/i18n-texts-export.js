@@ -758,4 +758,7 @@ const I18nTextsExport = {
   'fab.err.busy': { fr: 'Publipostage+ fabrique déjà un fichier : réessayez dans un instant.', en: 'Publipostage+ is already making a file: try again in a moment.' },
   'fab.err.declined': { fr: 'La création des tables a été refusée : le fichier n’a pas été fabriqué.', en: 'The creation of the tables was declined: the file was not made.' },
   'fab.err.failed': { fr: 'Publipostage+ n’a pas pu fabriquer ce fichier.', en: 'Publipostage+ could not make this file.' },
+  // --- Un modèle rendu dans son format, sans table ni ligne (consigne GFS 130 : « Télécharger en ZIP » de l'explorateur de GFS) : ces phrases sont celles que GFS montre dans son panneau du ZIP, à côté du nom du fichier ---
+  'fab.err.noExportRight': { fr: 'L’export n’est pas autorisé pour vous dans ce document : Publipostage+ n’a pas fabriqué le fichier.', en: 'Export is not allowed for you in this document: Publipostage+ did not make the file.' },
+  'fab.err.formatMismatch': { fr: 'Le modèle « {name} » ne se fabrique pas en {format} : son format est {expected}.', en: 'The template “{name}” cannot be made as {format}: its format is {expected}.' },
 };

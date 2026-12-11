@@ -303,6 +303,8 @@ const Settings = (function () {
     });
     const note = byId('settings-language-gfs-note');
     if (note) note.hidden = !locked;
+    // Le bouton de cette phrase (consigne GFS 129, js/gfs-gestures.js) : la fenêtre « Langue » de GFS s'ouvre par-dessus l'app ; sa ligne se montre et se cache avec la phrase.
+    GfsGestures.showSettingsLine('langue', locked);
   }
 
   // Réglages > Thème > Couleurs : sous une ambiance de GFS (`data-gfs-ambiance` sur <html>, js/gfs-ambiance.js) les couleurs sont celles que la personne a choisies chez GFS, qui passent devant : les cases sont
@@ -316,6 +318,8 @@ const Settings = (function () {
     });
     const note = byId('settings-palette-gfs-note');
     if (note) note.hidden = !locked;
+    // Le bouton de cette phrase : la fenêtre « Thème » de GFS s'ouvre par-dessus l'app (js/gfs-gestures.js, consigne GFS 129).
+    GfsGestures.showSettingsLine('theme', locked);
   }
 
   // L'adresse du webmail Zimbra (Réglages > Email) : grisée tant que « Webmail Zimbra » n'est pas choisi (la phrase dessous dit pourquoi), signalée quand il est choisi sans adresse utilisable. `fill` : le champ reprend l'adresse en vigueur
@@ -607,6 +611,7 @@ const Settings = (function () {
     wireTriggerChar(leave);
     wireMentionChar();
     StateMode.mountSettings();
+    GfsGestures.wireSettings();   // « Ouvrir les réglages de GFS » à côté des phrases Langue et Couleurs (consigne GFS 129)
     // Hébergée, un changement de langue fait dans GFS est suivi ici (followGfsLanguage) ; js/main.js le rappelle une fois le modèle de départ ouvert.
     leaveHooks = leave;
     GfsLink.onLanguage(() => { applyLanguageLock(); followGfsLanguage(); });

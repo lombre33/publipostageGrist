@@ -57,6 +57,9 @@
 /* « Annuler », « Abandonner » et « Enregistrer » (Dialogs.choose) ne tiennent pas côte à côte dans un panneau étroit (sous ~400 px) : le dernier
    passe sur sa propre ligne, à droite, au lieu de sortir de la fenêtre. Au-dessus, tout reste sur une ligne. */
 #pp-dialog-modal .pp-modal-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
+/* Un choix que la fenêtre ne peut pas faire ici (`unavailable` de Dialogs.choose : « Ouvrir Calendrier+ » hors de GFS) : grisé comme tout ce que l'app grise, jamais retiré ; sa raison est au survol et dans le message. */
+#pp-dialog-modal .pp-modal-actions button[aria-disabled="true"] { opacity: .45; cursor: default; }
+#pp-dialog-modal .pp-modal-actions button[aria-disabled="true"]:hover { background: var(--surface); }
 .pp-dialog-message { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 .pp-dialog-message[hidden] { display: none; }
 .pp-dialog-label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--text); }

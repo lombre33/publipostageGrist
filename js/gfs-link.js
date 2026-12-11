@@ -1,7 +1,7 @@
 // Le lien avec Grist Factory Suite (GFS) : ce que le widget en sait quand GFS l'héberge, et rien quand il tourne seul (une fenêtre de Grist qui charge l'adresse de ce dépôt).
 // Les messages de GFS ont leur enveloppe (contrats de GFS, section 5) : { gfs: <contrat>, type: 'appel' | 'reponse' | 'erreur' | 'evenement', id, nom, args | data }, sans le `mtype` du
 // protocole des widgets de Grist, envoyée au cadre parent par une seule fonction (`sendToHost`) : à `targetOrigin "*"` tant que GFS n'a rien dit (la demande de `contexte`, la première, ne porte aucune donnée : le sous-cadre d'une app
-// a une origine opaque et ne sait pas encore d'où il est cadré), puis à l'origine de GFS, retenue à son premier message valide (`holdOrigin`, consigne 086, contrats de GFS 1.2 point 4). Dix-sept choses seulement :
+// a une origine opaque et ne sait pas encore d'où il est cadré), puis à l'origine de GFS, retenue à son premier message valide (`holdOrigin`, consigne 086, contrats de GFS 1.2 point 4). Rien d'autre que ceci :
 //  - `contexte`, demandé au démarrage (5 secondes au plus) : les extensions que la personne a activées, la source de chaque bibliothèque qu'elles exigent ({ id: { src, integrite, forme } }), les copies figées des bibliothèques natives de l'app
 //    dont la personne a mis la fonction en « copie figée » (`natives`, { id: { version, src, integrite, forme } }, consigne 065 : js/native-libs.js, le seul à les lire), et, pour chaque bibliothèque que l'app charge par un CDN, la copie
 //    de GFS à essayer quand ce CDN échoue ou tarde (`secours`, la même forme, contrats 5.2 point 14, consigne 108 : js/export-common.js, `loadScriptOnce`, par le chargeur du kit),
@@ -62,11 +62,15 @@
 //    `importer-en-coulisse`, ou l'`ouverture` du contexte) et GFS ne l'a pas montrée depuis : il le fait en lui rendant le clavier (js/broker/session.js `show` puis `focus` : l'événement `focus` de la page) ; une ouverture ordinaire la montre aussi.
 //    `fn()` est rappelée à chaque fois que GFS la montre. Faux seule. Le contexte n'a pas de champ de visibilité : c'est tout ce que l'app peut savoir. js/schema-columns.js, le seul à s'en servir, y retient la fenêtre de mise à jour des noms.
 //    Un import en coulisse reçu avant l'inscription de js/gfs-open.js (`onEarlyQuiet`) lui est annoncé à son inscription : l'appel de GFS suit le contexte de 150 ms, le script n'est chargé que bien après.
-//  - l'appel `fabriquer` (consigne 123, contrats 5.4 point 20 : une autre app, Calendrier+, demande à celle-ci un PNG ou un PDF d'après un modèle et des lignes de Grist, sans que la personne quitte la sienne) : GFS démarre cette page CACHÉE dans un
+//  - l'appel `fabriquer` (consigne 123, contrats 5.4 point 20 : une autre app, Calendrier+, demande à celle-ci un PNG ou un PDF d'après un modèle et des lignes de Grist, sans que la personne quitte la sienne ; consigne 130 : l'explorateur de GFS lui demande aussi un document dans son format, `docx`, `xlsx`, `pptx` ou `eml`, sans table ni ligne, pour son ZIP) : GFS démarre cette page CACHÉE dans un
 //    second cadre et ne lui envoie que cet appel après le contexte ; `fn(demande)` de `onFabriquer(fn)` reçoit les arguments tels que GFS les a donnés (js/gfs-fabricate.js les lit : un champ de plus ne casse rien) et rend (une promesse de)
 //    `{ fichier, nom?, modele? }`, ou rejette une erreur qui porte un `code` (`GFS_INTROUVABLE`, `GFS_ACCES`, `GFS_ECHEC`, `GFS_ANNULE`) et une phrase en clair : GFS les rend telles quelles à l'app qui demande. Un seul abonné ; les appels arrivés avant lui
 //    lui sont donnés dans l'ordre. `fabricating()` : vrai tant qu'un appel `fabriquer` reçu n'a pas de réponse ; `behind()` l'est alors aussi (aucune fenêtre ne s'ouvre : personne ne verrait cette page). La question « Créer les tables du widget ? » n'est pas posée non plus :
 //    js/gfs-fabricate.js donne l'accord d'avance le temps de l'appel (js/grist-api.js `delegateTableConsent`) - GFS pose la sienne devant le premier lot qui crée une table, et refuse par `GFS_ANNULE` quand la personne dit non. Seule, `fabricating()` rend faux.
+//  - les gestes « jamais d'impasse » (consigne 129, contrats 5.4 points 23, 25 et 26, kit 0.49.0) : les appels `reglages { section }`, `ouvrirApp { app }` et `montrer { app, fichier: { id, type } }`, que l'app envoie quand une de ses phrases renvoie la personne chez GFS
+//    (« la langue se choisit dans GFS », « ouvrez Calendrier+ dans ce document », « déplacez le document depuis la liste ») et qui y ajoutent le bouton : `openSettings({ section })`, `openApp(id)` et `showFile({ app, id, type })`, sans délai (la fenêtre de GFS dure
+//    autant que la personne la garde). Chaque réponse est lue avec méfiance (seul le booléen attendu compte) ; un refus de GFS garde son `code` (`GFS_INCONNU` d'un GFS d'avant, `GFS_REFUSE` quand une autre fenêtre de GFS est ouverte, `GFS_ANNULE`, `GFS_INTROUVABLE`,
+//    `GFS_ACCES`). Seule, chacun rejette `Error('GFS absent')`. js/gfs-gestures.js, le seul à s'en servir, en fait les boutons et leurs phrases.
 // Une app sait qu'elle est hébergée par `gfs=<n>` dans sa propre adresse (<n> : le contrat de GFS), pas par une question : seule, il n'y a ni écouteur ni message, `extensions()` est vide,
 // `library()` et `native()` ne rendent rien, `widgetAddress()` rend '', `opening()` rend null, `language()` rend null, `hasStorage()` rend faux, `bar()` rend null, `players()` rend [], `player()` rend faux, `settingsSaved()` rend null, `ambiance()` rend null, `role()` rend `{ owner: null }`, `correcteurs()` rend { coupes: false }, `identity()` rend null, `section()` rend null, `hideBar()` rend faux, `tell()` rend faux, `opensInNewTab()` rend faux et `deposit()` et `attach()` rejettent sans rien envoyer (et rien du kit n'est chargé). Un message n'est lu que s'il vient du cadre parent (`event.source`) et porte le contrat de GFS (le premier de ceux-là dit, par `event.origin`, l'origine que viseront les envois suivants) ; l'écouteur est un addEventListener, jamais `window.onmessage =`,
 // qui remplacerait celui du script d'API de Grist. Le reste du widget passe par js/extensions.js, js/gfs-open.js, js/person-store.js et js/gfs-bar.js, jamais par ce fichier (sauf `opensInNewTab`, que trois liens consultent, consigne 011).
@@ -441,9 +445,9 @@ const GfsLink = (function () {
     try { sendToHost(Object.assign({ gfs: CONTRACT, id }, fields)); } catch (e) { /* GFS n'est plus là : personne n'attend la réponse */ }
   }
 
-  // La raison d'un appel `fermer` (contrats 5.4, point 3) : l'un des six mots du contrat, '' pour tout autre texte ou une forme inattendue. La réponse n'en dépend pas - l'app enregistre avant de partir quelle que soit la raison -
-  // mais l'abonné la reçoit, et un appel dont la raison est inconnue est répondu comme les autres.
-  const CLOSE_REASONS = ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien'];
+  // La raison d'un appel `fermer` (contrats 5.4, point 3) : l'un des sept mots du contrat (`rechargement` : GFS refait le cadre, par le « Recharger » du kit 0.49.0 ou au changement de table de travail), '' pour tout autre texte ou une forme inattendue.
+  // La réponse n'en dépend pas - l'app enregistre avant de partir quelle que soit la raison - mais l'abonné la reçoit, et un appel dont la raison est inconnue est répondu comme les autres.
+  const CLOSE_REASONS = ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien', 'rechargement'];
   function normalizeCloseReason(args) {
     const reason = args && typeof args === 'object' && typeof args.raison === 'string' ? args.raison : '';
     return CLOSE_REASONS.includes(reason) ? reason : '';
@@ -783,6 +787,48 @@ const GfsLink = (function () {
     return call('joindre', args).then(normalizeAttach);
   }
 
+  // LES GESTES « JAMAIS D'IMPASSE » du kit 0.49.0 (consigne 129 de GFS, contrats 5.4 points 23, 25 et 26) : trois appels qui ouvrent quelque chose chez GFS et rendent la main. Écrits ici, avec la lecture de leur réponse, plutôt que repris de `kit/js/gfs-redirections.js` :
+  // ce module du kit en importe un autre sans `?v=` (la page le chargerait deux fois, et `once()` le dit dans la console). Rien n'est supposé de la réponse : seul le booléen attendu compte, faux pour tout le reste. Un même geste redemandé pendant qu'il attend rend
+  // la même promesse (deux clics ne posent qu'une demande) ; GFS ne tient qu'UNE de ses fenêtres à la fois pour les apps (`reglages` et `ouvrirApps`) : une seconde demande de cette sorte est refusée par lui (`GFS_REFUSE`). Aucun délai : la personne garde la fenêtre autant qu'elle veut.
+  const SETTINGS_SECTIONS = ['langue', 'theme'];
+  const APP_ID_PATTERN = /^[A-Za-z0-9_~-]{1,64}$/;
+  const gestures = new Map();   // le geste en cours : son nom et ses arguments -> sa promesse
+  function gesture(name, args, read) {
+    const key = name + ':' + JSON.stringify(args);
+    if (!gestures.has(key)) {
+      const promise = call(name, args).then(read);
+      const settled = () => gestures.delete(key);
+      promise.then(settled, settled);
+      gestures.set(key, promise);
+    }
+    return gestures.get(key);
+  }
+
+  // `openSettings({ section })` : `langue` ou `theme`. La fenêtre « Langue » ou « Thème » de GFS s'ouvre par-dessus l'app, qui reste en place et reçoit le choix par ses événements habituels (`onLanguage`, `onAmbiance`) ; rend `true` à la fermeture de la fenêtre.
+  function openSettings(request) {
+    if (!hosted) return Promise.reject(hostAbsent());
+    const section = isObject(request) ? request.section : undefined;
+    if (!SETTINGS_SECTIONS.includes(section)) return failure('openSettings : { section: \'langue\' | \'theme\' } est attendu', 'GFS_REFUSE');
+    return gesture('reglages', { section }, raw => isObject(raw) && raw.ferme === true);
+  }
+
+  // `openApp(id)` : l'app `id` du catalogue de GFS (`calendrier`) s'ouvre dans ce document, sans fichier ; CETTE app s'enregistre d'abord (`onClose`) puis part : la promesse ne se règle donc pas quand l'autre app prend sa place. Rend `false` quand la personne a annulé la question
+  // de cette app (rien ne bouge) ; rejette `GFS_ANNULE` (l'app n'est pas installée et la personne ne l'a pas voulue : cette fenêtre reste en place), `GFS_INTROUVABLE` (GFS ne la connaît pas), `GFS_ACCES` (l'accès complet est requis).
+  function openApp(id) {
+    if (!hosted) return Promise.reject(hostAbsent());
+    if (typeof id !== 'string' || !APP_ID_PATTERN.test(id)) return failure('openApp : l\'identifiant d\'une app est attendu', 'GFS_REFUSE');
+    return gesture('ouvrirApp', { app: id }, raw => isObject(raw) && raw.ouvert === true);
+  }
+
+  // `showFile({ app, id, type })` : l'explorateur de GFS s'ouvre sur le dossier du fichier, sa ligne choisie ; l'app reste en place derrière lui (« Retour à l'app »). `app`, `id` (pris comme texte) et `type` : la clé d'un fichier, comme celle que rend le choix d'un
+  // lien. Rend `true` ; rejette `GFS_INTROUVABLE` (le fichier n'est plus dans la liste : GFS le dit lui-même à la personne), `GFS_ACCES` (l'accès complet est requis).
+  function showFile(target) {
+    if (!hosted) return Promise.reject(hostAbsent());
+    const named = key => isObject(target) && typeof target[key] === 'string' && target[key] !== '';
+    if (!named('app') || !named('type') || !isObject(target) || target.id == null || String(target.id).trim() === '') return failure('showFile : { app, id, type } est attendu', 'GFS_REFUSE');
+    return gesture('montrer', { app: target.app, fichier: { id: String(target.id).trim(), type: target.type } }, raw => isObject(raw) && raw.montre === true);
+  }
+
   if (hosted) {
     window.addEventListener('message', onMessage);
     window.addEventListener('focus', markShown);
@@ -791,5 +837,5 @@ const GfsLink = (function () {
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, onFabriquer, fabricating: isFabricating, install, choosePerson, deposit, attach };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, onFabriquer, fabricating: isFabricating, install, choosePerson, deposit, attach, openSettings, openApp, showFile };
 })();

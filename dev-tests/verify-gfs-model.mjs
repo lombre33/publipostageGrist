@@ -536,14 +536,15 @@ check('le catalogue compte des modèles venus sans leurs tables (les quatre agen
   const page = o.page;
   const family = JSON.parse(readFileSync(join(ROOT, 'templates-gallery', 'families', 'calendrier.json'), 'utf8'));
   const familyIds = family.tables.map(table => table.id).sort();
-  const ABSENT = { fr: 'Les tables de ce modèle manquent', buttons: 'Fermer' };
+  // Depuis la consigne GFS 129 (« jamais d'impasse ») la fenêtre porte aussi « Ouvrir Calendrier+ » (js/gfs-gestures.js ; l'essai de ce bouton est le groupe gfsGestures).
+  const ABSENT = { fr: 'Les tables de ce modèle manquent', buttons: 'Fermer|Ouvrir Calendrier+' };
   for (const entry of FOREIGN) {
     const before = await shown(page);
     const w0 = await received(page);
     const pending = ask(page, MODEL(entry.id), 60000);
     const appeared = await waitDialog(page);
     const d = await dialogOf(page);
-    check(`« ${entry.id} » sans les tables : « ${ABSENT.fr} », avec le nom du modèle, chaque table et « Fermer », dans le panneau`, appeared && d.open && d.title === ABSENT.fr && d.inPanel && d.buttons.map(b => b.label).join('|') === ABSENT.buttons && tablesOf(entry.id).every(id => d.message.includes(id)) && d.message.includes('« ' + entry.nom.fr + ' »'), d);
+    check(`« ${entry.id} » sans les tables : « ${ABSENT.fr} », avec le nom du modèle, chaque table, « Fermer » et « Ouvrir Calendrier+ », dans le panneau`, appeared && d.open && d.title === ABSENT.fr && d.inPanel && d.buttons.map(b => b.label).join('|') === ABSENT.buttons && tablesOf(entry.id).every(id => d.message.includes(id)) && d.message.includes('« ' + entry.nom.fr + ' »'), d);
     await pressDialog(page, 'Fermer');
     const reply = await pending;
     const got = await received(page);

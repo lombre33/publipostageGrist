@@ -17,10 +17,14 @@
 // fichier, quand le marqueur dit un AUTRE document et date de moins de cinq minutes, est tenue pour un rejeu et le document de l'écran passe devant ; une ouverture d'un autre fichier, ou un marqueur plus vieux, est un
 // ordre de la personne. Limite : un vrai double-clic sur ce même fichier dans les cinq minutes qui suivent un départ du cadre, alors que l'app était fermée, est pris pour un rejeu (l'app déjà ouverte, elle, reçoit
 // `ouvrir` et n'est pas touchée) ; GFS peut la lever en disant qu'il rejoue (voir la demande pour GFS du 09/12).
+// GFS dit lui-même qu'il refait le cadre (consigne 128, contrats 5.2 point 3) : une app dont le manifeste déclare `ouverture.rechargement` reçoit `{ fichier: null, type: null, dossier: '', raison: 'rechargement' }` quand la personne
+// change la table de travail (ou au « Recharger » du kit), à la place de l'ouverture que GFS avait gardée ; c'est à l'app de rouvrir son document. Ce n'est ni un ordre de la personne ni un rejeu à deviner : le document du marqueur
+// revient, SANS limite d'âge (le cadre d'avant l'a écrit à chaque ouverture : `note`, abonné de Templates.onCurrentChange), même quand la personne était des heures dans l'interface de GFS. Sans marqueur (document sans ligne, autre
+// document de Grist, GFS sans espace pour l'app), l'ordre habituel. La même raison avec un fichier ou un type (GFS désigne alors lui-même ce qui s'ouvre) n'est pas un rechargement : son fichier s'ouvre, comme un ordre.
 // Ce que le marqueur ne fait pas : écrire le document (c'est l'enregistrement automatique, js/main-autosave.js ; coupé pour ce document, rien n'est écrit et la fenêtre « Enregistrement automatique coupé » revient à
 // la réouverture) ni garder un texte non enregistré.
 //   FrameMemory.take() -> Promise<string | null> : le numéro du document à rouvrir, ou null ; à appeler une fois le contexte de GFS arrivé (après `GfsLink.ready`). Ne retire rien : un second rechargement de suite le rouvre aussi.
-//   FrameMemory.wire({ currentId }) : à la fin du démarrage ; `currentId()` rend le numéro de ligne du document de l'écran, null sans ligne.
+//   FrameMemory.wire({ currentId, onChange }) : à la fin du démarrage ; `currentId()` rend le numéro de ligne du document de l'écran, null sans ligne ; `onChange(fn)` inscrit `fn`, appelée à chaque changement de document (Templates.onCurrentChange).
 const FrameMemory = (function () {
   const KEY = 'pp_frame_open';
   const FRESH_MS = 60000;           // un cadre qui repart dans la minute qui suit la dernière écriture est le même cadre, rechargé
@@ -30,7 +34,8 @@ const FrameMemory = (function () {
   const AGAIN_AWAY_MS = 2 * 60000;  // « partie » déjà écrit pour ce document : pas avant deux minutes
   const AGAIN_BACK_MS = 20000;      // « de retour » déjà écrit pour ce document : pas avant vingt secondes
   const REPLAY_MS = 5 * 60000;      // une ouverture qui désigne le fichier du départ, rejouée dans les cinq minutes qui suivent le marqueur, est un rejeu de GFS
-  const PLAIN_ONLY = ['importer', 'importer-en-coulisse', 'lire', 'modele'];   // les raisons qui portent autre chose qu'un fichier à ouvrir : jamais rejouées, jamais écartées
+  const RELOAD = 'rechargement';    // la raison d'une ouverture par laquelle GFS dit « ton cadre est refait » (consigne 128) : à l'app de rouvrir son document
+  const PLAIN_ONLY = ['importer', 'importer-en-coulisse', 'lire', 'modele', RELOAD];   // les raisons qui portent autre chose qu'un fichier à ouvrir (un `rechargement` qui porte un fichier ou un type : GFS désigne lui-même) : jamais rejouées, jamais écartées
   const ID = /^\d{1,15}$/;
 
   let readId = null;
@@ -56,17 +61,26 @@ const FrameMemory = (function () {
     return file && ID.test(String(file.id)) ? String(file.id) : null;
   };
 
+  // GFS dit que le cadre est refait : la raison `rechargement`, sans fichier ni type (contrats 5.2, point 3). Rien d'autre ne l'est.
+  const reloads = opening => !!opening && opening.raison === RELOAD && !opening.fichier && !opening.type;
+
   async function take() {
     if (!PersonStore.shared()) return null;
     const opening = GfsLink.opening();
+    const reload = reloads(opening);
     const given = fileOf(opening);
     origin = given;
-    if (orders(opening) && given == null) return null;
+    if (!reload && orders(opening) && given == null) return null;
     const map = readMap();
     if (!Object.keys(map).length) return null;
     const key = await AutosaveCut.documentKey();
     if (!has(map, key) || !isEntry(map[key])) return null;
     const entry = map[key];
+    // GFS le dit lui-même : le document que le cadre d'avant montrait, quel que soit l'âge du marqueur (la personne a pu rester longtemps dans l'interface de GFS), et le fichier du départ de la chaîne est gardé.
+    if (reload) {
+      origin = ID.test(String(entry.o)) ? String(entry.o) : null;
+      return String(entry.i);
+    }
     const age = Date.now() - entry.t;
     const span = entry.a === 1 ? AWAY_MS : FRESH_MS;
     if (given != null) {
@@ -99,11 +113,16 @@ const FrameMemory = (function () {
     else PersonStore.remove(KEY);
   }
 
+  // Le document de l'écran vient de changer : le marqueur le dit tout de suite (consigne GFS 128, « à chaque ouverture »), sans attendre que la personne quitte le cadre. « Partie » quand le cadre n'a pas le clavier (un document que GFS
+  // vient d'ouvrir pour elle) ; le même document au même état, écrit depuis peu, n'est pas réécrit (`remember`).
+  const note = () => remember(!document.hasFocus());
+
   function wire(hooks) {
     if (readId || !hooks || typeof hooks.currentId !== 'function') return;
     readId = hooks.currentId;
     window.addEventListener('blur', () => remember(true));
     window.addEventListener('focus', () => remember(false));
+    if (typeof hooks.onChange === 'function') hooks.onChange(note);
     // La clé du document de Grist se lit d'abord (js/autosave-cut.js la garde) : le premier marqueur s'écrit dès qu'elle est là.
     AutosaveCut.documentKey().then(() => { keyKnown = true; remember(!document.hasFocus()); }).catch(() => {});
   }

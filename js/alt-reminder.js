@@ -9,7 +9,7 @@
 // Un lancement d'export (un clic, un lot entier : js/main.js:withExportLock) ne pose la question qu'une fois : la réponse « exporter quand même » vaut pour tout le lot, « Annuler » l'arrête en entier
 // (la même erreur d'annulation que la fenêtre des images d'un autre site : js/external-images.js). Sans lancement ouvert, chaque appel demande pour lui seul.
 //   AltReminder.isOn() / setOn(vrai|faux) -> la préférence ; setOn rend vrai quand elle est retenue (stockage indisponible : faux, rien ne change)
-//   AltReminder.beginRun() / endRun()    -> un lancement d'export (js/main.js:withExportLock)
+//   AltReminder.beginRun(answered?) / endRun()    -> un lancement d'export (js/main-export.js:withExportLock) ; `beginRun(true)` : la réponse est donnée d'avance, « exporter quand même », sans fenêtre - le fichier que personne ne regarde, fabriqué pour une autre app (js/main-export.js:renderStored)
 //   AltReminder.confirmExport(html, headerFooterData) -> Promise<void> ; rejette (ExternalImages.isCancel) quand la personne annule ou va décrire l'image ; appelé par les quatre exports qui écrivent le texte alternatif
 //   AltReminder.missingIn(fragments) -> le nombre d'images à décrire dans ces morceaux de HTML (le corps, puis l'en-tête et le pied)
 const AltReminder = (function () {
@@ -66,7 +66,7 @@ const AltReminder = (function () {
   let run = null;                          // lancement en cours : { asked: la question posée (une promesse) }
   let memo = { key: null, count: 0 };      // dernier HTML compté : un lot rend le même modèle ligne après ligne
 
-  function beginRun() { run = { asked: null }; }
+  function beginRun(answered) { run = { asked: answered === true ? Promise.resolve(true) : null }; }
   function endRun() { run = null; }
 
   async function confirmExport(html, headerFooterData) {
