@@ -56,6 +56,9 @@ const DocxExport = (function () {
   // Bande réservée au-dessus du corps par un en-tête (0 sans en-tête), posée par buildDocxDocument avant de construire les blocs : l'ancrage d'une
   // image en calque la compte.
   let topBandTwip = 0;
+  // Hors bande fixe, un document « comme Word » repousse le corps de la page 1 (`first`) et celui des suivantes (`rest`) de ce que son en-tête dépasse la marge du haut (WordLayout.bands) : la grille page d'une image en
+  // calque est comptée depuis ce haut de corps, donc sa place dans le fichier le compte aussi. Posée par buildDocxDocument avant les blocs ; null hors d'une mise en page « comme Word ».
+  let wordPushTwip = null;
   // Page courante : A4 portrait (11906 x 16838 twips) par défaut, sinon le format et le sens que PageLayout.getMarginsTwip() joint aux marges. Les
   // dimensions de PageLayout.pageSizeTwipFor sont toujours rendues dans le sens de la page (largeur 16838 en A4 paysage) : buildDocxDocument les
   // redonne à docx.js en portrait avec un drapeau d'orientation, car docx.js échange lui-même largeur et hauteur dès qu'il voit LANDSCAPE.
@@ -405,7 +408,8 @@ const DocxExport = (function () {
       return null;
     }
     const xEmu = Math.round((marginLeftTwip / TWIPS_PER_PT + leftPt) * EMU_PER_PT);
-    const yEmu = Math.round(((marginTopTwip + topBandTwip) / TWIPS_PER_PT + topPt) * EMU_PER_PT);
+    const pushTwip = wordPushTwip ? (Number.isFinite(pageIndex) && pageIndex > 0 ? wordPushTwip.rest : wordPushTwip.first) : 0;
+    const yEmu = Math.round(((marginTopTwip + topBandTwip + pushTwip) / TWIPS_PER_PT + topPt) * EMU_PER_PT);
     // Une image répétée calée sur le bord droit ou le milieu de sa page (`data-page-anchor`) garde ce repère dans le Word : depuis la marge de droite (son décalage, négatif, compté depuis le début de cette marge, dans la
     // largeur de la page où sa place a été prise) ou centrée sur la marge ; sur la page d'une section plus large, Word la suit comme l'éditeur.
     const anchor = imgNode.getAttribute('data-repeat') === 'true' ? PageLayer.anchorOf(imgNode.getAttribute('data-page-anchor')) : null;
@@ -2458,6 +2462,8 @@ const DocxExport = (function () {
     // Les bandes d'en-tête et de pied sont posées avant les blocs : l'ancrage d'une image en calque compte la bande du haut.
     const zones = zonesFrom(headerFooterData);
     topBandTwip = zones.bandTwip('header');
+    const wordBands = wordDistancesTwip ? WordLayout.bands(headerFooterData) : null;
+    wordPushTwip = wordBands ? { first: wordBands.first.topExtraPx * PX_TO_TWIP, rest: wordBands.rest.topExtraPx * PX_TO_TWIP } : null;
     const bottomBandTwip = zones.bandTwip('footer');
     const sections = [];
     try {
