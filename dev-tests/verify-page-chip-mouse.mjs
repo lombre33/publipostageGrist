@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Le repère « 3/4 » du défilement (js/page-chip.js, css/page-zoom.css ; audit « confort d'usage » du 12/11, idée 12, GO d'Antoine : plus discret que la maquette, « x/x » sans le mot « page », près du zoom,
 // près du pointeur quand on tire la barre, effacé après le défilement) à la VRAIE molette et à la vraie souris, à 700x400 (le panneau de Grist) :
-//   1) au repos, rien ; à la molette, « 1/3 » s'allume au-dessus de la pastille de zoom, calé sur son bord droit, petit (20 px), sans le mot « page » ;
+//   1) au repos, rien ; à la molette, « 1/3 » s'allume sous la pastille de zoom (haut droit du document), calé sur son bord droit, petit (20 px), sans le mot « page » ;
 //   2) plus bas, la page suit (« 2/3 »), tout en bas c'est la dernière (« 3/3 ») ;
 //   3) une seconde après la dernière molette, il est éteint (opacité 0) ;
 //   4) la barre de défilement tenue à la souris : il quitte le coin pour suivre le pointeur (à sa gauche, à sa hauteur), reste tant qu'elle est tenue, et s'efface après le relâchement ;
@@ -28,7 +28,7 @@ const chipState = (page, containerId) => page.evaluate(id => {
   const z = zoom.getBoundingClientRect();
   const c = document.getElementById(id);
   return { text: chip.textContent, on: chip.classList.contains('pp-page-chip-on'), opacity: parseFloat(getComputedStyle(chip).opacity), left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height,
-    zoomTop: z.top, zoomRight: z.right, scrollTop: c.scrollTop, max: c.scrollHeight - c.clientHeight, shown: r.width > 0 && getComputedStyle(chip).visibility !== 'hidden' };
+    zoomTop: z.top, zoomBottom: z.bottom, zoomRight: z.right, scrollTop: c.scrollTop, max: c.scrollHeight - c.clientHeight, shown: r.width > 0 && getComputedStyle(chip).visibility !== 'hidden' };
 }, containerId);
 const SHAPE = /^\d+\/\d+$/;
 
@@ -47,7 +47,7 @@ try {
   await sleep(350);
   s = await chipState(page, 'editor-container');
   check('à la molette, « 1/3 » s\'allume (« x/x », sans le mot « page »)', s.on && s.shown && s.text === '1/3' && SHAPE.test(s.text), s);
-  check('il est petit (20 px) et posé au-dessus de la pastille de zoom, calé sur son bord droit', s.height <= 22 && s.bottom <= s.zoomTop && s.zoomTop - s.bottom <= 12 && Math.abs(s.right - s.zoomRight) <= 3, s);
+  check('il est petit (20 px) et posé sous la pastille de zoom, calé sur son bord droit', s.height <= 22 && s.top >= s.zoomBottom && s.top - s.zoomBottom <= 12 && Math.abs(s.right - s.zoomRight) <= 3, s);
 
   console.log('\n[2] La page suit le défilement');
   await page.evaluate(() => { const c = document.getElementById('editor-container'); c.scrollTop = (c.scrollHeight - c.clientHeight) * 0.5; });

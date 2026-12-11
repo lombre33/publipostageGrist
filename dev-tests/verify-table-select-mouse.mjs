@@ -2,7 +2,7 @@
 // Sélectionner plusieurs cases en glissant la souris, dans un tableau de document et dans une grille (demande d'Antoine, 01/10), à la VRAIE souris (page.mouse, Node/Playwright), à la
 // taille du panneau Grist (~700x400), en thème clair puis sombre. Une page.evaluate ne déclenche ni un appui « trusted », ni le survol, ni le glissé : c'est ici qu'on s'assure que
 //   - glisser d'une case à une autre sélectionne exactement le rectangle entre les deux, dans tous les sens, depuis n'importe quelle case (texte compris) ; une case du bas que la pastille
-//     de zoom recouvre (coin bas droit du panneau) se glisse après un défilement du document, comme le ferait une personne ;
+//     de zoom recouvrait (coin bas droit du panneau jusqu'au 11/12, haut droit depuis) se glisse après un défilement du document, comme le ferait une personne ;
 //   - Maj + clic étend la sélection ; la sélection se voit même sur une case colorée (voile, pas fond) et le texte y reste lisible ;
 //   - dans une grille, la barre de la case est fixée dans sa bande au-dessus du tableau, jamais posée sur une case : aucune case n'est recouverte, un appui tombe toujours sur la
 //     case visée (flottante, elle recouvrait les cases voisines de la case courante) ;
@@ -152,7 +152,7 @@ const coverOf = (page, r, c) => page.evaluate(([row, col]) => {
   if (hit && td.contains(hit)) return null;
   return hit ? hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className ? '.' + String(hit.className).split(' ')[0] : '') : 'rien';
 }, [r, c]);
-// La pastille de zoom (js/page-zoom.js) est fixe au coin bas droit du panneau et, à 700x400, recouvre la dernière case d'un tableau de six lignes : un appui n'y tombe pas sur la case.
+// La pastille de zoom (js/page-zoom.js) était fixe au coin bas droit du panneau (au coin haut droit depuis le 11/12 : le geste reste prudent) et, à 700x400, recouvrait la dernière case d'un tableau de six lignes : un appui n'y tombe pas sur la case.
 // Une personne fait défiler le document ; le script aussi, de 40 px à la fois, jusqu'à ce que les cases du glissé reçoivent le pointeur. Rend ce qui les recouvre encore, ou null.
 async function bringIntoReach(page, ...cells) {
   for (let step = 0; ; step++) {

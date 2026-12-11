@@ -193,7 +193,7 @@ async function freshGrid(page) {
 }
 
 // Un clic réel exige que la cible soit DANS le panneau : sinon page.mouse clique dans le vide et le test échouerait pour une mauvaise raison.
-// Le centre d'abord ; la pastille de zoom (#pp-page-zoom) couvre le coin bas droit du panneau et la dernière case d'une grille défilée jusqu'au bout passe
+// Le centre d'abord ; la pastille de zoom (#pp-page-zoom) couvrait le coin bas droit du panneau (jusqu'au 11/12 : elle est maintenant au coin haut droit, le geste reste prudent) et la dernière case d'une grille défilée jusqu'au bout passe
 // dessous (son centre tombe sur le pourcentage) : elle se vise alors sur son côté gauche, que la pastille laisse libre.
 async function clickInPanel(page, selector, label) {
   const b = await boxOf(page, selector);

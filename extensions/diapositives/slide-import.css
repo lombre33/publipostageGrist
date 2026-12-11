@@ -1,6 +1,6 @@
 /* Le volet « Importer » d'une présentation (extensions/diapositives/slide-import.js) : à droite du document, sur sa hauteur visible, le choix de la présentation source puis ses
    miniatures. Posé sur la marge droite du document, que `body.pp-slide-import-on` élargit de sa largeur : la page se centre dans ce qui reste, et le zoom « Ajuster » s'y règle
-   (js/page-zoom.js retire ce rembourrage) ; la pastille du zoom passe au coin bas droit de ce qui reste. La barre de GFS posée sur le bord droit du cadre y entre : `--pp-slide-import-bar` (slide-import.js:place), la profondeur qu'elle
+   (js/page-zoom.js retire ce rembourrage) ; la pastille du zoom passe au coin haut droit de ce qui reste. La barre de GFS posée sur le bord droit du cadre y entre : `--pp-slide-import-bar` (slide-import.js:place), la profondeur qu'elle
    mord, élargit le volet d'une gouttière à droite et la marge de la page d'autant. Au même niveau que la bande des diapositives (slide-strip.css), sous les
    couches flottantes (js/layers.js), sauf quand sa liste avec recherche est ouverte : le volet monte alors au niveau des menus, et la liste s'ouvre au-dessus de l'existant.
    Couleurs : jetons de css/style.css (texte ≥ 4,5:1, clair et sombre). Ses miniatures reprennent celles de la bande (.pp-slide-item, .pp-slide-thumb, .pp-slide-page), plus larges. Ce

@@ -5,11 +5,13 @@
 //    (l'affichage d'origine : la feuille réduite pour tenir dans le panneau quand elle est plus large, jamais agrandie), « fit » (« Ajuster » : la
 //    feuille prend toute la largeur du panneau et la suit quand il change de taille) et « manual » (un niveau choisi, de 25 à 400 %, qui ne bouge
 //    plus avec le panneau).
-//  - Commandes : la pastille du coin bas droit du document (moins, pourcentage, plus, Ajuster - la barre d'outils reste gelée), Ctrl (⌘) + molette ou
+//  - Commandes : la pastille du coin haut droit du document (moins, pourcentage, plus, Ajuster - la barre d'outils reste gelée), Ctrl (⌘) + molette ou
 //    pincement, Ctrl (⌘) + plus, moins ou 0 (0 rend l'affichage d'origine, comme un clic sur le pourcentage). Le point sous le pointeur ne bouge pas
 //    (le centre du panneau pour les boutons et le clavier). Au repos la pastille n'est que le pourcentage, collée au coin le plus à droite possible
-//    (placePill : contre la barre de défilement, sans la recouvrir) pour tomber sur le fond gris autour de la feuille plutôt que sur son texte ; le
+//    (placePill : sous la barre d'outils, contre la barre de défilement, sans la recouvrir) pour tomber sur le fond gris autour de la feuille plutôt que sur son texte ; le
 //    survol et Tab ouvrent les autres commandes à sa gauche (moins, plus, Ajuster : css/page-zoom.css), un écran tactile seul les garde ouvertes.
+//    Pourquoi en haut (11/12) : Grist pose ses notifications (« travail en cours » comprise : 240 à 320 px de large, à 8 px du coin bas droit de la FENÊTRE, hors du cadre
+//    du widget : on ne peut ni les voir ni les déplacer) sur le coin bas droit du cadre et recouvraient la pastille ; le haut droit est le coin qu'elles n'occupent jamais.
 //  - Indisponible - grisé, jamais retiré - quand rien ne s'affiche en page : aperçu de la page décoché, grille, résumé d'un macro-modèle. Les touches
 //    et la molette laissent alors le navigateur faire ce qu'il faisait.
 //  - Le niveau est gardé par modèle, dans ce navigateur (js/person-store.js : le navigateur, ou GFS quand elle héberge le widget) ; un modèle jamais zoomé repart de l'affichage d'origine.
@@ -32,6 +34,10 @@ const PageZoom = (function () {
   const SHIFT_X = '--pp-gfs-shift-x';
   const SHIFT_Y = '--pp-gfs-shift-y';
   const MEASURING = 'pp-page-zoom-measuring';
+  // Ce qui tient aussi le haut du document : le bouton de sortie de la Lecture épurée (js/clean-reading.js, coin haut droit) et la languette du panneau du haut (milieu du cadre).
+  const EXIT_ID = 'btn-exit-clean-reading';
+  const FOLD_TAB_ID = 'v2-bar-fold-tab';
+  const TAB_GAP = 2;
   // Pause après le dernier changement avant de garder le niveau et de refaire la pagination, qui se mesure sur le rendu réel.
   const SETTLE_MS = 150;
   const KEPT_TEMPLATES = 60;
@@ -397,37 +403,59 @@ const PageZoom = (function () {
     fitButton.textContent = I18n.t('pageZoom.fit');
   }
 
-  // L'angle du panneau, au plus près : la pastille longe la barre de défilement du document qu'on voit (verticale à droite, horizontale en bas quand la
-  // feuille dépasse) sans la recouvrir. Ce que les barres prennent à `clientWidth` et `clientHeight` (0 avec des barres qui se superposent au contenu)
-  // est posé en variables, css/page-zoom.css y ajoute l'écart au bord. Sans document à l'écran (résumé d'un macro-modèle), la dernière place est gardée.
+  // L'angle du panneau, au plus près : la pastille se tient sous la barre d'outils, au haut du document qu'on voit, et longe sa barre de défilement (verticale à droite)
+  // sans la recouvrir. Ce que la barre prend à `clientWidth` (0 avec des barres qui se superposent au contenu) et la hauteur de ce qui est au-dessus du document (la
+  // barre d'outils, une recherche ouverte) sont posés en variables, css/page-zoom.css y ajoute l'écart au bord. Sans document à l'écran (résumé d'un macro-modèle), la dernière place est gardée.
   function placePill() {
     if (!pill) return;
     const container = visibleContainer();
     if (!container) return;
     const box = container.getBoundingClientRect();
     const root = document.documentElement;
+    let top = box.top + container.clientTop;
+    // Lecture épurée : le bouton de sortie tient le coin haut droit (js/clean-reading.js, déplacé lui-même par la barre de GFS) ; la pastille se range sous lui.
+    const exit = document.body.classList.contains('pp-clean-reading') ? document.getElementById(EXIT_ID) : null;
+    const out = exit && exit.getBoundingClientRect();
+    if (out && out.width > 0) top = Math.max(top, out.bottom);
     pill.style.setProperty('--pp-zoom-right', Math.max(0, Math.round(root.clientWidth - (box.left + container.clientLeft + container.clientWidth))) + 'px');
-    pill.style.setProperty('--pp-zoom-bottom', Math.max(0, Math.round(root.clientHeight - (box.top + container.clientTop + container.clientHeight))) + 'px');
+    pill.style.setProperty('--pp-zoom-top', Math.max(0, Math.round(top)) + 'px');
     stepAside();
   }
 
-  // La barre de GFS (consigne GFS 025) recouvre le cadre au bord que la personne a choisi, centrée sur lui : en bas ou à droite elle peut tomber sur le coin de la pastille. La pastille OUVERTE
-  // (survol, Tab : moins, plus, Ajuster à gauche du pourcentage) ne doit pas passer dessous : quand sa place, ouverte, recouvre la zone, elle monte de la
-  // profondeur mordue (barre en bas) ou recule d'autant (barre à droite) ; sinon rien ne bouge, et la place ne dépend pas du survol, la pastille ne saute pas sous la souris. Le calcul part de la
-  // place de repos (la pastille déplacée y est ramenée par ce qu'elle a déjà cédé), jamais d'un chiffre de la barre. Une barre à gauche ou en haut ne touche la pastille que dans un cadre
-  // minuscule : rien n'est fait là.
+  // Deux choses peuvent tomber sur le coin de la pastille et la font descendre ou reculer, jamais sauter sous la souris (sa place ne dépend pas du survol) :
+  //  - la barre de GFS (consigne GFS 025), qui recouvre le cadre au bord que la personne a choisi, centrée sur lui : en haut ou à droite elle peut tomber sur le coin. La pastille OUVERTE (survol,
+  //    Tab : moins, plus, Ajuster à gauche du pourcentage) ne doit pas passer dessous : quand sa place, ouverte, recouvre la zone, elle descend de la profondeur mordue (barre en haut) ou recule
+  //    d'autant (barre à droite). Une barre à gauche ne la touche que dans un cadre minuscule ; une barre en bas seulement dans un cadre où le haut du document est à moins de 70 px du bas (la barre
+  //    d'outils en prend presque toute la hauteur, 410 x 300) : rien n'est fait là, la pastille au repos reste hors de la zone ;
+  //  - la languette du panneau du haut (#v2-bar-fold-tab), qui pend au milieu du cadre : un volet qui rétrécit le document (Modifications, plan) ramène le coin de la pastille jusqu'à elle ; la
+  //    pastille AU REPOS passe alors sous la languette.
+  // Le calcul part de la place de repos (la pastille déplacée y est ramenée par ce qu'elle a déjà cédé), jamais d'un chiffre de la barre ni de la languette.
   function stepAside() {
     if (!pill || !pill.isConnected) return;
     const moved = { x: parseFloat(pill.style.getPropertyValue(SHIFT_X)) || 0, y: parseFloat(pill.style.getPropertyValue(SHIFT_Y)) || 0 };
     const want = { x: 0, y: 0 };
-    if (GfsBar.edge() !== null) {
+    const tab = document.getElementById(FOLD_TAB_ID);
+    const tabBox = tab && tab.getBoundingClientRect();
+    const tabbed = !!tabBox && tabBox.width > 0 && tabBox.height > 0;
+    if (GfsBar.edge() !== null || tabbed) {
       pill.classList.add(MEASURING);
       const open = pill.getBoundingClientRect();
       pill.classList.remove(MEASURING);
       if (open.width > 0) {
-        const bite = GfsBar.bite({ left: open.left + moved.x, top: open.top + moved.y, right: open.right + moved.x, bottom: open.bottom + moved.y });
-        want.x = Math.ceil(bite.right);
-        want.y = Math.ceil(bite.bottom);
+        // `open` est la place déplacée : on y ajoute ce qu'elle a cédé vers la gauche (x) et on en retire ce qu'elle a cédé vers le bas (y) pour retrouver la place de repos.
+        const home = { left: open.left + moved.x, top: open.top - moved.y, right: open.right + moved.x, bottom: open.bottom - moved.y };
+        if (GfsBar.edge() !== null) {
+          const bite = GfsBar.bite(home);
+          want.x = Math.ceil(bite.right);
+          want.y = Math.ceil(bite.top);
+        }
+        if (tabbed) {
+          // Au repos la pastille n'est que le pourcentage, calé sur son bord droit : sa place est celle du pourcentage, plus le cadre et le rembourrage (3 px de chaque côté).
+          const value = valueButton.getBoundingClientRect();
+          const restWidth = value.width + 6;
+          const rest = { left: home.right - want.x - restWidth, right: home.right - want.x, top: home.top + want.y, bottom: home.bottom + want.y };
+          if (rest.left < tabBox.right && rest.right > tabBox.left && rest.top < tabBox.bottom && rest.bottom > tabBox.top) want.y = Math.max(want.y, Math.ceil(tabBox.bottom + TAB_GAP - home.top));
+        }
       }
     }
     if (want.x !== moved.x) { if (want.x) pill.style.setProperty(SHIFT_X, want.x + 'px'); else pill.style.removeProperty(SHIFT_X); }
@@ -495,7 +523,8 @@ const PageZoom = (function () {
       const sizes = new ResizeObserver(placePill);
       [containerOf(EDITOR_ID), containerOf(READER_ID)].forEach(c => { if (c) sizes.observe(c); });
     } else window.addEventListener('resize', placePill);
-    GfsBar.onChange(stepAside);
+    // La barre de GFS qui bouge déplace aussi le bouton de sortie de la Lecture épurée (son propre abonné, qui peut passer après celui-ci) : la pastille se replace tout de suite, puis à l'image suivante.
+    GfsBar.onChange(() => { placePill(); if (document.body.classList.contains('pp-clean-reading')) requestAnimationFrame(placePill); });
     updatePill();
   }
 
