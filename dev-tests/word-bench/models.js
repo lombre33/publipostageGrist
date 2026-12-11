@@ -355,6 +355,112 @@
     return { body, styles: styles({ font: 'Calibri' }), sect: SECT() };
   });
 
+  // ============================================================================================================================================================================================
+  // K. Le compte rendu d'Antoine, reconstitué d'après ses captures (11/12 : son fichier est confidentiel) : en-tête à deux images ancrées (le logo à gauche, « compte-rendu » à droite), titre blanc sur
+  // trame bleue, texte justifié en Times, numéro de page à droite du pied, sommaire limité au niveau 1, une page en paysage. Un trait à la fois, puis tout ensemble.
+  // ============================================================================================================================================================================================
+  // Une image ancrée (wp:anchor) : `fromH` / `fromV` (page, margin, column, paragraph...), `alignH` (left, center, right) à la place du décalage `x`, `wrap` (wrapNone, wrapSquare, wrapTopAndBottom).
+  const anchored = (B, { rid, w, h, fromH = 'margin', alignH = '', x = 0, fromV = 'page', y = 0, wrap = 'wrapNone', behind = false, id = 1 }) => {
+    const { F, emu } = B;
+    const posH = alignH ? `<wp:positionH relativeFrom="${fromH}"><wp:align>${alignH}</wp:align></wp:positionH>` : `<wp:positionH relativeFrom="${fromH}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH>`;
+    const posV = `<wp:positionV relativeFrom="${fromV}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`;
+    const wrapXml = wrap === 'wrapSquare' ? '<wp:wrapSquare wrapText="bothSides"/>' : wrap === 'wrapTopAndBottom' ? '<wp:wrapTopAndBottom/>' : '<wp:wrapNone/>';
+    return F.drawing({ rid, w, h, anchor: true })
+      .replace('behindDoc="0"', `distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251658240" behindDoc="${behind ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"`)
+      .replace('<wp:simplePos x="0" y="0"/>', `<wp:simplePos x="0" y="0"/>${posH}${posV}`)
+      .replace('<wp:docPr id="1"', `<wp:effectExtent l="0" t="0" r="0" b="0"/>${wrapXml}<wp:docPr id="${id}"`)
+      .replace('<wp:effectExtent l="0" t="0" r="0" b="0"/>', '<wp:effectExtent l="0" t="0" r="0" b="0"/>');
+  };
+  const KMEDIA = (B) => ({ 'logo.png': B.logo('UNIVERSITÉ', 380, 116, '#4a4a4a'), 'cr.png': B.logo('compte-rendu', 330, 60, '#9a9a9a') });
+  const KRELS = [{ id: 'rIdLogo', type: 'image', target: 'media/logo.png' }, { id: 'rIdCr', type: 'image', target: 'media/cr.png' }];
+  const TIMES = (extra = '') => styles({ font: 'Times New Roman', size: 24, after: 120, line: 240, jc: 'both', extra });
+  // Le titre de section : gras, blanc, sur une trame bleue (`w:shd`), portée par le style ou écrite sur le paragraphe.
+  const SHADE = '<w:shd w:val="clear" w:color="auto" w:fill="00B0F0"/>';
+  const TITLE_STYLE = `<w:style w:type="paragraph" w:customStyle="1" w:styleId="TitreBleu"><w:name w:val="Titre bleu"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>${SHADE}<w:spacing w:before="240" w:after="240"/><w:jc w:val="left"/></w:pPr><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr></w:style>`;
+  const names = ['Étienne DUGUET (UB)', 'Hélène SCHWALM (UB)', 'Olivier LAVIALLE (INRAe)', 'Virginia CRUZ (Inria)', 'Nicolas ROUSSEL (Inria)'];
+  const speech = (B, rand, n) => { let out = ''; for (let i = 0; i < n; i++) out += B.p(B.r(names[i % names.length] + ' ', '<w:b/>') + B.r(sentence(rand, 12, 40) + ' ' + sentence(rand, 8, 25)), '<w:jc w:val="both"/>'); return out; };
+
+  add('k01-entete-deux-images-ancrees', 'reconstitution', 'En-tête : logo à gauche et « compte-rendu » à droite, deux images ancrées (rien dans le flux), marge haute de 4 cm', () => {
+    const B = brick();
+    const header = B.p(anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 }));
+    return { body: flow(B, 111, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: header }, headerRels: KRELS, sect: SECT({ top: 2268, refs: refs(true, false) }) };
+  });
+  add('k02-entete-images-ancrees-habillage-carre', 'reconstitution', 'En-tête : les deux images ancrées avec habillage carré, marge haute de 3 cm', () => {
+    const B = brick();
+    const header = B.p(anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 0, fromV: 'paragraph', y: 0, wrap: 'wrapSquare', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'paragraph', y: 14, wrap: 'wrapSquare', id: 2 }) + B.r(''));
+    return { body: flow(B, 112, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: header }, headerRels: KRELS, sect: SECT({ top: 1701, refs: refs(true, false) }) };
+  });
+  add('k03-entete-images-en-ligne-et-tabulation', 'reconstitution', 'En-tête : logo et « compte-rendu » en ligne, séparés par une tabulation à droite ; l\'en-tête repousse le corps', () => {
+    const B = brick();
+    const tabs = '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>';
+    const header = B.p(B.F.drawing({ rid: 'rIdLogo', w: 150, h: 46 }) + B.tab + B.F.drawing({ rid: 'rIdCr', w: 130, h: 24 }), tabs);
+    return { body: flow(B, 113, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: header }, headerRels: KRELS, sect: SECT({ top: 1134, refs: refs(true, false) }) };
+  });
+  add('k04-titre-blanc-sur-trame-du-style', 'reconstitution', 'Titre blanc gras sur trame bleue portée par le style, entre des paragraphes justifiés', () => {
+    const B = brick(); const rand = rngOf(114);
+    let body = ''; for (let i = 0; i < 4; i++) body += B.para(sentence(rand, 6, 14).replace('.', ''), '<w:pStyle w:val="TitreBleu"/>') + speech(B, rand, 3);
+    return { body, styles: TIMES(TITLE_STYLE), sect: SECT() };
+  });
+  add('k05-titre-blanc-sur-trame-du-paragraphe', 'reconstitution', 'Titre blanc gras sur trame bleue écrite sur le paragraphe (pPr/shd) et le texte (rPr/shd), cadre à droite', () => {
+    const B = brick(); const rand = rngOf(115);
+    let body = '';
+    for (let i = 0; i < 4; i++) body += B.para(sentence(rand, 6, 14).replace('.', ''), `${SHADE}<w:spacing w:before="240" w:after="240"/><w:jc w:val="left"/>`, '<w:b/><w:color w:val="FFFFFF"/>') + speech(B, rand, 3);
+    body += B.para('Mot surligné ' + sentence(rand, 3, 5), '', '<w:highlight w:val="yellow"/>') + B.para('Texte à fond gris ' + sentence(rand, 3, 5), '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>', '<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>');
+    return { body, styles: TIMES(), sect: SECT() };
+  });
+  add('k06-pied-texte-a-gauche-numero-a-droite-cadre', 'reconstitution', 'Pied : texte à gauche, numéro de page « n/ » dans un cadre aligné à droite (framePr), corps de 8 pt gris', () => {
+    const B = brick();
+    const small = '<w:color w:val="A6A6A6"/><w:sz w:val="16"/>';
+    const footer = B.p(B.r('Comité Innovation #47 – 8.12.2026', small), '<w:jc w:val="left"/>')
+      + B.p(B.fld('PAGE', '1', small) + B.r('/', small), '<w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/><w:jc w:val="right"/>');
+    return { body: flow(B, 116, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), footers: { 1: footer }, sect: SECT({ refs: refs(false, true), footer: 567 }) };
+  });
+  add('k07-pied-numero-a-droite-tabulation', 'reconstitution', 'Pied : texte à gauche et « n/ » à droite par tabulation à droite, corps de 8 pt gris', () => {
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>';
+    const small = '<w:color w:val="A6A6A6"/><w:sz w:val="16"/>';
+    return { body: flow(B, 117, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), footers: { 1: B.p(B.r('Comité Innovation #47 – 8.12.2026', small) + B.tab + B.fld('PAGE', '1', small) + B.r('/', small), tabs) }, sect: SECT({ refs: refs(false, true) }) };
+  });
+  add('k08-section-paysage-au-milieu', 'reconstitution', 'Une page portrait, une section paysage avec un tableau large, puis le portrait', () => {
+    const B = brick(); const rand = rngOf(118);
+    const portrait = SECT();
+    const land = SECT({ landscape: true });
+    const rows = Array.from({ length: 6 }, (_, i) => B.tr(['N°', 'Décision', 'Porteur', 'Échéance'].map((h, c) => B.tc(B.para(c === 0 ? String(i + 1) : sentence(rand, 3, 8), '<w:jc w:val="left"/>', i === 0 ? '<w:b/>' : ''), `<w:tcW w:w="${[800, 7000, 3000, 2800][c]}" w:type="dxa"/>`))));
+    const table = B.tbl(rows, { grid: [800, 7000, 3000, 2800], tblPr: '<w:tblW w:w="13600" w:type="dxa"/><w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + '</w:tblBorders>' });
+    const body = flow(B, 1181, 3, [2, 4]) + `<w:p><w:pPr>${portrait}</w:pPr></w:p>` + B.para('Relevé des décisions', '<w:pStyle w:val="Heading1"/>') + table + `<w:p><w:pPr>${land}</w:pPr></w:p>` + flow(B, 1182, 4, [2, 4]);
+    return { body, styles: styles(), sect: portrait };
+  });
+  add('k09-sommaire-limite-au-niveau-1', 'reconstitution', 'Sommaire (champ TOC \\o "1-1") avec ses entrées de niveau 1, sous des titres de trois niveaux', () => {
+    const B = brick(); const rand = rngOf(119);
+    const tocStyle = ['TOC1', 'TOC2', 'TOC3'].map((id, k) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="toc ${k + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9062"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="${k * 240}"/></w:pPr></w:style>`).join('');
+    const entries = ['Relevé des décisions', 'Mi-parcours', 'Événement', 'Fonds d’amorçage', 'Point d’information'];
+    const toc = entries.map((t, k) => `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${k === 0 ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-1" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${B.r(t)}${B.tab}${B.r(String(k + 2))}${k === entries.length - 1 ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''}</w:p>`).join('');
+    let body = B.para('Ordre du jour', '<w:keepNext/><w:spacing w:before="240" w:after="120"/>', '<w:b/>') + toc;
+    entries.forEach((t) => { body += B.para(t, '<w:pStyle w:val="Heading1"/>') + flow(B, 1190 + t.length, 1, [2, 3]) + B.para('Sous-point', '<w:pStyle w:val="Heading2"/>') + flow(B, 1290 + t.length, 1, [2, 3]) + B.para('Détail', '<w:pStyle w:val="Heading3"/>') + flow(B, 1390 + t.length, 1, [1, 2]); });
+    return { body, styles: styles({ extra: tocStyle }), sect: SECT() };
+  });
+  add('k10-compte-rendu-reconstitue', 'reconstitution', 'Le compte rendu entier : en-tête à deux images ancrées, présents en deux colonnes, sommaire niveau 1, page paysage, titre sur trame bleue, texte justifié en Times, pied « n/ » à droite', () => {
+    const B = brick(); const rand = rngOf(120);
+    const portrait = SECT({ top: 2268, refs: refs(true, true), footer: 567 });
+    const land = SECT({ top: 2268, landscape: true, refs: refs(true, true), footer: 567 });
+    const tocStyle = `<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9062"/></w:tabs><w:spacing w:after="40"/><w:jc w:val="left"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>`;
+    const header = B.p(anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 }));
+    const small = '<w:color w:val="A6A6A6"/><w:sz w:val="16"/>';
+    const footer = B.p(B.r('Comité Innovation #47 – 8.12.2026', small)) + B.p(B.fld('PAGE', '1', small) + B.r('/', small), '<w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/><w:jc w:val="right"/>');
+    const present = B.tbl([B.tr([['UB : Étienne DUGUET, Mathieu BÉCUE', 'Bordeaux INP : Sylvie RENAUD', 'ESTIA : Jérémy LEGARDEUR'], ['INRAe : Olivier LAVIALLE', 'Inria : Nicolas ROUSSEL', 'IOGS : Audrey DURAND']].map(col => B.tc(col.map(t => B.para(t, '<w:jc w:val="left"/><w:spacing w:after="0"/>', '<w:b/><w:sz w:val="20"/>')).join(''), '<w:tcW w:w="4536" w:type="dxa"/>'))) ], { grid: [4536, 4536], tblPr: B.noBorders + '<w:tblW w:w="9072" w:type="dxa"/>' });
+    const toc = ['Relevé des décisions', 'Mi-Parcours InnovationS : validation de la demande de prolongation', 'Événement LabComs : format et date', 'Projet Espaces Totem Innovation'].map((t, k, all) => `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${k === 0 ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-1" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${B.r(t)}${B.tab}${B.r(String(k + 2))}${k === all.length - 1 ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''}</w:p>`).join('');
+    const rows = Array.from({ length: 5 }, (_, i) => B.tr(['Décision', 'Porteur', 'Échéance'].map((h, c) => B.tc(B.para(i === 0 ? h : sentence(rand, 3, 9), '<w:jc w:val="left"/>', i === 0 ? '<w:b/>' : ''), `<w:tcW w:w="${[8000, 3000, 2600][c]}" w:type="dxa"/>`))));
+    const wide = B.tbl(rows, { grid: [8000, 3000, 2600], tblPr: '<w:tblW w:w="13600" w:type="dxa"/><w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + '</w:tblBorders>' });
+    const arrow = B.para('Le comité valide la demande de prolongation du programme.', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="720" w:hanging="360"/><w:jc w:val="left"/>', '<w:b/><w:sz w:val="26"/>');
+    let body = B.para('Comité Innovation #47', '<w:pStyle w:val="Title"/><w:spacing w:before="480" w:after="240"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>')
+      + B.para('Date : 8 décembre 2026', '<w:jc w:val="left"/><w:spacing w:after="0"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/>') + B.para('Lieu : Salle des conseils C4 – Domaine du Haut Carré', '<w:jc w:val="left"/><w:spacing w:after="240"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/>')
+      + present + B.para('Ordre du jour', '<w:jc w:val="left"/><w:spacing w:before="360" w:after="120"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="20"/>') + toc
+      + `<w:p><w:pPr>${portrait}</w:pPr></w:p>`
+      + B.para('Relevé des décisions', '<w:pStyle w:val="TitreBleu"/>') + wide + `<w:p><w:pPr>${land}</w:pPr></w:p>`
+      + B.para('Mi-Parcours InnovationS : validation de la demande de prolongation InnovationS, retours sur le questionnaire', '<w:pStyle w:val="TitreBleu"/>') + B.para('Demande de prolongation InnovationS jusqu’au 31/12/2030', '<w:keepNext/><w:jc w:val="both"/><w:spacing w:after="120"/>', '<w:b/><w:u w:val="single"/>')
+      + speech(B, rand, 4) + arrow + B.para('Demande de participation au comité Chaires Innovation', '<w:keepNext/><w:spacing w:before="240"/>', '<w:b/><w:u w:val="single"/>') + speech(B, rand, 8);
+    return { body, styles: TIMES(TITLE_STYLE + tocStyle), numbering: '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>', media: KMEDIA(B), headers: { 1: header }, footers: { 1: footer }, headerRels: KRELS, sect: portrait };
+  });
+
   window.WordBench = {
     models,
     sentence, paragraphText, rngOf,
