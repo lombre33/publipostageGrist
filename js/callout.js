@@ -10,6 +10,8 @@
 //  - Le bloc de signature est un morceau de document fait de nœuds qui existent déjà (une zone 2 colonnes, des paragraphes) : de l'espace pour
 //    signer, une ligne, puis « Nom et signature » sous la première colonne et « Date » sous la seconde. Rien à rendre de nouveau dans la Lecture, le
 //    PDF, le Word ou l'e-mail, et tout reste modifiable (une variable à la place du nom, une autre légende...).
+//  - Le pinceau de mise en forme (js/format-painter.js) et les mises en forme gardées (js/format-slots.js) retiennent aussi l'aspect de l'encadré où l'on copie (`attrsAt` : la couleur et l'icône, jamais le texte) et le posent
+//    autour des paragraphes peints en entier (`paintInTransaction`, dans la transaction de la peinture : un seul pas de Ctrl + Z).
 // Styles de la fenêtre et de l'encadré : css/callout.css ; le menu est dans index.html (#v2-blocks-group), ses actions dans js/main-toolbar.js.
 const Callout = (function () {
   const el = Dom.el;
@@ -79,6 +81,8 @@ const Callout = (function () {
   const isStateColor = key => STATE_COLOR_ORDER.indexOf(key) !== -1;
   // Une couleur que la palette connaît (les six d'avant et celles de l'État) : les seules que le document garde.
   const hasColor = key => has(COLORS, key);
+  // Une icône que la palette connaît : la seule que le document, et les mises en forme gardées du pinceau (js/format-slots.js), retiennent.
+  const hasIcon = key => typeof key === 'string' && has(ICONS, key);
   const iconOf = key => ICONS[has(ICONS, key) ? key : DEFAULT.icon];
 
   function svgMarkup(iconKey, stroke) {
@@ -149,6 +153,66 @@ const Callout = (function () {
     return null;
   }
   const isInside = ed => !!ed && !!findAround(ed.state.selection.$from);
+
+  // L'aspect de l'encadré le plus proche autour d'une position : { color, icon } (toujours une couleur et une icône de la palette) ou null. C'est ce que le pinceau de mise en forme
+  // retient d'un encadré (js/format-painter.js) : l'aspect seul, jamais son texte.
+  function attrsAt($pos) {
+    const found = findAround($pos);
+    if (!found) return null;
+    return { color: hasColor(found.node.attrs.color) ? found.node.attrs.color : DEFAULT.color, icon: hasIcon(found.node.attrs.icon) ? found.node.attrs.icon : DEFAULT.icon };
+  }
+
+  // La plage de blocs à entourer pour [from, to] : les blocs que la sélection touche ; si l'encadré ne peut pas y aller (les éléments d'une liste ne l'acceptent pas comme premier
+  // enfant, ni une ligne de tableau), la plage remonte au bloc qui les contient - la liste, le tableau entiers (comme wrapSelection, et comme le bloc conditionnel,
+  // js/conditional-text.js). null si rien ne convient.
+  function wrappableRange(doc, from, to, type) {
+    let range = doc.resolve(from).blockRange(doc.resolve(to));
+    while (range) {
+      const content = doc.slice(range.start, range.end).content;
+      if (range.parent.canReplaceWith(range.startIndex, range.endIndex, type) && type.validContent(content)) return range;
+      if (range.depth === 0) return null;
+      const $start = doc.resolve(range.start);
+      range = doc.resolve($start.before(range.depth)).blockRange(doc.resolve($start.after(range.depth)));
+    }
+    return null;
+  }
+
+  // Pose l'encadré { color, icon } sur des blocs de texte, dans la transaction `tr` (le pinceau de mise en forme et les mises en forme gardées : un seul pas de Ctrl + Z avec le reste de la
+  // peinture). `blocks` : les blocs que la peinture prend en entier, [{ pos, node }] dans l'ordre du document, tous d'une même plage de la sélection. Un bloc déjà dans un encadré donne
+  // à cet encadré la couleur et l'icône voulues (pas un deuxième encadré) ; ceux qui n'y sont pas, côte à côte, se retrouvent ensemble dans un encadré neuf. Rend vrai quand le document change.
+  // Les opérations se font de la fin du document vers le début : un encadré posé plus bas ne décale pas les positions des suivantes.
+  function paintInTransaction(tr, blocks, look) {
+    const type = tr.doc.type.schema.nodes.callout;
+    if (!type || !look || !hasColor(look.color) || !hasIcon(look.icon) || !blocks || !blocks.length) return false;
+    const attrs = { color: look.color, icon: look.icon };
+    const operations = [];
+    const restyled = new Set();
+    let run = null;
+    const closeRun = () => { if (run) operations.push({ at: run.from, wrap: run }); run = null; };
+    blocks.forEach(({ pos, node }) => {
+      const found = findAround(tr.doc.resolve(pos + 1));
+      if (found) {
+        closeRun();
+        if (!restyled.has(found.pos)) { restyled.add(found.pos); operations.push({ at: found.pos, restyle: found.pos }); }
+        return;
+      }
+      if (run) run.to = pos + node.nodeSize - 1; else run = { from: pos + 1, to: pos + node.nodeSize - 1 };
+    });
+    closeRun();
+    let changed = false;
+    operations.sort((a, b) => b.at - a.at).forEach((operation) => {
+      if (operation.wrap) {
+        const range = wrappableRange(tr.doc, operation.wrap.from, operation.wrap.to, type);
+        if (range) { tr.wrap(range, [{ type, attrs }]); changed = true; }
+        return;
+      }
+      const node = tr.doc.nodeAt(operation.restyle);
+      if (!node || node.type !== type || (node.attrs.color === attrs.color && node.attrs.icon === attrs.icon)) return;
+      tr.setNodeMarkup(operation.restyle, undefined, Object.assign({}, node.attrs, attrs));
+      changed = true;
+    });
+    return changed;
+  }
 
   function wrapSelection(ed, attrs) {
     // Entoure la sélection : les blocs choisis (ou celui du curseur) se retrouvent dans l'encadré. Dans une liste, un encadré ne peut pas prendre la
@@ -366,5 +430,5 @@ const Callout = (function () {
   }
 
   installStyles();
-  return { COLORS, COLOR_ORDER, STATE_COLOR_ORDER, STATE_PRESETS, isStateColor, hasColor, ICON_ORDER, PRESETS, PRESET_ORDER, createNode, isInside, open, wrapSelection, insertSignature, iconPng, colorOf, styleText };
+  return { COLORS, COLOR_ORDER, STATE_COLOR_ORDER, STATE_PRESETS, isStateColor, hasColor, hasIcon, attrsAt, paintInTransaction, ICON_ORDER, PRESETS, PRESET_ORDER, createNode, isInside, open, wrapSelection, insertSignature, iconPng, colorOf, styleText };
 })();

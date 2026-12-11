@@ -12,7 +12,9 @@
 //   7) Un vrai clic sur le bouton du pinceau arme le pinceau et referme le menu tout de suite, souris dessus (le groupe est marqué `data-close-on-click`).
 //   8) Le clavier seul : le focus sur le bouton ouvre le menu, Tab entre dans la première place, Entrée garde / retire / renomme (le focus reste dans le menu, à la place du geste, même quand la ligne est redessinée),
 //      Entrée sur un nom peint la sélection et rend le focus au texte.
-//   9) Aucune erreur de page.
+//   9) Une place qui garde un encadré (demande du 11/12) : un vrai clic sur « Garder… » depuis le curseur d'un encadré orange le garde ; sa ligne montre la pastille (barre orange à 3:1 au moins du fond du menu, teinte, icône), son infobulle et
+//      son nom accessible disent l'encadré ; un vrai clic sur son nom entoure deux paragraphes pris en entier d'un encadré identique (barre, icône, largeur), un vrai Ctrl+Z puis Ctrl+Y.
+//  10) Aucune erreur de page.
 // Lancé par run-headless.mjs (groupe Node « formatSlotsMouse », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-format-slots-mouse.mjs
 import { open, stopServer, sleep, center } from './load-lib.mjs';
 
@@ -28,6 +30,7 @@ function check(name, pass, notes) {
 const realErrors = w => w.errors.filter(e => !/Failed to load resource|ERR_TUNNEL|net::ERR_/.test(e));
 
 const SAMPLE = '<p>Source ordinaire</p><p>Cible une</p><p>Cible deux</p>';
+const CALLOUT_SAMPLE = '<div class="callout" data-color="amber" data-icon="warning"><p><strong>Attention</strong> : le dossier est à déposer.</p></div><p>Cible une</p><p>Cible deux</p>';
 const HTML = page => page.evaluate(() => Editor.getHTML());
 const FLYOUT = '#v2-painter-flyout';
 
@@ -105,6 +108,8 @@ async function clickButton(page, selector) {
   await sleep(400);
   return target;
 }
+const SHOTS = process.env.FORMAT_SLOTS_SHOTS || '';
+const snap = async (page, name) => { if (SHOTS) { const { mkdirSync } = await import('node:fs'); mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: SHOTS + '/' + name + '.png' }); } };
 const leaveMenu = async page => { await page.mouse.move(350, 392, { steps: 6 }); await sleep(500); };
 const slotsOf = (page, scope) => page.evaluate(id => FormatSlots.slots(id).map(slot => slot && slot.name), scope);
 const paint = (page, needle) => page.evaluate((text) => {
@@ -347,6 +352,75 @@ async function pass(lang, theme, tag) {
     const afterApplyByKey = await where();
     const paintedByKey = await paint(page, 'Cible une');
     check(`${tag} : Entrée sur le nom peint la sélection (Georgia 18 pt, rouge) et rend le focus au texte, le menu rangé`, applyRow.at === 'model/0/apply' && paintedByKey.size === '24px' && paintedByKey.color === 'rgb(192, 0, 0)' && afterApplyByKey.at === 'éditeur' && !afterApplyByKey.shown, { applyRow, afterApplyByKey, paintedByKey });
+
+    console.log(`\n[${tag}] Une place qui garde un encadré : sa pastille dans le menu, un vrai clic entoure les paragraphes, un Ctrl+Z`);
+    await page.evaluate((html) => { PageLayout.setMarginsMm(null); Editor.setHTML(html); }, CALLOUT_SAMPLE);
+    await sleep(400);
+    await caretIn(page, 'Attention');
+    await openMenu(page);
+    await clickButton(page, selectorOf('model', 0, 'save'));
+    const keptCallout = await page.evaluate(() => FormatSlots.slots('model')[0]);
+    check(`${tag} : un vrai clic sur « Garder… » depuis le curseur de l'encadré orange garde son aspect (orange, triangle)`, !!keptCallout && !!keptCallout.callout && keptCallout.callout.color === 'amber' && keptCallout.callout.icon === 'warning', keptCallout);
+    await leaveMenu(page);
+    await openMenu(page);
+    const chipAt = await reach(page, selectorOf('model', 0, 'apply'));
+    const chip = await page.evaluate(() => {
+      const button = document.querySelector('#v2-painter-flyout button[data-scope="model"][data-slot="0"][data-action="apply"]');
+      const node = button.querySelector('.pp-fs-callout');
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      const b = button.getBoundingClientRect();
+      const f = document.getElementById('v2-painter-flyout').getBoundingClientRect();
+      const label = button.querySelector('.pp-fs-label').getBoundingClientRect();
+      const css = getComputedStyle(node);
+      const icon = getComputedStyle(node.querySelector('.pp-fs-callout-icon'));
+      // Le fond du menu sous la pastille, composé sur les parents (le contraste de la barre de couleur : 3:1 au moins, comme tout repère non textuel).
+      const parse = value => { const m = /rgba?\(([^)]+)\)/.exec(value); if (!m) return null; const p = m[1].split(',').map(x => parseFloat(x)); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+      let under = { r: 255, g: 255, b: 255, a: 1 };
+      const layers = [];
+      for (let el = node.parentElement; el; el = el.parentElement) { const c = parse(getComputedStyle(el).backgroundColor); if (c && c.a > 0) layers.push(c); if (c && c.a === 1) break; }
+      layers.reverse().forEach(c => { under = { r: c.r * c.a + under.r * (1 - c.a), g: c.g * c.a + under.g * (1 - c.a), b: c.b * c.a + under.b * (1 - c.a), a: 1 }; });
+      const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+      const bar = parse(css.borderLeftColor);
+      const ratio = (Math.max(lum(bar), lum(under)) + 0.05) / (Math.min(lum(bar), lum(under)) + 0.05);
+      return { width: Math.round(r.width), height: Math.round(r.height), insideButton: r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5, insideFlyout: r.left >= f.left && r.right <= f.right && r.bottom <= f.bottom + 1,
+        beforeLabel: r.right <= label.left + 0.5, bar: css.borderLeftColor, tint: css.backgroundColor, mask: icon.webkitMaskImage !== 'none' || icon.maskImage !== 'none', iconSize: Math.round(node.querySelector('.pp-fs-callout-icon').getBoundingClientRect().width), ratio: Math.round(ratio * 100) / 100,
+        hidden: node.getAttribute('aria-hidden'), title: button.title, aria: button.getAttribute('aria-label'), labelCut: button.querySelector('.pp-fs-label').scrollWidth > button.querySelector('.pp-fs-label').clientWidth };
+    });
+    check(`${tag} : la ligne de la place montre la pastille de l'encadré (barre orange, teinte, icône dessinée) devant son nom, dans le bouton et dans le menu`, !!chip && chip.width >= 16 && chip.height >= 12 && chip.insideButton && chip.insideFlyout && chip.beforeLabel && chip.bar === 'rgb(180, 83, 9)' && chip.tint === 'rgb(255, 251, 235)' && chip.mask && chip.iconSize >= 8 && chip.hidden === 'true', chip);
+    check(`${tag} : la barre de la pastille se détache du fond du menu (3:1 au moins : ${chip && chip.ratio}) et le nom de la place n'est pas coupé`, !!chip && chip.ratio >= 3 && !chip.labelCut, chip);
+    // Sans sélection (le curseur seul) l'infobulle dit pourquoi la ligne est grisée ; le nom accessible, lui, dit toujours l'encadré.
+    check(`${tag} : le nom accessible de la ligne dit l'encadré (« ${T('orange', 'orange')} ») et, sans sélection, l'infobulle dit quoi faire`, !!chip && chip.aria === T('Appliquer « Mise en forme 1 » à la sélection, avec un encadré : orange', 'Apply “Format 1” to the selection, with a callout: orange') && chip.title === T('Sélectionnez le texte à mettre en forme.', 'Select the text to format.'), chip);
+    await snap(page, `${tag}-pastille`);
+    await leaveMenu(page);
+    // Deux paragraphes pris en entier, un vrai clic sur le nom de la place.
+    await page.evaluate(() => {
+      const ed = EditorCore.getEditor();
+      let from = null; let to = null;
+      ed.state.doc.descendants((n, pos) => { if (!n.isText) return; if (n.text === 'Cible une') from = pos; if (n.text === 'Cible deux') to = pos + n.text.length; });
+      ed.chain().focus().setTextSelection({ from, to }).run();
+    });
+    await sleep(350);
+    const beforeCallout = await HTML(page);
+    await openMenu(page);
+    const withSelection = await reach(page, selectorOf('model', 0, 'apply'));
+    check(`${tag} : avec les deux paragraphes choisis l'infobulle de la ligne dit l'encadré (« ${T('avec un encadré : orange', 'with a callout: orange')} »)`, !!withSelection && withSelection.title === T('Appliquer à la sélection, avec un encadré : orange', 'Apply to the selection, with a callout: orange') && withSelection.disabled === null, withSelection);
+    await clickButton(page, selectorOf('model', 0, 'apply'));
+    const boxes = await page.evaluate(() => Array.from(document.querySelectorAll('#editor-container .ProseMirror .callout')).map((node) => {
+      const r = node.getBoundingClientRect();
+      const before = getComputedStyle(node, '::before');
+      return { text: node.textContent, color: node.dataset.color, icon: node.dataset.icon, paragraphs: node.querySelectorAll(':scope > p').length, height: Math.round(r.height), width: Math.round(r.width), bar: getComputedStyle(node).borderLeftColor, iconShown: before.content !== 'none' && parseFloat(before.width) > 0 };
+    }));
+    check(`${tag} : un vrai clic sur le nom entoure « Cible une » et « Cible deux » d'un encadré orange, deux paragraphes dedans, du même aspect que la source (barre, icône)`, boxes.length === 2 && boxes[1].text === 'Cible uneCible deux' && boxes[1].paragraphs === 2 && boxes[1].color === 'amber' && boxes[1].icon === 'warning' && boxes[1].bar === boxes[0].bar && boxes[1].iconShown && boxes[1].width === boxes[0].width, boxes);
+    const afterCallout = await HTML(page);
+    await page.evaluate(() => EditorCore.getEditor().chain().focus().run());
+    await page.keyboard.press('Control+z');
+    await sleep(300);
+    check(`${tag} : un Ctrl+Z (vraie touche) rend le document d'avant d'un coup, octet pour octet`, (await HTML(page)) === beforeCallout, { now: (await HTML(page)).slice(0, 240), before: beforeCallout.slice(0, 240) });
+    await page.keyboard.press('Control+y');
+    await sleep(300);
+    check(`${tag} : Ctrl+Y remet l'encadré`, (await HTML(page)) === afterCallout);
+    await leaveMenu(page);
 
     check(`${tag} : aucune erreur de page`, realErrors(w).length === 0, realErrors(w));
   } finally {

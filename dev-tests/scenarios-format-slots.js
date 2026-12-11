@@ -9,6 +9,8 @@
 //    Ctrl+Z et Ctrl+Y défont et refont le geste sans écraser celui d'une autre personne ;
 //  - le menu : l'intitulé du pinceau, deux blocs de trois lignes (modèle, partagées), les lignes vides et prises, les lignes grisées avec leur raison sans sélection, en français et en anglais, redessiné seulement
 //    quand ce qu'il montre change ; les boutons (garder, appliquer, renommer, retirer) agissent comme les fonctions ; une mise en forme partagée se retire après une question ;
+//  - l'encadré (demande du 11/12) : la place garde { color, icon } de l'encadré d'un curseur ou d'un paragraphe entier (JSON du modèle, réglages du document), relu borné par la palette de js/callout.js ; l'appliquer entoure les paragraphes
+//    pris en entier comme le pinceau, en une étape d'historique ; la ligne du menu montre une pastille et le dit dans son infobulle ;
 //  - grisé en e-mail et en macro-modèle comme le pinceau.
 // Le vrai survol, le vrai clic, la fenêtre de renommage et les touches à 700x400 (clair, sombre, anglais) sont dans dev-tests/verify-format-slots-mouse.mjs (formatSlotsMouse).
 (function () {
@@ -561,6 +563,175 @@
         MainToolbar.syncToolbarState();
         if (group.classList.contains('v2-hf-locked')) bad.push('le groupe est resté grisé');
         if (FormatSlots.apply(ed(), 'model', 0) !== true) bad.push('appliquer ne marche plus après les modes');
+        return result(bad);
+      } finally { await cleanup(h); }
+    });
+
+  // === L'encadré (demande d'Antoine du 11/12, carte « Avec le paragraphe, comme Word ») ===
+  const CALLOUT_DOC = '<div class="callout" data-color="amber" data-icon="warning"><p><strong>Attention</strong> : le dossier est à déposer.</p></div><p>Cible un</p><p>Cible deux</p><div class="callout" data-color="green" data-icon="check"><p>Déjà là</p></div><p>Mot seul ici</p>';
+  const calloutsNow = () => { const out = []; ed().state.doc.descendants((node) => { if (node.type.name === 'callout') out.push(node.attrs.color + '/' + node.attrs.icon + ':' + node.textContent); }); return out; };
+  const AMBER = { color: 'amber', icon: 'warning' };
+  const spanOf = (first, last) => ({ from: range(first).from, to: range(last).to });
+
+  add('fs_a_place_keeps_the_callout_of_its_source_in_both_scopes_and_nothing_when_the_source_has_none',
+    'Garder au curseur (ou sur un paragraphe entier) d\'un encadré orange : la place garde { color, icon } dans le JSON du modèle (rechargé à l\'identique) et dans la ligne réservée aux réglages du document ; depuis un mot de l\'encadré ou un texte hors encadré : aucune clé `callout`, et les places d\'avant restent telles quelles',
+    async (h) => {
+      try {
+        await setup(h, CALLOUT_DOC);
+        const bad = [];
+        await caretIn('le dossier');
+        FormatSlots.save(ed(), 'model', 0);
+        const first = FormatSlots.slots('model')[0];
+        if (!first || !same(first.callout, AMBER)) bad.push('au curseur : ' + JSON.stringify(first));
+        if (!same(PageLayout.getCustomFormats()[0].callout, AMBER)) bad.push('le JSON de Margins ne porte pas l\'encadré : ' + JSON.stringify(PageLayout.getCustomFormats()));
+        const json = JSON.parse(JSON.stringify(PageLayout.getMarginsMm()));
+        PageLayout.setMarginsMm(null);
+        PageLayout.setMarginsMm(json);
+        if (!same(FormatSlots.slots('model')[0].callout, AMBER)) bad.push('le JSON rechargé perd l\'encadré : ' + JSON.stringify(FormatSlots.slots('model')[0]));
+        const r = range('le dossier');
+        const $pos = ed().state.doc.resolve(r.from);
+        await select($pos.start(), $pos.end());
+        FormatSlots.save(ed(), 'model', 1);
+        if (!same(FormatSlots.slots('model')[1].callout, AMBER)) bad.push('paragraphe entier : ' + JSON.stringify(FormatSlots.slots('model')[1]));
+        await selectText('le dossier');
+        FormatSlots.save(ed(), 'model', 2);
+        if ('callout' in FormatSlots.slots('model')[2]) bad.push('un mot de l\'encadré a gardé l\'encadré : ' + JSON.stringify(FormatSlots.slots('model')[2]));
+        await caretIn('Cible un');
+        FormatSlots.save(ed(), 'document', 0);
+        if ('callout' in FormatSlots.slots('document')[0]) bad.push('un texte hors encadré a gardé un encadré : ' + JSON.stringify(FormatSlots.slots('document')[0]));
+        await caretIn('Déjà là');
+        FormatSlots.save(ed(), 'document', 1);
+        if (!(await written(j => j && j.textFormats && j.textFormats[1] && same(j.textFormats[1].callout, { color: 'green', icon: 'check' })))) bad.push('Grist n\'a pas reçu l\'encadré du document : ' + JSON.stringify(settingsJson()));
+        if (!same(FormatSlots.slots('document')[1].callout, { color: 'green', icon: 'check' })) bad.push('lecteurs du document : ' + JSON.stringify(FormatSlots.slots('document')[1]));
+        // une place d'avant ce lot (sans clé) se relit telle quelle
+        PageLayout.setCustomFormats([{ name: 'Ancienne', style: { bold: true }, block: { type: 'paragraph', align: 'center' } }]);
+        if (!same(FormatSlots.slots('model')[0], { name: 'Ancienne', style: { bold: true }, block: { type: 'paragraph', align: 'center' } })) bad.push('une ancienne place a changé : ' + JSON.stringify(FormatSlots.slots('model')[0]));
+        return result(bad);
+      } finally { await cleanup(h); }
+    });
+
+  add('fs_the_callout_of_a_place_is_read_back_bounded_by_the_palette_of_the_callout',
+    'Un JSON abîmé ou écrit à la main : seules une couleur ET une icône que la palette de l\'encadré connaît (celle de js/callout.js, les couleurs de l\'État comprises, toute icône de ICON_ORDER - la flèche à venir comme les autres) font un encadré, rien d\'autre n\'est gardé ; le reste de la place est relu comme avant',
+    async (h) => {
+      try {
+        await setup(h);
+        const bad = [];
+        const read = callout => FormatSlots.cleanSlot({ name: 'x', style: { bold: true }, callout });
+        const kept = value => { const slot = read(value); return slot ? slot.callout : undefined; };
+        if (!same(kept({ color: 'blue', icon: 'info', evil: 'x', onclick: 'y' }), { color: 'blue', icon: 'info' })) bad.push('clés en trop : ' + JSON.stringify(kept({ color: 'blue', icon: 'info', evil: 'x' })));
+        [{ color: 'pink', icon: 'info' }, { color: 'blue', icon: 'javascript:alert(1)' }, { color: 'blue' }, { icon: 'info' }, { color: ['blue'], icon: 'info' }, 'amber', 42, null, [], { color: '__proto__', icon: 'constructor' }, { color: 'toString', icon: 'info' }].forEach((value) => {
+          const slot = read(value);
+          if (!slot || slot.name !== 'x' || !same(slot.style, { bold: true })) bad.push('le reste de la place a changé pour ' + JSON.stringify(value) + ' : ' + JSON.stringify(slot));
+          else if ('callout' in slot) bad.push('un encadré qui n\'en est pas un est gardé : ' + JSON.stringify(value) + ' → ' + JSON.stringify(slot.callout));
+        });
+        Callout.COLOR_ORDER.concat(Callout.STATE_COLOR_ORDER).forEach((color) => {
+          Callout.ICON_ORDER.forEach((icon) => { if (!same(kept({ color, icon }), { color, icon })) bad.push('la palette n\'est pas reprise : ' + color + '/' + icon); });
+        });
+        if (Callout.hasIcon('arrow') !== (Callout.ICON_ORDER.indexOf('arrow') !== -1)) bad.push('hasIcon et ICON_ORDER ne sont pas d\'accord sur « arrow »');
+        // Dans le JSON du modèle : un objet démesuré est borné par la place entière (2 000 caractères), pas gardé.
+        PageLayout.setCustomFormats([{ name: 'A', style: { italic: true }, callout: { color: 'amber', icon: 'warning', junk: 'x'.repeat(3000) } }, { name: 'B', style: { italic: true }, callout: AMBER }]);
+        if (!same(FormatSlots.slots('model').map(slot => slot && slot.callout), [null, AMBER, null])) bad.push('JSON démesuré : ' + JSON.stringify(FormatSlots.slots('model')));
+        return result(bad);
+      } finally { await cleanup(h); }
+    });
+
+  add('fs_apply_puts_the_selected_paragraphs_in_the_kept_callout_in_one_undo_step_like_the_painter',
+    'Appliquer une place qui garde l\'encadré orange sur deux paragraphes pris en entier : le même document que le pinceau, un seul Ctrl+Z ; Ctrl+Y le remet ; sur un mot seul : pas d\'encadré ; une place sans encadré (celles d\'avant) peint sans toucher à l\'encadré du texte ; sur un encadré vert : il devient orange, pas d\'encadré dans un encadré',
+    async (h) => {
+      try {
+        await setup(h, CALLOUT_DOC);
+        const bad = [];
+        const before = Editor.getHTML();
+        const span = spanOf('Cible un', 'Cible deux');
+        // La référence : le pinceau lui-même.
+        await caretIn('le dossier');
+        FormatPainter.copy();
+        await select(span.from, span.to);
+        FormatPainter.apply();
+        await sleep(80);
+        const viaPainter = Editor.getHTML();
+        FormatPainter.disarm();
+        await undo();
+        // La place gardée, appliquée de même.
+        await caretIn('le dossier');
+        FormatSlots.save(ed(), 'model', 0);
+        await select(span.from, span.to);
+        if (FormatSlots.apply(ed(), 'model', 0) !== true) bad.push('apply a rendu faux');
+        await sleep(80);
+        const viaSlot = Editor.getHTML();
+        if (viaSlot !== viaPainter) bad.push('pas le même document que le pinceau : ' + viaSlot + ' / ' + viaPainter);
+        if (!same(calloutsNow(), ['amber/warning:Attention : le dossier est à déposer.', 'amber/warning:Cible unCible deux', 'green/check:Déjà là'])) bad.push('encadrés : ' + JSON.stringify(calloutsNow()));
+        await undo();
+        if (Editor.getHTML() !== before) bad.push('un seul Ctrl+Z ne rend pas le texte d\'avant : ' + Editor.getHTML());
+        await redo();
+        if (Editor.getHTML() !== viaSlot) bad.push('Ctrl+Y ne remet pas l\'encadré');
+        await undo();
+        // Un mot seul : pas d'encadré.
+        const beforeWord = Editor.getHTML();
+        await selectText('Mot');
+        FormatSlots.apply(ed(), 'model', 0);
+        await sleep(80);
+        if (calloutsNow().length !== 2) bad.push('un mot a reçu un encadré : ' + JSON.stringify(calloutsNow()));
+        // peindre un texte déjà ordinaire ne change rien au document : rien à défaire (un Ctrl+Z rendrait la place gardée)
+        if (Editor.getHTML() !== beforeWord) await undo();
+        // Le texte déjà encadré en vert prend l'aspect orange.
+        await selectText('Déjà là');
+        FormatSlots.apply(ed(), 'model', 0);
+        await sleep(80);
+        if (!same(calloutsNow(), ['amber/warning:Attention : le dossier est à déposer.', 'amber/warning:Déjà là'])) bad.push('encadré vert : ' + JSON.stringify(calloutsNow()));
+        await undo();
+        // Une place d'avant ce lot : sans clé, elle ne retire rien.
+        PageLayout.setCustomFormats([{ name: 'Ancienne', style: { italic: true }, block: { type: 'paragraph' } }]);
+        await selectText('Déjà là');
+        FormatSlots.apply(ed(), 'model', 0);
+        await sleep(80);
+        if (!same(calloutsNow(), ['amber/warning:Attention : le dossier est à déposer.', 'green/check:Déjà là'])) bad.push('une place sans encadré a touché l\'encadré : ' + JSON.stringify(calloutsNow()));
+        return result(bad);
+      } finally { await cleanup(h); }
+    });
+
+  add('fs_menu_row_of_a_place_with_a_callout_shows_its_chip_and_says_its_color_in_both_languages',
+    'La ligne d\'une place qui garde un encadré montre une petite pastille (data-color et data-icon de la place, décorative) devant son nom, son infobulle et son nom accessible disent « avec un encadré : orange » (anglais : « with a callout: orange ») ; une couleur de l\'État est nommée ; une place sans encadré et une place vide n\'ont pas de pastille ; la pastille est dans le bouton, le menu se redessine quand l\'encadré change',
+    async (h) => {
+      try {
+        await setup(h, CALLOUT_DOC);
+        const bad = [];
+        await caretIn('le dossier');
+        FormatSlots.save(ed(), 'model', 0);
+        await caretIn('Cible un');
+        FormatSlots.save(ed(), 'model', 1);
+        PageLayout.setCustomFormats(PageLayout.getCustomFormats().concat([{ name: 'État', style: { bold: true }, callout: { color: 'state-success', icon: 'check' } }]));
+        await selectText('Cible un');
+        MainToolbar.syncToolbarState();
+        FormatSlotsMenu.render();
+        const chip = button => button.querySelector('.pp-fs-callout');
+        const one = rowButton('model', 0, 'apply');
+        const two = rowButton('model', 1, 'apply');
+        const three = rowButton('model', 2, 'apply');
+        if (!chip(one) || chip(one).dataset.color !== 'amber' || chip(one).dataset.icon !== 'warning' || chip(one).getAttribute('aria-hidden') !== 'true') bad.push('pastille de la place 1 : ' + (chip(one) && chip(one).outerHTML));
+        if (chip(two)) bad.push('une place sans encadré a une pastille');
+        if (!chip(three) || chip(three).dataset.color !== 'state-success') bad.push('pastille de l\'État : ' + (chip(three) && chip(three).outerHTML));
+        if (flyout().querySelectorAll('.pp-fs-empty .pp-fs-callout').length) bad.push('une place vide a une pastille');
+        // Le menu est fermé ici (aucune taille à mesurer : la vraie souris le fait, formatSlotsMouse) ; les variables de la palette arrivent bien jusqu'à la pastille.
+        const iconStyle = chip(one) && getComputedStyle(chip(one).querySelector('.pp-fs-callout-icon'));
+        if (!iconStyle || (iconStyle.webkitMaskImage === 'none' && iconStyle.maskImage === 'none')) bad.push('l\'icône de la pastille n\'est pas dessinée');
+        if (!chip(one) || getComputedStyle(chip(one)).borderLeftColor !== 'rgb(180, 83, 9)') bad.push('la barre de la pastille n\'est pas orange : ' + (chip(one) && getComputedStyle(chip(one)).borderLeftColor));
+        if (one.title !== 'Appliquer à la sélection, avec un encadré : orange') bad.push('infobulle : ' + one.title);
+        if (one.getAttribute('aria-label') !== 'Appliquer « Mise en forme 1 » à la sélection, avec un encadré : orange') bad.push('nom accessible : ' + one.getAttribute('aria-label'));
+        if (two.title !== 'Appliquer à la sélection' || two.getAttribute('aria-label') !== 'Appliquer « Mise en forme 2 » à la sélection') bad.push('une place sans encadré a changé de texte : ' + two.title + ' / ' + two.getAttribute('aria-label'));
+        if (three.title !== 'Appliquer à la sélection, avec un encadré : succès') bad.push('couleur de l\'État : ' + three.title);
+        I18n.setLang('en');
+        FormatSlotsMenu.render();
+        if (rowButton('model', 0, 'apply').title !== 'Apply to the selection, with a callout: orange') bad.push('infobulle en anglais : ' + rowButton('model', 0, 'apply').title);
+        if (rowButton('model', 0, 'apply').getAttribute('aria-label') !== 'Apply “Mise en forme 1” to the selection, with a callout: orange') bad.push('nom accessible en anglais : ' + rowButton('model', 0, 'apply').getAttribute('aria-label'));
+        I18n.setLang('fr');
+        // L'encadré gardé change : le menu se redessine.
+        FormatSlotsMenu.render();
+        const drawn = rowButton('model', 0, 'apply');
+        await caretIn('Déjà là');
+        FormatSlots.save(ed(), 'model', 0);
+        MainToolbar.syncToolbarState();
+        if (rowButton('model', 0, 'apply') === drawn || chip(rowButton('model', 0, 'apply')).dataset.color !== 'green') bad.push('le menu n\'a pas suivi le nouvel encadré : ' + (chip(rowButton('model', 0, 'apply')) && chip(rowButton('model', 0, 'apply')).dataset.color));
         return result(bad);
       } finally { await cleanup(h); }
     });

@@ -77,6 +77,9 @@ const I18nTextsFormat = {
   'fmtSlot.apply.tip': { fr: 'Appliquer à la sélection', en: 'Apply to the selection' },
   'fmtSlot.apply.needSelection': { fr: 'Sélectionnez le texte à mettre en forme.', en: 'Select the text to format.' },
   'fmtSlot.apply.aria': { fr: 'Appliquer « {name} » à la sélection', en: 'Apply “{name}” to the selection' },
+  // Une place qui garde un encadré : l'infobulle et le nom accessible disent sa couleur ({look} : « orange », « mise en avant »...).
+  'fmtSlot.apply.tipCallout': { fr: 'Appliquer à la sélection, avec un encadré : {look}', en: 'Apply to the selection, with a callout: {look}' },
+  'fmtSlot.apply.ariaCallout': { fr: 'Appliquer « {name} » à la sélection, avec un encadré : {look}', en: 'Apply “{name}” to the selection, with a callout: {look}' },
   'fmtSlot.rename.tip': { fr: 'Renommer…', en: 'Rename…' },
   'fmtSlot.rename.aria': { fr: 'Renommer « {name} »', en: 'Rename “{name}”' },
   'fmtSlot.rename.title': { fr: 'Renommer la mise en forme', en: 'Rename the format' },

@@ -5,6 +5,7 @@
 //  - place vide : « Garder la mise en forme du texte » garde celle du curseur ou de la sélection dans cette place, sous le nom « Mise en forme N » ;
 //  - place prise : son nom (un clic la pose sur la sélection, comme le pinceau - grisée avec sa raison quand rien n'est sélectionné), un crayon pour la renommer et une corbeille pour la retirer (une question d'abord
 //    pour une mise en forme partagée, que toute l'équipe perdrait).
+//    Une place qui garde un encadré (js/callout.js) montre devant son nom une petite pastille de sa couleur et de son icône, et son infobulle et son nom accessible le disent.
 // Les lignes sont des boutons qui ne prennent pas le focus à la souris : la sélection reste celle du texte. Au clavier (Tab depuis le bouton du pinceau, Entrée sur une ligne) le focus reste dans le menu, à la place du
 // geste, même quand la ligne est redessinée ; seul « appliquer » rend le focus au texte qu'il vient de mettre en forme. Le menu se redessine quand ce qu'il montre change (les places, la langue, une sélection qui
 // apparaît ou disparaît) ; la barre d'outils l'appelle à chaque mise à jour (`sync`) et le survol aussi, si bien qu'il est à jour au moment où il s'ouvre.
@@ -35,6 +36,20 @@ const FormatSlotsMenu = (function () {
     return button;
   }
 
+  // Le nom de l'aspect d'un encadré gardé, dans la langue du moment : sa couleur (« orange »), ou la couleur de l'État (« mise en avant »).
+  function lookName(callout) {
+    return I18n.t((Callout.isStateColor(callout.color) ? 'callout.state.' : 'callout.color.') + callout.color).toLowerCase();
+  }
+  // La pastille : un petit encadré (fond teinté, barre de couleur, icône) dessiné par les règles de la palette de js/callout.js (`.callout[data-color]`, `[data-icon]`) ; décorative, le nom accessible de la ligne parle déjà.
+  function calloutChip(callout) {
+    const chip = el('span', 'pp-fs-callout callout');
+    chip.dataset.color = callout.color;
+    chip.dataset.icon = callout.icon;
+    chip.setAttribute('aria-hidden', 'true');
+    chip.append(el('span', 'pp-fs-callout-icon'));
+    return chip;
+  }
+
   function rowOf(scope, index, slot, canApply) {
     const row = el('span', 'pp-fs-row');
     row.setAttribute('role', 'group');
@@ -46,7 +61,11 @@ const FormatSlotsMenu = (function () {
       return row;
     }
     row.setAttribute('aria-label', slot.name);
-    const apply = actionButton('pp-fs-name', scope.id, index, 'apply', I18n.t('fmtSlot.apply.aria', { name: slot.name }), I18n.t(canApply ? 'fmtSlot.apply.tip' : 'fmtSlot.apply.needSelection'));
+    const look = slot.callout ? lookName(slot.callout) : '';
+    const aria = slot.callout ? I18n.t('fmtSlot.apply.ariaCallout', { name: slot.name, look }) : I18n.t('fmtSlot.apply.aria', { name: slot.name });
+    const tip = canApply ? (slot.callout ? I18n.t('fmtSlot.apply.tipCallout', { look }) : I18n.t('fmtSlot.apply.tip')) : I18n.t('fmtSlot.apply.needSelection');
+    const apply = actionButton('pp-fs-name', scope.id, index, 'apply', aria, tip);
+    if (slot.callout) apply.append(calloutChip(slot.callout));
     apply.append(el('span', 'pp-fs-label', slot.name));
     if (!canApply) apply.setAttribute('aria-disabled', 'true');
     const rename = actionButton('pp-fs-icon', scope.id, index, 'rename', I18n.t('fmtSlot.rename.aria', { name: slot.name }), I18n.t('fmtSlot.rename.tip'));

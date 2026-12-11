@@ -257,8 +257,8 @@ const PageLayout = (function () {
   const { CUSTOM_COLORS_MAX, normalizeCustomColors } = CustomColors;
 
   // Les mises en forme gardées d'un modèle (js/format-slots.js) : trois emplacements au plus, renommables, rangés dans le JSON de la colonne Margins comme les couleurs
-  // personnalisées. Un emplacement est { name, style, block } : le nom que la personne lui donne, la mise en forme du caractère (le style de frappe, js/typing-style.js) et
-  // celle du paragraphe (type, niveau, alignement, interligne et espaces) ; l'un des deux peut manquer, pas les deux. Ici ne se vérifie que la FORME - un tableau de trois
+  // personnalisées. Un emplacement est { name, style, block, callout } : le nom que la personne lui donne, la mise en forme du caractère (le style de frappe, js/typing-style.js),
+  // celle du paragraphe (type, niveau, alignement, interligne et espaces) et l'aspect de l'encadré qui l'entoure ({ color, icon }) ; le caractère et le paragraphe : l'un des deux peut manquer, pas les deux ; l'encadré peut manquer. Ici ne se vérifie que la FORME - un tableau de trois
   // places au plus, un nom de texte court, deux objets de taille bornée - : ce que les réglages ont le droit de valoir est jugé par FormatSlots, à la lecture et à l'écriture
   // (ce module se charge avant TypingStyle et ParagraphFormat). Une place vide est null ; les places vides de la fin ne s'écrivent pas.
   const CustomFormats = (function () {
@@ -271,11 +271,13 @@ const PageLayout = (function () {
       const name = slot.name.replace(/\s+/g, ' ').trim().slice(0, CUSTOM_FORMAT_NAME_MAX).trim();
       const style = isPlain(slot.style) ? slot.style : null;
       const block = isPlain(slot.block) ? slot.block : null;
+      const callout = isPlain(slot.callout) ? slot.callout : null;
       if (!name || (!style && !block)) return null;
       // Les clés d'un côté absent ne sont pas écrites : un emplacement n'a que ce qu'il garde.
       const slim = { name };
       if (style) slim.style = style;
       if (block) slim.block = block;
+      if (callout) slim.callout = callout;
       let copy;
       try { copy = JSON.stringify(slim); } catch (error) { return null; }
       return copy.length <= CUSTOM_FORMAT_JSON_MAX ? JSON.parse(copy) : null;
