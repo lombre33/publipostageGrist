@@ -239,9 +239,10 @@ async function run(lang, colorScheme) {
   check(tag + '« Fermer » (vraie souris) : le volet part, sa gouttière aussi, la page revient où elle était', !closed.panel && closed.vars.panel === '' && closed.padding.right === ref.padding.right, { vars: closed.vars, padding: closed.padding, reference: ref.padding });
   await standIn(A, null);
 
-  // 4) La pastille du zoom et le ▶, la barre en bas.
+  // 4) La pastille du zoom (haut droit du document) et le ▶, la barre en bas.
   console.log('\n' + tag + '4) La pastille du zoom et le ▶');
   await setBar(A, null);
+  await tools.moveAt(300, 150); // la souris vient de fermer le volet, en haut à droite : sous la pastille, qui s'ouvrirait ; on la gare ailleurs avant de mesurer le repos
   const open0 = async () => {
     const c = await tools.centerOf('#pp-page-zoom');
     await tools.moveAt(c.x, c.y);
@@ -264,15 +265,19 @@ async function run(lang, colorScheme) {
   await standIn(A, bottom500);
   const n = await measure(app);
   const nOpen = await open0();
-  check(tag + '410 × 300, barre en bas : la pastille ouverte (survol) toucherait la zone, elle monte : ni au repos ni ouverte elle ne la touche, et le ▶ de la bande non plus',
-    n.pillShift.y !== '' && !hits(n.pill, bottom500) && !hits(n.play, bottom500) && !hits(nOpen.pill, bottom500) && !hits(nOpen.play, bottom500), { pill: showRect(n.pill), open: showRect(nOpen.pill), play: showRect(nOpen.play), shift: n.pillShift, zone: showRect(zoneRect(bottom500)) });
-  check(tag + 'le ▶ reste dans l\'en-tête de la bande (en haut à gauche de la bande, dans le cadre) : il n\'a pas suivi la pastille, qui n\'a pas bougé de côté (seulement montée)',
+  // Dans ce cadre la barre d'outils prend plus de 250 px des 300 : le haut du document est à 253 px, 47 px au-dessus du bas, et la zone de la barre (en bas, au milieu) mord le bas de la pastille OUVERTE
+  // (survol : moins, plus, Ajuster à gauche du pourcentage). Une barre en bas ne fait pas bouger la pastille : au repos (le pourcentage, à droite) elle est hors de la zone, et rien ne la déplace
+  // sur la barre d'outils. La pastille ouverte garde sa place, le pourcentage reste atteignable.
+  check(tag + '410 × 300, barre en bas : la pastille au repos est hors de la zone, elle n\'a pas bougé (aucun décalage), et le ▶ de la bande non plus',
+    n.pillShift.y === '' && n.pillShift.x === '' && !hits(n.pill, bottom500) && !hits(n.play, bottom500) && !hits(nOpen.play, bottom500), { pill: showRect(n.pill), open: showRect(nOpen.pill), play: showRect(nOpen.play), shift: n.pillShift, zone: showRect(zoneRect(bottom500)) });
+  check(tag + 'le ▶ reste dans l\'en-tête de la bande (en haut à gauche de la bande, dans le cadre) : il n\'a pas suivi la pastille, qui n\'a pas bougé de côté',
     !!n.play && !!n.strip && n.play.left >= n.strip.left && n.play.right <= n.strip.right && n.play.top >= n.strip.top && n.play.top - n.strip.top < 40 && n.pill.bottom <= 300.5 && n.pill.top >= 0 && Math.abs(n.pill.right - nOpen.pill.right) < 0.6, { pill: showRect(n.pill), play: showRect(n.play), strip: showRect(n.strip) });
-  check(tag + 'la pastille ne saute pas sous la souris : la même place au repos et ouverte (son bord droit et son bas ne bougent pas)', Math.abs(n.pill.bottom - nOpen.pill.bottom) < 0.6 && Math.abs(n.pill.right - nOpen.pill.right) < 0.6, { repos: showRect(n.pill), ouverte: showRect(nOpen.pill) });
+  check(tag + 'la pastille ne saute pas sous la souris : la même place au repos et ouverte (son bord droit et son haut ne bougent pas)', Math.abs(n.pill.top - nOpen.pill.top) < 0.6 && Math.abs(n.pill.right - nOpen.pill.right) < 0.6, { repos: showRect(n.pill), ouverte: showRect(nOpen.pill) });
   // Elle s'atteint à la vraie souris : le survol l'ouvre, un clic sur le pourcentage rend l'affichage d'origine.
   const hitsBefore = await barHits(page);
   const pc = await tools.centerOf('#pp-page-zoom');
   await tools.moveAt(pc.x, pc.y);
+  await sleep(200);
   const opened = await app.evaluate(() => document.getElementById('pp-page-zoom').getBoundingClientRect().width);
   await page.mouse.click(pc.x, pc.y);
   await sleep(200);
@@ -283,6 +288,25 @@ async function run(lang, colorScheme) {
   await setBar(A, bottom700);
   const again = await measure(app);
   check(tag + 'le cadre revient à 700 × 400 : la pastille et le ▶ redescendent à leur place d\'avant', again.pillShift.y === '' && sameRect(again.pill, ref.pill) && sameRect(again.play, ref.play), { pill: showRect(again.pill), reference: showRect(ref.pill) });
+  // Barre à droite à 700 × 400 : la zone (42 × 132, au milieu du bord droit : y 134 à 266) tombe sur la pastille du coin haut droit (y 154 à 178). Elle recule vers la gauche de la profondeur de la barre, au repos et ouverte, sans descendre.
+  await standIn(A, null);
+  const right400 = await barAt(page, 'droite', 700, 400);
+  await setBar(A, right400);
+  await standIn(A, right400);
+  const q = await measure(app);
+  const qOpen = await open0();
+  check(tag + '700 × 400, barre à droite : la zone tombe sur le coin de la pastille, qui recule vers la gauche de sa profondeur (au repos comme ouverte, sans descendre) : ni l\'une ni l\'autre ne la touche',
+    !hits(q.pill, right400) && !hits(qOpen.pill, right400) && q.pillShift.x !== '' && q.pillShift.y === '' && Math.abs(q.pill.top - ref.pill.top) < 0.6, { pill: showRect(q.pill), open: showRect(qOpen.pill), zone: showRect(zoneRect(right400)), shift: q.pillShift });
+  check(tag + 'à la vraie souris, la pastille reculée s\'ouvre au survol et la barre n\'a rien reçu', await (async () => {
+    const before = await barHits(page);
+    const c = await tools.centerOf('#pp-page-zoom');
+    await tools.moveAt(c.x, c.y);
+    await sleep(250);
+    const width = await app.evaluate(() => document.getElementById('pp-page-zoom').getBoundingClientRect().width);
+    const clean = (await barHits(page)) === before;
+    await tools.moveAt(300, 150);
+    return width > 60 && clean;
+  })(), null);
   // Barre à droite dans un cadre bas : la zone (y 24 à 156 à 180 de haut) touche la pastille d'un cadre de cette hauteur ; ils reculent d'autant.
   await resizeFrame(A, 700, 180);
   const right180 = await barAt(page, 'droite', 700, 180);

@@ -340,7 +340,7 @@ async function popups(width, height) {
   await seedVariables(page);
   const long = 'Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. ';
   await page.evaluate((long) => EditorCore.getEditor().commands.setContent('<p>' + long.repeat(3) + '</p><p>' + long.repeat(6) + '</p>'), long);
-  // Le clic vise la dernière ligne visible, à gauche de la pastille de zoom (#pp-page-zoom, fixe au coin bas droit) : à l'extrême droite il tomberait sur elle et
+  // Le clic vise la dernière ligne visible, à gauche de la pastille de zoom (#pp-page-zoom ; elle était au coin bas droit jusqu'au 11/12, elle est au coin haut droit, le geste reste prudent) : à l'extrême droite il tomberait sur elle et
   // non sur le texte. Le curseur va de toute façon en fin de ligne (touche Fin) : l'abscisse du clic n'a pas d'autre rôle.
   const bottomRight = await page.evaluate(() => {
     const ec = document.getElementById('editor-container').getBoundingClientRect();

@@ -386,6 +386,7 @@ const PdfExport = (function () {
   // `options` : les réglages du sommaire (js/toc-options.js) - les niveaux de titres listés et, ou non, la cellule du numéro de page. Le rang d'un titre parmi TOUS les titres reste celui de
   // `headingBlocks` : la cellule le garde (`_headingIndex`), le numéro de page se lit à ce rang (fillTocPageNumbers).
   function buildTocStack(headingBlocks, options) {
+    if (TocOptions.normalize(options).word) return buildWordTocStack(headingBlocks, options);
     const title = { text: I18n.t('pdf.tocTitle'), bold: true, fontSize: 16, margin: [0, 0, 0, 10] };
     const withPages = TocOptions.normalize(options).pages;
     const listed = headingBlocks.map((hb, index) => ({ hb, index })).filter(({ hb }) => TocOptions.covers(options, hb._headingLevel || 1));
@@ -408,6 +409,53 @@ const PdfExport = (function () {
       return { columns: [text, pageCell], columnGap: 4, margin };
     });
     return { stack: [title].concat(lines), pageNumberCells };
+  }
+
+  // Le sommaire d'un fichier Word (TocOptions : `word`) : pas de titre (celui de Word est un paragraphe à part), une ligne par titre dans le style de son niveau (retrait, espace avant et après, corps, interligne, gras, police du
+  // fichier) et, entre le titre et le numéro de page, des points de conduite : une ligne de points ronds dessinée sur la ligne de base, de la place qui reste (la largeur du titre est mesurée avec la police du navigateur,
+  // la même chasse que celle du PDF). Un titre trop long pour en laisser garde son numéro à droite, sans points.
+  const TOC_LEADER_MIN_PT = 10;
+  let tocMeter = null;
+  const tocTextWidthPt = (text, sizePt, bold, family) => {
+    if (!tocMeter) tocMeter = document.createElement('canvas').getContext('2d');
+    tocMeter.font = (bold ? 'bold ' : '') + (sizePt / PX_TO_PT) + 'px ' + (family ? '"' + family + '", ' : '') + 'sans-serif';
+    return tocMeter.measureText(text).width * PX_TO_PT;
+  };
+  function buildWordTocStack(headingBlocks, options) {
+    const normalized = TocOptions.normalize(options);
+    const listed = headingBlocks.map((hb, index) => ({ hb, index })).filter(({ hb }) => TocOptions.covers(normalized, hb._headingLevel || 1));
+    if (!listed.length) return { stack: [{ text: I18n.t('pdf.tocEmpty'), italics: true, color: '#6b7280' }], pageNumberCells: [] };
+    const withPages = normalized.pages;
+    const contentWidthPt = CONTENT_WIDTH_PT;
+    const pageNumberCells = [];
+    const lines = listed.map(({ hb, index }) => {
+      const level = hb._headingLevel || 1;
+      const look = TocOptions.wordLevel(normalized, level);
+      const fontSize = look.size || DEFAULT_FONT_SIZE;
+      const font = pdfFontFor(look.font) || undefined;
+      const metrics = fontLineMetrics(font || 'Roboto') || { asc: 0.927, desc: 0.244 };
+      const destination = headingDestination(hb);
+      const style = Object.assign({ fontSize, bold: look.bold }, font ? { font } : {}, destination ? { linkToDestination: destination } : {});
+      const text = glyphText(hb._headingText || '', style);
+      // Le pas des lignes : celui que Word compte (le multiple de la ligne simple de la police), ramené à celui de pdfmake (qui multiplie la hauteur propre de la police).
+      const lineHeight = ((look.line || 1) * WordLayout.naturalLineOf(look.font)) / (metrics.asc + metrics.desc);
+      const margin = [look.indent, look.before, 0, look.after];
+      if (!withPages) return { columns: [text], margin, lineHeight };
+      const numberWidth = Math.ceil(tocTextWidthPt('000', fontSize, look.bold, look.font)) + 1;
+      const pageCell = { text: '', alignment: 'right', width: numberWidth, bold: look.bold, fontSize, lineHeight, _headingIndex: index };
+      if (font) pageCell.font = font;
+      if (destination) pageCell._destination = destination;
+      pageNumberCells.push(pageCell);
+      const leaderWidth = Math.floor(contentWidthPt - look.indent - tocTextWidthPt(hb._headingText || '', fontSize, look.bold, look.font) - numberWidth - 3);
+      const textBlock = Object.assign({}, text, { width: 'auto', lineHeight });
+      if (normalized.leader !== 'dots' || leaderWidth < TOC_LEADER_MIN_PT) return { columns: [textBlock, pageCell], margin };
+      // Des points ronds au pas d'un point (le « . » de la police), posés sur la ligne de base : une ligne dont les traits sont de longueur nulle, aux bouts ronds.
+      const pitch = 0.278 * fontSize;
+      const y = metrics.asc * fontSize - 0.6;
+      const leader = { width: leaderWidth, margin: [2, 0, 0, 0], canvas: [{ type: 'line', x1: 0, y1: y, x2: leaderWidth - 2, y2: y, lineWidth: 1, lineCap: 'round', dash: { length: 0.01, space: pitch - 0.01 } }], _tocLeader: true };
+      return { columns: [textBlock, leader, pageCell], margin };
+    });
+    return { stack: lines, pageNumberCells };
   }
 
   // Indentation réelle d'un bloc, mesurée dans un hôte .tiptap hors-écran (hérite le CSS des listes/citations) plutôt que devinée, depuis le bord où
@@ -504,7 +552,7 @@ const PdfExport = (function () {
     const pageLeftPt = parseFloat(node.getAttribute('data-page-left-pt'));
     const pageTopPt = parseFloat(node.getAttribute('data-page-top-pt'));
     if (Number.isFinite(pageIndex) && Number.isFinite(pageLeftPt) && Number.isFinite(pageTopPt)) {
-      image._pageGrid = { pageIndex, pageLeftPt, pageTopPt, macroSlot: node.getAttribute('data-macro-slot') };
+      image._pageGrid = { pageIndex, pageLeftPt, pageTopPt, macroSlot: node.getAttribute('data-macro-slot'), anchor: PageLayer.anchorOf(node.getAttribute('data-page-anchor')) };
       // « Sur toutes les pages » (js/page-layer.js) : peinte en fond de chaque page de son courrier, pas seulement de celle où elle a été posée
       // (resolveNativePdfContent).
       if (PageLayer.isRepeatedEl(node)) image._repeat = true;
@@ -5316,6 +5364,14 @@ const PdfExport = (function () {
     const behindByPage = content._backgroundByPage || {};
     const repeatedLayer = content._repeatedLayer || [];
     if (!watermarkFor(base.width, base.height) && !repeatedLayer.length && !Object.keys(behindByPage).length) return null;
+    // La copie d'une image répétée sur une page plus large (ou plus étroite) que celle où sa place a été prise : calée sur le bord droit ou le milieu, elle suit ce bord (PageLayer.anchorShift ; les marges
+    // sont les mêmes pour toutes les pages, l'écart de largeur de la page est celui du contenu).
+    const repeatedOnPage = (r, widthGap) => {
+      const copy = Object.assign({}, r.image, FURNITURE);
+      const shift = PageLayer.anchorShift(r.anchor, widthGap, 0);
+      if (shift && r.image.absolutePosition) copy.absolutePosition = { x: r.image.absolutePosition.x + shift, y: r.image.absolutePosition.y };
+      return copy;
+    };
     return (currentPage, pageSize) => {
       const page = wholePageOf(run, currentPage);
       // La page du sens du document garde ses dimensions exactes ; une page qui tourne prend celles que pdfmake lui donne.
@@ -5324,7 +5380,7 @@ const PdfExport = (function () {
       // `_furniture` : ce fond se peint sur des pages qui peuvent n'avoir rien d'autre, il ne compte pas pour le repérage des pages blanches (blankPagesOf) ; les
       // images « derrière » d'une page, elles, sont son contenu.
       const nodes = (watermarkNode ? [Object.assign({}, watermarkNode, FURNITURE)] : [])
-        .concat(repeatedLayer.filter(r => page >= r.fromPage && page <= r.toPage).map(r => Object.assign({}, r.image, FURNITURE)), behindByPage[page] || []);
+        .concat(repeatedLayer.filter(r => page >= r.fromPage && page <= r.toPage).map(r => repeatedOnPage(r, turned ? pageSize.width - base.width : 0)), behindByPage[page] || []);
       return nodes.length ? nodes : null;
     };
   }
@@ -5995,7 +6051,7 @@ const PdfExport = (function () {
     const flowIdx = flowArr.indexOf(p.image);
     if (flowIdx !== -1) flowArr.splice(flowIdx, 1);
     const range = ctx.slotPageRange(pageGrid.macroSlot);
-    ctx.repeatedLayer.push({ image: p.image, fromPage: range.from, toPage: range.to });
+    ctx.repeatedLayer.push({ image: p.image, fromPage: range.from, toPage: range.to, anchor: pageGrid.anchor });
   }
 
   const indexesWhere = (list, test) => list.reduce((acc, item, j) => { if (test(item)) acc.push(j); return acc; }, []);
@@ -6159,6 +6215,11 @@ const PdfExport = (function () {
     }
     if (out.columns) out.columns = resolvePageNumberPlaceholders(out.columns, currentPage, pageCount);
     if (out.stack) out.stack = resolvePageNumberPlaceholders(out.stack, currentPage, pageCount);
+    // Les cases d'un tableau et les éléments d'une liste (le numéro de page d'un pied en tableau, le logo d'un en-tête à deux cases) : copiés de même, sans quoi pdfmake écrit ses mesures et le nom
+    // qu'il donne à une image (`$$pdfmake$$1`) sur le nœud partagé, et le fichier, qui refait le document, ne retrouve plus l'image (« File not found in virtual file system »).
+    if (out.table && Array.isArray(out.table.body)) out.table = Object.assign({}, out.table, { body: out.table.body.map(row => resolvePageNumberPlaceholders(row, currentPage, pageCount)) });
+    if (out.ul) out.ul = resolvePageNumberPlaceholders(out.ul, currentPage, pageCount);
+    if (out.ol) out.ol = resolvePageNumberPlaceholders(out.ol, currentPage, pageCount);
     return out;
   }
 

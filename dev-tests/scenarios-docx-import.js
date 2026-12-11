@@ -107,7 +107,7 @@
   const RED_BLUE = () => png(20, 10, (g) => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, 10, 10); g.fillStyle = '#0000ff'; g.fillRect(10, 0, 10, 10); });
   const emu = pt => Math.round(pt * 12700);
   const drawing = ({ rid = 'rIdImg1', w = 100, h = 50, anchor = false, descr = '', crop = '', rot = 0, flip = '' } = {}) =>
-    `<w:r><w:drawing><wp:${anchor ? 'anchor behindDoc="0"' : 'inline'}>${anchor ? '<wp:simplePos x="0" y="0"/>' : ''}<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:docPr id="1" name="Image" descr="${esc(descr)}"/><a:graphic><a:graphicData uri="${PIC_NS}">`
+    `<w:r><w:drawing><wp:${anchor ? 'anchor behindDoc="0"' : 'inline distT="0" distB="0" distL="0" distR="0"'}>${anchor ? '<wp:simplePos x="0" y="0"/>' : ''}<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:docPr id="1" name="Image" descr="${esc(descr)}"/><a:graphic><a:graphicData uri="${PIC_NS}">`
     + `<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="i"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/>${crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${rot ? ` rot="${rot}"` : ''}${flip}><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${anchor ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   const IMAGE_REL = (id, name) => ({ id, type: 'image', target: `media/${name}` });
 
@@ -1838,7 +1838,7 @@
     return result(bad);
   });
 
-  add('docxImport_a_table_of_contents_becomes_the_editor_table_of_contents', 'les paragraphes d\'une table des matières de Word (en-tête et lignes TM 1 à TM 3, champ TOC) ne font qu\'un repère de sommaire de l\'éditeur, compté une fois ; les titres restent', async () => {
+  add('docxImport_a_table_of_contents_becomes_the_editor_table_of_contents', 'les lignes d\'une table des matières de Word (TM 1 à TM 3, champ TOC) ne font qu\'un repère de sommaire de l\'éditeur, compté une fois ; son titre (style « TOC Heading ») reste un paragraphe ; les titres restent', async () => {
     const { bad, expect } = checker();
     const tocStyles = ['TOCHeading', 'TOC1', 'TOC2'].map(id => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id === 'TOCHeading' ? 'TOC Heading' : id.replace('TOC', 'toc ')}"/><w:basedOn w:val="Normal"/></w:style>`).join('');
     const entry = (style, text, page, first, last) => `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr>${first ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${r(text)}<w:r><w:tab/></w:r>${r(page)}${last ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''}</w:p>`;
@@ -1847,7 +1847,8 @@
     const out = await imported({ body, styles: STYLES({ extra: tocStyles }) });
     const root = sectionOf(out);
     expect('un seul repère de sommaire', root.querySelectorAll('.toc-marker').length === 1, out.html.slice(0, 500));
-    expect('le texte de la table des matières (les lignes et leurs numéros de page) n\'est pas repris', !/Contexte/.test(root.textContent) && !/Table des matières/.test(root.textContent), root.textContent);
+    expect('les lignes de la table des matières (leur texte et leurs numéros de page) ne sont pas reprises', !/Contexte/.test(root.textContent), root.textContent);
+    expect('son titre (hors du champ, style « TOC Heading ») reste un paragraphe, avant le repère', /^Table des matières$/.test((root.querySelector('p') || {}).textContent || '') && !!root.querySelector('p + .toc-marker'), out.html.slice(0, 400));
     expect('les deux titres sont gardés', root.querySelectorAll('h1').length === 2, out.html);
     expect('compté une fois, aucun champ figé en plus', countOf(out.report, 'toc') === 1 && !countOf(out.report, 'fields'), out.report);
     const kept = await inEditor(out.html);
@@ -2119,13 +2120,184 @@
     const simple = await markerOf(null, ' TOC \\o "1-1" \\h ');
     expect('un champ simple (fldSimple) se lit de même', /data-toc-to="1"/.test(simple.tag), simple.tag);
     const plain = await markerOf([' TOC ']);
-    expect('un TOC sans réglage : le repère reste nu (tous les niveaux, avec les numéros)', plain.tag === '<div class="toc-marker">', plain.tag);
+    expect('un TOC sans réglage : tous les niveaux, avec les numéros (seule la mise en forme de Word est écrite)', !/data-toc-(from|to|pages)/.test(plain.tag) && /data-toc-look="word"/.test(plain.tag), plain.tag);
     // Dans l'éditeur : le sommaire ne liste que les titres de niveau 1, et le réglage survit à l'enregistrement.
     const kept = await inEditor(only1.html);
     const marker = document.querySelector('#editor-container .tiptap .toc-marker');
     const listed = marker ? marker.textContent : '';
     expect('le HTML de l\'éditeur garde le réglage', /data-toc-to="1"/.test(kept), kept.slice(0, 300));
     expect('le sommaire de l\'éditeur liste les titres 1 et pas les autres', /Introduction/.test(listed) && /Conclusion/.test(listed) && !/Contexte/.test(listed) && !/Détail/.test(listed), listed.slice(0, 300));
+    return result(bad);
+  });
+
+  // La mise en forme du sommaire de Word (demande du 11/12 : « rendre le sommaire aussi proche que possible ») : le repère garde les réglages des styles « TM 1 » à « TM n » du fichier.
+  add('docxImport_the_table_of_contents_keeps_the_look_of_its_word_styles', 'le repère de sommaire garde la mise en forme de Word : `data-toc-look="word"` (ni titre « Sommaire », ni gras de l\'éditeur), `data-toc-levels` (retrait, avant, après, corps, interligne, gras de chaque style TM 1 à TM 3, tels que le fichier les dit, avec ceux des valeurs par défaut du document), `data-toc-leader="none"` quand le cran à droite n\'a pas de points de conduite ; le HTML de l\'éditeur les garde ; un titre « TOC Heading » fondé sur « Titre 1 » (niveau hiérarchique 9) n\'est pas un titre de l\'éditeur', async () => {
+    const { bad, expect } = checker();
+    const style = (id, name, pPr, rPr, based) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${based || 'Normal'}"/>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}</w:style>`;
+    const dots = '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9350"/></w:tabs>';
+    const plainTab = '<w:tabs><w:tab w:val="right" w:pos="9350"/></w:tabs>';
+    const stylesOf = tab => STYLES({ extra: style('TOC1', 'toc 1', tab + '<w:spacing w:after="100"/>')
+      + style('TOC2', 'toc 2', '<w:spacing w:after="100"/><w:ind w:left="220"/>', '<w:sz w:val="20"/>')
+      + style('TOC3', 'toc 3', '<w:spacing w:before="40" w:after="100"/><w:ind w:left="440"/>', '<w:b/>')
+      + style('TOCHeading', 'TOC Heading', '<w:outlineLvl w:val="9"/>', '', 'Heading1') });
+    const entry = (id, text, first) => `<w:p><w:pPr><w:pStyle w:val="${id}"/></w:pPr>${first ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${r(text)}<w:r><w:tab/></w:r>${r('1')}</w:p>`;
+    const body = p('Table des matières', pStyle('TOCHeading')) + entry('TOC1', 'Un', true) + entry('TOC2', 'Deux') + entry('TOC3', 'Trois') + '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' + p('Un', pStyle('Heading1')) + p('Deux', pStyle('Heading2'));
+    const out = await imported({ body, styles: stylesOf(dots) });
+    const tag = (/<div class="toc-marker"[^>]*>/.exec(out.html) || [''])[0];
+    const levels = (/data-toc-levels="([^"]*)"/.exec(tag) || [])[1];
+    expect('le repère porte la mise en forme de Word', /data-toc-look="word"/.test(tag), tag);
+    expect('les trois niveaux : retrait 0, 11 et 22 pt ; avant 0, 0 et 2 pt ; après 5 pt ; corps 11, 10 et 11 pt ; interligne 1,079 ; gras au troisième', levels === '0/0/5/11/1.08/0/Calibri;11/0/5/10/1.08/0/Calibri;22/2/5/11/1.08/1/Calibri', levels);
+    expect('des points de conduite (le cran à droite en a)', !/data-toc-leader/.test(tag), tag);
+    const root = sectionOf(out);
+    expect('le titre « Table des matières » est un paragraphe, pas un titre : le sommaire ne se liste pas lui-même', !!root.querySelector('p') && root.querySelectorAll('h1').length === 1 && root.querySelectorAll('h1')[0].textContent === 'Un', out.html.slice(0, 400));
+    const noLeader = await imported({ body, styles: stylesOf(plainTab) });
+    expect('un cran à droite sans points de conduite : `data-toc-leader="none"`', /data-toc-leader="none"/.test((/<div class="toc-marker"[^>]*>/.exec(noLeader.html) || [''])[0]), noLeader.html.slice(0, 300));
+    const kept = await inEditor(out.html);
+    expect('l\'éditeur garde la mise en forme', /data-toc-look="word"/.test(kept) && kept.indexOf('data-toc-levels="0/0/5/11/1.08/0/Calibri;11/0/5/10/1.08/0/Calibri;22/2/5/11/1.08/1/Calibri"') > 0, kept.slice(0, 400));
+    return result(bad);
+  });
+
+  // Le numéro de page « Plain Number 3 » de Word : un cadre (`w:framePr xAlign="right"`) devant le paragraphe de texte du pied ; il partage la ligne du texte, à droite. Ignoré, il se posait seul, à gauche, sous le texte.
+  add('docxImport_a_frame_at_the_right_edge_shares_the_line_of_the_paragraph_that_follows_it', 'un paragraphe en cadre calé à droite (`framePr xAlign="right"`) devant un autre paragraphe ne fait qu\'une ligne de deux cases avec lui : le texte à gauche, le cadre à droite, aligné à droite ; seul (sans paragraphe après), il est aligné à son bord ; un cadre en lettrine ou posé sur la page n\'est pas touché', async () => {
+    const { bad, expect } = checker();
+    const sect = '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+    const frame = '<w:framePr w:wrap="none" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>';
+    const fld = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+    const before = await imported({ body: p('Corps'), sect, footers: { 1: p(fld + r('/'), frame) + p('Comité Innovation', '<w:ind w:right="360"/>') } });
+    const zone = dom(before.headerFooter.footer.default);
+    const cells = Array.from(zone.querySelectorAll('table td'));
+    expect('une seule ligne de deux cases', zone.querySelectorAll('table').length === 1 && cells.length === 2 && zone.querySelectorAll('tr').length === 1, before.headerFooter.footer.default.slice(0, 400));
+    expect('le texte est dans la case de gauche, le numéro dans celle de droite', cells.length === 2 && /Comité Innovation/.test(cells[0].textContent) && /\//.test(cells[1].textContent) && !/Comité/.test(cells[1].textContent), cells.map(c => c.textContent));
+    expect('le numéro est aligné à droite, la case de droite est étroite', cells.length === 2 && /text-align: right/.test(cells[1].innerHTML) && Number(cells[1].getAttribute('colwidth')) < 120 && Number(cells[0].getAttribute('colwidth')) > 400, cells.map(c => c.getAttribute('colwidth')));
+    expect('sans trait', cells.every(c => c.getAttribute('data-border-top') === 'none' && c.getAttribute('data-border-left') === 'none'), cells.map(c => c.outerHTML.slice(0, 120)));
+    const alone = await imported({ body: p('Corps'), sect, footers: { 1: p('Comité') + p(fld, frame) } });
+    expect('un cadre sans paragraphe après lui : seul, aligné à droite', !/<table/.test(alone.headerFooter.footer.default) && /text-align: right/.test(alone.headerFooter.footer.default.split('</p>')[1] || ''), alone.headerFooter.footer.default.slice(0, 500));
+    const center = await imported({ body: p('Corps'), sect, footers: { 1: p(fld, frame.replace('xAlign="right"', 'xAlign="center"')) + p('Texte') } });
+    expect('cadre au centre : aligné au centre', /text-align: center/.test(center.headerFooter.footer.default), center.headerFooter.footer.default.slice(0, 500));
+    const drop = await imported({ body: p('Corps'), sect, footers: { 1: p('L', '<w:framePr w:dropCap="drop" w:lines="3" w:xAlign="right"/>') + p('Texte') } });
+    expect('une lettrine n\'est pas un cadre calé : aucun tableau', !/<table/.test(drop.headerFooter.footer.default), drop.headerFooter.footer.default.slice(0, 300));
+    return result(bad);
+  });
+
+  // La trame d'un titre bleu : écrite `solid` avec le bleu en `w:color` et `fill="auto"`, ou en couleur de thème seule, ou à 50 %, ou sur le texte : Word la dessine, son texte blanc se lit dessus. Lire le seul `w:fill` la perdait,
+  // et le titre blanc disparaissait avec elle.
+  add('docxImport_every_way_word_writes_a_shading_gives_the_colour_it_draws', 'une trame de paragraphe, de case ou de texte se lit comme Word la dessine : `clear` = `fill`, `solid` = `color` (avec `fill="auto"`), `pct50` = l\'encre à moitié sur le fond, un fond de thème sans `fill`, des rayures à 33 % ; `clear` avec `auto` partout ne pose rien', async () => {
+    const { bad, expect } = checker();
+    const theme = '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="t"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="4472C4"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2><a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6><a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>';
+    const white = '<w:b/><w:color w:val="FFFFFF"/>';
+    const body = [
+      p(r('Plein', white), '<w:shd w:val="solid" w:color="00B0F0" w:fill="auto"/>'),
+      p(r('Theme', white), '<w:shd w:val="clear" w:color="auto" w:fill="auto" w:themeFill="accent2"/>'),
+      p(r('Moitie', white), '<w:shd w:val="pct50" w:color="000000" w:fill="FFFFFF"/>'),
+      p(r('Rayures', white), '<w:shd w:val="horzStripe" w:color="FF0000" w:fill="auto"/>'),
+      p(r('Rien', '<w:b/>'), '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>'),
+      p(r('Classique', white), '<w:shd w:val="clear" w:color="auto" w:fill="0070C0"/>'),
+      p(r('Texte plein', '<w:shd w:val="solid" w:color="FFFF00" w:fill="auto"/>') + r(' suite')),
+    ].join('');
+    const out = await imported({ body, parts: { 'word/theme/theme1.xml': theme }, docRels: [{ id: 'rIdTheme', type: 'theme', target: 'theme/theme1.xml' }] });
+    const fillBefore = word => { const i = out.html.indexOf(word); const head = out.html.slice(Math.max(0, i - 700), i); const all = head.match(/background-color: #([0-9a-f]{6})/g) || []; return all.length ? all[all.length - 1].slice(-6) : null; };
+    expect('trame pleine : l\'encre (00B0F0) et non rien', fillBefore('Plein') === '00b0f0', fillBefore('Plein'));
+    expect('fond de thème sans `fill` : accent2 (ED7D31)', fillBefore('Theme') === 'ed7d31', fillBefore('Theme'));
+    expect('50 % de noir sur blanc : 7F7F7F', fillBefore('Moitie') === '7f7f7f', fillBefore('Moitie'));
+    expect('rayures à 33 % de rouge sur blanc : FFAAAA', fillBefore('Rayures') === 'ffaaaa', fillBefore('Rayures'));
+    expect('« auto » partout : pas de fond sur ce paragraphe', fillBefore('Rien') === fillBefore('Rayures') || fillBefore('Rien') === null, fillBefore('Rien'));
+    expect('trame claire ordinaire : 0070C0', fillBefore('Classique') === '0070c0', fillBefore('Classique'));
+    expect('texte à trame pleine : surlignage jaune FFFF00', /background-color: #ffff00[^>]*>Texte plein|Texte plein/.test(out.html) && /background-color: #ffff00/.test(out.html), out.html.slice(-400));
+    return result(bad);
+  });
+
+  // Les images flottantes d'un en-tête ou d'un pied : posées sur la FEUILLE par Word, elles deviennent des calques répétés (`data-repeat`) du premier paragraphe du corps, pas des images collées dans la ligne de l'en-tête.
+  add('docxImport_a_floating_header_logo_is_a_repeated_layer_at_the_place_word_gives_it', 'un logo flottant d\'en-tête (depuis la page, depuis la marge à droite, depuis son paragraphe) devient un calque derrière le texte répété sur chaque page, posé dans le premier paragraphe du corps à la place de Word (page de 595,3 pt, marges de 70,85 pt) ; la zone n\'en garde rien ; une image en ligne reste dans la zone ; une image d\'un pied posée depuis son paragraphe, ou habillée avec du texte autour, reste dans la zone et compte ; la zone de la première page ne répète pas son calque ; les repères du corps suivent ceux de l\'en-tête', async () => {
+    const { bad, expect } = checker();
+    const media = { 'image1.png': RED_BLUE(), 'image2.png': RED_BLUE() };
+    const hdrRels = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png'), IMAGE_REL('rIdImg2', 'image2.png')]), 'word/_rels/header2.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png')]), 'word/_rels/footer1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png')]) };
+    const docRels = [IMAGE_REL('rIdImg9', 'image1.png')];
+    const sect = refs => `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>`;
+    const style = el => el.getAttribute('style') || '';
+    const num = (el, name) => Number((new RegExp(name + ': (-?[\\d.]+)px').exec(style(el)) || [])[1]);
+    const px = pt => pt * 96 / 72;
+    const right = x => x.replace('<wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset>', '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align>');
+    const header = p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 150, h: 46 }) + right(loose({ rid: 'rIdImg2', from: 'margin', x: 0, fromV: 'paragraph', y: 5, w: 130, h: 24 })) + drawing({ rid: 'rIdImg1', w: 40, h: 20 }));
+    const out = await imported({ body: p(drawing({ rid: 'rIdImg9', w: 60, h: 30 }) + r('Corps')), sect: sect('<w:headerReference w:type="default" r:id="rIdH1"/>'), headers: { 1: header }, media, docRels, parts: hdrRels });
+    const bodyImgs = Array.from(sectionOf(out).querySelectorAll('img.editor-image'));
+    const layers = bodyImgs.filter(img => img.getAttribute('data-layer') === 'behind');
+    expect('deux calques répétés derrière le texte dans le corps', layers.length === 2 && layers.every(img => img.getAttribute('data-repeat') === 'true'), bodyImgs.map(img => img.outerHTML.slice(0, 120)));
+    expect('ils ouvrent le premier paragraphe, avant l\'image du corps', bodyImgs.length === 3 && bodyImgs[2].getAttribute('data-layer') === null, bodyImgs.length);
+    expect('le premier : à 30 pt du bord gauche et 20 pt du haut de la feuille', near(num(layers[0], 'left'), px(30), 0.8) && near(num(layers[0], 'top'), px(20), 0.8), style(layers[0]));
+    expect('le second : calé à droite de la marge (595,3 - 70,85 - 130 pt) et à 35,4 + 5 pt du haut (distance d\'en-tête + décalage du paragraphe)', near(num(layers[1], 'left'), px(595.3 - 70.85 - 130), 0.8) && near(num(layers[1], 'top'), px(35.4 + 5), 0.8), style(layers[1]));
+    const zone = out.headerFooter ? out.headerFooter.header.default : '';
+    expect('l\'en-tête garde l\'image en ligne seule', (zone.match(/<img/g) || []).length === 1 && !/data-layer/.test(zone), zone.slice(0, 300));
+    expect('rien n\'est compté parmi les images flottantes restées dans le texte', countOf(out.report, 'floatingImages') === 0, out.report);
+    expect('un repère par calque, d\'abord ceux de l\'en-tête : depuis la page, depuis la marge', out.anchors.length === 2 && out.anchors[0].h.rel === 'page' && out.anchors[1].h.align === 'right' && out.anchors[1].v.rel === 'page', out.anchors);
+    // Un pied : « depuis son paragraphe » n'a pas de place connue (la hauteur du pied manque) ; depuis la page, oui.
+    const footer = p(loose({ rid: 'rIdImg1', from: 'margin', x: 10, fromV: 'paragraph', y: 0 }) + loose({ rid: 'rIdImg1', from: 'page', x: 10, fromV: 'bottomMargin', y: 5 }));
+    const foot = await imported({ body: p('Corps'), sect: sect('<w:footerReference w:type="default" r:id="rIdF1"/>'), footers: { 1: footer }, media, parts: hdrRels });
+    const footImgs = Array.from(sectionOf(foot).querySelectorAll('img.editor-image'));
+    expect('pied : le calque posé depuis la marge du bas est repris', footImgs.length === 1 && near(num(footImgs[0], 'top'), px(841.9 - 70.85 + 5), 0.8), footImgs.map(img => img.outerHTML.slice(0, 140)));
+    expect('pied : l\'image « depuis le paragraphe » reste dans la zone et compte', (foot.headerFooter.footer.default.match(/<img/g) || []).length === 1 && countOf(foot.report, 'floatingImages') === 1, { zone: foot.headerFooter && foot.headerFooter.footer.default.slice(0, 200), report: foot.report });
+    // Habillé : un en-tête sans texte laisse l'image à la feuille, un en-tête avec du texte la garde dans la zone.
+    const square = loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, wrap: '<wp:wrapSquare wrapText="bothSides"/>' });
+    const bare = await imported({ body: p('Corps'), sect: sect('<w:headerReference w:type="default" r:id="rIdH1"/>'), headers: { 1: p(square) }, media, parts: hdrRels });
+    const texted = await imported({ body: p('Corps'), sect: sect('<w:headerReference w:type="default" r:id="rIdH1"/>'), headers: { 1: p(square + r('Direction')) }, media, parts: hdrRels });
+    expect('habillage carré sans texte : calque', sectionOf(bare).querySelectorAll('img[data-layer="behind"]').length === 1, bare.html.slice(0, 300));
+    expect('habillage carré avec du texte à contourner : reste dans la zone, compté', sectionOf(texted).querySelectorAll('img[data-layer]').length === 0 && texted.headerFooter.header.default.includes('<img') && countOf(texted.report, 'floatingImages') === 1, { html: texted.html.slice(0, 200), report: texted.report });
+    // Première page différente : le calque de la zone « première page » n'est pas répété ; celui que les deux zones portent l'est, une seule fois.
+    const first = loose({ rid: 'rIdImg1', from: 'page', x: 300, fromV: 'page', y: 20, w: 80, h: 30 });
+    const both = loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 150, h: 46 });
+    const different = await imported({ body: p('Corps'), sect: sect('<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="first" r:id="rIdH2"/><w:titlePg/>'), headers: { 1: p(both), 2: p(both + first) }, media, parts: hdrRels });
+    const kinds = Array.from(sectionOf(different).querySelectorAll('img.editor-image')).map(img => img.getAttribute('data-repeat') === 'true' ? 'répété' : 'page 1');
+    expect('une image commune (répétée) et une de la première page seule', kinds.length === 2 && kinds[0] === 'répété' && kinds[1] === 'page 1', kinds);
+    return result(bad);
+  });
+
+  add('docxImport_a_header_image_aligned_to_the_right_or_centre_keeps_the_page_edge_it_follows', 'une image d\'en-tête que Word aligne à droite (ou pose depuis la marge de droite) suit le bord droit d\'une page plus large, une image centrée le milieu (`anchor` du repère, puis `data-page-anchor` sur le calque une fois posé dans l\'éditeur) ; une image posée depuis le bord gauche, ou alignée à droite dans la marge de gauche, n\'en suit aucun ; la personne qui la déplace l\'en détache', async () => {
+    const { bad, expect } = checker();
+    const media = { 'image1.png': RED_BLUE() };
+    const hdrRels = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png')]) };
+    const sect = '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+    const aligned = (x, value) => x.replace(/<wp:posOffset>-?\d+<\/wp:posOffset><\/wp:positionH>/, '<wp:align>' + value + '</wp:align></wp:positionH>');
+    const kinds = {
+      droite: aligned(loose({ from: 'margin', w: 130, h: 24, fromV: 'page', y: 20 }), 'right'),
+      'marge de droite': loose({ from: 'rightMargin', x: -140, w: 130, h: 24, fromV: 'page', y: 20 }),
+      centre: aligned(loose({ from: 'margin', w: 130, h: 24, fromV: 'page', y: 20 }), 'center'),
+      'depuis la page': loose({ from: 'page', x: 300, w: 130, h: 24, fromV: 'page', y: 20 }),
+      'à droite dans la marge de gauche': aligned(loose({ from: 'leftMargin', w: 20, h: 24, fromV: 'page', y: 20 }), 'right'),
+    };
+    const want = { droite: 'right', 'marge de droite': 'right', centre: 'center', 'depuis la page': undefined, 'à droite dans la marge de gauche': undefined };
+    let outputs = {};
+    for (const name of Object.keys(kinds)) {
+      outputs[name] = await imported({ body: p('Corps'), sect, headers: { 1: p(kinds[name]) }, media, parts: hdrRels });
+      const spec = outputs[name].anchors && outputs[name].anchors[0];
+      expect(name + ' : le repère dit le bord suivi (' + want[name] + ')', !!spec && spec.h.anchor === want[name], spec && spec.h);
+    }
+    // Dans l'éditeur réel : le calque posé porte le bord (`data-page-anchor`), la grille ne change pas ; un déplacement le détache.
+    // L'aperçu A4 allumé dans un éditeur visible (ce que `settleImportedAnchors` demande pour mesurer les pages), quel que soit l'état laissé par les cas d'avant.
+    const container = document.getElementById('editor-container');
+    const wasA4 = container.classList.contains('a4-preview');
+    const wasDisplay = container.style.display;
+    container.classList.add('a4-preview');
+    container.style.display = '';
+    const both = await imported({ body: p('Corps'), sect, headers: { 1: p(kinds.droite) }, media, parts: hdrRels });
+    const savedMargins = PageLayout.getMarginsMm();
+    PageLayout.setMarginsMm(Object.assign({}, savedMargins, both.page));
+    Editor.setHTML(both.html);
+    await sleep(400);
+    HeaderFooterPreview.settleImportedAnchors(both.anchors);
+    await sleep(300);
+    const images = () => { const found = []; EditorCore.getEditor().state.doc.descendants((node, pos) => { if (node.type.name === 'editorImage') found.push({ pos, attrs: node.attrs }); }); return found; };
+    const placed = images();
+    expect('le calque répété garde le bord droit', placed.length === 1 && placed[0].attrs.repeat === true && placed[0].attrs.pageAnchor === 'right', placed.map(i => i.attrs));
+    expect('et la grille de page que Word donne (595,3 - 70,85 - 130 pt depuis le bord du contenu)', placed.length === 1 && near(placed[0].attrs.pageLeftPt, 595.3 - 70.85 - 70.85 - 130, 1.2), placed.map(i => i.attrs.pageLeftPt));
+    expect('le bord écrit dans le HTML', /data-page-anchor="right"/.test(Editor.getHTML()), Editor.getHTML().slice(0, 300));
+    if (placed.length === 1) {
+      EditorNodes.moveImageNode(EditorCore.getEditor(), placed[0].pos, { left: 10, top: 10, pageIndex: 0, pageLeftPt: 40, pageTopPt: 25 });
+      const moved = images();
+      expect('déplacée à la main, elle ne suit plus aucun bord', moved.length === 1 && moved[0].attrs.pageAnchor === null && moved[0].attrs.pageLeftPt === 40, moved.map(i => i.attrs));
+    }
+    container.classList.toggle('a4-preview', wasA4);
+    container.style.display = wasDisplay;
+    PageLayout.setMarginsMm(savedMargins);
+    Editor.setHTML('<p></p>');
     return result(bad);
   });
 

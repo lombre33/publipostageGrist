@@ -173,7 +173,7 @@ async function cycle(page, app, width, height) {
 const ROWS = [['modele', '#toolbar-top .bar-row'], ['courriel', '#toolbar-top #v2-email-fields-row'], ['forme', '#toolbar-top #v2-toolbar']];
 const measureRows = app => app.evaluate((rows) => {
   const nameOf = el => el.id || String(el.className).split(/\s+/).filter(c => c && !c.startsWith('pp-'))[0] || el.tagName.toLowerCase();
-  const out = { units: [], height: document.getElementById('toolbar-top').getBoundingClientRect().height, frame: [window.innerWidth, window.innerHeight], logo: null, leaks: document.querySelectorAll('[style*="--pp-gfs-"]').length };
+  const out = { units: [], height: document.getElementById('toolbar-top').getBoundingClientRect().height, frame: [window.innerWidth, window.innerHeight], logo: null, leaks: document.querySelectorAll('[style*="--pp-gfs-"]:not(.pp-page-zoom)').length }; // la pastille de zoom (haut droit du document) recule devant la barre quand elle tombe sur son coin : ses variables --pp-gfs-shift-* sont voulues, ce ne sont pas des fuites de la barre d'outils
   rows.forEach(([row, selector]) => {
     const el = document.querySelector(selector);
     if (!el || getComputedStyle(el).display === 'none') return;

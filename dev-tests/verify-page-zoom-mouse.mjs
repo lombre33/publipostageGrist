@@ -3,7 +3,7 @@
 // Node/Playwright) et à la taille du panneau Grist (~700x400), en thème clair puis sombre, puis en anglais. Un petit document aux dimensions
 // personnalisées (un badge) apparaîtrait sinon tout petit au milieu du gris.
 // dev-tests/scenarios-page-zoom.js vérifie la structure, les niveaux, les états et les textes dans la page (clics, touches et molette synthétiques) ;
-// ici, ce qui se mesure aux pixels et au geste réel : la pastille collée au coin bas droit (au repos le pourcentage seul, entière dans le panneau, à 3 px du
+// ici, ce qui se mesure aux pixels et au geste réel : la pastille collée au coin haut droit (au repos le pourcentage seul, entière dans le panneau, à 3 px du
 // bord et hors de la barre de défilement, sur le fond gris autour d'un petit badge ; le survol ou Tab ouvre moins, plus et « Ajuster » à gauche du pourcentage,
 // qui ne bouge pas ; atteignable sous la souris, ses couleurs à 4,5:1 et réellement peintes), « Ajuster » qui donne au badge toute la largeur du panneau sans
 // barre de défilement horizontale, plus et moins, Ctrl + plus / moins / 0 au vrai clavier (le navigateur ne zoome pas lui-même), Ctrl + molette qui garde sous
@@ -15,7 +15,7 @@
 // d'avant : même facteur d'ajustement que l'ancien calcul.
 // Lancé par run-headless.mjs (groupe Node "pageZoomMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-page-zoom-mouse.mjs
 // (PAGE_ZOOM_SHOTS=<dossier> y range une capture par étape, à regarder - aucune vérification n'en dépend ; PAGE_ZOOM_ONLY=<partie> n'en lance
-// qu'une : badge, contrat, english, wide, scrollbars, touch).
+// qu'une : badge, contrat, english, wide, scrollbars, touch, notices).
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -371,13 +371,13 @@ async function runBadge(theme) {
   await recordEvents();
   await parkMouse();
 
-  // 1) L'affichage d'origine : la page toute petite (facteur 1), la pastille réduite au pourcentage, collée au coin bas droit, sur le fond gris.
+  // 1) L'affichage d'origine : la page toute petite (facteur 1), la pastille réduite au pourcentage, collée au coin haut droit (sous la barre d'outils), sur le fond gris.
   const v0 = await view();
   const p0 = await pill();
   check(`${label} - badge - au départ la page est à sa taille (100 %, facteur ${v0.factor}) : une petite page au milieu du gris`, v0.factor === 1 && v0.value === '100 %' && v0.screenW < v0.available * 0.6, v0);
   check(`${label} - badge - le facteur d'origine est celui d'avant le zoom de la page (ancien calcul : ${r2(oldFactor(v0))})`, near(v0.factor, oldFactor(v0), 0.0006), { factor: v0.factor, ancien: oldFactor(v0) });
-  check(`${label} - au repos la pastille n'est que le pourcentage : entière dans le panneau, collée au coin bas droit (à 3 px du bord, ${r2(p0.h)} px de haut, ${r2(p0.w)} px de large)`, !!p0 && p0.inViewport && p0.position === 'fixed' && near(p0.rightGap, 3, 1) && near(p0.bottomGap, 3, 1) && near(p0.h, 24, 1) && p0.w < 62, p0);
-  check(`${label} - elle ne recouvre pas la barre de défilement du panneau (elle reste dans le contenu)`, !!p0 && p0.right <= v0.cRight + 0.5 && p0.bottom <= v0.cBottom + 0.5, { pill: p0 && [p0.right, p0.bottom], contenu: [v0.cRight, v0.cBottom] });
+  check(`${label} - au repos la pastille n'est que le pourcentage : entière dans le panneau, collée au coin haut droit (à 3 px du bord, ${r2(p0.h)} px de haut, ${r2(p0.w)} px de large)`, !!p0 && p0.inViewport && p0.position === 'fixed' && near(p0.rightGap, 3, 1) && near(p0.top - v0.cTop, 3, 1) && near(p0.h, 24, 1) && p0.w < 62, p0);
+  check(`${label} - elle ne recouvre pas la barre de défilement du panneau (elle reste dans le contenu)`, !!p0 && p0.right <= v0.cRight + 0.5 && p0.top >= v0.cTop - 0.5, { pill: p0 && [p0.right, p0.top], contenu: [v0.cRight, v0.cTop] });
   check(`${label} - badge - elle est sur le fond gris autour de la page, pas sur la page (la page s'arrête à ${r2(v0.right)} px, la pastille commence à ${r2(p0.left)})`, !!p0 && p0.left >= v0.right + 2, { page: v0.right, pastille: p0 && p0.left });
   const restParts = await page.evaluate(() => ['out', 'in', 'fit'].map(k => document.getElementById('pp-page-zoom-' + k).getBoundingClientRect().width));
   check(`${label} - au repos moins, plus et Ajuster ne prennent aucune place (1 px chacun) mais restent dans la page, pour Tab et pour un lecteur d'écran`, restParts.every(w => w <= 2), restParts);
@@ -394,9 +394,9 @@ async function runBadge(theme) {
   const valueOpen = await boxOf('#pp-page-zoom-value');
   const parts = await page.evaluate(() => Object.fromEntries(['out', 'in', 'fit', 'value'].map(k => { const r = document.getElementById('pp-page-zoom-' + k).getBoundingClientRect(); return [k, { left: r.left, right: r.right, width: r.width }]; })));
   check(`${label} - le survol ouvre la pastille : moins, plus et Ajuster à gauche du pourcentage (${r2(pOpen.w)} px de large au lieu de ${r2(p0.w)}), le bord droit et le pourcentage ne bougent pas`,
-    pOpen.w > p0.w + 80 && near(pOpen.right, p0.right, 0.6) && near(pOpen.bottom, p0.bottom, 0.6) && near(valueOpen.left, valueRest.left, 0.6) && near(valueOpen.right, valueRest.right, 0.6)
+    pOpen.w > p0.w + 80 && near(pOpen.right, p0.right, 0.6) && near(pOpen.top, p0.top, 0.6) && near(valueOpen.left, valueRest.left, 0.6) && near(valueOpen.right, valueRest.right, 0.6)
     && parts.out.width >= 20 && parts.in.width >= 20 && parts.fit.width >= 40 && parts.out.right <= parts.in.left && parts.in.right <= parts.fit.left && parts.fit.right <= parts.value.left, { p0, pOpen, valueRest, valueOpen, parts });
-  check(`${label} - ouverte, la pastille reste entière dans le panneau et hors de la barre de défilement`, pOpen.inViewport && pOpen.right <= v0.cRight + 0.5 && pOpen.bottom <= v0.cBottom + 0.5, { pOpen, contenu: [v0.cRight, v0.cBottom] });
+  check(`${label} - ouverte, la pastille reste entière dans le panneau et hors de la barre de défilement`, pOpen.inViewport && pOpen.right <= v0.cRight + 0.5 && pOpen.top >= v0.cTop - 0.5, { pOpen, contenu: [v0.cRight, v0.cTop] });
   for (const part of ['out', 'value', 'in', 'fit']) check(`${label} - la souris atteint le bouton « ${part} » de la pastille (rien ne le recouvre)`, await reachable('#pp-page-zoom-' + part));
   // Les couleurs : texte ≥ 4,5:1 sur le fond.
   for (const [part, name] of [['out', 'moins'], ['value', 'pourcentage'], ['in', 'plus'], ['fit', 'Ajuster']]) {
@@ -421,7 +421,7 @@ async function runBadge(theme) {
   const pFit = await pill();
   const fitColors = await colorsOf('#pp-page-zoom-fit');
   check(`${label} - « Ajuster » enfoncé : texte à ${r2(contrast(parseRgb(fitColors.color), parseRgb(fitColors.bg)))}:1 (≥ 4,5:1)`, contrast(parseRgb(fitColors.color), parseRgb(fitColors.bg)) >= 4.5, fitColors);
-  check(`${label} - la pastille garde sa place quand la page grandit`, near(pFit.rightGap, 3, 1) && near(pFit.bottomGap, 3, 1) && pFit.right <= vFit.cRight + 0.5, { pill: pFit.right, contenu: vFit.cRight });
+  check(`${label} - la pastille garde sa place quand la page grandit`, near(pFit.rightGap, 3, 1) && near(pFit.top - vFit.cTop, 3, 1) && pFit.right <= vFit.cRight + 0.5, { pill: pFit.right, contenu: vFit.cRight });
   await shot(`zoom-${theme}-badge-2-ajuste`);
 
   // 3) Plus et moins au vrai clic : le cran suivant de l'échelle, la page grandit ou rétrécit à l'écran seulement.
@@ -555,7 +555,7 @@ async function runContract(theme, lang) {
   const v0 = await view();
   const p0 = await pill();
   check(`${label} - contrat - au départ la feuille A4 est réduite pour tenir (facteur ${v0.factor}, ancien calcul ${r2(oldFactor(v0))}), pourcentage ${v0.value}`, near(v0.factor, oldFactor(v0), 0.0006) && v0.factor < 1 && v0.value === (lang === 'en' ? pct(v0.factor).replace(' ', '') : pct(v0.factor)), { v0 });
-  check(`${label} - la pastille est entière dans le panneau, ${lang === 'en' ? 'son texte anglais compris' : 'collée au coin bas droit'}`, !!p0 && p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.bottomGap, 3, 1), p0);
+  check(`${label} - la pastille est entière dans le panneau, ${lang === 'en' ? 'son texte anglais compris' : 'collée au coin haut droit'}`, !!p0 && p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.top - v0.cTop, 3, 1), p0);
   if (lang === 'en') {
     const texts = await page.evaluate(() => ({ fit: document.getElementById('pp-page-zoom-fit').textContent, out: document.getElementById('pp-page-zoom-out').title, inn: document.getElementById('pp-page-zoom-in').title, value: document.getElementById('pp-page-zoom-value').title, group: document.getElementById('pp-page-zoom').getAttribute('aria-label') }));
     check('anglais - les textes de la pastille sont en anglais (Fit, Zoom out / in, Back to the original view, Page zoom)', texts.fit === 'Fit' && /^Zoom out/.test(texts.out) && /^Zoom in/.test(texts.inn) && /^Back to the original view/.test(texts.value) && texts.group === 'Page zoom', texts);
@@ -839,7 +839,7 @@ async function runWide() {
   const v0 = await view();
   const p0 = await pill();
   check('1400x1000 - un A4 est à sa taille au départ (100 %, ancien calcul)', v0.factor === 1 && v0.value === '100 %' && near(oldFactor(v0), 1, 0.0006), v0);
-  check('1400x1000 - la pastille est collée au coin bas droit, à 3 px du bord', !!p0 && p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.bottomGap, 3, 1), p0);
+  check('1400x1000 - la pastille est collée au coin haut droit, à 3 px du bord', !!p0 && p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.top - v0.cTop, 3, 1), p0);
   await checkColumnDrag('1400x1000', '100 % (facteur 1)', null);
   await page.mouse.move(700, 300);
   await realClick('#pp-page-zoom-fit');
@@ -851,7 +851,7 @@ async function runWide() {
   await opened.context.close();
 }
 
-// === Les vraies barres de défilement : la pastille les longe sans les recouvrir ===
+// === Les vraies barres de défilement : la pastille longe la verticale sans la recouvrir, l'horizontale ne la touche pas ===
 // Le Chromium de test cache les barres (--hide-scrollbars) : elles ne prennent aucune place et la pastille n'aurait rien à longer. Un second Chromium, lancé sans cet
 // argument, a les vraies (15 px) : la barre verticale du panneau dès que la feuille dépasse en hauteur, l'horizontale dès qu'elle dépasse en largeur (à 125 % un A4).
 async function runScrollbars() {
@@ -870,8 +870,9 @@ async function runScrollbars() {
     const along = async (label, wantHorizontal) => {
       const v = await view(), b = await bars(), p = await pill();
       check(`${label} : la barre de défilement verticale est réelle (${b.vertical} px) et la pastille la longe, à ${r2(v.cRight - p.right)} px de son bord (3 px), sans la recouvrir`, b.vertical > 5 && near(v.cRight - p.right, 3, 1) && near(p.rightGap, b.vertical + 3, 1.5), { b, v: { cRight: v.cRight }, p });
-      if (wantHorizontal) check(`${label} : la barre horizontale apparaît (${b.horizontal} px) et la pastille passe au-dessus, à ${r2(v.cBottom - p.bottom)} px de son bord (3 px)`, v.hScroll && b.horizontal > 5 && near(v.cBottom - p.bottom, 3, 1) && near(p.bottomGap, b.horizontal + 3, 1.5), { b, v: { cBottom: v.cBottom, hScroll: v.hScroll }, p });
-      else check(`${label} : pas de barre horizontale, la pastille est à ${r2(v.cBottom - p.bottom)} px du bas du panneau (3 px)`, !v.hScroll && b.horizontal <= 1 && near(v.cBottom - p.bottom, 3, 1) && near(p.bottomGap, 3, 1.5), { b, v: { cBottom: v.cBottom, hScroll: v.hScroll }, p });
+      // La barre horizontale (en bas) ne touche plus la pastille, qui se tient en haut : elle apparaît sans la déplacer.
+      if (wantHorizontal) check(`${label} : la barre horizontale apparaît (${b.horizontal} px) et la pastille ne bouge pas, à ${r2(p.top - v.cTop)} px du haut du document (3 px)`, v.hScroll && b.horizontal > 5 && near(p.top - v.cTop, 3, 1) && p.bottom <= v.cBottom - b.horizontal, { b, v: { cTop: v.cTop, cBottom: v.cBottom, hScroll: v.hScroll }, p });
+      else check(`${label} : pas de barre horizontale, la pastille est à ${r2(p.top - v.cTop)} px du haut du document (3 px)`, !v.hScroll && b.horizontal <= 1 && near(p.top - v.cTop, 3, 1), { b, v: { cTop: v.cTop, hScroll: v.hScroll }, p });
     };
     await along('édition à l\u2019affichage d\u2019origine', false);
     await shot('zoom-barres-1-edition-origine');
@@ -882,7 +883,7 @@ async function runScrollbars() {
     await shot('zoom-barres-2-edition-zoomee');
     await openPill();
     const open = await pill(), vOpen = await view();
-    check('édition zoomée : ouverte, la pastille garde son bord droit et reste au-dessus de la barre horizontale', open.right <= vOpen.cRight + 0.5 && open.bottom <= vOpen.cBottom + 0.5 && near(vOpen.cRight - open.right, 3, 1), { open, vOpen: { cRight: vOpen.cRight, cBottom: vOpen.cBottom } });
+    check('édition zoomée : ouverte, la pastille garde son bord droit et son bord haut', open.right <= vOpen.cRight + 0.5 && open.top >= vOpen.cTop - 0.5 && near(vOpen.cRight - open.right, 3, 1) && near(open.top - vOpen.cTop, 3, 1), { open, vOpen: { cRight: vOpen.cRight, cTop: vOpen.cTop } });
     await shot('zoom-barres-3-edition-ouverte');
     await realClick('#btn-mode-read');
     await page.waitForFunction(() => { const c = document.querySelector('#reader-container .reader-content'); return document.getElementById('reader-container').style.display === 'block' && !!c; }, null, { timeout: 10000 }).catch(() => {});
@@ -914,7 +915,7 @@ async function runTouch() {
   check(`tactile - le navigateur n'a aucun survol (any-hover: none), le cas de ce test`, noHover, noHover);
   check(`tactile - la pastille reste ouverte au repos (${r2(p0.w)} px) : moins, plus et Ajuster sont visibles, dans l'ordre, à gauche du pourcentage`,
     p0.w > 150 && parts.out.width >= 20 && parts.in.width >= 20 && parts.fit.width >= 40 && parts.out.right <= parts.in.left && parts.in.right <= parts.fit.left && parts.fit.right <= parts.value.left, { p0, parts });
-  check('tactile - elle reste entière dans le panneau, collée au coin bas droit (à 3 px du bord)', p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.bottomGap, 3, 1), p0);
+  check('tactile - elle reste entière dans le panneau, collée au coin haut droit (à 3 px du bord)', p0.inViewport && near(p0.rightGap, 3, 1) && near(p0.top - (await view()).cTop, 3, 1), p0);
   const before = await view();
   await page.touchscreen.tap(parts.in.x, parts.in.y);
   await settle();
@@ -932,12 +933,90 @@ async function runTouch() {
   await opened.context.close();
 }
 
+// === Les notifications de Grist (demande d'Antoine du 11/12) : la pastille reste atteignable en dessous ===
+// Grist pose ses notifications - « travail en cours » (« Still working... », 240 x 40 px) et la progression d'un travail comprises - dans SA page, hors du cadre du widget : `position: fixed; bottom: 8px; right: 8px`,
+// de 240 à 320 px de large, empilées vers le haut, chacune prend les clics (grist-core, app/client/ui/NotifyUI.ts : cssSnackbarWrapper, cssToastWrapper). Elles recouvraient la pastille de zoom du coin bas droit :
+// elle est maintenant au coin haut droit du document, que ces notifications n'occupent jamais. Ici la même pile (une progression et deux « travail en cours »), posée dans la page comme Grist la pose dans la sienne.
+async function runNotices() {
+  console.log('\n=== Zoom de la page, sous les notifications de Grist ===');
+  const stackOf = count => page.evaluate(count => {
+    document.getElementById('fake-grist-notices')?.remove();
+    const stack = document.createElement('div');
+    stack.id = 'fake-grist-notices';
+    stack.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:100000;display:flex;flex-direction:column;align-items:flex-end;font:14px sans-serif;pointer-events:none';
+    const toast = (text, width, extra) => {
+      const t = document.createElement('div');
+      t.className = 'fake-grist-notice';
+      t.style.cssText = `display:flex;flex-direction:column;box-sizing:border-box;min-width:240px;max-width:${width}px;width:${width}px;margin:4px;padding:12px;border-radius:3px;background:#262633;color:#fff;pointer-events:auto`;
+      t.innerHTML = `<span style="padding:0 12px">${text}</span>${extra || ''}`;
+      return t;
+    };
+    // Une seule (« travail en cours » seul) ou la pile de trois : une progression et deux « travail en cours ».
+    stack.append(...(count === 1 ? [toast('Still working...', 240)] : [toast('Importing document.csv (12 Mo)', 320, '<div style="height:6px;margin:11px 12px 0;background:#555"><div style="width:40%;height:6px;background:#16b378"></div></div>'), toast('Still working...', 240), toast('Still working...', 240)]));
+    document.body.appendChild(stack);
+    return Array.from(stack.children).map(c => { const r = c.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
+  }, count);
+  const hitOf = async sel => {
+    const b = await boxOf(sel);
+    return b ? page.evaluate(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit ? (hit.closest('.fake-grist-notice') ? 'notification' : (hit.id || hit.tagName.toLowerCase())) : 'rien'; }, [b.x, b.y]) : 'absent';
+  };
+  const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  // Dans un cadre très bas (460 x 300) la barre d'outils prend plus de la moitié de la hauteur : le haut du document est à 190 px, et une pile de deux notifications ou plus peut encore l'atteindre. Là, l'essai pose UNE notification.
+  const sizes = [{ width: 700, height: 400, count: 3 }, { width: 460, height: 300, count: 1 }, { width: 1400, height: 1000, count: 3 }];
+  for (const size of sizes) {
+    const label = `${size.width}x${size.height}`;
+    const opened = await openWidget('light', 'Contrat', size);
+    page = opened.page;
+    await recordEvents();
+    for (const mode of ['édition', 'lecture']) {
+      if (mode === 'lecture') {
+        await realClick('#btn-mode-read');
+        await page.waitForFunction(() => { const c = document.querySelector('#reader-container .reader-content'); return document.getElementById('reader-container').style.display === 'block' && !!c; }, null, { timeout: 10000 }).catch(() => {});
+        await settle();
+      }
+      await parkMouse();
+      const tag = `${label} ${mode}`;
+      const origin = await view();
+      const notices = await stackOf(size.count);
+      await sleep(150);
+      const rest = await pill();
+      check(`${tag} - au repos la pastille n'est sous aucune notification de Grist (${notices.length} notification${notices.length > 1 ? 's' : ''}, du haut de la pile à ${r2(Math.min(...notices.map(n => n.top)))} px)`, !!rest && notices.every(n => !meets(rest, n)), { pastille: rest && [rest.left, rest.top, rest.right, rest.bottom], notices });
+      check(`${tag} - ce que la souris toucherait sur le pourcentage est la pastille, jamais une notification`, (await hitOf('#pp-page-zoom-value')) === 'pp-page-zoom-value', await hitOf('#pp-page-zoom-value'));
+      await openPill();
+      const open = await pill();
+      check(`${tag} - ouverte (survol), elle n'est toujours sous aucune notification, et moins, plus et Ajuster sont atteignables`, !!open && notices.every(n => !meets(open, n)) && await reachable('#pp-page-zoom-out') && await reachable('#pp-page-zoom-in') && await reachable('#pp-page-zoom-fit'), { open: open && [open.left, open.top, open.right, open.bottom] });
+      await parkMouse();
+      await page.keyboard.press('Control+Equal');
+      await settle();
+      await page.keyboard.press('Control+Equal');
+      await settle();
+      const zoomed = await view();
+      await realClick('#pp-page-zoom-value');
+      await settle();
+      const back = await view();
+      check(`${tag} - sous la pile de notifications, un vrai clic sur le pourcentage rend l'affichage d'origine (${zoomed.value} → ${back.value})`, zoomed.factor > origin.factor * 1.1 && near(back.factor, origin.factor, 0.0006), { origin: origin.factor, zoomed: zoomed.factor, back: back.factor });
+      if (mode === 'édition' && size.height <= 400) {
+        // Le repère « 3/4 » du défilement se pose sous la pastille : il n'est pas sous les notifications non plus.
+        await page.mouse.move(80, size.height - 80);
+        await page.mouse.wheel(0, 200);
+        await sleep(250);
+        const chip = await page.evaluate(() => { const c = document.getElementById('pp-page-chip'); const r = c.getBoundingClientRect(); return { on: c.classList.contains('pp-page-chip-on'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, text: c.textContent }; });
+        check(`${tag} - le repère « ${chip.text} » du défilement, posé sous la pastille, n'est sous aucune notification`, chip.on && notices.every(n => !meets(chip, n)), { chip, notices });
+      }
+      await shot(`zoom-notifications-${label}-${mode === 'lecture' ? 'lecture' : 'edition'}`);
+      await page.evaluate(() => document.getElementById('fake-grist-notices')?.remove());
+    }
+    await opened.context.close();
+  }
+}
+
 if (wanted('badge')) { await runBadge('light'); await runBadge('dark'); }
 if (wanted('contrat')) { await runContract('light', 'fr'); await runContract('dark', 'fr'); }
 if (wanted('english')) { await runContract('light', 'en'); await runContract('dark', 'en'); }
 if (wanted('wide')) await runWide();
 if (wanted('scrollbars')) await runScrollbars();
 if (wanted('touch')) await runTouch();
+if (wanted('notices')) await runNotices();
 
 check('aucune erreur JavaScript pendant le parcours', pageErrors.length === 0, pageErrors);
 

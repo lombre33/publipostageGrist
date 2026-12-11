@@ -214,7 +214,7 @@ async function run(lang, scheme, w) {
   check(`${L} : puis elle revient`, !!c && c.opacity === 1 && c.pe !== 'none', c);
   await page.evaluate(() => { const f = document.getElementById('rv-filler'); if (f) f.remove(); });
 
-  // Un panneau étroit : la pastille de valeur passe au-dessus de celle des lignes plutôt que sous le coin du zoom.
+  // Un panneau étroit : la pastille de valeur passe au-dessus de celle des lignes plutôt que de coller au bord droit.
   await page.setViewportSize({ width: 330, height: 400 });
   await sleep(700);
   c = await value(page);

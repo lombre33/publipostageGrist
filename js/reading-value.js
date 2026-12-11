@@ -13,7 +13,7 @@ const ReadingValue = (function () {
   const QUIET_MS = 900;   // le temps qu'elle reste transparente après le dernier défilement
   const NAME_MAX = 18;
   const GAP = 4;
-  const ZOOM_RESERVE = 64; // la place que garde la pastille de zoom, dans le coin bas droit de la zone de lecture
+  const EDGE_RESERVE = 64; // la marge gardée au bord droit de la zone de lecture : plus près, la pastille de valeur passe au-dessus de celle des lignes plutôt que de coller au bord
   let host = null;
   let chip = null;
   let label = null;
@@ -63,7 +63,7 @@ const ReadingValue = (function () {
 
   function hide() { if (chip) chip.hidden = true; }
 
-  // À côté de la pastille des lignes quand elle est là et qu'il reste de la place avant le coin du zoom, sinon juste au-dessus ; dans le coin quand elle est cachée.
+  // À côté de la pastille des lignes quand elle est là et qu'il reste de la place avant le bord droit, sinon juste au-dessus ; dans le coin quand elle est cachée.
   function place(container) {
     const at = ReadingLine.slot(container);
     const line = document.getElementById('pp-reading-line');
@@ -71,7 +71,7 @@ const ReadingValue = (function () {
     let bottom = at.bottom;
     if (line && !line.hidden && line.getClientRects().length > 0) {
       const lineBox = line.getBoundingClientRect();
-      if (lineBox.right + GAP + chip.offsetWidth <= container.getBoundingClientRect().right - ZOOM_RESERVE) left = Math.round(lineBox.right + GAP);
+      if (lineBox.right + GAP + chip.offsetWidth <= container.getBoundingClientRect().right - EDGE_RESERVE) left = Math.round(lineBox.right + GAP);
       else bottom = Math.round(at.bottom + line.offsetHeight + GAP);
     }
     chip.style.left = left + 'px';

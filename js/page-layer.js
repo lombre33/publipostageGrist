@@ -21,13 +21,26 @@ const PageLayer = (function () {
     return !!attrs && attrs.layer === 'behind' && attrs.repeat === true && finite(attrs.pageIndex) && finite(attrs.pageLeftPt) && finite(attrs.pageTopPt);
   }
 
-  // Grille page d'un <img> du DOM (éditeur, Lecture, HTML d'export) : { pageIndex, leftPt, topPt }, ou null quand elle manque.
+  // Le bord de la page que l'image suit quand les pages n'ont pas toutes la même largeur (une section paysage au milieu de pages portrait) : `data-page-anchor`.
+  // `right` : l'image est calée sur le bord droit (une image de l'en-tête que Word aligne à droite, ou pose depuis la marge de droite) : sur une page plus large
+  // elle suit ce bord, de tout l'écart de largeur ; `center` : elle reste au milieu de la page, donc suit de la moitié. Sans repère, elle est à une distance fixe
+  // du bord gauche, comme toujours. Les marges sont les mêmes pour toutes les pages (PageLayout.withPage) : l'écart de largeur de la page est celui du contenu.
+  const ANCHOR_SHARE = { right: 1, center: 0.5 };
+  const anchorOf = value => (value === 'right' || value === 'center' ? value : null);
+
+  // De combien l'image se décale sur une page de `pageWidth` quand sa grille a été prise sur une page de `refWidth` (mêmes unités que les deux largeurs).
+  function anchorShift(anchor, pageWidth, refWidth) {
+    const share = ANCHOR_SHARE[anchorOf(anchor)];
+    return share && finite(pageWidth) && finite(refWidth) ? share * (pageWidth - refWidth) : 0;
+  }
+
+  // Grille page d'un <img> du DOM (éditeur, Lecture, HTML d'export) : { pageIndex, leftPt, topPt, anchor }, ou null quand elle manque.
   function gridOfEl(img) {
     if (!img || !img.hasAttribute || !img.hasAttribute('data-page-index')) return null;
     const pageIndex = parseInt(img.getAttribute('data-page-index'), 10);
     const leftPt = parseFloat(img.getAttribute('data-page-left-pt'));
     const topPt = parseFloat(img.getAttribute('data-page-top-pt'));
-    return (Number.isFinite(pageIndex) && Number.isFinite(leftPt) && Number.isFinite(topPt)) ? { pageIndex, leftPt, topPt } : null;
+    return (Number.isFinite(pageIndex) && Number.isFinite(leftPt) && Number.isFinite(topPt)) ? { pageIndex, leftPt, topPt, anchor: anchorOf(img.getAttribute('data-page-anchor')) } : null;
   }
 
   function isRepeatedEl(img) {
@@ -115,7 +128,9 @@ const PageLayer = (function () {
   // Des pages de sens différents (un document dont une page est tournée, js/page-section-view.js) disent chacune leur place et leur taille (`left`, `width`, `height`) et leur filigrane (`watermark`,
   // calculé sur SA page) ; celles qui ne disent rien prennent ceux de `spec`.
   //   spec = { left, width, pageHeight, contentLeft, pages: [{ top, bodyTop, left?, width?, height?, watermark? }], items: [{ src, width, height, leftPt, topPt, opacity, skipPage,
-  //   fromPage, toPage }], watermark }
+  //   fromPage, toPage, anchor?, refWidth? }], watermark }
+  // `anchor` (right, center) : l'image suit le bord droit ou le milieu de la page quand celle-ci a une autre largeur que celle où sa grille a été prise (`refWidth`, ou la largeur de
+  // la page `skipPage` où se trouve l'original).
   function paintCopies(layerEl, spec) {
     while (layerEl.firstChild) layerEl.removeChild(layerEl.firstChild);
     spec.pages.forEach((page, k) => {
@@ -129,13 +144,15 @@ const PageLayer = (function () {
       box.style.width = (page.width != null ? page.width : spec.width) + 'px';
       box.style.height = (page.height != null ? page.height : spec.pageHeight) + 'px';
       if (watermark) box.appendChild(watermarkElement(watermark));
+      const pageWidth = page.width != null ? page.width : spec.width;
       here.forEach(item => {
+        const ref = item.refWidth != null ? item.refWidth : (spec.pages[item.skipPage] ? (spec.pages[item.skipPage].width != null ? spec.pages[item.skipPage].width : spec.width) : null);
         const img = document.createElement('img');
         img.className = 'v2-page-layer-copy';
         img.alt = '';
         img.draggable = false;
         img.src = item.src;
-        img.style.left = (spec.contentLeft + item.leftPt * PT_TO_PX) + 'px';
+        img.style.left = (spec.contentLeft + item.leftPt * PT_TO_PX + anchorShift(item.anchor, pageWidth, ref)) + 'px';
         img.style.top = (page.bodyTop - page.top + item.topPt * PT_TO_PX) + 'px';
         img.style.width = item.width + 'px';
         img.style.height = item.height + 'px';
@@ -146,5 +163,5 @@ const PageLayer = (function () {
     });
   }
 
-  return { PT_TO_PX, WATERMARK_BASELINE_EM, isRepeatedAttrs, isRepeatedEl, gridOfEl, collect, pagePositionPt, pageIndexAt, paintCopies, watermarkLayout, watermarkElement };
+  return { PT_TO_PX, WATERMARK_BASELINE_EM, isRepeatedAttrs, isRepeatedEl, anchorOf, anchorShift, gridOfEl, collect, pagePositionPt, pageIndexAt, paintCopies, watermarkLayout, watermarkElement };
 })();

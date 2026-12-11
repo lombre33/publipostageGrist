@@ -3,6 +3,7 @@
 // de page en PDF).
 (function () {
   const cases = [];
+  const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
 
   cases.push({
     id: 'pagebreak_insert',
@@ -1216,6 +1217,152 @@
       const noneTruth = await h.extractPdfGroundTruth(none.base64);
       const noneText = noneTruth.pages[0].textItems.map(it => it.str).join(' ');
       if (noneText.indexOf(I18n.t('pdf.tocEmpty').split(' ')[0]) === -1) bad.push('aucun titre : ' + noneText.slice(0, 120));
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  // Un sommaire venu de Word (`data-toc-look="word"`, js/toc-options.js) : la mise en forme de ses styles « TM 1 » à « TM 3 » (retrait 0, 11 et 22 pt ; avant 0, 0 et 2 pt ; après 5 pt ; corps 11, 10 et 11 pt ; interligne 1,08 ;
+  // gras au troisième ; police Arial), pas de titre « Sommaire », des points de conduite avant le numéro de page.
+  const WORD_LEVELS = '0/0/5/11/1.08/0/Arial;11/0/5/10/1.08/0/Arial;22/2/5/11/1.08/1/Arial';
+  const WORD_TOC = extra => '<div class="toc-marker" data-toc-look="word" data-toc-levels="' + WORD_LEVELS + '"' + (extra || '') + '></div>';
+  const PX = pt => pt * 96 / 72;
+
+  cases.push({
+    id: 'toc_word_look_editor_preview_has_the_style_of_each_level_and_dot_leaders',
+    description: 'L\'aperçu d\'un sommaire venu de Word : une ligne par titre au retrait, à l\'espace, au corps, au gras, à la police et à l\'interligne de SON style (11 pt de retrait par niveau, 10 pt au deuxième, gras au troisième), des points de conduite entre le titre et le numéro de page, aucune boîte en pointillés qui prenne de la place (marge et remplissage nuls) ; sans la mise en forme de Word, rien ne change',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      Editor.setHTML(TOC_DOC(WORD_TOC()));
+      await h.sleep(250);
+      const marker = h.tiptap().querySelector('.toc-marker');
+      const lines = Array.from(h.tiptap().querySelectorAll('.toc-entry-preview'));
+      if (lines.map(el => el.textContent.replace(/\.{3,}/g, '')).join('|') !== 'Alpha|Beta|Gamma|Delta|Epsilon') bad.push('lignes=' + lines.map(el => el.textContent.slice(0, 20)).join('|'));
+      const style = el => ({ pad: parseFloat(el.style.paddingLeft), top: parseFloat(el.style.marginTop), bottom: parseFloat(el.style.marginBottom), size: el.style.fontSize, weight: el.style.fontWeight, family: el.style.fontFamily });
+      const [alpha, beta, gamma] = lines.map(style);
+      if (!near(alpha.pad, 0, 0.1) || !near(beta.pad, PX(11), 0.1) || !near(gamma.pad, PX(22), 0.1)) bad.push('retraits=' + [alpha.pad, beta.pad, gamma.pad]);
+      if (!near(gamma.top, PX(2), 0.1) || !near(alpha.bottom, PX(5), 0.1)) bad.push('espaces=' + JSON.stringify([gamma.top, alpha.bottom]));
+      if (alpha.size !== '11pt' || beta.size !== '10pt' || gamma.weight !== '700' || alpha.weight !== '' || !/Arial/.test(alpha.family)) bad.push('corps, gras, police=' + JSON.stringify([alpha, beta, gamma]));
+      if (!lines.every(el => el.querySelector('.toc-leader'))) bad.push('points de conduite : ' + lines.map(el => !!el.querySelector('.toc-leader')));
+      const box = getComputedStyle(marker);
+      if (parseFloat(box.paddingTop) !== 0 || parseFloat(box.marginTop) !== 0 || box.borderTopStyle !== 'none') bad.push('boîte : remplissage ' + box.paddingTop + ', marge ' + box.marginTop + ', trait ' + box.borderTopStyle);
+      // Les points remplissent la ligne : le numéro de page est collé à droite de la ligne.
+      const lineRect = lines[0].getBoundingClientRect();
+      const numberRight = lineRect.right;
+      if (!(lines[0].querySelector('.toc-leader').getBoundingClientRect().width > 100) || numberRight - lineRect.left < 100) bad.push('les points ne remplissent pas la ligne : ' + Math.round(lines[0].querySelector('.toc-leader').getBoundingClientRect().width));
+      // Sans les points demandés (`data-toc-leader="none"`) ou sans numéros de page : pas de points.
+      Editor.setHTML(TOC_DOC(WORD_TOC(' data-toc-leader="none"')));
+      await h.sleep(200);
+      if (h.tiptap().querySelector('.toc-leader')) bad.push('data-toc-leader="none" : des points quand même');
+      Editor.setHTML(TOC_DOC(WORD_TOC(' data-toc-pages="false"')));
+      await h.sleep(200);
+      if (h.tiptap().querySelector('.toc-leader')) bad.push('sans numéros de page : des points quand même');
+      // Un sommaire de l'éditeur (sans la mise en forme de Word) : les retraits de 14 px par niveau, aucun point de conduite.
+      Editor.setHTML(TOC_DOC('<div class="toc-marker"></div>'));
+      await h.sleep(200);
+      const plain = Array.from(h.tiptap().querySelectorAll('.toc-entry-preview')).map(el => el.style.paddingLeft).join('|');
+      if (plain !== '0px|14px|28px|14px|0px' || h.tiptap().querySelector('.toc-leader')) bad.push('sans mise en forme de Word=' + plain);
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'toc_word_look_reader_has_no_title_and_the_style_of_each_level',
+    description: 'En Lecture, un sommaire venu de Word n\'a pas de titre « Sommaire » et ses lignes ont le retrait, les espaces, le corps, le gras et la police de leur style ; un sommaire de l\'éditeur garde son titre',
+    run: async (h) => {
+      await h.resetEditor();
+      h.setA4Preview(true);
+      try {
+        const bad = [];
+        await h.renderReaderMode(TOC_DOC(WORD_TOC(), FILLER(10)), null);
+        await h.sleep(300);
+        const root = document.querySelector('#reader-container .reader-content');
+        if (root.querySelector('.toc-title')) bad.push('un titre « Sommaire » en Lecture');
+        const lines = Array.from(root.querySelectorAll('.toc-entry'));
+        const style = el => ({ left: parseFloat(el.style.marginLeft), top: parseFloat(el.style.marginTop), bottom: parseFloat(el.style.marginBottom), size: el.style.fontSize, weight: el.style.fontWeight, family: el.style.fontFamily });
+        const [alpha, beta, gamma] = lines.map(style);
+        if (lines.length !== 5 || !near(alpha.left, 0, 0.1) || !near(beta.left, PX(11), 0.1) || !near(gamma.left, PX(22), 0.1)) bad.push('retraits=' + JSON.stringify(lines.map(style).map(l => l.left)));
+        if (!near(gamma.top, PX(2), 0.1) || !near(alpha.bottom, PX(5), 0.1) || beta.size !== '10pt' || gamma.weight !== '700' || !/Arial/.test(alpha.family)) bad.push('style=' + JSON.stringify([alpha, beta, gamma]));
+        const marker = root.querySelector('.toc-marker');
+        if (parseFloat(getComputedStyle(marker).marginTop) !== 0) bad.push('marge du sommaire : ' + getComputedStyle(marker).marginTop);
+        await h.renderReaderMode(TOC_DOC('<div class="toc-marker"></div>', FILLER(10)), null);
+        await h.sleep(300);
+        if (!document.querySelector('#reader-container .reader-content .toc-title')) bad.push('le sommaire de l\'éditeur a perdu son titre');
+        return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+      } finally {
+        h.setA4Preview(false);
+        document.getElementById('editor-container').style.display = '';
+        document.getElementById('reader-container').style.display = '';
+        document.getElementById('btn-mode-edit').click();
+        await h.sleep(60);
+      }
+    },
+  });
+
+  cases.push({
+    id: 'toc_word_look_pdf_has_no_title_the_style_of_each_level_and_dot_leaders',
+    description: 'Le PDF d\'un sommaire venu de Word n\'a pas de titre « Sommaire », écrit chaque ligne au retrait et au corps de son style (Gamma 11 pt plus à droite qu\'Alpha et en 10 pt ; Zeta 22 pt, en 11 pt gras), son numéro de page à droite, et une ligne de points de conduite entre les deux (un trait pointillé aux bouts ronds sur la ligne de base) ; sans points demandés, aucun trait',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      const pdf = async marker => {
+        const result = await h.exportPdfContent(PDF_DOC.replace('<div class="toc-marker"></div>', marker).replace('<h2>Gamma</h2>', '<h2>Gamma</h2><h3>Zeta</h3>'), null);
+        const truth = await h.extractPdfGroundTruth(result.base64);
+        const lines = await h.extractPdfLines(result.base64);
+        return { result, items: truth.pages[0].textItems.filter(it => it.str.trim()), lines: lines.pages[0] ? lines.pages[0].lines : [] };
+      };
+      const word = await pdf(WORD_TOC());
+      const text = word.items.map(it => it.str).join(' ');
+      if (text.indexOf(I18n.t('pdf.tocTitle')) !== -1) bad.push('le titre « ' + I18n.t('pdf.tocTitle') + ' » est écrit : ' + text.slice(0, 120));
+      const at = word2 => { const hits = word.items.filter(it => it.str === word2); return hits[0]; };
+      const [alpha, gamma, zeta] = [at('Alpha'), at('Gamma'), at('Zeta')];
+      if (!alpha || !gamma || !zeta) bad.push('lignes introuvables : ' + text.slice(0, 160));
+      else if (!near(gamma.x - alpha.x, 11, 0.8) || !near(zeta.x - alpha.x, 22, 0.8)) bad.push('retraits (pt) : Gamma ' + (gamma.x - alpha.x).toFixed(1) + ', Zeta ' + (zeta.x - alpha.x).toFixed(1));
+      // Le corps, le gras et la police de chaque ligne, lus dans le contenu pdfmake : Alpha (niveau 1) 11 pt, Gamma (niveau 2) 10 pt, Zeta (niveau 3) 11 pt gras ; la police d'Arial.
+      const tocBlock = word.result.content.find(block => block && block.stack && block._tocOptions);
+      const first = line => (line.columns ? line.columns[0] : line);
+      const rows = tocBlock ? tocBlock.stack.map(first) : [];
+      const sizes = rows.map(row => row.fontSize + (row.bold ? 'b' : ''));
+      if (sizes.join() !== '11,11,10,11b,11') bad.push('corps et gras des lignes=' + sizes.join());
+      if (rows.length && rows.some(row => !row.font || /roboto/i.test(row.font))) bad.push('police des lignes=' + rows.map(row => row.font).join());
+      const dotted = word.lines.filter(line => Math.abs(line.y1 - line.y2) < 0.1 && line.x2 - line.x1 > 60);
+      if (dotted.length < 4) bad.push('lignes de points de conduite : ' + dotted.length + ' (une par entrée listée, au moins 4)');
+      const noLeader = await pdf(WORD_TOC(' data-toc-leader="none"'));
+      if (noLeader.lines.filter(line => Math.abs(line.y1 - line.y2) < 0.1 && line.x2 - line.x1 > 60).length) bad.push('sans points demandés : des traits quand même');
+      const numbers = word.items.filter(it => /^[0-9]+$/.test(it.str)).map(it => it.str);
+      if (numbers.slice(0, 5).join() !== '1,2,2,2,3') bad.push('numéros de page=' + numbers.join());
+      const plain = await pdf('<div class="toc-marker"></div>');
+      if (plain.items.map(it => it.str).join(' ').indexOf(I18n.t('pdf.tocTitle')) === -1) bad.push('le sommaire de l\'éditeur a perdu son titre');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'toc_word_look_word_export_has_no_title_and_the_toc_styles_of_the_file',
+    description: 'Le Word exporté d\'un sommaire venu de Word n\'a pas de titre « Sommaire » avant le champ TOC, et ses styles « toc 1 » à « toc 3 » reprennent ceux du fichier : retrait 0, 220 et 440 twips, espaces avant et après, interligne, corps 11, 10 et 11 pt, gras au troisième, un cran à droite aux points de conduite ; un sommaire de l\'éditeur garde son titre et ses styles',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      const exported = async marker => h.exportDocxParts(PDF_DOC.replace('<div class="toc-marker"></div>', marker), null, PageLayout.getMarginsTwip());
+      const parts = await exported(WORD_TOC());
+      const bodyText = Array.from(parts.doc.getElementsByTagName('w:t')).map(t => t.textContent).join('|');
+      if (bodyText.indexOf(I18n.t('pdf.tocTitle')) !== -1) bad.push('un titre « ' + I18n.t('pdf.tocTitle') + ' » dans le Word : ' + bodyText.slice(0, 100));
+      const styles = parts.part('word/styles.xml');
+      const styleOf = id => Array.from(styles.getElementsByTagName('w:style')).find(el => el.getAttribute('w:styleId') === id);
+      const attrOf = (el, tag, name) => { const found = el && el.getElementsByTagName(tag)[0]; return found ? found.getAttribute(name) : null; };
+      const toc1 = styleOf('TOC1'); const toc2 = styleOf('TOC2'); const toc3 = styleOf('TOC3');
+      if (!toc1 || !toc2 || !toc3) bad.push('styles toc 1 à 3 absents');
+      else {
+        if (attrOf(toc2, 'w:ind', 'w:left') !== '220' || attrOf(toc3, 'w:ind', 'w:left') !== '440') bad.push('retraits=' + [attrOf(toc2, 'w:ind', 'w:left'), attrOf(toc3, 'w:ind', 'w:left')]);
+        if (attrOf(toc1, 'w:spacing', 'w:after') !== '100' || attrOf(toc3, 'w:spacing', 'w:before') !== '40') bad.push('espaces=' + [attrOf(toc1, 'w:spacing', 'w:after'), attrOf(toc3, 'w:spacing', 'w:before')]);
+        if (attrOf(toc1, 'w:sz', 'w:val') !== '22' || attrOf(toc2, 'w:sz', 'w:val') !== '20') bad.push('corps=' + [attrOf(toc1, 'w:sz', 'w:val'), attrOf(toc2, 'w:sz', 'w:val')]);
+        if (toc1.getElementsByTagName('w:b').length || !toc3.getElementsByTagName('w:b').length) bad.push('gras : niveau 1 ' + toc1.getElementsByTagName('w:b').length + ', niveau 3 ' + toc3.getElementsByTagName('w:b').length);
+        if (attrOf(toc1, 'w:tab', 'w:leader') !== 'dot' || attrOf(toc1, 'w:tab', 'w:val') !== 'right') bad.push('cran à droite=' + [attrOf(toc1, 'w:tab', 'w:val'), attrOf(toc1, 'w:tab', 'w:leader')]);
+        if (attrOf(toc1, 'w:rFonts', 'w:ascii') !== 'Arial') bad.push('police=' + attrOf(toc1, 'w:rFonts', 'w:ascii'));
+      }
+      const plain = await exported('<div class="toc-marker"></div>');
+      const plainText = Array.from(plain.doc.getElementsByTagName('w:t')).map(t => t.textContent).join('|');
+      if (plainText.indexOf(I18n.t('pdf.tocTitle')) === -1) bad.push('le sommaire de l\'éditeur a perdu son titre');
       return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
     },
   });
