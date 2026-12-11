@@ -784,6 +784,24 @@
     expect('rien de perdu au rapport (tabulations)', countOf(out.report, 'tabs') === 0, out.report);
     return result(bad);
   });
+  add('docxImport_decimal_tabs_put_the_decimal_separator_on_the_stop_and_a_bar_tab_is_not_a_stop', 'un cran décimal : le séparateur décimal du texte tombe sur le cran (colonne calée à droite, finissant au cran plus la largeur du texte après le séparateur) ; un cran « barre » n\'est pas un cran de tabulation : la tabulation saute au suivant ; rien n\'est compté perdu', async () => {
+    const { bad, expect } = checker();
+    const tabs = '<w:tabs><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="5670"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
+    const lines = [['Fournitures', '1250.50', '98.5'], ['Frais', '3.75', '14000.00'], ['Sans séparateur', '12', '7']];
+    const out = await imported({ body: lines.map(([a, b, c]) => p(r(a) + TAB + r(b) + TAB + r(c), tabs)).join('') });
+    expect('rien n\'est compté perdu', countOf(out.report, 'tabs') === 0, out.report);
+    const tables = Array.from(dom(out.html).querySelectorAll('table'));
+    const all = tables.map(t => colsOf(t.outerHTML));
+    expect('une table sans trait par ligne, de trois cases : gauche, droite, droite', all.length === 3 && all.every(cols => cols.map(c => c.align).join() === 'left,right,right'), all);
+    const [first, second, none] = all.map(cols => cols.map(c => c.width));
+    const end = (widths, n) => widths.slice(0, n).reduce((sum, w) => sum + w, 0);
+    // Les crans : 5103 twips = 340,2 px et 8222 twips = 548,1 px ; le séparateur y tombe, la colonne finit donc plus loin de la largeur du texte après lui (« .50 », « .00 », « .5 »).
+    expect('« 1250.50 » : la case finit au cran plus la largeur de « .50 » (de 10 à 40 px au-delà)', first && end(first, 2) > 340.2 + 10 && end(first, 2) < 340.2 + 40, first);
+    expect('« 3.75 » : même cran, même fin de case (« .75 » et « .50 » ont la même largeur, à 1,5 px près)', first && second && Math.abs(end(first, 2) - end(second, 2)) <= 1.5, { first, second });
+    expect('« 12 » sans séparateur : le texte finit au cran, 340,2 px', none && Math.abs(end(none, 2) - 340.2) <= 1.5, none);
+    expect('« 14000.00 » : la dernière case finit au cran de droite plus « .00 » (de 10 à 40 px au-delà)', second && end(second, 3) > 548.1 + 10 && end(second, 3) < 548.1 + 40, second);
+    return result(bad);
+  });
   add('docxImport_a_center_and_a_right_tab_make_three_aligned_cells', 'un paragraphe du corps « A [centre 4536] B [droite 9071] C » : trois cases (gauche, centre, droite), le texte du centre centré sur le cran à 1 px près ; un cran au-delà de la page laisse le paragraphe tel quel (tabulations comptées perdues)', async () => {
     const { bad, expect } = checker();
     const tabs = '<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9071"/></w:tabs>';
@@ -2457,6 +2475,26 @@
     return result(bad);
   });
 
+  // Le point après le numéro (« 1. », « 1.1. ») est le plus courant des Word : le titre garde son numéro, son retrait et le compte des niveaux dessous (le niveau 1 « 1. » était pris pour « autre forme », marqué sans numéro : les « 1.1 » dessous devenaient « 0.1 »).
+  const DOTTED_NUMBERS = '<w:abstractNum w:abstractNumId="8">'
+    + '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="432" w:hanging="432"/></w:pPr></w:lvl>'
+    + '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="576" w:hanging="576"/></w:pPr></w:lvl>'
+    + '<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="none"/><w:lvlText w:val=""/><w:lvlJc w:val="left"/></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="8"><w:abstractNumId w:val="8"/></w:num>';
+  add('docxImport_a_numbered_heading_with_a_dot_after_its_number_keeps_the_count_of_the_levels_under_it', 'un titre 1 dont le numéro s\'écrit « 1. » (point après le numéro) est numéroté comme « 1 » : il compte, il garde sa place de numéro, et les « 1.1 » dessous ne repartent pas de 0 ; un niveau dont le texte n\'a pas de « %n » reste sans numéro', async () => {
+    const { bad, expect } = checker();
+    const body = p('Contexte', pStyle('Heading1') + numPr(8, 0)) + p('Point', pStyle('Heading2') + numPr(8, 1)) + p('Autre point', pStyle('Heading2') + numPr(8, 1)) + p('Sans texte', pStyle('Heading3') + numPr(8, 2)) + p('Objectifs', pStyle('Heading1') + numPr(8, 0)) + p('Suite', pStyle('Heading2') + numPr(8, 1));
+    const out = await imported({ body, numbering: DOTTED_NUMBERS });
+    expect('le document porte la numérotation « légale »', /^<div class="heading-numbering-config" data-style="legal"><\/div>/.test(out.html), out.html.slice(0, 200));
+    const root = sectionOf(out);
+    const first = root.querySelector('h1');
+    expect('le titre 1 « 1. » n\'est pas marqué sans numéro et garde 21,6 pt de place pour son numéro', first && !first.hasAttribute('data-unnumbered') && first.getAttribute('data-num-hang') === '21.6', first && first.outerHTML.slice(0, 300));
+    const markers = HeadingNumbering.markersFor(Array.from(root.querySelectorAll('h1, h2, h3')), 'legal');
+    expect('les marqueurs : 1, 1.1, 1.2, aucun (niveau sans numéro écrit), 2, 2.1', JSON.stringify(markers) === JSON.stringify(['1 ', '1.1 ', '1.2 ', '', '2 ', '2.1 ']), markers);
+    expect('rien n\'est compté pour une numérotation que l\'éditeur écrit', !countOf(out.report, 'numbering'), out.report);
+    return result(bad);
+  });
+
   // Le numéro d'un titre de Word (suspendu dans le retrait) : dans l'éditeur, il est au bord du titre (la suspension négative de la première ligne, héritée par la boîte du numéro, le tirait de sa propre
   // largeur hors de la marge : 29 px à gauche de la page) ; dans le PDF, le texte du titre commence au retrait (le numéro était suivi de son seul espace : 11 px trop à gauche).
   add('docxImport_word_layout_a_numbered_heading_keeps_its_number_at_the_margin_in_the_editor', 'dans l\'éditeur réel, le numéro d\'un titre de Word (retrait suspendu de 21,6 pt) ne reprend pas la suspension de la première ligne : sa boîte (28,8 px) est au bord du titre, le texte du titre à 28,8 px de lui', async () => {
@@ -2603,7 +2641,7 @@
     const body = p(shape + chart + diagram) + p('<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x=1</m:t></m:r></m:oMath>')
       // Une mise en forme suivie et une marque de paragraphe supprimée : l'éditeur ne suit pas ces genres de modification, elles sont acceptées et comptées.
       + p(r('Mise en forme', '<w:b/><w:rPrChange w:id="7" w:author="A"><w:rPr/></w:rPrChange>'), '<w:rPr><w:del w:id="6" w:author="A"/></w:rPr>')
-      + `<w:p><w:pPr><w:tabs><w:tab w:val="decimal" w:pos="9000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
+      + `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="12000"/></w:tabs></w:pPr>${r('Tabulée')}<w:r><w:tab/></w:r>${r('suite')}</w:p>`
       + p('Tabulations déclarées mais jamais utilisées', '<w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs>') + p('Retrait droit', '<w:bidi/><w:ind w:right="720"/>')
       // Hors d'une case un paragraphe encadré devient un cadre (essai « docxImport_bordered_paragraphs_become_one_box ») ; dans une case, l'éditeur n'a pas de tableau dans un tableau : le cadre y reste compté.
       + tbl([tr([tc(p('Encadré', '<w:pBdr><w:top w:val="single" w:sz="4" w:color="000000"/></w:pBdr>'))])], { grid: [4000] })

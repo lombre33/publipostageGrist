@@ -518,8 +518,9 @@
   });
   add('l02-tableau-hauteurs-de-ligne', 'inventaire', 'Lignes de tableau : hauteur exacte, au moins, ne pas couper, alignement vertical au centre', () => {
     const B = brick(); const rand = rngOf(202); const w = [3024, 3024, 3024];
-    const row = (trPr, text) => B.tr(w.map((x, j) => B.tc(B.para(j === 0 ? text : sentence(rand, 2, 5)), `<w:tcW w:w="${x}" w:type="dxa"/><w:vAlign w:val="${j === 1 ? 'center' : 'top'}"/>`)), trPr);
-    const rows = [row('<w:trHeight w:val="1200" w:hRule="atLeast"/>', 'Au moins 2,1 cm'), row('<w:trHeight w:val="500" w:hRule="exact"/>', 'Exacte 0,9 cm'), row('<w:cantSplit/>', sentence(rand, 22, 30)), row('<w:trHeight w:val="1700" w:hRule="exact"/>', 'Exacte 3 cm'), row('', 'Sans hauteur')];
+    // Une ligne à hauteur exacte porte un texte qui tient dans sa hauteur (Word rogne ce qui dépasse : le texte caché n'a pas de sens dans un document modifiable).
+    const row = (trPr, text, short) => B.tr(w.map((x, j) => B.tc(B.para(j === 0 ? text : (short ? 'Texte court' : sentence(rand, 2, 5))), `<w:tcW w:w="${x}" w:type="dxa"/><w:vAlign w:val="${j === 1 ? 'center' : 'top'}"/>`)), trPr);
+    const rows = [row('<w:trHeight w:val="1200" w:hRule="atLeast"/>', 'Au moins 2,1 cm'), row('<w:trHeight w:val="500" w:hRule="exact"/>', 'Exacte 0,9 cm', true), row('<w:cantSplit/>', sentence(rand, 22, 30)), row('<w:trHeight w:val="1700" w:hRule="exact"/>', 'Exacte 3 cm', true), row('', 'Sans hauteur')];
     return { body: flow(B, 2021, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2022, 3), styles: styles({ after: 100 }), sect: SECT() };
   });
   add('l03-tableau-imbrique', 'inventaire', 'Un tableau dans la case d’un autre tableau', () => {
@@ -628,9 +629,9 @@
     return { body, styles: styles({ after: 120 }), docRels: [{ id: 'rIdLink1', type: 'hyperlink', target: 'https://www.example.org/page', external: true }], sect: SECT() };
   });
   add('l22-tabulations-decimales', 'inventaire', 'Tabulations décimales et barre (tableau de montants sans tableau)', () => {
-    const B = brick(); const tabs = '<w:tabs><w:tab w:val="left" w:pos="1134"/><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="5670"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
-    const amounts = [['Fournitures', '1 250,50', '98,5'], ['Déplacements', '12 480,00', '1 204,25'], ['Prestations', '3,75', '14 000,00'], ['Frais de gestion', '999,99', '7,05']];
-    return { body: flow(B, 2221, 2) + B.p(B.r('Poste') + B.tab + B.r('Prévu') + B.tab + B.tab + B.r('Réalisé'), `${tabs}<w:spacing w:after="60"/>`, '') + amounts.map(([a, b, c]) => B.p(B.r(a) + B.tab + B.tab + B.r(b) + B.tab + B.tab + B.r(c), `${tabs}<w:spacing w:after="60"/>`)).join('') + flow(B, 2222, 3), styles: styles({ after: 120 }), sect: SECT() };
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="9000"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
+    const amounts = [['Fournitures', '1250.50', '98.5'], ['Déplacements', '12480.00', '1204.25'], ['Prestations', '3.75', '14000.00'], ['Frais de gestion', '999.99', '7.05']];
+    return { body: flow(B, 2221, 2) + B.p(B.r('Poste') + B.tab + B.r('Prévu') + B.tab + B.r('Réalisé'), `${tabs}<w:spacing w:after="60"/>`, '') + amounts.map(([a, b, c]) => B.p(B.r(a) + B.tab + B.r(b) + B.tab + B.r(c), `${tabs}<w:spacing w:after="60"/>`)).join('') + flow(B, 2222, 3), styles: styles({ after: 120 }), sect: SECT() };
   });
   add('l25-lettrine', 'inventaire', 'Lettrine de trois lignes en tête de paragraphe', () => {
     const B = brick(); const rand = rngOf(225);

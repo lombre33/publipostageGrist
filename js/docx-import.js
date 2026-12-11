@@ -1318,7 +1318,10 @@ const DocxImport = (function () {
     if (!lvl) return 'none';
     const wanted = Array.from({ length: ilvl + 1 }, (_, i) => '%' + (i + 1)).join('.');
     ctx.headingLevel = lvl;
-    return lvl.fmt === 'decimal' && lvl.text === wanted && ilvl === level - 1 ? 'legal' : 'other';
+    // « 1. », « 1.1. » ou « 1) » (le point ou la parenthèse après le numéro) comptent comme « 1 » et « 1.1 » : la suite des compteurs est la même, seul le signe final manque à l'éditeur. Un niveau sans numéro écrit (texte sans « %n ») n'en a pas.
+    const text = String(lvl.text || '').replace(/[.)]$/, '');
+    if (!/%[1-9]/.test(String(lvl.text || '')) || lvl.fmt === 'none' || lvl.fmt === 'bullet') return 'none';
+    return lvl.fmt === 'decimal' && text === wanted && ilvl === level - 1 ? 'legal' : 'other';
   }
   // La liste d'un paragraphe : { tag, style, char, start, level, id }, ou null. `ordinal` compte les éléments de chaque niveau comme Word (un niveau repart quand un niveau au-dessus avance).
   function listOf(ctx, p) {
@@ -1478,7 +1481,9 @@ const DocxImport = (function () {
       kids(box, 'tab').forEach((tab) => {
         const pos = Number(attr(tab, 'pos'));
         if (!Number.isFinite(pos)) return;
+        // Un cran « barre » (un trait vertical) et un cran de liste ne sont pas des crans où la touche Tabulation s'arrête : le texte saute au suivant.
         if (attr(tab, 'val') === 'clear') stops.delete(pos);
+        else if (/^(bar|num)$/.test(attr(tab, 'val') || '')) stops.delete(pos);
         else stops.set(pos, { pos: twipsToPt(pos), type: attr(tab, 'val') || 'left', leader: attr(tab, 'leader') || 'none' });
       });
     });
@@ -1533,21 +1538,38 @@ const DocxImport = (function () {
     const count = Math.floor((widthPt - textPt - margin) / charPt);
     return count >= 3 ? char.repeat(count) : '';
   }
-  // Les colonnes d'une ligne « texte \t texte … » : [{ start, end (pt), align, need, leader }] ou null quand les crans ne s'y prêtent pas (cran décimal, plus de tabulations que de crans, textes qui se chevauchent,
+  // La largeur, en points, du texte d'une colonne à partir de son séparateur décimal (« , » ou « . » suivi d'un chiffre), le séparateur compris ; 0 sans séparateur (le texte finit alors au cran, comme dans Word).
+  function decimalTailPt(items, sizePt, family) {
+    const whole = items.map(item => (typeof item.text === 'string' ? item.text : '')).join('');
+    const found = /[.,](?=\d)/.exec(whole);
+    if (!found) return 0;
+    const tail = [];
+    let seen = 0;
+    items.forEach((item) => {
+      const text = typeof item.text === 'string' ? item.text : '';
+      if (seen + text.length > found.index) tail.push(Object.assign({}, item, { text: text.slice(Math.max(0, found.index - seen)) }));
+      seen += text.length;
+    });
+    const measured = measuredWidthPt(tail, sizePt, family);
+    return measured !== null ? measured : tail.reduce((sum, item) => sum + guessWidthPt(item.text, sizePt), 0);
+  }
+  // Les colonnes d'une ligne « texte \t texte … » : [{ start, end (pt), align, need, leader }] ou null quand les crans ne s'y prêtent pas (plus de tabulations que de crans, textes qui se chevauchent,
   // ligne plus large que la page). `leader` : le caractère de conduite du cran où la colonne commence (voir `leaderRun`), ou null. Les crans à gauche comptent aussi : un texte placé à `2268` y est dans une case qui commence à 113,4 pt, comme dans Word (le cran par défaut de
   // l'éditeur, tous les 36 pt, ne tomberait pas là).
-  function tabColumns(stops, widths, textWidthPt) {
+  // `tails` : pour un cran décimal, la largeur du texte de la colonne à partir de son séparateur décimal (le séparateur compris) : le séparateur tombe sur le cran, le texte est calé à droite à `cran + tails[k]`.
+  function tabColumns(stops, widths, textWidthPt, tails) {
     const tabs = widths.length - 1;
+    const tailOf = k => (tails && tails[k]) || 0;
     const used = [];
     let at = 0;
     let x = widths[0];
     for (let k = 1; k <= tabs; k++) {
       while (at < stops.length && stops[at].pos <= x + 0.5) at++;
       const stop = stops[at];
-      if (!stop || !/^(left|start|right|end|center)$/.test(stop.type)) return null;
+      if (!stop || !/^(left|start|right|end|center|decimal)$/.test(stop.type)) return null;
       used.push(stop);
       at++;
-      x = /^(right|end)$/.test(stop.type) ? stop.pos : /^center$/.test(stop.type) ? stop.pos + widths[k] / 2 : stop.pos + widths[k];
+      x = /^(right|end)$/.test(stop.type) ? stop.pos : /^decimal$/.test(stop.type) ? stop.pos + tailOf(k) : /^center$/.test(stop.type) ? stop.pos + widths[k] / 2 : stop.pos + widths[k];
     }
     const cols = [{ start: 0, end: null, align: 'left', need: widths[0], leader: null }];
     for (let k = 1; k <= tabs; k++) {
@@ -1557,7 +1579,7 @@ const DocxImport = (function () {
       let start;
       let end;
       let align;
-      if (/^(left|start)$/.test(stop.type)) { align = 'left'; start = stop.pos; end = start + need; } else if (/^(right|end)$/.test(stop.type)) { align = 'right'; end = stop.pos; start = end - need; } else { align = 'center'; start = stop.pos - need / 2; end = stop.pos + need / 2; }
+      if (/^(left|start)$/.test(stop.type)) { align = 'left'; start = stop.pos; end = start + need; } else if (/^(right|end)$/.test(stop.type)) { align = 'right'; end = stop.pos; start = end - need; } else if (stop.type === 'decimal') { align = 'right'; end = stop.pos + tailOf(k); start = end - need; } else { align = 'center'; start = stop.pos - need / 2; end = stop.pos + need / 2; }
       if (prev.end === null || prev.align === 'left') {
         // Le texte qui précède, à gauche, prend toute la place jusqu'à celui-ci.
         prev.end = start;
@@ -1671,7 +1693,9 @@ const DocxImport = (function () {
           return at === pieces.length - 1 && !list.length ? width : Math.max(MIN_COLUMN_PT, width);
         });
         const page = firstPageBox(ctx);
-        const cols = tabColumns(stops, widths, (page.width - page.left - page.right) * 0.75);
+        // Un cran décimal cale le séparateur décimal du texte sur le cran : la largeur du texte à partir de ce séparateur (mesurée, sinon estimée) décide où la colonne finit.
+        const tails = stops.some(stop => stop.type === 'decimal') ? pieces.map(list => decimalTailPt(list, sizePt, markFont)) : null;
+        const cols = tabColumns(stops, widths, (page.width - page.left - page.right) * 0.75, tails);
         if (cols) {
           // Les points de conduite d'un cran : derrière le texte de la colonne de gauche (une colonne à droite ou centrée n'a pas de place à combler).
           const leaders = cols.map((col, at) => {
@@ -1724,7 +1748,7 @@ const DocxImport = (function () {
         const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: level && !st.headingBold ? false : null });
         // La trame de fond d'un titre (le titre blanc sur bandeau bleu de Word) : l'éditeur n'a pas de cadre autour d'un titre (le tableau d'une case des paragraphes sortirait le titre du plan), elle est un réglage du titre.
         const shade = level ? shadeOf(ctx, props.shd) : null;
-        const attrs = direction + withStyle(ParagraphFormat.markup(fmt, align, rtl), mark.style.concat(shade && shade !== 'ffffff' ? ['background-color: #' + shade, 'background-clip: content-box'] : [])) + mark.attrs + (level ? (headKind !== 'legal' ? ' data-unnumbered-candidate="true"' : '') + (numHang > 0 ? ' data-num-hang="' + fixed(numHang) + '"' : '') + (shade && shade !== 'ffffff' ? ' data-shade="' + shade + '"' : '') : keep);
+        const attrs = direction + withStyle(ParagraphFormat.markup(fmt, align, rtl), mark.style.concat(shade && shade !== 'ffffff' ? ['background-color: #' + shade, 'background-clip: content-box'] : [])) + mark.attrs + (level ? (headKind === 'none' ? ' data-unnumbered-candidate="true"' : '') + (numHang > 0 ? ' data-num-hang="' + fixed(numHang) + '"' : '') + (shade && shade !== 'ffffff' ? ' data-shade="' + shade + '"' : '') : keep);
         return level ? '<h' + level + attrs + '>' + html + '</h' + level + '>' : '<p' + attrs + '>' + html + '</p>';
       };
       const entry = { html: render(format) };
