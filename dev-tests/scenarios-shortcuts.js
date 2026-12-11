@@ -244,7 +244,8 @@
       // Ni de bulle sélectionnée pour « Voir la valeur de la variable » (js/variable-tip.js : sa ligne a son propre test, groupe varValueTip, qui la lance bulle sélectionnée).
       // Ni « Convertir le texte en variables » : sa ligne est grisée tant que la sélection ne porte aucun texte « #Table.Colonne » (js/variable-convert.js) ; sa touche a son propre test, groupe varConvert.
       // Ni « Insérer une image » : son bouton est GRISÉ depuis le 24/11 (plus d'image par adresse, demande d'Antoine « plus aucun appel externe ») et une touche ne lance pas un bouton grisé ; son essai est dans le groupe images.
-      const expectedNotRun = ['acceptAll', 'rejectAll', 'setDefault', 'formatPaste', 'formatClear', 'nextReviewVariable', 'altText', 'variableValue', 'blockAnimation', 'image', 'convertVariables'].sort();
+      // Ni les trois lignes des titres repliables (js/heading-fold.js : replier ou déplier le titre, tout replier, tout déplier) : le texte de ce balayage n'a pas de titre à replier ; leurs essais sont dans le groupe headingFold.
+      const expectedNotRun = ['acceptAll', 'rejectAll', 'setDefault', 'formatPaste', 'formatClear', 'nextReviewVariable', 'altText', 'variableValue', 'blockAnimation', 'image', 'convertVariables', 'foldHeading', 'foldAll', 'unfoldAll'].sort();
       const unexpected = notRun.filter(id => expectedNotRun.indexOf(id) === -1);
       const groupsWithoutAction = Shortcuts.GROUPS.filter(g => !Shortcuts.ACTIONS.some(a => a.group === g));
       const count = Shortcuts.ACTIONS.length;

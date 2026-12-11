@@ -80,6 +80,7 @@ const HeaderFooterPreview = (function () {
     if (!hfMode && !PageLayout.fitsHeaderFooter() && !hasZoneContent(headerFooterDraft[zone][variant])) return;
     // Entrer dans une zone depuis le document ouvre une séance d'écriture : son état d'avant est pris ici, son repère se pose à la sortie (exitHeaderFooterMode).
     if (!hfMode) {
+      if (typeof HeadingFold !== 'undefined') HeadingFold.leaveBody();   // le texte de la zone prend la place du corps : ses titres repliés attendent (js/heading-fold.js)
       hfSession = HistoryMarkers.begin('headerFooter');
       // Le nombre de pages et la page cliquée se lisent ici : la pagination s'éteint avec l'échange du contenu.
       pageHint = { page: at && at.page > 0 ? at.page : null, total: at && at.total > 0 ? at.total : (lastPageLayout ? lastBreaks.length + 1 : 0) };
@@ -126,6 +127,7 @@ const HeaderFooterPreview = (function () {
     restoreHistory('main');
     mainDocSnapshot = null;
     syncHfMode();
+    if (typeof HeadingFold !== 'undefined') HeadingFold.backToBody();
     // L'historique du document est de nouveau celui de l'éditeur : la séance y laisse UN repère, s'il en reste quelque chose (le texte des zones, les cases de la pastille, un geste de la page). Ctrl + Z la
     // défait d'un bloc, Ctrl + Y la rend ; pendant la séance, Ctrl + Z défaisait la frappe de la zone (son historique), comme avant.
     const session = hfSession;

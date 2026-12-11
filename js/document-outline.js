@@ -56,7 +56,7 @@ const DocumentOutline = (function () {
     return null;
   }
 
-  // Les titres du document qu'on voit, dans l'ordre du document : { name, level, pos } en Édition (`pos` : dans le titre), { name, level, el } en Lecture. Un titre vide n'est pas listé ; une bulle de
+  // Les titres du document qu'on voit, dans l'ordre du document : { name, level, pos, fold } en Édition (`pos` : dans le titre ; `fold` : { foldable, folded, hidden } d'un titre repliable, null sinon), { name, level, el } en Lecture. Un titre vide n'est pas listé ; une bulle de
   // variable y est écrite [Table.Colonne]. Sert le volet et la palette (« Aller à… »).
   function read(max = MAX_ITEMS) {
     const source = sourceNow();
@@ -66,10 +66,11 @@ const DocumentOutline = (function () {
       if (name && items.length < max) items.push(Object.assign({ name, level }, target));
     };
     if (source === 'edit') {
+      const folds = typeof HeadingFold !== 'undefined' ? HeadingFold.statuses() : new Map();   // titres repliables (js/heading-fold.js) : ceux du premier niveau du texte
       const leaf = node => { const attrs = node.attrs || {}; const column = attrs.column || attrs['data-column']; return column ? '[' + column + ']' : ''; };
       currentEditor().state.doc.descendants((node, pos) => {
         if (node.type.name !== 'heading') return true;
-        add(node.textBetween(0, node.content.size, ' ', leaf), node.attrs.level || 1, { pos: pos + 1 });
+        add(node.textBetween(0, node.content.size, ' ', leaf), node.attrs.level || 1, { pos: pos + 1, fold: folds.get(pos) || null });
         return false;
       });
     } else if (source === 'read') {
@@ -134,7 +135,9 @@ const DocumentOutline = (function () {
     else if (top + button.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + button.offsetHeight - list.clientHeight;
   }
 
-  const signatureOf = items => items.map(item => item.level + ':' + item.name).join('\n');
+  // La marque de repli d'un titre : repliable ('o' déplié, 'f' replié), caché par un titre replié ('h') ; la liste se redessine quand elle change.
+  const foldMark = item => (item.fold && item.fold.foldable ? (item.fold.folded ? 'f' : 'o') : '') + (item.fold && item.fold.hidden ? 'h' : '');
+  const signatureOf = items => items.map(item => item.level + ':' + item.name + ':' + foldMark(item)).join('\n');
 
   // Le titre dont le curseur est dans la section : le dernier dont le début est avant lui.
   function indexByCursor() {
@@ -194,6 +197,7 @@ const DocumentOutline = (function () {
   function render() {
     const focusedRank = pane.contains(document.activeElement) && document.activeElement.classList.contains('pp-outline-item') ? Number(document.activeElement.dataset.index) : -1;
     const floor = state.items.reduce((least, item) => Math.min(least, item.level), 6);
+    const foldable = state.items.filter(item => item.fold && item.fold.foldable);
     const rows = state.items.map((item, index) => {
       const button = Dom.button('pp-outline-item', item.name);
       button.dataset.index = String(index);
@@ -201,15 +205,46 @@ const DocumentOutline = (function () {
       button.dataset.depth = String(Math.min(5, item.level - floor));
       button.title = item.name;
       button.tabIndex = -1;
+      // Un titre caché par un titre replié reste dans la liste, grisé : un clic dessus le montre (la sélection déplie).
+      if (item.fold && item.fold.hidden) button.classList.add('is-folded-away');
       const row = el('li', 'pp-outline-row');
+      if (item.fold && item.fold.foldable) row.append(foldButton(item, index, button.dataset.depth));
       row.append(button);
       return row;
     });
+    refs.list.classList.toggle('has-fold', foldable.length > 0);
     refs.list.replaceChildren(...rows);
+    renderTools(foldable);
     state.current = -2;   // oblige le prochain setCurrent à tout repeindre
     const wanted = indexByCursorOrScroll();
     setCurrent(wanted);
     if (focusedRank >= 0 && refs.list.children[Math.min(focusedRank, rows.length - 1)]) refs.list.children[Math.min(focusedRank, rows.length - 1)].firstChild.focus({ preventScroll: true });
+  }
+
+  // Le triangle d'un titre repliable (js/heading-fold.js) : replié ou déplié, il le dit et le change.
+  function foldButton(item, index, depth) {
+    const fold = Dom.button('pp-outline-fold');
+    fold.dataset.index = String(index);
+    fold.dataset.depth = depth;
+    fold.tabIndex = -1;
+    fold.classList.toggle('is-folded', item.fold.folded);
+    fold.setAttribute('aria-expanded', item.fold.folded ? 'false' : 'true');
+    const label = t(item.fold.folded ? 'fold.outline.unfold' : 'fold.outline.fold', { name: item.name });
+    fold.setAttribute('aria-label', label);
+    fold.title = label;
+    fold.append(HeadingFold.chevron());
+    return fold;
+  }
+  // « Tout replier » et « Tout déplier » : là quand le texte a des titres à replier, grisés quand ils n'ont rien à faire.
+  function renderTools(foldable) {
+    refs.tools.hidden = !foldable.length;
+    refs.foldAll.disabled = !foldable.length || foldable.every(item => item.fold.folded);
+    refs.unfoldAll.disabled = !foldable.some(item => item.fold.folded);
+  }
+  function toggleFold(index) {
+    readNow();
+    const item = state.items[index];
+    if (item && item.fold && item.fold.foldable) HeadingFold.toggleAt(item.pos - 1);
   }
 
   // Qui dit le titre courant : le curseur en Édition (sauf si l'on vient de faire défiler à la main), la fenêtre en Lecture.
@@ -294,20 +329,33 @@ const DocumentOutline = (function () {
     Dom.setMarkup(close, Icons.svg('closeFind'));
     close.addEventListener('click', () => setOpen(false));
     head.append(title, close);
+    const tools = el('div', 'pp-outline-tools');
+    tools.hidden = true;
+    tools.setAttribute('role', 'group');
+    tools.setAttribute('aria-label', t('fold.outline.tools'));
+    const foldAll = Dom.button('pp-outline-tool', t('fold.foldAll'));
+    const unfoldAll = Dom.button('pp-outline-tool', t('fold.unfoldAll'));
+    foldAll.addEventListener('click', () => { HeadingFold.foldAll(); });
+    unfoldAll.addEventListener('click', () => { HeadingFold.unfoldAll(); });
+    tools.append(foldAll, unfoldAll);
+    // Une souris qui appuie sur un bouton du plan ne prend pas le focus : le curseur reste dans le texte.
+    tools.addEventListener('mousedown', event => { event.preventDefault(); });
     const list = el('ul', 'pp-outline-list');
     list.setAttribute('aria-label', t('outline.list.label'));
     const empty = el('p', 'pp-outline-empty', t('outline.empty'));
     empty.hidden = true;
-    pane.append(head, list, empty);
+    pane.append(head, tools, list, empty);
     // Une souris qui appuie sur un titre ne prend pas le focus : le curseur reste dans le texte, ou y arrive par le saut.
-    list.addEventListener('mousedown', event => { if (event.target.closest('.pp-outline-item')) event.preventDefault(); });
+    list.addEventListener('mousedown', event => { if (event.target.closest('.pp-outline-item, .pp-outline-fold')) event.preventDefault(); });
     list.addEventListener('click', event => {
+      const fold = event.target.closest('.pp-outline-fold');
+      if (fold) { toggleFold(Number(fold.dataset.index)); return; }
       const button = event.target.closest('.pp-outline-item');
       if (button) goTo(Number(button.dataset.index));
     });
     list.addEventListener('keydown', onListKeydown);
     pane.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); setOpen(false); } });
-    refs = { head, title, close, list, empty };
+    refs = { head, title, close, tools, foldAll, unfoldAll, list, empty };
     document.body.append(pane);
   }
 
@@ -316,6 +364,14 @@ const DocumentOutline = (function () {
     const buttons = Array.from(refs.list.querySelectorAll('.pp-outline-item'));
     const at = buttons.indexOf(document.activeElement);
     if (at < 0) return;
+    // Flèche gauche replie le titre, flèche droite le déplie (comme un arbre) : sans effet sur un titre qui n'a rien à replier ou qui est déjà dans cet état.
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const status = state.items[at] && state.items[at].fold;
+      if (!status || !status.foldable || (event.key === 'ArrowLeft') === status.folded) return;
+      event.preventDefault();
+      HeadingFold.toggleAt(state.items[at].pos - 1, event.key === 'ArrowLeft');
+      return;
+    }
     let to = at;
     if (event.key === 'ArrowDown') to = Math.min(buttons.length - 1, at + 1);
     else if (event.key === 'ArrowUp') to = Math.max(0, at - 1);
@@ -456,6 +512,8 @@ const DocumentOutline = (function () {
     if (typeof MutationObserver === 'function') new MutationObserver(() => { if (unavailableReason(sourceNow()) !== state.reason) sync(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', () => { if (state.open) layout(); });
     if (typeof Shortcuts !== 'undefined') Shortcuts.onChange(syncTab);
+    // Un titre replié ou déplié (le triangle du texte, la palette, un saut du plan) : la liste montre son nouvel état.
+    if (typeof HeadingFold !== 'undefined') HeadingFold.onChange(() => { Promise.resolve().then(() => { if (state.open && state.available && state.source === 'edit') reloadNow(); }); });
     sync();
   }
 
