@@ -4343,6 +4343,25 @@ const PdfExport = (function () {
   }
   const READER_CUT_ID = 'pp-cut-';
 
+  // Un sommaire que la racine n'a pas encore résolu (le repère vide de l'éditeur : une ligne de 15 pt) prend, le temps de la mesure des coupures, la hauteur que la Lecture lui donne : ses lignes, avec la mise en forme
+  // de leurs styles (ReaderMode.resolveTocMarkers). Sans cela la Lecture comptait un sommaire d'une ligne, mettait sur la page 1 ce qui tient sous un vrai sommaire sur la page 2, et le PDF suivait cette page
+  // fausse. Le repère retrouve son contenu et sa classe ensuite : c'est le PDF qui écrit le sommaire (buildTocStack).
+  function withTocAsShown(root, measure) {
+    const unresolved = typeof ReaderMode.resolveTocMarkers === 'function' ? Array.from(root.querySelectorAll(':scope > .toc-marker')).filter(marker => !marker.classList.contains('toc-resolved')) : [];
+    if (!unresolved.length) return measure();
+    const saved = unresolved.map(marker => ({ marker, html: marker.innerHTML, className: marker.className, look: marker.getAttribute('data-toc-look') }));
+    try {
+      ReaderMode.resolveTocMarkers(root);
+      return measure();
+    } finally {
+      saved.forEach(({ marker, html, className, look }) => {
+        marker.innerHTML = html;
+        marker.className = className;
+        if (look === null) marker.removeAttribute('data-toc-look'); else marker.setAttribute('data-toc-look', look);
+      });
+    }
+  }
+
   // Les coupures de page que la Lecture trace sur `root` (ReaderMode.computePageBreakOffsets, la même mesure que l'éditeur, le Word et l'OpenDocument, à la hauteur utile d'une page du PDF, bande
   // des notes comprise : le PDF ne la déduit que pour un document qui en a, readerCutRule) : le bloc de premier niveau qui ouvre chaque page, et, pour une zone à deux colonnes que la page coupe, le bloc
   // de chaque colonne qui ouvre la page suivante. `null` quand la Lecture n'a rien à dire de ce document : un macro-modèle aux pages de formats mêlés (sections), des blocs calés « En bas de la page »
@@ -4352,7 +4371,7 @@ const PdfExport = (function () {
     const children = Array.from(root.children);
     if (!children.length || children.some(child => child.classList.contains(SECTION_CLASS) || child.classList.contains(FRAME_CLASS))) return null;
     try {
-      const offsets = ReaderMode.computePageBreakOffsets(root, (tablePageHeightPt + FOOTNOTE_BAND_PT) / PX_TO_PT);
+      const offsets = withTocAsShown(root, () => ReaderMode.computePageBreakOffsets(root, (tablePageHeightPt + FOOTNOTE_BAND_PT) / PX_TO_PT));
       if (offsets.tailAnchor || offsets.some(cut => cut.anchor)) return null;
       // Le rang de la page (à partir de 1) où le bloc de rang `index` commence : une coupure placée avant lui, au milieu d'un bloc d'avant (une zone, un tableau) ou entre deux blocs.
       const pageOf = index => 1 + offsets.reduce((n, cut) => n + (cut.afterIndex < index ? 1 : 0), 0);

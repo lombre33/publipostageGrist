@@ -1145,13 +1145,17 @@ const DocxImport = (function () {
   }
   // Le niveau de titre (1 à 6) d'un paragraphe d'après son style : « Titre 1 » (nommé `heading 1` dans le fichier, quelle que soit la langue de Word) à « Titre 6 ».
   function headingLevel(resolved) {
+    const outline = resolved.p.outlineLvl ? Number(resolved.p.outlineLvl.val) : NaN;
     // Un style fondé sur « Titre 1 » mais en niveau hiérarchique 9 (corps de texte : le titre de la table des matières, `TOCHeading`) n'est pas un titre : Word ne le liste pas.
-    if (resolved.p.outlineLvl && Number(resolved.p.outlineLvl.val) >= 9) return 0;
+    if (outline >= 9) return 0;
     for (let i = resolved.chain.length - 1; i >= 0; i--) {
       const style = resolved.chain[i];
       const m = /^heading\s*([1-6])$/i.exec(style.name) || /^(?:heading|titre)([1-6])$/i.exec(style.id);
       if (m) return Number(m[1]);
     }
+    // Un paragraphe du plan de Word (niveau hiérarchique 1 à 6, posé par son style - un « Titre bleu » de la maison - ou à la main) est un titre : le volet de navigation, le sommaire (`\u`) et ses numéros de page le
+    // comptent comme tel. Sans cela, un sommaire de titres personnalisés restait vide.
+    if (outline >= 0 && outline <= 5) return outline + 1;
     return 0;
   }
   const isQuote = resolved => resolved.chain.some(style => /^(quote|intense quote)$/i.test(style.name));

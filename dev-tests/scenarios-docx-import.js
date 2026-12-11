@@ -2157,6 +2157,20 @@
     return result(bad);
   });
 
+  // Un « Titre bleu » de la maison (style sans nom de titre, mais au niveau hiérarchique 1) est un titre du plan de Word : le sommaire `\u` le liste, le volet de navigation aussi. Ignoré, il restait un paragraphe
+  // et le sommaire de l'éditeur, qui se refait des titres, restait vide (« Aucun titre trouvé »).
+  add('docxImport_a_paragraph_of_the_word_outline_is_a_heading_even_when_its_style_is_not_called_heading', 'un paragraphe au niveau hiérarchique 1 à 6 de Word (par son style personnalisé, ou posé à la main) devient un titre de ce niveau (h1 à h6) ; le niveau 9 (corps de texte), lui, reste un paragraphe ; un style « Titre 2 » garde son niveau', async () => {
+    const { bad, expect } = checker();
+    const style = (id, name, pPr, based) => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${based || 'Normal'}"/><w:pPr>${pPr}</w:pPr></w:style>`;
+    const styles = STYLES({ extra: style('TitreBleu', 'Titre bleu', '<w:keepNext/><w:outlineLvl w:val="0"/>') + style('SousTitreBleu', 'Sous-titre bleu', '<w:outlineLvl w:val="1"/>', 'TitreBleu') + style('Corps9', 'Corps neuf', '<w:outlineLvl w:val="9"/>', 'TitreBleu') });
+    const body = p('Premier', pStyle('TitreBleu')) + p('Texte') + p('Second', pStyle('SousTitreBleu')) + p('A la main', '<w:outlineLvl w:val="2"/>') + p('Corps', pStyle('Corps9')) + p('Deux', pStyle('Heading2'));
+    const out = await imported({ body, styles });
+    const root = sectionOf(out);
+    const tags = Array.from(root.children).map(el => el.tagName + ':' + el.textContent);
+    expect('le titre bleu est un h1, le sous-titre un h2, le niveau posé à la main un h3', tags.join('|') === 'H1:Premier|P:Texte|H2:Second|H3:A la main|P:Corps|H2:Deux', tags.join('|'));
+    return result(bad);
+  });
+
   // Le numéro de page « Plain Number 3 » de Word : un cadre (`w:framePr xAlign="right"`) devant le paragraphe de texte du pied ; il partage la ligne du texte, à droite. Ignoré, il se posait seul, à gauche, sous le texte.
   add('docxImport_a_frame_at_the_right_edge_shares_the_line_of_the_paragraph_that_follows_it', 'un paragraphe en cadre calé à droite (`framePr xAlign="right"`) devant un autre paragraphe ne fait qu\'une ligne de deux cases avec lui : le texte à gauche, le cadre à droite, aligné à droite ; seul (sans paragraphe après), il est aligné à son bord ; un cadre en lettrine ou posé sur la page n\'est pas touché', async () => {
     const { bad, expect } = checker();
