@@ -1,6 +1,6 @@
 // Les bibliothèques natives de l'app, rangées par fonction, et d'où chacune se charge : la copie figée que GFS en garde, quand la personne l'a choisie pour la fonction (consigne 065, contrats de GFS 2.6 point 14
 // et 5.2 point 12), sinon le CDN que la politique de sécurité de index.html nomme déjà. Une bibliothèque « native » est une de celles de la liste unique de l'app (package.json) que son code charge lui-même au
-// premier usage : les exports PDF, Word et Excel, l'archive ZIP, l'assemblage de PDF, l'import Markdown et le QR code. Celles des extensions (Plotly, ECharts, PDF.js…) sont à GFS (js/extensions.js) et l'éditeur
+// premier usage : les exports PDF, Word et Excel, l'archive ZIP, l'assemblage de PDF, l'import Markdown et le QR code. Celles des extensions (ECharts, PDF.js…) sont à GFS (js/extensions.js) et l'éditeur
 // a sa copie dans le dépôt (vendor/editeur) : rien de tout cela ne passe ici.
 //
 // La règle, fonction par fonction, tout ou rien :

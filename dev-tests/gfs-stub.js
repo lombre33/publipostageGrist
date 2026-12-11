@@ -2,10 +2,10 @@
 // Posé AVANT les scripts de la page (page.addInitScript) : js/gfs-link.js demande le contexte dès son chargement. Comme la page de test est une fenêtre de premier niveau
 // (`window.parent === window`), ce que le widget envoie à son parent est `window.postMessage` : le stub le prend au passage (il remplace cette méthode pour les enveloppes de GFS, sans les renvoyer
 // au widget : un vrai parent ne lui rend pas ses propres appels) et répond dans la même fenêtre (`event.source === window.parent` y est vrai).
-// Il joue le rôle de GFS que le widget ne peut pas jouer lui-même : la liste des extensions actives et la SOURCE des bibliothèques qu'elles exigent (contrats 5.2). Plotly vient de là, pas du widget :
-// c'est ici - et seulement ici - que les tests nomment son adresse et son empreinte, comme le catalogue de GFS (bibliotheques/catalogue.json).
+// Il joue le rôle de GFS que le widget ne peut pas jouer lui-même : la liste des extensions actives et la SOURCE des bibliothèques qu'elles exigent (contrats 5.2). ECharts (le moteur du module graphique du kit)
+// vient de là, pas du widget : c'est ici - et seulement ici - que les tests nomment son adresse et son empreinte, comme le catalogue de GFS (bibliotheques/catalogue.json).
 //   window.__gfsStub.extensions : les extensions actives (par défaut ['graphique']) ; setExtensions(liste) les change et envoie l'événement `extensions`, comme GFS quand la personne en active une.
-//   window.__gfsStub.mode : 'cdn' (l'adresse de jsDelivr) ou 'vendorise' (un fichier de l'origine de la page, /vendor/plotly/2.13.2/plotly-basic.min.js, que le test sert lui-même).
+//   window.__gfsStub.mode : 'cdn' (l'adresse de jsDelivr) ou 'vendorise' (un fichier de l'origine de la page, /vendor/echarts/6.1.0/echarts.min.js, que le test sert lui-même).
 //   window.__gfsStub.editionLive : la bibliothèque « edition-live » de l'écriture en direct, { src, integrite, forme: 'module' } (consigne GFS 012 : un seul fichier assemblé, de forme module) - null : GFS ne la
 //   donne pas. C'est le test qui la fixe (le fichier qu'il sert lui-même, dev-tests/live-test-kit.mjs) ; l'extension « edition » l'exige (`requires`).
 //   window.__gfsStub.pdfjs : la bibliothèque « pdfjs » de la lecture de PDF, { src, integrite, forme: 'module' } (consigne GFS 040 : pdf.js 6.5 et son moteur en UN fichier de forme module, qui se range dans
@@ -99,8 +99,7 @@
 //   GFS pour ce cadre, par `postMessage` dans les deux sens, comme le vrai GFS.
 (function () {
   const CONTRACT = 0;
-  const INTEGRITY = 'sha384-1heFF/cJ46y4QUvJzTPTs4/F4/UYCTLl6QErQgvqkxbzN+5yx5TQUVGf6ufPqcve';
-  // ECharts 6.1.0 (le graphique créé, extensions/graphique/chart-make.js) : le paquet complet de jsDelivr et son empreinte, comme le catalogue de GFS les donne en mode CDN.
+  // ECharts 6.1.0 (le moteur du module graphique du kit, extensions/graphique/chart-module.js) : le paquet complet de jsDelivr et son empreinte, comme le catalogue de GFS les donne en mode CDN.
   const ECHARTS_INTEGRITY = 'sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD';
   // `window.__gfsStubParent` (le nom d'un <iframe> de la page, posé AVANT ce script) : le stub vit alors dans la page PARENTE et joue GFS pour ce cadre, comme le vrai GFS (consigne 011 : l'app
   // dans un cadre isolé, sans `allow-same-origin`). Il écoute les messages de ce cadre seulement et lui répond par `postMessage` ; il ne remplace plus `window.postMessage`.
@@ -114,8 +113,8 @@
   const stub = window.__gfsStub = {
     contract: CONTRACT,
     extensions: ['graphique'],
-    echarts: true,   // false : GFS ne porte pas ECharts (un GFS d'avant le graphique créé) : `library('echarts')` rend null
-    requires: { graphique: ['plotly', 'echarts'], edition: ['edition-live'], 'lecture-pdf': ['pdfjs'] },
+    echarts: true,   // false : GFS ne porte pas ECharts (un GFS sans le moteur du module graphique) : `library('echarts')` rend null
+    requires: { graphique: ['echarts'], edition: ['edition-live'], 'lecture-pdf': ['pdfjs'] },
     editionLive: null,
     pdfjs: null,
     mode: 'cdn',
@@ -167,11 +166,10 @@
     library(id) {
       if (id === 'edition-live') return stub.editionLive;
       if (id === 'pdfjs') return stub.pdfjs;
-      if (id === 'echarts') return stub.echarts === false ? null : { src: 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js', integrite: ECHARTS_INTEGRITY };
-      if (id !== 'plotly') return null;
+      if (id !== 'echarts' || stub.echarts === false) return null;
       return stub.mode === 'vendorise'
-        ? { src: window.location.origin + '/vendor/plotly/2.13.2/plotly-basic.min.js', integrite: INTEGRITY }
-        : { src: 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js', integrite: INTEGRITY };
+        ? { src: window.location.origin + '/vendor/echarts/6.1.0/echarts.min.js', integrite: ECHARTS_INTEGRITY }
+        : { src: 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js', integrite: ECHARTS_INTEGRITY };
     },
     libraries(extensions) {
       const given = {};

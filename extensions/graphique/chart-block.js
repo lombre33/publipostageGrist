@@ -1,18 +1,19 @@
 // Graphique de la page : un graphique que la personne a réglé dans Grist (type, colonnes, tri, filtres : le panneau de Grist, rien n'est recopié ici) posé
 // dans le document. Grist ne laisse pas un widget afficher ou capturer un autre widget de la page, et un cadre ne sort ni en PDF ni en Word : le graphique
-// est donc redessiné d'après ses réglages (chart-source.js les lit, chart-plot.js trace avec le même moteur que Grist). C'est une image
-// `img.editor-image` comme les autres (taille, alignement, calque, opacité, exports PDF et Word : rien de nouveau), qui porte en plus ses références :
+// est donc redessiné d'après ses réglages (chart-source.js les lit, chart-section.js en fait une définition du module graphique du kit, chart-module.js le dessine : consigne 131 de GFS).
+// C'est une image `img.editor-image` comme les autres (taille, alignement, calque, opacité, exports PDF et Word : rien de nouveau), qui porte en plus ses références :
 // `data-chart-section` (le numéro de la section de Grist), `data-chart-scope` (« linked » : les lignes liées à la ligne du document, par la règle de liaison
 // des tables ; « all » : toute la table) et `data-chart-name` (le nom montré dans le cadre) - attributs `chartSection`, `chartScope` et `chartName` du nœud,
 // js/editor-nodes.js. Le nœud n'a pas d'image : le graphique est dessiné à la Lecture et à l'export pour la ligne affichée (resolveImage, appelé par
 // js/reader-mode.js), jamais enregistré dans le modèle. Le document suit donc le graphique de Grist : changer son type ou ses colonnes là-bas change le
 // document ; un graphique supprimé laisse « [Graphique indisponible] ». Sans ligne à tracer, il disparaît comme une image sans pièce jointe.
 // Dans l'éditeur, le cadre pointillé (comme celui d'une image de variable) est remplacé par le même dessin dès qu'il est prêt (paintFrame), à l'écran
-// seulement : « toute la table » ne dépend d'aucune ligne, « lignes liées » est tracé pour la ligne que Grist affiche et redessiné quand elle change.
+// seulement : « toute la table » ne dépend d'aucune ligne, « lignes liées » est tracé pour la ligne que Grist affiche et redessiné quand elle change. Un graphique que le module ne dessine pas
+// (axe logarithmique, plus de huit séries, une forme à venir) garde son cadre, grisé, avec la phrase qui dit pourquoi (`reasonOf`) : jamais caché.
 // La fenêtre « Graphique de la page… » s'ouvre depuis le menu « Lien et blocs de contenu » (index.html, js/main-toolbar.js) ; styles dans
 // extensions/graphique/chart-block.css.
-// Le graphique CRÉÉ dans le modèle (« Créer un graphique… », chart-make.js et chart-make-ui.js) suit le même chemin : son nœud porte `data-chart-spec` (sa définition) à la place de `data-chart-section`,
-// `drawMade` lit ses lignes et le trace avec ECharts, et le cadre, la Lecture et les exports le traitent comme celui de la page. Il en tire aussi le modèle d'Office (chart-office.js), que la Lecture et l'export posent dans l'attribut `data-chart-office` de
+// Le graphique CRÉÉ dans le modèle (« Créer un graphique… », chart-make-ui.js : le panneau de création du module) suit le même chemin : son nœud porte `data-chart-spec` (sa définition, celle du module) à la place de
+// `data-chart-section`, `drawMade` lit les lignes de sa table (chart-host.js) et le module les trace, et le cadre, la Lecture et les exports le traitent comme celui de la page. Il en tire aussi le modèle d'Office (chart-office.js), que la Lecture et l'export posent dans l'attribut `data-chart-office` de
 // l'image : Word le refait en graphique natif et modifiable (js/docx-export.js), l'image PNG restant celle de tout le reste.
 // Ce fichier fait partie de l'extension « graphique » (extensions/graphique/), que Grist Factory Suite active ou non : le reste du widget ne l'appelle jamais directement mais par
 // js/chart-entry.js, qui garde la forme du graphique (le nœud, la taille du cadre, le grisé) et répond aussi quand l'extension est absente.
@@ -25,14 +26,16 @@ const ChartBlock = (function () {
   const TYPE_KEYS = ['bar', 'line', 'area', 'scatter', 'pie', 'donut', 'kaplan_meier', 'custom'];
 
   // Le dessin
-  function problem(kind, message) {
+  // `reason` : la phrase que dit le cadre de l'éditeur (et l'aperçu de la fenêtre) quand le graphique n'est pas dessiné, dans la langue de l'interface.
+  function problem(kind, message, reason) {
     const error = new Error(message);
     error.kind = kind;
+    if (reason) error.reason = reason;
     return error;
   }
 
   // Les dessins déjà faits. Un dessin ne dépend que de ce qui le décrit : la définition (ou la figure) du graphique, les valeurs qu'il trace, sa taille et la langue de l'interface (qui écrit les nombres et les
-  // noms des marches). Tant que ces quatre-là sont les mêmes, le PNG est le même octet pour octet (police du système, échelle fixe), et le refaire coûte 100 ms et plus par graphique (ECharts ou Plotly, puis
+  // noms des marches). Tant que ces quatre-là sont les mêmes, le PNG est le même octet pour octet (police du système, échelle fixe), et le refaire coûte 100 ms et plus par graphique (ECharts, puis
   // l'encodage du PNG à 3 pixels par pixel). L'éditeur, la Lecture, le diaporama, le retour en édition et les exports le redemandent chacun : ils lisent toujours les lignes de Grist d'aujourd'hui (un graphique
   // dont les données ont bougé a une autre clé et se redessine), mais ne repassent par le moteur de dessin que pour un dessin qu'on n'a pas. Les dessins gardés sont les derniers demandés, au plus DRAWN_MAX ;
   // un dessin raté n'est jamais gardé.
@@ -87,49 +90,53 @@ const ChartBlock = (function () {
   function forgetDrawings() { drawings.clear(); }
 
   // Dessine le graphique de la section `id` pour la ligne `record` : { uri } (le PNG, adresse `data:`) ou { empty: true } quand il n'y a aucune ligne à
-  // tracer. Lève une erreur dont `kind` dit ce qui manque : « chart » (graphique supprimé ou plus redessinable), « rows » (lignes illisibles), sinon la
-  // bibliothèque ou le dessin.
-  // Le dessin se fait en deux temps : la lecture (ce que Grist dit du graphique et de ses lignes : des allers-retours qui ne prennent pas le fil principal) et le dessin (le moteur, qui le prend). Le cadre de l'éditeur
-  // lance la lecture de tous ses graphiques d'un coup (paintAll) : elle part avant son tour de dessin.
+  // tracer. Lève une erreur dont `kind` dit ce qui manque : « chart » (graphique supprimé ou que le module ne dessine pas : `reason` dit pourquoi), « rows » (lignes illisibles), « module »
+  // (le module refuse : `refusal`), sinon la bibliothèque ou le dessin.
+  // Le dessin se fait en deux temps : la lecture (ce que Grist dit du graphique et de ses lignes, et la définition du module qui en vient : des allers-retours qui ne prennent pas le fil principal) et le dessin (le moteur, qui le prend).
+  // Le cadre de l'éditeur lance la lecture de tous ses graphiques d'un coup (paintAll) : elle part avant son tour de dessin.
   async function foundRows(spec, scope, tableId, record) {
     try { return await ChartSource.rows(spec, scope, tableId, record); }
     catch (e) { throw problem('rows', e && e.message ? e.message : 'Lignes illisibles'); }
   }
+  // La lecture d'un graphique de la page : { definition, source, count } - la définition du module et ses lignes littérales (chart-section.js) ; `count` : le nombre de lignes à tracer (0 : rien à dessiner).
   async function readPlot(id, scope, tableId, record) {
     const spec = await ChartSource.read(id);
     if (!spec) throw problem('chart', 'Graphique introuvable : ' + id);
-    if (spec.unsupported) throw problem('chart', 'Graphique non redessiné : ' + spec.unsupported);
-    return { spec, found: await foundRows(spec, scope, tableId, record) };
+    if (spec.unsupported) throw problem('chart', 'Graphique non redessiné : ' + spec.unsupported, I18n.t(spec.unsupported));
+    const found = await foundRows(spec, scope, tableId, record);
+    if (!found.length) return { definition: null, source: null, count: 0 };
+    const converted = ChartSection.convert(spec, found);
+    if (!converted.ok) {
+      if (converted.raison === 'vide') return { definition: null, source: null, count: 0 };
+      throw problem('chart', 'Graphique non redessiné : ' + converted.raison, I18n.t(converted.reason || 'chart.reason.unknownType'));
+    }
+    return { definition: converted.definition, source: converted.source, count: converted.source.lignes.length };
   }
-  async function readMade(def, scope, tableId, record) {
-    const spec = def && await ChartSource.made(def);
-    if (!spec) throw problem('chart', 'Graphique créé illisible ou sans table : ' + (def ? def.table : ''));
-    return { spec, found: await foundRows(spec, scope, tableId, record) };
+  // La lecture d'un graphique créé (`raw` : sa définition, lue du texte du nœud) : la définition vérifiée par le module et les lignes de sa table pour la portée (chart-host.js). Une définition que le module refuse
+  // (ancien format, réglage inconnu) ou dont la table n'existe plus est « chart » avec sa phrase ; ses colonnes, c'est le module qui les vérifie au dessin.
+  async function readMade(raw, scope, tableId, record) {
+    const read = raw ? await ChartModule.readDefinition(raw) : null;
+    if (!read || !read.ok) throw problem('chart', 'Graphique créé illisible', ChartModule.refusalText(read || { raison: 'invalide' }));
+    const definition = read.definition;
+    if (!definition.table || ChartHostSource.tablesOf().indexOf(definition.table) === -1) throw problem('chart', 'Graphique créé sans table : ' + (definition.table || ''), I18n.t('chart.host.noTable', { table: definition.table || '' }));
+    let sourced;
+    try { sourced = await ChartHostSource.sourceOf({ scope, table: definition.table, tableId, record }); }
+    catch (e) { throw problem('rows', e && e.message ? e.message : 'Lignes illisibles'); }
+    return { definition, source: sourced.source, count: sourced.source.lignes.length };
   }
-  function drawPlot(read, width, height) {
-    if (!read.found.length) return { empty: true };
-    const figure = ChartPlot.figure(read.spec.type, ChartSource.series(read.spec, read.found), read.spec.options);
-    return once(['plot', I18n.getLang(), figure, width, height], async () => ({ uri: await ChartPlot.toImage(figure, width, height) }));
-  }
-  function drawMadeFrom(def, read, width, height) {
-    if (!read.found.length) return { empty: true };
-    const series = ChartSource.series(read.spec, read.found);
-    return once(['made', I18n.getLang(), def, series, width, height], async () => {
-      const made = { uri: await ChartMake.toImage(ChartMake.option(def, series, { width, height }), width, height) };
-      // Le modèle d'Office du même graphique (chart-office.js) : ce que Word, PowerPoint et Excel refont en graphique natif et modifiable. Un graphique qu'il ne sait pas dire (un nuage dont l'abscisse est du texte, plus de
-      // 2 000 étiquettes) n'en a pas : il sort en image, et un modèle qui ne se construit pas ne gâte jamais le dessin.
-      try { made.office = ChartOffice.model(def, series); } catch (e) { console.warn('[ChartBlock] modèle d\'Office impossible', e); }
-      return made;
-    });
+  // Le dessin d'une lecture : { uri, office? } ou { empty: true }, par le module (chart-module.js), gardé tant que rien de ce qui le décrit ne change (`once`).
+  function drawFrom(read, width, height) {
+    if (!read.count) return { empty: true };
+    return once(['module', I18n.getLang(), read.definition, read.source, width, height], () => ChartModule.draw(read.definition, read.source, width, height));
   }
   async function draw(id, scope, tableId, record, width, height) {
-    return drawPlot(await readPlot(id, scope, tableId, record), width, height);
+    return drawFrom(await readPlot(id, scope, tableId, record), width, height);
   }
 
-  // Dessine le graphique CRÉÉ `def` (chart-make.js) pour la ligne `record` : { uri } ou { empty: true }, avec les mêmes erreurs que `draw` (`kind` « chart » : la définition est illisible ou sa table, une de
-  // ses colonnes n'existe plus).
-  async function drawMade(def, scope, tableId, record, width, height) {
-    return drawMadeFrom(def, await readMade(def, scope, tableId, record), width, height);
+  // Dessine le graphique CRÉÉ `raw` (sa définition, lue du texte du nœud par ChartModule.parse) pour la ligne `record` : { uri } ou { empty: true }, avec les mêmes erreurs que `draw` (`kind` « chart » : la définition
+  // est refusée ou sa table n'existe plus ; « module » : une de ses colonnes n'existe plus ou ne convient plus, la forme n'est pas dessinée).
+  async function drawMade(raw, scope, tableId, record, width, height) {
+    return drawFrom(await readMade(raw, scope, tableId, record), width, height);
   }
 
   // À la Lecture et à l'export
@@ -144,7 +151,7 @@ const ChartBlock = (function () {
     const made = img.getAttribute('data-chart-spec');
     let drawn;
     try {
-      drawn = made ? await drawMade(ChartMake.parse(made), scope, tableId, record, size.width, size.height)
+      drawn = made ? await drawMade(ChartModule.parse(made), scope, tableId, record, size.width, size.height)
         : await draw(Number(img.getAttribute('data-chart-section')), scope, tableId, record, size.width, size.height);
     } catch (e) {
       console.warn('[ChartBlock] graphique indisponible', e);
@@ -203,14 +210,14 @@ const ChartBlock = (function () {
   let lastRowId;
 
   // Ce que le nœud demande : { id, spec, def, scope, width, height }, ou null quand ce n'est pas un graphique sans image. Un graphique de la page a le numéro de sa section (`id`) ; un graphique créé
-  // sa définition (`spec`, le texte du nœud, et `def`, lue ; nulle quand elle est illisible).
+  // sa définition (`spec`, le texte du nœud, et `def`, son objet JSON ; nul quand ce n'en est pas un : le module la vérifie à la lecture).
   function wantedOf(attrs) {
     if (!attrs || attrs.src) return null;
     const spec = attrs.chartSpec ? String(attrs.chartSpec) : '';
     const id = spec ? 0 : Number(attrs.chartSection);
     if (!spec && !id) return null;
     const size = ChartEntry.sizeOfAttrs(attrs);
-    return { id, spec, def: spec ? ChartMake.parse(spec) : null, scope: attrs.chartScope === 'all' ? 'all' : 'linked', width: size.width, height: size.height };
+    return { id, spec, def: spec ? ChartModule.parse(spec) : null, scope: attrs.chartScope === 'all' ? 'all' : 'linked', width: size.width, height: size.height };
   }
   // Le dessin dépend de la section (ou de la définition), des lignes, de la taille et, pour « liées », de la ligne affichée.
   const keyOf = (want, record) => [want.spec || want.id, want.scope, want.width, want.height, want.scope === 'linked' && record ? record.id : ''].join('|');
@@ -447,6 +454,12 @@ const ChartBlock = (function () {
     }
     return { view, state, want, force, key, token, reading };
   }
+  // La phrase que dit le cadre d'un graphique qui n'a pas pu se dessiner : celle d'un refus du module ou d'un graphique de la page que le module ne dessine pas ; rien pour une erreur du moteur ou des lignes.
+  function reasonOfError(error) {
+    if (!error) return '';
+    if (error.kind === 'module') return ChartModule.refusalText(error.refusal);
+    return error.kind === 'chart' && error.reason ? error.reason : '';
+  }
   // Un plan qu'on ne suit pas (le cadre n'est plus à voir, ou le défilement a repris) : la demande de redessin qu'il avait consommée reste à faire.
   function undoPlan(plan) {
     if (plan.force && plan.view.chart === plan.state) plan.state.forced = true;
@@ -455,19 +468,21 @@ const ChartBlock = (function () {
   async function finishOne(plan) {
     const { view, state, want, key, token } = plan;
     let uri = '';
+    let reason = '';
     if (plan.reading) {
       try {
         const read = await plan.reading;
-        const drawn = await withLimit(want.spec ? drawMadeFrom(want.def, read, want.width, want.height) : drawPlot(read, want.width, want.height), FRAME_DRAW_LIMIT_MS);
+        const drawn = await withLimit(drawFrom(read, want.width, want.height), FRAME_DRAW_LIMIT_MS);
         uri = drawn.uri || '';
       } catch (e) {
-        // Un graphique supprimé ou que le widget ne redessine pas garde son cadre sans bruit ; le reste (lignes illisibles, bibliothèque, dessin) se signale.
-        if (!e || e.kind !== 'chart') console.warn('[ChartBlock] cadre sans dessin', e);
+        // Un graphique supprimé, que le module refuse ou ne dessine pas garde son cadre, grisé, avec la phrase qui dit pourquoi (`reasonOf`) et sans bruit ; le reste (lignes illisibles, bibliothèque, dessin) se signale.
+        reason = reasonOfError(e);
+        if (!e || (e.kind !== 'chart' && e.kind !== 'module')) console.warn('[ChartBlock] cadre sans dessin', e);
       }
     }
     // Le cadre a changé ou disparu pendant le dessin : le résultat n'est plus le sien.
     if (token !== state.token || !frames.has(view)) return true;
-    Object.assign(state, { key, uri, id: want.id, spec: want.spec, scope: want.scope });
+    Object.assign(state, { key, uri, reason, id: want.id, spec: want.spec, scope: want.scope });
     if (state.repaint) state.repaint();
     return true;
   }
@@ -477,7 +492,7 @@ const ChartBlock = (function () {
   function paintFrame(view, attrs, repaint) {
     const want = wantedOf(attrs);
     if (!want) { releaseFrame(view); return ''; }
-    const state = view.chart || (view.chart = { key: '', uri: '', id: 0, spec: '', scope: '', token: 0, attrs: null, want: null, repaint: null, near: null, asked: false, forced: false, watched: false });
+    const state = view.chart || (view.chart = { key: '', uri: '', reason: '', id: 0, spec: '', scope: '', token: 0, attrs: null, want: null, repaint: null, near: null, asked: false, forced: false, watched: false });
     state.attrs = attrs;
     state.want = want;
     state.repaint = repaint;
@@ -493,6 +508,12 @@ const ChartBlock = (function () {
     }
     if (state.key !== keyOf(want, want.scope === 'linked' ? GristAPI.getCurrentRecord() : null)) scheduleFrames(false, 0);
     return state.id === want.id && state.spec === want.spec && state.scope === want.scope ? state.uri : '';
+  }
+  // Pourquoi le cadre `view` n'a pas de dessin ('' quand il en a un, qu'il n'a rien à tracer ou que la raison n'est pas à dire) : la phrase de `reasonOfError`, que le cadre grisé dit sous son nom (js/chart-entry.js).
+  function reasonOf(view) {
+    const state = view.chart;
+    const want = state && state.want;
+    return want && !state.uri && state.id === want.id && state.spec === want.spec && state.scope === want.scope ? state.reason : '';
   }
   function releaseFrame(view) {
     frames.delete(view);
@@ -669,14 +690,15 @@ const ChartBlock = (function () {
   }
 
   // L'aperçu : le graphique pour la ligne en cours (toute la table en mode « toute la table ») ou, à la place, la raison pour laquelle il n'y en a pas.
-  function setPreview(kind, uri) {
+  // `kind` « reason » dit la phrase `text` (celle d'un refus du module ou d'un graphique que le module ne dessine pas) à la place d'un texte de la liste.
+  function setPreview(kind, uri, text) {
     const { image, message, paper, caption } = refs;
     paper.dataset.state = kind;
     const shown = kind === 'chart';
     image.hidden = !shown;
     if (shown) image.src = uri; else image.removeAttribute('src');
     message.hidden = shown;
-    message.textContent = shown ? '' : I18n.t('chart.preview.' + kind, { table: state.spec ? state.spec.table : '' });
+    message.textContent = shown ? '' : (kind === 'reason' ? text : I18n.t('chart.preview.' + kind, { table: state.spec ? state.spec.table : '' }));
     caption.hidden = !(shown && state.scope === 'linked');
     caption.textContent = caption.hidden ? '' : I18n.t('chart.preview.row');
     // Rien à insérer sans graphique redessinable ; une ligne sans valeur, une liaison encore à régler ou une bibliothèque qui n'a pas pu se charger n'empêchent
@@ -704,7 +726,9 @@ const ChartBlock = (function () {
     } catch (e) {
       if (token !== previewToken) return;
       console.warn('[ChartBlock] aperçu indisponible', e);
-      setPreview(e.kind === 'rows' ? 'unresolved' : (e.kind === 'chart' ? 'missing' : 'unavailable'));
+      const reason = reasonOfError(e);
+      if (reason) setPreview('reason', '', reason);
+      else setPreview(e.kind === 'rows' ? 'unresolved' : (e.kind === 'chart' ? 'missing' : 'unavailable'));
     }
   }
 
@@ -797,5 +821,5 @@ const ChartBlock = (function () {
     closeWindow();
   }
 
-  return { resolveImage, drawMade, paintFrame, releaseFrame, refreshFrame, refreshEditor, demand, open, forgetDrawings, setIdleDrawing };
+  return { resolveImage, drawMade, paintFrame, reasonOf, releaseFrame, refreshFrame, refreshEditor, demand, open, forgetDrawings, setIdleDrawing };
 })();

@@ -1875,8 +1875,8 @@ const EditorNodes = (function () {
         // de liaison pour la ligne affichée ; « all » : toute la table) et le nom montré dans le cadre. Jamais de `src` : l'image est dessinée à la Lecture et
         // à l'export (reader-mode.js:resolveCharts), pas enregistrée dans le modèle.
         chartSection: { default: null, parseHTML: el => el.getAttribute('data-chart-section') || null, renderHTML: noBareRender },
-        // Un graphique CRÉÉ dans le modèle (extensions/graphique/chart-make.js) : sa définition, un petit texte JSON (la forme, la table, la colonne des étiquettes, les colonnes à tracer), à la place du numéro
-        // de section ; les lignes tracées et le nom du cadre sont les mêmes. Jamais de `src` non plus.
+        // Un graphique CRÉÉ dans le modèle (extensions/graphique/chart-make-ui.js) : sa définition, celle du module graphique du kit (version 2), un petit texte JSON (la forme, la table, les colonnes et les réglages),
+        // à la place du numéro de section ; les lignes tracées et le nom du cadre sont les mêmes. Jamais de `src` non plus.
         chartSpec: { default: null, parseHTML: el => el.getAttribute('data-chart-spec') || null, renderHTML: noBareRender },
         chartScope: { default: null, parseHTML: el => el.getAttribute('data-chart-scope') || null, renderHTML: noBareRender },
         chartName: { default: null, parseHTML: el => el.getAttribute('data-chart-name') || null, renderHTML: noBareRender },

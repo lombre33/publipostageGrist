@@ -172,6 +172,26 @@ console.log('La source : tables et portée');
   check('la portée inconnue est « all »', (await run('ChartHostSource.make({ scope: "nimporte" })')).scope === 'all' && (await run('ChartHostSource.make()')).scope === 'all');
   void record;
 }
+// Ce que la fenêtre « Créer un graphique » et le dessin d'un graphique créé demandent à l'hôte (extensions/graphique/chart-make-ui.js, chart-block.js) : la liste des tables, UNE table, et la source du module pour elle.
+console.log('Une table du document : la liste, ses lignes, la source du module');
+{
+  calls.length = 0;
+  const names = plain(run('ChartHostSource.tablesOf()'));
+  check('la liste des tables : celles du document sans les tables que Grist BI crée pour lui-même, dans l\'ordre de Grist', same(names, ['Commandes', 'Clients', 'Factures', 'Isolee']), json(names));
+  const whole = plain(await run('ChartHostSource.loadTable({ table: "Factures" })'));
+  check('une table entière (portée « all » sans rien d\'autre) : ses colonnes et ses trois lignes, comme `charger`', same(whole.lignes.map(line => line.Numero), ['F1', 'F2', 'F3']) && whole.colonnes.map(colonne => colonne.id).join() === 'Numero,Commande', json(whole.colonnes));
+  const linked = plain(await run('ChartHostSource.loadTable({ scope: "linked", table: "Factures", tableId: "Commandes", record: { id: 3 } })'));
+  check('les lignes liées à la ligne du document : les deux factures de la commande 3', same(linked.lignes.map(line => line.Numero), ['F1', 'F2']), json(linked.lignes));
+  check('une table que le document n\'a pas, ou que Grist BI crée pour lui : une erreur qui la nomme (la fenêtre la dit, jamais un graphique vide)',
+    await run('ChartHostSource.loadTable({ table: "Fantome" })').then(() => false, error => /chart\.host\.noTable/.test(error.message) && /Fantome/.test(error.message))
+      && await run('ChartHostSource.loadTable({ table: "BI_Dashboard_Config" })').then(() => false, error => /chart\.host\.noTable/.test(error.message)));
+  check('sans règle de liaison, les lignes liées ne se lisent pas : l\'erreur de liaison est dite telle quelle', await run('ChartHostSource.loadTable({ scope: "linked", table: "Isolee", tableId: "Commandes", record: { id: 3 } })').then(() => false, error => error.message === 'Aucune règle de liaison pour Isolee'));
+  const given = plain(await run('ChartHostSource.sourceOf({ table: "Factures" })'));
+  check('la source du module pour une table : { source: { lignes, colonnes, reglages }, ids } avec la langue et la devise du document',
+    same(Object.keys(given.source), ['lignes', 'colonnes', 'reglages']) && same(given.source.reglages, { locale: 'fr-FR', currency: 'EUR' }) && same(given.source.lignes.map(line => line.Numero), ['F1', 'F2', 'F3']) && same(given.ids, [1, 2, 3]), json(given.ids));
+  const givenLinked = plain(await run('ChartHostSource.sourceOf({ scope: "linked", table: "Factures", tableId: "Commandes", record: { id: 3 } })'));
+  check('la même source pour les lignes liées : deux lignes, leurs identifiants de ligne dans l\'ordre', same(givenLinked.source.lignes.map(line => line.Numero), ['F1', 'F2']) && same(givenLinked.ids, [1, 2]), json(givenLinked.ids));
+}
 
 console.log('Le branchement sur GristAPI et Variables');
 {

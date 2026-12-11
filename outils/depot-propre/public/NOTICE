@@ -105,32 +105,35 @@ docx 9.7.1
   Droits / Copyright : Copyright (c) 2016 Dolan
   Origine / Source : cdn.jsdelivr.net
 
-Plotly.js (paquet / package plotly.js-basic-dist-min) 2.13.2
-  Licence / License : MIT
-  Droits / Copyright : Copyright 2012-2022, Plotly, Inc.
-  Origine / Source : cdn.jsdelivr.net
-  C'est la version que Grist 1.7.20 utilise pour ses graphiques ; l'extension « graphique » de Grist Factory Suite la charge, à l'adresse que Grist Factory Suite lui donne, au premier graphique de la page seulement ; le widget seul ne la charge jamais.
-  This is the version Grist 1.7.20 uses for its charts; the "chart" extension of Grist Factory Suite loads it, from the address Grist Factory Suite gives it, for the first chart from the page only; the widget alone never loads it.
-
 Texte de la licence MIT / MIT license text :
   https://opensource.org/license/mit
 
+Apache ECharts 6.1.0 (paquet / package echarts)
+  Licence / License : Apache License 2.0 (texte au point 5 / text in section 5)
+  Droits / Copyright : Copyright 2017-2026 The Apache Software Foundation
+  Origine / Source : cdn.jsdelivr.net
+  C'est le moteur du module graphique du kit (kit/js/graphique/) ; l'extension « graphique » de Grist Factory Suite le charge, à l'adresse que Grist Factory Suite lui donne, au premier graphique seulement ; le widget seul ne le charge jamais.
+  This is the engine of the kit's chart module (kit/js/graphique/); the "chart" extension of Grist Factory Suite loads it, from the address Grist Factory Suite gives it, for the first chart only; the widget alone never loads it.
+  Ce produit inclut des logiciels développés par l'Apache Software Foundation (https://www.apache.org/).
+  This product includes software developed at The Apache Software Foundation (https://www.apache.org/).
+
 Code adapté de Grist / Code adapted from Grist
-  extensions/graphique/chart-plot.js, extensions/graphique/chart-source.js et js/view-source.js reprennent, en les
+  extensions/graphique/chart-section.js, extensions/graphique/chart-source.js et js/view-source.js reprennent, en les
   adaptant (JavaScript sans types, sans les modèles de l'application), des règles de grist-core 1.7.20 :
-  app/client/components/ChartView.ts et app/client/lib/chartUtil.ts (séries, traces, thème clair),
+  app/client/components/ChartView.ts et app/client/lib/chartUtil.ts (séries : tri des abscisses, valeurs non numériques écartées),
   app/client/models/SectionFilter.ts, app/common/ColumnFilterFunc.ts et FilterState.ts (filtres), SortFunc.ts et
   SortSpec.ts (tri), app/client/models/entities/ViewSectionRec.ts et ViewFieldRec.ts (la colonne qui sert au tri),
   app/client/components/LinkingState.ts (les liens qui filtrent les lignes d'un widget). Ils servent à dessiner dans
-  le document le même graphique que Grist (les deux fichiers du graphique) et à exporter les lignes que montre le
-  tableau relié par « Sélectionner par » (js/view-source.js).
-  extensions/graphique/chart-plot.js, extensions/graphique/chart-source.js and js/view-source.js reuse, adapted (plain
+  le document les mêmes séries que Grist (les deux fichiers du graphique de la page ; le dessin est celui du module
+  graphique du kit) et à exporter les lignes que montre le tableau relié par « Sélectionner par » (js/view-source.js).
+  extensions/graphique/chart-section.js, extensions/graphique/chart-source.js and js/view-source.js reuse, adapted (plain
   JavaScript, without the application's models), rules from grist-core 1.7.20: app/client/components/ChartView.ts and
-  app/client/lib/chartUtil.ts (series, traces, light theme), app/client/models/SectionFilter.ts,
+  app/client/lib/chartUtil.ts (series: x-values sort, non-numeric values dropped), app/client/models/SectionFilter.ts,
   app/common/ColumnFilterFunc.ts and FilterState.ts (filters), SortFunc.ts and SortSpec.ts (sort),
   app/client/models/entities/ViewSectionRec.ts and ViewFieldRec.ts (the column the sort uses),
-  app/client/components/LinkingState.ts (the links that filter a widget's rows). They draw in the document the same
-  chart as Grist (the two chart files) and export the rows the table linked by "Select by" shows (js/view-source.js).
+  app/client/components/LinkingState.ts (the links that filter a widget's rows). They give the document the same
+  series as Grist (the two chart-from-the-page files; the drawing is the kit's chart module) and export the rows the
+  table linked by "Select by" shows (js/view-source.js).
   Licence / License : Apache License 2.0 (https://github.com/gristlabs/grist-core)
   Droits / Copyright : Grist Labs et contributeurs / Grist Labs and contributors
 
