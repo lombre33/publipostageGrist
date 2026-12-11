@@ -1490,6 +1490,158 @@
     return result(bad);
   });
 
+  // « Comme Word » (js/row-cut.js) : une ligne de tableau plus haute que la place restante se COUPE entre deux lignes de texte, chaque case à sa ligne (avant : elle passait entière à la page suivante et laissait un grand blanc
+  // en bas de la page). Le document : de quoi mettre le tableau au milieu de la première page, une ligne de titres et UNE ligne de deux cases (A : 240 mots numérotés en quatre paragraphes, B : 100 mots en deux).
+  const rowCutDocument = () => {
+    const numbered = (prefix, from, count) => Array.from({ length: count }, (_, i) => prefix + (from + i)).join(' ');
+    const para = text => p(text, '<w:spacing w:before="0" w:after="120"/>');
+    const filler = [1, 2, 3, 4, 5, 6].map(n => para('Remplissage ' + n + ' ' + 'mot texte '.repeat(40))).join('');
+    const cellA = [0, 60, 120, 180].map(from => para(numbered('a', from, 60))).join('');
+    const cellB = [0, 90, 180].map(from => para(numbered('b', from, 90))).join('');
+    const title = tr([tc(p('Titre A', '<w:spacing w:after="0"/>'), '<w:tcW w:w="4536" w:type="dxa"/>'), tc(p('Titre B', '<w:spacing w:after="0"/>'), '<w:tcW w:w="4536" w:type="dxa"/>')], '<w:tblHeader/>');
+    const row = tr([tc(cellA, '<w:tcW w:w="4536" w:type="dxa"/>'), tc(cellB, '<w:tcW w:w="4536" w:type="dxa"/>')]);
+    return filler + tbl([title, row], { grid: [4536, 4536], style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
+  };
+  const visibleCellSpacers = () => Array.from(document.querySelectorAll('#editor-container .tiptap td .pp-line-cut')).filter(el => getComputedStyle(el).display !== 'none');
+  add('docxImport_word_layout_the_editor_cuts_a_table_row_between_two_lines', 'dans l\'éditeur réel, un document `wordLayout` coupe la ligne de tableau qui chevauche le bas de la page ENTRE DEUX LIGNES DE TEXTE (un espaceur par case qui continue, tout le texte conservé) ; sans `wordLayout`, la ligne passe entière à la page suivante', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const spacers = visibleCellSpacers();
+      expect('un espaceur de coupure est posé dans chaque case qui continue sur la page suivante (les deux cases)', spacers.length === 2, spacers.length);
+      const cells = Array.from(document.querySelectorAll('#editor-container .tiptap tbody tr:last-child td'));
+      // Les mots sont numérotés (a0, a1... b0, b1...) : les paragraphes se touchent dans le texte brut (« a59a60 »).
+      const wordsOf = text => text.match(/[ab]\d+/g) || [];
+      expect('la case A garde ses 240 mots, la case B ses 270 (aucun texte perdu ni doublé)', wordsOf(cells[0].textContent).length === 240 && wordsOf(cells[1].textContent).length === 270, [wordsOf(cells[0].textContent).length, wordsOf(cells[1].textContent).length]);
+      const keptBefore = (cell) => {
+        const spacer = cell.querySelector('.pp-line-cut');
+        if (!spacer) return 0;
+        const range = document.createRange();
+        range.setStart(cell, 0);
+        range.setEndBefore(spacer);
+        return wordsOf(range.toString()).length;
+      };
+      const keptA = keptBefore(cells[0]);
+      expect('la page porte une partie de la case A, pas la case entière ni rien', keptA > 14 && keptA < 240, keptA);
+      expect('et de la case B', keptBefore(cells[1]) > 14 && keptBefore(cells[1]) < 270, keptBefore(cells[1]));
+      expect('le tableau ouvre sa page 2 avec la ligne de titres reprise (au moins deux pages)', HeaderFooterPreview.pageBreaks().length >= 1, HeaderFooterPreview.pageBreaks().length);
+      PageLayout.setWordLayout(null);
+      await sleep(1200);
+      expect('sans mise en page Word, aucune coupure dans une case : la ligne passe entière', visibleCellSpacers().length === 0, visibleCellSpacers().length);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // La Lecture coupe la ligne au même endroit que l'éditeur : mêmes mots de la case A sur la première page, un espaceur par case qui continue, tout le texte conservé.
+  add('docxImport_word_layout_the_reader_cuts_a_table_row_where_the_editor_cuts_it', 'la Lecture d\'un document `wordLayout` coupe la ligne de tableau entre les mêmes lignes de texte que l\'éditeur (mêmes mots de la case A avant l\'espaceur, une coupure par case qui continue)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const wordsOf = text => text.match(/[ab]\d+/g) || [];
+      const keptBefore = (cell) => {
+        const spacer = cell && cell.querySelector('.pp-line-cut');
+        if (!spacer) return -1;
+        const range = document.createRange();
+        range.setStart(cell, 0);
+        range.setEndBefore(spacer);
+        return wordsOf(range.toString()).length;
+      };
+      const editorCells = Array.from(document.querySelectorAll('#editor-container .tiptap tbody tr:last-child td'));
+      const editorKept = editorCells.map(keptBefore);
+      expect('l\'éditeur coupe les deux cases', editorKept.every(count => count > 0), editorKept);
+      await h.renderReaderMode(Editor.getHTML(), null);
+      await sleep(600);
+      const readerCells = Array.from(document.querySelectorAll('#reader-container .reader-content tbody tr:last-child td'));
+      const readerKept = readerCells.map(keptBefore);
+      expect('la Lecture pose un espaceur dans chacune des deux cases', readerKept.length === 2 && readerKept.every(count => count > 0), readerKept);
+      expect('autant de mots avant la coupure dans la Lecture que dans l\'éditeur, case par case', JSON.stringify(readerKept) === JSON.stringify(editorKept), { editorKept, readerKept });
+      expect('aucun texte perdu : 240 mots dans la case A, 270 dans la case B', readerCells.length === 2 && wordsOf(readerCells[0].textContent).length === 240 && wordsOf(readerCells[1].textContent).length === 270, readerCells.map(cell => wordsOf(cell.textContent).length));
+      const seam = document.querySelector('#reader-container .v2-page-seam-cap, #reader-container .v2-page-band');
+      expect('la couture de la page est posée', !!seam, '');
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+      const reader = document.getElementById('reader-container');
+      if (reader) reader.style.display = 'none';
+    }
+    return result(bad);
+  });
+
+  // Le PDF coupe la ligne à la ligne de texte où l'éditeur la coupe, case par case (lu par pdf.js) : autant de mots de la case A sur la première page, et la page suivante reprend à son mot suivant.
+  add('docxImport_word_layout_the_pdf_cuts_a_table_row_where_the_editor_cuts_it', 'le PDF d\'un document `wordLayout` coupe la ligne de tableau entre les mêmes lignes de texte que l\'éditeur : mêmes mots de la case A sur la page 1, la page 2 reprend au mot suivant, aucun texte perdu', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const cellA = document.querySelector('#editor-container .tiptap tbody tr:last-child td');
+      const spacer = cellA && cellA.querySelector('.pp-line-cut');
+      expect('l\'éditeur coupe la case A', !!spacer, '');
+      if (spacer) {
+        const range = document.createRange();
+        range.setStart(cellA, 0);
+        range.setEndBefore(spacer);
+        const editorWords = range.toString().match(/a\d+/g) || [];
+        const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+        const gt = await h.extractPdfGroundTruth(pdf.base64);
+        const wordsOnPage = (page, prefix) => gt.pages[page].textItems.flatMap(item => item.str.split(/\s+/)).filter(word => new RegExp('^' + prefix + '\\d+$').test(word));
+        const pageOneA = wordsOnPage(0, 'a');
+        expect('le PDF a deux pages au moins', gt.pages.length >= 2, gt.pages.length);
+        expect('autant de mots de la case A sur la première page du PDF que dans l\'éditeur', pageOneA.length === editorWords.length, { editor: editorWords.length, pdf: pageOneA.length });
+        const pageTwoA = wordsOnPage(1, 'a');
+        expect('la page 2 reprend la case A au mot suivant', pageTwoA[0] === 'a' + editorWords.length, pageTwoA.slice(0, 3));
+        expect('les 240 mots de la case A sont dans le PDF, une fois chacun', gt.pages.reduce((sum, page, index) => sum + wordsOnPage(index, 'a').length, 0) === 240, '');
+        expect('les 270 mots de la case B aussi', gt.pages.reduce((sum, page, index) => sum + wordsOnPage(index, 'b').length, 0) === 270, '');
+        const titles = gt.pages.map(page => (page.textItems.map(item => item.str).join(' ').match(/Titre\s*A/g) || []).length);
+        expect('la ligne de titres est reprise en haut de la page 2', titles[0] === 1 && titles[1] === 1, titles);
+      }
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Sans ligatures comme l'éditeur : la Lecture et l'hôte de mesure du PDF mesuraient le texte AVEC (« fi », « fl » plus étroits) : un paragraphe à la limite de la ligne y avait une ligne de moins que dans l'éditeur, Word
+  // et pdfmake, et la coupure d'une ligne de tableau tombait une ligne plus bas dans le PDF (banc c07).
+  add('docxImport_word_layout_the_reader_and_the_pdf_measure_host_have_no_ligatures_like_the_editor', 'la Lecture (`.reader-content`) et l\'hôte de mesure du PDF (`.pdf-measure-host`) coupent les ligatures comme l\'éditeur : mêmes largeurs de texte, mêmes coupures de ligne', async () => {
+    const { bad, expect } = checker();
+    const editorStyle = getComputedStyle(document.querySelector('#editor-container .tiptap'));
+    expect('l\'éditeur n\'a pas de ligatures (la référence)', editorStyle.fontVariantLigatures === 'none', editorStyle.fontVariantLigatures);
+    ['reader-content', 'pdf-measure-host'].forEach((name) => {
+      const host = document.createElement('div');
+      host.className = name;
+      host.style.cssText = 'position:absolute;left:-9999px;top:0;width:300px;';
+      host.textContent = 'fi fl office';
+      document.body.appendChild(host);
+      try {
+        const style = getComputedStyle(host);
+        expect('.' + name + ' : font-variant-ligatures: none', style.fontVariantLigatures === 'none', style.fontVariantLigatures);
+        expect('.' + name + ' : font-feature-settings "liga" 0', /"liga"\s*0/.test(style.fontFeatureSettings), style.fontFeatureSettings);
+      } finally { host.remove(); }
+    });
+    return result(bad);
+  });
+
   // Une image qui finit de charger juste après la dernière pagination (taille de la feuille déjà celle d'après, aucun observateur ne bouge) : les coupures restaient celles d'avant (un paragraphe finissait dans la
   // marge basse de la page, la coupure tombait quatre lignes plus loin que dans Word et le PDF, vu sur « image en ligne »). L'éditeur repagine à l'arrivée de l'image.
   add('docxImport_word_layout_the_editor_repaginates_when_an_image_finishes_loading', 'dans l\'éditeur réel, une image qui finit de charger fait refaire la pagination même si la feuille garde sa taille, et aucune ligne de texte ne reste dans la bande de la couture', async () => {
