@@ -207,6 +207,7 @@
 
   [
     ['v2-btn-bullet-square', 'bulletList', 'bulletStyle', 'square', 'puce carrée'],
+    ['v2-btn-bullet-sign-arrowhead', 'bulletList', 'bulletChar', '➢', 'puce flèche ➢'],
     ['v2-btn-ordered-alpha', 'orderedList', 'numberStyle', 'alpha', 'numérotation a. b. c.'],
     ['v2-btn-checklist-classic', 'taskList', 'taskListStyle', 'classic', 'cases à cocher classiques'],
   ].forEach(([buttonId, listName, attr, value, label]) => {

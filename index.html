@@ -177,7 +177,7 @@
 <link rel="stylesheet" href="css/paragraph-format.css?v=0.3">
 <link rel="stylesheet" href="css/text-direction.css?v=0.2">
 <link rel="stylesheet" href="css/character-format.css?v=0.3">
-<link rel="stylesheet" href="css/bullet-format.css?v=0.3">
+<link rel="stylesheet" href="css/bullet-format.css?v=0.4">
 <link rel="stylesheet" href="css/clean-reading.css?v=0.3">
 <link rel="stylesheet" href="css/mark-fields.css?v=0.1">
 <link rel="stylesheet" href="css/bar-fold.css?v=0.2">
@@ -236,7 +236,7 @@
 <link rel="preload" as="script" href="js/reader-guide.js?v=0.8">
 <link rel="preload" as="script" href="js/i18n-texts-templates.js?v=0.29">
 <link rel="preload" as="script" href="js/i18n-texts-export.js?v=0.52">
-<link rel="preload" as="script" href="js/i18n-texts-format.js?v=0.12">
+<link rel="preload" as="script" href="js/i18n-texts-format.js?v=0.13">
 <link rel="preload" as="script" href="js/i18n-texts-blocks.js?v=0.11">
 <link rel="preload" as="script" href="js/i18n-texts-editor.js?v=0.7">
 <link rel="preload" as="script" href="js/i18n-texts-review.js?v=0.14">
@@ -281,7 +281,7 @@
 <link rel="preload" as="script" href="js/loop-marks.js?v=0.2">
 <link rel="preload" as="script" href="js/editor-nodes.js?v=2.07">
 <link rel="preload" as="script" href="js/floating-toolbars.js?v=0.115">
-<link rel="preload" as="script" href="js/main-toolbar.js?v=1.76">
+<link rel="preload" as="script" href="js/main-toolbar.js?v=1.77">
 <link rel="preload" as="script" href="js/format-painter.js?v=0.9">
 <link rel="preload" as="script" href="js/script-marks.js?v=0.1">
 <link rel="preload" as="script" href="js/emoji-paste.js?v=0.1">
@@ -394,7 +394,7 @@
 <link rel="preload" as="script" href="js/line-cut.js?v=0.2">
 <link rel="preload" as="script" href="js/word-layout.js?v=0.8">
 <link rel="preload" as="script" href="js/character-format.js?v=0.6">
-<link rel="preload" as="script" href="js/bullet-format.js?v=0.6">
+<link rel="preload" as="script" href="js/bullet-format.js?v=0.7">
 <link rel="preload" as="script" href="js/typing-style.js?v=0.6">
 <link rel="preload" as="script" href="js/anchors.js?v=0.8">
 <link rel="preload" as="script" href="js/qr-code.js?v=0.13">
@@ -855,6 +855,12 @@
             <button id="v2-btn-bullet-disc" data-tip="Puce disque" aria-label="Puce disque" data-i18n-tip="list.bulletDisc" data-i18n-aria="list.bulletDisc"></button>
             <button id="v2-btn-bullet-circle" data-tip="Puce cercle" aria-label="Puce cercle" data-i18n-tip="list.bulletCircle" data-i18n-aria="list.bulletCircle"></button>
             <button id="v2-btn-bullet-square" data-tip="Puce carrée" aria-label="Puce carrée" data-i18n-tip="list.bulletSquare" data-i18n-aria="list.bulletSquare"></button>
+          </span>
+          <span class="v2-hover-icon-row" id="v2-bullet-signs">
+            <button id="v2-btn-bullet-sign-arrowhead" class="v2-bullet-sign" data-sign="➢" data-tip="Puce flèche ➢" aria-label="Puce flèche ➢" data-i18n-tip="bulletFormat.quick.arrowhead" data-i18n-aria="bulletFormat.quick.arrowhead">➢</button>
+            <button id="v2-btn-bullet-sign-arrow" class="v2-bullet-sign" data-sign="➔" data-tip="Puce flèche pleine ➔" aria-label="Puce flèche pleine ➔" data-i18n-tip="bulletFormat.quick.arrow" data-i18n-aria="bulletFormat.quick.arrow">➔</button>
+            <button id="v2-btn-bullet-sign-check" class="v2-bullet-sign" data-sign="✓" data-tip="Puce coche ✓" aria-label="Puce coche ✓" data-i18n-tip="bulletFormat.quick.check" data-i18n-aria="bulletFormat.quick.check">✓</button>
+            <button id="v2-btn-bullet-sign-diamonds" class="v2-bullet-sign" data-sign="❖" data-tip="Puce losanges ❖" aria-label="Puce losanges ❖" data-i18n-tip="bulletFormat.quick.diamonds" data-i18n-aria="bulletFormat.quick.diamonds">❖</button>
           </span>
           <span class="v2-hover-hsep"></span>
           <span class="v2-hover-icon-row">
@@ -1572,7 +1578,7 @@
 <script src="js/reader-guide.js?v=0.8"></script>
 <script src="js/i18n-texts-templates.js?v=0.29"></script>
 <script src="js/i18n-texts-export.js?v=0.52"></script>
-<script src="js/i18n-texts-format.js?v=0.12"></script>
+<script src="js/i18n-texts-format.js?v=0.13"></script>
 <script src="js/i18n-texts-blocks.js?v=0.11"></script>
 <script src="js/i18n-texts-editor.js?v=0.7"></script>
 <script src="js/i18n-texts-review.js?v=0.14"></script>
@@ -1617,7 +1623,7 @@
 <script src="js/loop-marks.js?v=0.2"></script>
 <script src="js/editor-nodes.js?v=2.07"></script>
 <script src="js/floating-toolbars.js?v=0.115"></script>
-<script src="js/main-toolbar.js?v=1.76"></script>
+<script src="js/main-toolbar.js?v=1.77"></script>
 <script src="js/format-painter.js?v=0.9"></script>
 <script src="js/script-marks.js?v=0.1"></script>
 <script src="js/emoji-paste.js?v=0.1"></script>
@@ -1761,7 +1767,7 @@
 <script src="js/line-cut.js?v=0.2"></script>
 <script src="js/word-layout.js?v=0.8"></script>
 <script src="js/character-format.js?v=0.6"></script>
-<script src="js/bullet-format.js?v=0.6"></script>
+<script src="js/bullet-format.js?v=0.7"></script>
 <script src="js/typing-style.js?v=0.6"></script>
 <script src="js/anchors.js?v=0.8"></script>
 <script src="js/qr-code.js?v=0.13"></script>

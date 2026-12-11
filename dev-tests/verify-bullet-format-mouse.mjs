@@ -2,7 +2,8 @@
 // « Autres formes de puces… » (js/bullet-format.js, ligne du menu Liste : le signe de la puce ; chantier 9d de « Import PowerPoint sans perte ») : le panneau de 700x400 d'Antoine, à la VRAIE souris (page.mouse) et au vrai clavier,
 // en clair, en sombre et en anglais. Ce que scenarios-bullet-format.js ne peut pas voir depuis la page :
 //  - au survol de l'icône Liste, le volet s'ouvre dans le panneau et sa ligne « Autres formes de puces… » (« More bullet shapes… ») est visible, au premier plan, lisible, avec son nom (français, anglais) ; hors d'une liste à puces elle n'est PAS grisée (demande du 11/12) : un clic ouvre la fenêtre, « Valider » pose la liste avec le signe, UN Ctrl+Z la retire ;
-//  - dans une liste à puces, un vrai clic sur la ligne ouvre la fenêtre : titre, champ, signes courants, indication et boutons tiennent dans le panneau, le champ a le clavier ;
+//  - la rangée de signes du menu Liste (➢ ➔ ✓ ❖, 11/12) : quatre boutons nommés, dans le panneau, un vrai clic pose la liste avec le signe, le bouton du signe est enfoncé, un autre signe ou le disque le remplace, un Ctrl+Z par geste ;
+//  - dans une liste à puces, un vrai clic sur la ligne ouvre la fenêtre : titre, champ, les 32 signes en quatre rangées nommées, indication et boutons tiennent dans le panneau SANS défilement, le champ a le clavier ;
 //  - un signe tapé (➢) puis Entrée devient la puce de la liste (le `::marker` le montre), seulement celle de cette liste ; UN Ctrl+Z le retire, Ctrl+Maj+Z le remet ;
 //  - un signe courant choisi à la souris puis « Valider » ; « Par défaut » rend le rond ; un bouton de style (carré) retire le signe choisi ;
 //  - une saisie de plusieurs caractères garde la fenêtre ouverte, dit pourquoi, grise « Valider », Entrée ne fait rien ; Échap ferme sans toucher au document.
@@ -163,7 +164,7 @@ const windowState = () => page.evaluate(({ width, height }) => {
     buttonsIn: shown && buttons.length === 3 && buttons.every(seenIn),
     buttons: buttons.map(b => b.textContent.trim()),
     inputIn: shown && seenIn(input),
-    presetsIn: shown && presets.length === 12 && presets.every(seenIn),
+    presetsIn: shown && presets.length === 32 && presets.every(seenIn),
     presetsPressed: presets.filter(p => p.getAttribute('aria-pressed') === 'true').map(p => p.textContent),
     labels: Array.from(overlay.querySelectorAll('.pp-parafmt-label')).map(l => l.textContent.trim()),
     value: input.value,
@@ -295,8 +296,8 @@ async function run(theme) {
   const T = theme;
   const en = (await page.evaluate(() => I18n.getLang())) === 'en';
   const texts = en
-    ? { row: 'More bullet shapes…', aria: 'More bullet shapes: choose the character, color and size of the bullet', title: 'Bullet', labels: ['Character', 'Common characters', 'Color', 'Size (pt)'], buttons: ['Default', 'Cancel', 'Confirm'] }
-    : { row: 'Autres formes de puces…', aria: 'Autres formes de puces : choisir le signe, la couleur et la taille de la puce', title: 'Puce', labels: ['Signe', 'Signes courants', 'Couleur', 'Taille (pt)'], buttons: ['Par défaut', 'Annuler', 'Valider'] };
+    ? { row: 'More bullet shapes…', aria: 'More bullet shapes: choose the character, color and size of the bullet', title: 'Bullet', labels: ['Character', 'Arrows', 'Checks and boxes', 'Shapes', 'Others', 'Color', 'Size (pt)'], quick: ['Arrowhead bullet ➢', 'Arrow bullet ➔', 'Check mark bullet ✓', 'Diamonds bullet ❖'], buttons: ['Default', 'Cancel', 'Confirm'] }
+    : { row: 'Autres formes de puces…', aria: 'Autres formes de puces : choisir le signe, la couleur et la taille de la puce', title: 'Puce', labels: ['Signe', 'Flèches', 'Coches et cases', 'Formes', 'Autres', 'Couleur', 'Taille (pt)'], quick: ['Puce flèche ➢', 'Puce flèche pleine ➔', 'Puce coche ✓', 'Puce losanges ❖'], buttons: ['Par défaut', 'Annuler', 'Valider'] };
 
   // 1) Hors d'une liste à puces (demande du 11/12 : « le menu grisé quand on n'a pas déjà une liste à puces, ça n'a pas de sens ») : la ligne est là, ACTIVE, sans info-bulle ; un vrai clic ouvre la fenêtre, un signe choisi à la souris
   // puis « Valider » pose la liste à puces avec ce signe sur le texte simple, et UN Ctrl+Z la retire.
@@ -325,6 +326,46 @@ async function run(theme) {
   check(`${T}, hors d'une liste : UN Ctrl+Z rend le texte simple (plus de puce)`, (await markerOf('Libre')) === null, await markerOf('Libre'));
   await closeMenu();
 
+  // 1 bis) La rangée de signes du menu Liste (➢ ➔ ✓ ❖, demande du 11/12) : au survol de l'icône Liste, les quatre boutons sont dans le panneau, au premier plan, nommés ; un vrai clic sur ➢ pose la liste avec ce signe
+  // sur le texte simple, le bouton du signe est enfoncé (et aucun des trois styles), UN Ctrl+Z la retire ; un clic sur ❖ change le signe de la même liste ; le bouton « disque » le retire.
+  await setDoc(DOC);
+  await clickText('Libre');
+  await openMenu();
+  const quick = [];
+  for (const [i, key] of ['arrowhead', 'arrow', 'check', 'diamonds'].entries()) quick.push(Object.assign({ key }, await hit('#v2-btn-bullet-sign-' + key), { name: await page.evaluate(k => document.getElementById('v2-btn-bullet-sign-' + k).getAttribute('aria-label'), key) }));
+  check(`${T}, le menu Liste : les quatre signes ➢ ➔ ✓ ❖ sont dans le panneau, au premier plan, assez grands`, quick.every(b => seen(b) && b.w >= 24 && b.h >= 24), quick);
+  check(`${T}, le menu Liste : chaque signe est nommé en ${en ? 'anglais' : 'français'}`, JSON.stringify(quick.map(b => b.name)) === JSON.stringify(texts.quick), quick.map(b => b.name));
+  const rowAgain = await hit(ROW);
+  check(`${T}, le menu Liste, rangée de signes comprise : la ligne « ${texts.row} » reste visible dans le panneau`, seen(rowAgain), rowAgain);
+  await snap(`bullet-${T}-menu-signs`);
+  await page.mouse.move(quick[0].x, quick[0].y, { steps: 6 });
+  await page.waitForTimeout(150);
+  await page.mouse.click(quick[0].x, quick[0].y);
+  await page.waitForTimeout(350);
+  check(`${T}, un clic sur ➢ pose la liste à puces avec ➢ sur « Libre » seul`, (await markerOf('Libre')) === '➢ ' && (await markerOf('Alpha')) === '• ', { libre: await markerOf('Libre'), alpha: await markerOf('Alpha') });
+  await openMenu();
+  const pressedNow = await page.evaluate(() => ['arrowhead', 'arrow', 'check', 'diamonds', 'disc'].filter(k => document.getElementById(k === 'disc' ? 'v2-btn-bullet-disc' : 'v2-btn-bullet-sign-' + k).classList.contains('is-active')));
+  check(`${T}, le bouton ➢ est enfoncé, ni le disque ni un autre signe`, JSON.stringify(pressedNow) === JSON.stringify(['arrowhead']), pressedNow);
+  const diamonds = await hit('#v2-btn-bullet-sign-diamonds');
+  await page.mouse.move(diamonds.x, diamonds.y, { steps: 5 });
+  await page.mouse.click(diamonds.x, diamonds.y);
+  await page.waitForTimeout(350);
+  check(`${T}, un clic sur ❖ change le signe de la même liste`, (await markerOf('Libre')) === '❖ ', await markerOf('Libre'));
+  await openMenu();
+  const disc = await hit('#v2-btn-bullet-disc');
+  await page.mouse.move(disc.x, disc.y, { steps: 5 });
+  await page.mouse.click(disc.x, disc.y);
+  await page.waitForTimeout(350);
+  check(`${T}, le bouton disque retire le signe : la puce est le rond`, (await markerOf('Libre')) === '• ', await markerOf('Libre'));
+  await closeMenu();
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  check(`${T}, trois Ctrl+Z (un par geste) rendent le texte simple`, (await markerOf('Libre')) === null, await markerOf('Libre'));
+
   // 2) Dans une liste à puces : un vrai clic ouvre la fenêtre.
   await setDoc(DOC);
   await clickText('Alpha');
@@ -335,7 +376,7 @@ async function run(theme) {
   await page.waitForTimeout(350);
   const w1 = await windowState();
   check(`${T}, la fenêtre s'ouvre : titre « ${texts.title} », libellés, trois boutons, tout dans le panneau, sans défilement`, w1.shown && w1.boxIn && w1.titleIn && w1.title === texts.title && JSON.stringify(w1.labels) === JSON.stringify(texts.labels) && w1.buttonsIn && JSON.stringify(w1.buttons) === JSON.stringify(texts.buttons) && !w1.scrolls, w1);
-  check(`${T}, les douze signes courants et l'indication sont visibles dans le panneau ; le champ a le clavier`, w1.presetsIn && w1.inputIn && w1.hintIn && w1.focus === 'pp-bulletfmt-char' && w1.value === '', w1);
+  check(`${T}, les 32 signes de la galerie et l'indication sont visibles dans le panneau ; le champ a le clavier`, w1.presetsIn && w1.inputIn && w1.hintIn && w1.focus === 'pp-bulletfmt-char' && w1.value === '', w1);
   await snap(`bullet-${T}-window`);
 
   // 3) Un signe tapé puis Entrée : la puce de cette liste seulement.
