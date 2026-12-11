@@ -59,7 +59,7 @@
 //  24. un retour du code qui retraduisait en direct (même demande du 14/10, « on simplifie le code ») : I18n n'a plus de crochet de changement de langue (ni onChange, ni abonnés, ni applyTranslations
 //      exporté), aucun fichier de js/ n'appelle I18n.onChange ni I18n.setLang (réservé aux tests) ; un écran écrit ses libellés quand il se bâtit ou s'ouvre et ne les relit pas.
 //  25. le graphique, une extension de Grist Factory Suite (consignes GFS 005 et 007 du 14/10) : son code est dans extensions/graphique/, nommé par le registre de js/extensions.js et jamais par index.html ; sa bibliothèque
-//      (Plotly) n'est ni dans la carte d'importation, ni dans la liste des bibliothèques de l'app, et la politique de sécurité du contenu ne la nomme que par l'adresse exacte du catalogue de GFS (mode CDN) ; ni
+//      (ECharts, que le module graphique du kit reçoit de l'app : consigne 131) n'est ni dans la carte d'importation, ni dans la liste des bibliothèques de l'app, et la politique de sécurité du contenu ne la nomme que par l'adresse exacte du catalogue de GFS (mode CDN) ; ni
 //      cette adresse ni une empreinte ne sont écrites dans le code, sa version exacte l'est une fois ; le reste du widget n'atteint le graphique que par js/chart-entry.js ; seul js/gfs-link.js parle au cadre parent ;
 //      extensions/ part sur le dépôt public.
 //  26. l'envoi sur le dépôt public qu'un oubli ferait refuser (« Oui » d'Antoine du 16/10 : « Vérifier à chaque correction que l'envoi public ne sera pas bloqué ? ») : outils/depot-propre/controles.mjs, lancé sur
@@ -161,6 +161,9 @@ const LIBRARY_CLASSES = new Set([
   'ProseMirror-separator', // prosemirror-view : l'<img> posée après une image en fin de paragraphe (css/editor-v2.css retire sa ligne quand l'image est seule sur la sienne)
   'endOfContent',        // pdf.js (TextLayer) : le bloc de fin de la couche de texte d'une page, qui garde la sélection continue (extensions/lecture-pdf/pdf-view.css)
   'selecting',           // pdf.js (TextLayer) : posée sur la couche de texte pendant une sélection à la souris, elle remonte le bloc de fin (même feuille)
+  'gr-panneau',          // le panneau « Ajouter une visualisation » du module graphique du kit (kit/js/graphique/panneau.js, consigne 131) : extensions/graphique/chart-make.css règle sa place dans la fenêtre
+  'gr-entete',           // idem : son en-tête, que la fenêtre masque (le titre est celui de la fenêtre)
+  'gr-apercu',           // idem : sa zone d'aperçu, posée sur du blanc
 ]);
 
 // Le code du widget : js/ et css/, et le code des extensions de Grist Factory Suite (extensions/<identifiant>/, chargé au premier usage, js/extensions.js) - il est publié et soumis aux mêmes règles.
@@ -174,8 +177,7 @@ const i18nAll = () => I18N_FILES.map(read).join('\n');
 // garde l'adresse exacte de leur mode CDN, telle que le catalogue de GFS la donne (GFS ne peut imposer aucune politique à un sous-cadre) : une adresse par bibliothèque, écrite ICI et nulle part dans le code du widget.
 // La section « politique » ne la prend pas pour une adresse oubliée ; la section 25 garde qu'elle est là, seule et exacte.
 const EXTENSION_LIBRARY_ADDRESSES = {
-  plotly: 'https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js',
-  echarts: 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js',   // le graphique créé (extensions/graphique/chart-make.js)
+  echarts: 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js',   // le graphique (extensions/graphique/chart-module.js, qui le donne au module graphique du kit)
 };
 const cssFiles = [...listFiles('css', /\.css$/), ...listFiles('extensions', /\.css$/)];
 const galleryFiles = [...listFiles('templates-gallery', /\.(html|json)$/), ...listFiles('templates-gallery-dev', /\.(html|json)$/)];
@@ -1538,25 +1540,30 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
 // ============================================================================
 // « Seules les dépendances non natives (graphique, édition en direct, diapositives) ne sont plus dans le code ici mais uniquement via GFS » (14/10). Le code du graphique vit dans extensions/graphique/ (trois scripts
 // et une feuille de style) : js/extensions.js nomme ses fichiers et les charge au premier usage, et seulement si GFS dit l'extension active ; index.html n'en demande aucun (l'outil d'audit de GFS compte les
-// balises de la page, pas ce registre). Plotly, sa bibliothèque, est une affaire de GFS : sa source { src, integrite } arrive par le contexte (js/gfs-link.js), l'app ne la nomme ni dans sa liste ni dans sa
-// carte d'importation, et n'écrit ni son adresse ni son empreinte dans son code ; seule la version exacte qu'exige l'extension s'écrit, une fois. UNE exception, voulue par la consigne 007 : la politique de
+// balises de la page, pas ce registre). ECharts, sa bibliothèque (le dessin est celui du module graphique du kit, qui la reçoit de l'app), est une affaire de GFS : sa source { src, integrite } arrive par le contexte (js/gfs-link.js), l'app ne la nomme ni dans sa liste ni dans sa
+// carte d'importation, et n'écrit ni son adresse ni son empreinte dans son code ; seule la version exacte qu'exige le module s'écrit, une fois. UNE exception, voulue par la consigne 007 : la politique de
 // sécurité du contenu d'index.html garde l'adresse exacte du catalogue de GFS pour le mode CDN (GFS ne peut imposer aucune politique à un sous-cadre : sans elle le navigateur refuse le script), et rien d'autre pour
-// le graphique. Rien de tout cela ne casserait un test fonctionnel : sans ce contrôle, Plotly pourrait revenir dans la liste ou l'import map un jour de précipitation, l'adresse disparaître de la politique
+// le graphique. Rien de tout cela ne casserait un test fonctionnel : sans ce contrôle, ECharts pourrait revenir dans la liste ou l'import map un jour de précipitation, l'adresse disparaître de la politique
 // (le mode CDN de GFS serait refusé sans bruit), la politique s'ouvrir à tout jsDelivr, ou le graphique se rebrancher par une balise <script>.
 {
   const raw = read('index.html');
   const page = raw.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '));
   const policy = (page.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/) || [])[1] || '';
-  // La page sans sa politique : l'adresse de Plotly n'a de place que dans la politique (consigne 007) ; partout ailleurs dans la page - une balise <script src>, un <link> -, elle n'a rien à faire.
+  // La page sans sa politique : l'adresse d'ECharts n'a de place que dans la politique (consigne 007) ; partout ailleurs dans la page - une balise <script src>, un <link> -, elle n'a rien à faire.
   const pageWithoutPolicy = page.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*"/, '<meta csp>');
   const importMap = importMapText(page) || ''; // la carte d'importation : une seule balise ordinaire (la copie de l'éditeur est son seul mode, consigne 107)
-  // Les bibliothèques de l'app : ce que la liste de la racine nomme comme paquets et bibliothèques de CDN (pas `gfs.politique.scriptSrc`, où l'adresse de Plotly est écrite à la main, par la consigne 007), et le petit script qui assemble
+  // Les bibliothèques de l'app : ce que la liste de la racine nomme comme paquets et bibliothèques de CDN (pas `gfs.politique.scriptSrc`, où l'adresse d'ECharts est écrite à la main, par la consigne 007), et le petit script qui assemble
   // les deux fichiers de GFS ; le miroir des essais, lui, est refait d'après la liste.
   const rootList = JSON.parse(read('package.json'));
   const list = JSON.stringify({ dependencies: rootList.dependencies, devDependencies: rootList.devDependencies, bibliotheques: rootList.gfs && rootList.gfs.bibliotheques, carte: rootList.gfs && rootList.gfs.carte }) + '\n' + read('dev-tests/.offline-cache/assemblage-gfs.mjs');
-  const PLOTLY_ADDRESS = EXTENSION_LIBRARY_ADDRESSES.plotly;   // l'adresse du catalogue de GFS (bibliotheques/catalogue.json), mode CDN
-  check('extension : ni la liste des bibliothèques de l\'app (dev-tests/.offline-cache) ni la carte d\'importation d\'index.html ne nomment Plotly (GFS le porte)',
-    importMap.length > 100 && list.length > 100 && !/plotly/i.test(importMap) && !/plotly/i.test(list), JSON.stringify({ importMap: /plotly/i.test(importMap), list: /plotly/i.test(list) }));
+  const ECHARTS_ADDRESS = EXTENSION_LIBRARY_ADDRESSES.echarts;   // l'adresse du catalogue de GFS, mode CDN
+  // La liste de l'APP : ses bibliothèques et sa carte, sans `devDependencies`, d'où le miroir des essais tire la copie d'ECharts que les essais lisent (dev-tests/.offline-cache/umd/echarts.min.js).
+  const appList = JSON.stringify({ dependencies: rootList.dependencies, bibliotheques: rootList.gfs && rootList.gfs.bibliotheques, carte: rootList.gfs && rootList.gfs.carte }) + '\n' + read('dev-tests/.offline-cache/assemblage-gfs.mjs');
+  check('extension : ni la liste des bibliothèques de l\'app (package.json à la racine, hors `devDependencies` du miroir des essais ; assemblage-gfs.mjs) ni la carte d\'importation d\'index.html ne nomment ECharts (GFS le porte)',
+    importMap.length > 100 && appList.length > 100 && !/echarts/i.test(importMap) && !/echarts/i.test(appList), JSON.stringify({ importMap: /echarts/i.test(importMap), list: /echarts/i.test(appList) }));
+  const plotlyLeft = jsFiles.filter(rel => /plotly/i.test(noCommentsJs(read(rel))));
+  check('extension : plus rien de Plotly dans le code (hors commentaires), la page, la carte d\'importation ni la liste des bibliothèques de l\'app (le graphique est celui du module du kit, consigne 131)',
+    !/plotly/i.test(page) && !/plotly/i.test(list) && plotlyLeft.length === 0, plotlyLeft.join(', '));
   // Pareil pour l'écriture en direct (consigne GFS 012, 16/10) : les six paquets de son fichier « edition-live » (que GFS assemble) ne sont pas dans la liste de l'app non plus, ni nommés par assemblage-gfs.mjs ; leurs versions
   // exactes et la recette de l'assemblage sont dans dev-tests/.offline-cache/edition-live.json, à part, que assemblage-gfs.mjs lit pour refaire le fichier des essais (sans ce fichier, il saute cette étape).
   const LIVE_SIX = ['yjs', 'y-protocols', 'lib0', '@tiptap/y-tiptap', '@tiptap/extension-collaboration', '@tiptap/extension-collaboration-caret'];
@@ -1573,22 +1580,22 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   // Ces règles sont celles de `script-src` : ce qui peut s'EXÉCUTER. `connect-src` nomme, depuis le 24/11, deux dossiers de polices de jsDelivr (des fichiers lus, jamais lancés) et `img-src` nomme `blob:` (des images) : ni l'un ni l'autre n'est un script.
   const scriptPart = (policy.split(';').map(part => part.trim()).find(part => /^script-src\s/.test(part)) || '');
   const policyTokens = scriptPart.split(/\s+/).filter(Boolean);
-  const plotlyTokens = policyTokens.filter(token => /plotly/i.test(token));
+  const echartsTokens = policyTokens.filter(token => /echarts/i.test(token));
   const jsdelivrTokens = policyTokens.filter(token => /jsdelivr/i.test(token));
-  check('extension : le `script-src` de la politique de sécurité du contenu d\'index.html nomme Plotly 2.13.2 par l\'adresse exacte du catalogue de GFS (mode CDN), une fois, et par aucun autre moyen : jsDelivr n\'y est jamais ouvert en entier (ni hôte seul, ni caractère générique) et blob: n\'y est pas',
-    policy.length > 100 && scriptPart.length > 20 && plotlyTokens.length === 1 && plotlyTokens[0] === PLOTLY_ADDRESS && jsdelivrTokens.length > 0 && jsdelivrTokens.every(token => !token.includes('*') && /^https:\/\/cdn\.jsdelivr\.net\/npm\/[^\s]+\.js$/.test(token)) && !/\bblob:/.test(scriptPart),
-    JSON.stringify({ plotly: plotlyTokens, jsdelivr: jsdelivrTokens, blob: /\bblob:/.test(scriptPart) }));
+  check('extension : le `script-src` de la politique de sécurité du contenu d\'index.html nomme ECharts 6.1.0 par l\'adresse exacte du catalogue de GFS (mode CDN), une fois, et par aucun autre moyen : jsDelivr n\'y est jamais ouvert en entier (ni hôte seul, ni caractère générique) et blob: n\'y est pas',
+    policy.length > 100 && scriptPart.length > 20 && echartsTokens.length === 1 && echartsTokens[0] === ECHARTS_ADDRESS && jsdelivrTokens.length > 0 && jsdelivrTokens.every(token => !token.includes('*') && /^https:\/\/cdn\.jsdelivr\.net\/npm\/[^\s]+\.js$/.test(token)) && !/\bblob:/.test(scriptPart),
+    JSON.stringify({ echarts: echartsTokens, jsdelivr: jsdelivrTokens, blob: /\bblob:/.test(scriptPart) }));
 
   const named = [], versions = [];
   for (const rel of [...jsFiles, 'index.html']) {
     const code = rel === 'index.html' ? pageWithoutPolicy : noCommentsJs(read(rel));
-    if (/(?:https?:)?\/\/[^\s'"`]*plotly|plotly[^\n]*(?:https?:)?\/\/[^\s'"`]+\.js\b/i.test(code)) named.push(rel);
-    if (/\b2\.13\.2\b/.test(code)) versions.push(rel);
+    if (/(?:https?:)?\/\/[^\s'"`]*echarts|echarts[^\n]*(?:https?:)?\/\/[^\s'"`]+\.js\b/i.test(code)) named.push(rel);
+    if (/\b6\.1\.0\b/.test(code)) versions.push(rel);
   }
   // La seule exception : les empreintes des polices (Marianne, et les polices libres de js/free-fonts.js) : ce sont des polices, pas du code ; leur fichier se lit chez jsDelivr et se vérifie avant d'entrer dans
   // le PDF, cf. les lignes suivantes.
   const FONT_EXTENSIONS = ['extensions/polices/marianne.js', 'extensions/polices/libres.js'];
-  check('extension : ni l\'adresse de Plotly ni une empreinte (sha384-…) ne sont écrites dans le code du widget ou de ses extensions, ni ailleurs dans la page que dans sa politique (la source vient de GFS) - sauf les empreintes des fichiers des polices (Marianne, polices libres)',
+  check('extension : ni l\'adresse d\'ECharts ni une empreinte (sha384-…) ne sont écrites dans le code du widget ou de ses extensions, ni ailleurs dans la page que dans sa politique (la source vient de GFS) - sauf les empreintes des fichiers des polices (Marianne, polices libres)',
     named.length === 0 && !jsFiles.filter(rel => rel.startsWith('extensions/') && !FONT_EXTENSIONS.includes(rel)).some(rel => /sha(256|384|512)-[A-Za-z0-9+/=]{20,}/.test(read(rel))), named.join(', '));
   const fontFilesInTree = ['js', 'extensions', 'css', 'img'].flatMap(dir => listFiles(dir, /\.(woff2?|ttf|otf)$/i));
   const noScriptTag = code => !/createElement\(\s*['"]script['"]\s*\)/.test(code);
@@ -1623,30 +1630,11 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   check('extension polices : les polices libres (js/free-fonts.js) ne se lisent que chez jsDelivr, paquet @fontsource, à leur version EXACTE ; chacune a une licence libre, sa graisse normale, et exactement une empreinte SHA-384 par graisse déclarée (écrites ensemble par outils/polices-libres.mjs), comparée par la lecture commune ; aucune balise script, aucun fichier de police dans le dépôt',
     freeList.length >= 20 && freeProblems.length === 0 && freeAddresses.length === 1 && freeAddresses[0] === 'https://cdn.jsdelivr.net/npm/@fontsource/' && /PolicesWoff\.fetchVerified\(/.test(freeCode) && noScriptTag(freeCode) && fontFilesInTree.length === 0,
     JSON.stringify({ polices: freeList.length, addresses: freeAddresses, problemes: freeProblems.slice(0, 5) }));
-  check('extension : la version exacte de Plotly (2.13.2) s\'écrit une fois dans le code, avec son identifiant, dans extensions/graphique/chart-plot.js (la politique d\'index.html la porte aussi, dans l\'adresse)',
-    versions.length === 1 && versions[0] === 'extensions/graphique/chart-plot.js' && /const LIBRARY = \{ id: 'plotly', version: '2\.13\.2' \};/.test(read('extensions/graphique/chart-plot.js')), versions.join(', '));
-  const plot = noCommentsJs(read('extensions/graphique/chart-plot.js'));
-  check('extension : chart-plot.js prend la source de Plotly chez GFS (Extensions.library) et la charge par ExportCommon.loadScriptOnce, avec son empreinte et le secours de GFS (Extensions.rescue, consigne 108), sans chargeur à lui',
-    /Extensions\.library\(LIBRARY\.id\)/.test(plot) && /ExportCommon\.loadScriptOnce\(\s*\{\s*src: source\.src,\s*integrity: source\.integrite\s*\}\s*,\s*Extensions\.rescue\(LIBRARY\.id\)\s*\)/.test(plot) && !/createElement\(\s*['"]script['"]\s*\)/.test(plot), 'extensions/graphique/chart-plot.js');
-
-  // ECharts 6.1.0 (le graphique créé, extensions/graphique/chart-make.js) est dans le même cas que Plotly : son adresse exacte n'est que dans la politique d'index.html, la source vient de GFS.
-  const ECHARTS_ADDRESS = EXTENSION_LIBRARY_ADDRESSES.echarts;   // l'adresse du catalogue de GFS, mode CDN
-  const echartsTokens = policyTokens.filter(token => /echarts/i.test(token));
-  check('extension : la politique de sécurité du contenu d\'index.html nomme ECharts 6.1.0 par l\'adresse exacte du catalogue de GFS (mode CDN), une fois, et par aucun autre moyen',
-    echartsTokens.length === 1 && echartsTokens[0] === ECHARTS_ADDRESS, JSON.stringify(echartsTokens));
-  const echartsNamed = [], echartsVersions = [];
-  for (const rel of [...jsFiles, 'index.html']) {
-    const code = rel === 'index.html' ? pageWithoutPolicy : noCommentsJs(read(rel));
-    if (/(?:https?:)?\/\/[^\s'"`]*echarts|echarts[^\n]*(?:https?:)?\/\/[^\s'"`]+\.js\b/i.test(code)) echartsNamed.push(rel);
-    if (/\b6\.1\.0\b/.test(code)) echartsVersions.push(rel);
-  }
-  check('extension : ni l\'adresse d\'ECharts ni une empreinte ne sont écrites dans le code du widget ou de ses extensions, ni ailleurs dans la page que dans sa politique (la source vient de GFS)',
-    echartsNamed.length === 0, echartsNamed.join(', '));
-  check('extension : la version exacte d\'ECharts (6.1.0) s\'écrit une fois dans le code, avec son identifiant, dans extensions/graphique/chart-make.js (la politique d\'index.html la porte aussi, dans l\'adresse)',
-    echartsVersions.length === 1 && echartsVersions[0] === 'extensions/graphique/chart-make.js' && /const LIBRARY = \{ id: 'echarts', version: '6\.1\.0' \};/.test(read('extensions/graphique/chart-make.js')), echartsVersions.join(', '));
-  const makeCode = noCommentsJs(read('extensions/graphique/chart-make.js'));
-  check('extension : chart-make.js prend la source d\'ECharts chez GFS (Extensions.library) et la charge par ExportCommon.loadScriptOnce, avec son empreinte et le secours de GFS (Extensions.rescue, consigne 108), sans chargeur à lui',
-    /Extensions\.library\(LIBRARY\.id\)/.test(makeCode) && /ExportCommon\.loadScriptOnce\(\s*\{\s*src: source\.src,\s*integrity: source\.integrite\s*\}\s*,\s*Extensions\.rescue\(LIBRARY\.id\)\s*\)/.test(makeCode) && !/createElement\(\s*['"]script['"]\s*\)/.test(makeCode), 'extensions/graphique/chart-make.js');
+  check('extension : la version exacte d\'ECharts (6.1.0) s\'écrit une fois dans le code, avec son identifiant, dans extensions/graphique/chart-module.js (la politique d\'index.html la porte aussi, dans l\'adresse)',
+    versions.length === 1 && versions[0] === 'extensions/graphique/chart-module.js' && /const LIBRARY = \{ id: 'echarts', version: '6\.1\.0' \};/.test(read('extensions/graphique/chart-module.js')), versions.join(', '));
+  const moduleCode = noCommentsJs(read('extensions/graphique/chart-module.js'));
+  check('extension : chart-module.js prend la source d\'ECharts chez GFS (Extensions.library) et la charge par ExportCommon.loadScriptOnce, avec son empreinte et le secours de GFS (Extensions.rescue, consigne 108), sans chargeur à lui',
+    /Extensions\.library\(LIBRARY\.id\)/.test(moduleCode) && /ExportCommon\.loadScriptOnce\(\s*\{\s*src: source\.src,\s*integrity: source\.integrite\s*\}\s*,\s*Extensions\.rescue\(LIBRARY\.id\)\s*\)/.test(moduleCode) && !/createElement\(\s*['"]script['"]\s*\)/.test(moduleCode), 'extensions/graphique/chart-module.js');
 
   // Le registre : les fichiers que js/extensions.js nomme sont ceux du dossier de l'extension, ni plus ni moins.
   const literal = (read('js/extensions.js').match(/const REGISTRY = (\{[\s\S]*?\n  \});/) || [])[1];
@@ -1675,8 +1663,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     order.every(o => o.count === 1) && order[0].at < order[1].at && order[1].at < order[2].at && page.split('<link rel="stylesheet" href="css/chart-frame.css?v=').length - 1 === 1, JSON.stringify(order));
 
   // Le point d'entrée : hors du dossier de l'extension, seul js/chart-entry.js nomme le code du graphique.
-  const reaching = jsFiles.filter(rel => !rel.startsWith('extensions/') && rel !== 'js/chart-entry.js' && /\b(?:ChartBlock|ChartPlot|ChartSource)\b/.test(noCommentsJs(read(rel))));
-  check('extension : hors d\'extensions/graphique/, seul js/chart-entry.js nomme ChartBlock (ni ChartPlot ni ChartSource) : le reste du widget passe par ChartEntry, qui répond aussi quand l\'extension est absente', reaching.length === 0, reaching.join(', '));
+  const reaching = jsFiles.filter(rel => !rel.startsWith('extensions/') && rel !== 'js/chart-entry.js' && /\b(?:ChartBlock|ChartModule|ChartSection|ChartSource)\b/.test(noCommentsJs(read(rel))));
+  check('extension : hors d\'extensions/graphique/, seul js/chart-entry.js nomme ChartBlock (ni ChartModule, ni ChartSection, ni ChartSource) : le reste du widget passe par ChartEntry, qui répond aussi quand l\'extension est absente', reaching.length === 0, reaching.join(', '));
 
   // Le lien avec GFS : seul js/gfs-link.js écrit au cadre parent ou écoute ses messages, par addEventListener (jamais `window.onmessage =`, qui remplacerait l'écouteur de l'API de Grist), en vérifiant d'où vient le message.
   // Les deux seuls autres fichiers qui parlent à une fenêtre sont ceux de la fenêtre à part du diaporama (demande du 24/10) : slide-window.js, dans l'app, à la fenêtre qu'il a ouverte, et slide-present.js, dans
@@ -2026,6 +2014,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   const pin7 = pin.slice(0, 7);
   const expectedKit = [
     ...['ambiance-message', 'ambiance-pose', 'correcteurs-message', 'correcteurs-pose'].map(name => [`kit/${name}`, `./kit/js/${name}.js?v=${pin7}`]),
+    ['kit/graphique', `./kit/js/graphique/index.js?v=${pin7}`], // le module graphique (consigne 131) : extensions/graphique/chart-module.js le charge à la première image, avec ECharts que l'app lui passe ; il ne parle ni à Grist ni à la page
+    ['kit/graphique-panneau', `./kit/js/graphique/panneau.js?v=${pin7}`], // le panneau « Ajouter une visualisation » du même module (consigne 131) : la fenêtre « Créer un graphique » (extensions/graphique/chart-make-ui.js) le monte
     ['kit/i18n', './kit/js/i18n.js'], // sans ?v : la même adresse que `../i18n.js` dans la fenêtre des noms, donc la même instance (consigne 104)
     ['kit/marque', `./kit/js/marque.js?v=${pin7}`], // la marque blanche (consigne 122) : js/white-label.js appelle `Marque.start()` une fois, quand l'adresse porte `marque=0`
     ['kit/names-update', `./kit/js/names-update/index.js?v=${pin7}`],
@@ -2034,7 +2024,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     ['kit/script-loader', `./kit/js/script-loader.js?v=${pin7}`], // le chargeur d'un script qui a une copie chez GFS (consigne 108) : il ne parle pas à GFS, c'est l'app qui lui passe la copie
     ['kit/violations-pose', `./kit/js/violations-pose.js?v=${pin7}`],
   ];
-  check('ambiance de GFS : le kit est un sous-module épinglé (.gitmodules et gitlink) et la carte d\'importation de index.html n\'en nomme que `kit/ambiance-message`, `kit/ambiance-pose`, `kit/correcteurs-message`, `kit/correcteurs-pose`, `kit/i18n` (sans ?v), `kit/marque`, `kit/names-update`, `kit/noms` (sans ?v), `kit/person-message`, `kit/script-loader` et `kit/violations-pose`, à l\'empreinte du gitlink (sept premiers caractères)',
+  check('ambiance de GFS : le kit est un sous-module épinglé (.gitmodules et gitlink) et la carte d\'importation de index.html n\'en nomme que `kit/ambiance-message`, `kit/ambiance-pose`, `kit/correcteurs-message`, `kit/correcteurs-pose`, `kit/graphique`, `kit/graphique-panneau`, `kit/i18n` (sans ?v), `kit/marque`, `kit/names-update`, `kit/noms` (sans ?v), `kit/person-message`, `kit/script-loader` et `kit/violations-pose`, à l\'empreinte du gitlink (sept premiers caractères)',
     pin !== '' && /\[submodule "kit"\]\s+path = kit\s+url = https:\/\/github\.com\/lombre33\/grist-factory-kit\.git/.test(modules)
       && JSON.stringify(kitEntries) === JSON.stringify(expectedKit),
     JSON.stringify({ pin: pin.slice(0, 7), kitEntries }));
@@ -2045,8 +2035,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   for (const [rel, text] of importers) {
     for (const match of text.matchAll(/(?:import\s*\(\s*|\bfrom\s+|\bsrc=)['"]([^'"]*\bkit\/[^'"]*)['"]/g)) kitImports.push(`${rel} : ${match[1]}`);
   }
-  check('ambiance de GFS : seuls js/gfs-link.js (`kit/ambiance-message`, `kit/correcteurs-message`, `kit/person-message` : la personne que GFS fait choisir, consigne 114), js/gfs-ambiance.js (`kit/ambiance-pose`), js/gfs-correcteurs.js (`kit/correcteurs-pose`), js/gfs-violations.js (`kit/violations-pose`), js/names-update.js (`kit/names-update`, `kit/i18n` : la fenêtre des noms, consigne 104), js/export-common.js (`kit/script-loader` : le chargeur qui reprend la copie de GFS, consigne 108) et js/white-label.js (`kit/marque`, `kit/noms` : la marque blanche et les noms de la suite, consigne 122) importent le kit - jamais son lien (`kit/js/gfs-link.js`), son `ambiance.js`, son `correcteurs.js`, son `violations.js`, son `violations-start.js` ni son `host.js` : deux liens de GFS dans un cadre numérotent chacun leurs appels depuis 1 et se prennent les réponses',
-    JSON.stringify(kitImports.sort()) === JSON.stringify(['js/export-common.js : kit/script-loader', 'js/gfs-ambiance.js : kit/ambiance-pose', 'js/gfs-correcteurs.js : kit/correcteurs-pose', 'js/gfs-link.js : kit/ambiance-message', 'js/gfs-link.js : kit/correcteurs-message', 'js/gfs-link.js : kit/person-message', 'js/gfs-violations.js : kit/violations-pose', 'js/names-update.js : kit/i18n', 'js/names-update.js : kit/names-update', 'js/white-label.js : kit/marque', 'js/white-label.js : kit/noms']), kitImports.join(' ; '));
+  check('ambiance de GFS : seuls extensions/graphique/chart-module.js (`kit/graphique`, `kit/graphique-panneau` : le module graphique, consigne 131), js/gfs-link.js (`kit/ambiance-message`, `kit/correcteurs-message`, `kit/person-message` : la personne que GFS fait choisir, consigne 114), js/gfs-ambiance.js (`kit/ambiance-pose`), js/gfs-correcteurs.js (`kit/correcteurs-pose`), js/gfs-violations.js (`kit/violations-pose`), js/names-update.js (`kit/names-update`, `kit/i18n` : la fenêtre des noms, consigne 104), js/export-common.js (`kit/script-loader` : le chargeur qui reprend la copie de GFS, consigne 108) et js/white-label.js (`kit/marque`, `kit/noms` : la marque blanche et les noms de la suite, consigne 122) importent le kit - jamais son lien (`kit/js/gfs-link.js`), son `ambiance.js`, son `correcteurs.js`, son `violations.js`, son `violations-start.js` ni son `host.js` : deux liens de GFS dans un cadre numérotent chacun leurs appels depuis 1 et se prennent les réponses',
+    JSON.stringify(kitImports.sort()) === JSON.stringify(['extensions/graphique/chart-module.js : kit/graphique', 'extensions/graphique/chart-module.js : kit/graphique-panneau', 'js/export-common.js : kit/script-loader', 'js/gfs-ambiance.js : kit/ambiance-pose', 'js/gfs-correcteurs.js : kit/correcteurs-pose', 'js/gfs-link.js : kit/ambiance-message', 'js/gfs-link.js : kit/correcteurs-message', 'js/gfs-link.js : kit/person-message', 'js/gfs-violations.js : kit/violations-pose', 'js/names-update.js : kit/i18n', 'js/names-update.js : kit/names-update', 'js/white-label.js : kit/marque', 'js/white-label.js : kit/noms']), kitImports.join(' ; '));
   // La fenêtre des noms (consigne 104) : sa feuille est celle du kit, au ?v= du gitlink comme les entrées de la carte (elle change avec le gitlink, à la main : l'outil des bibliothèques n'écrit que la carte), et sa passerelle est un script de la page.
   const sheetLink = /<link rel="stylesheet" href="kit\/css\/names-update\.css\?v=([0-9a-f]+)">/.exec(index);
   check('fenêtre des noms : index.html charge la feuille du kit `kit/css/names-update.css` au ?v= du gitlink (sept premiers caractères) et le script js/names-update.js, dont la feuille s\'aligne sur la carte d\'importation (une seule empreinte du kit dans la page)',
@@ -2134,7 +2124,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     'js/whats-new.js', 'js/gfs-link.js',
     // Hors de ce que l'audit lit (chargés à la demande : moteurs d'export et d'import, comparaison des versions, extensions de Grist Factory Suite) : à passer dans un lot à part, avec leurs groupes d'essais.
     'js/docx-export.js', 'js/html-export.js', 'js/markdown-export.js', 'js/pdf-export.js', 'js/pptx-export.js', 'js/pptx-import.js', 'js/docx-import.js', 'js/odt-import.js', 'js/ods-import.js', 'js/odt-export.js', 'js/sheet-layout.js', 'js/versions-compare.js', 'js/xlsx-export.js', 'js/xlsx-number-format.js',
-    'extensions/edition/live-control.js', 'extensions/edition/live-sync.js', 'extensions/graphique/chart-make.js', 'extensions/graphique/chart-plot.js', 'extensions/lecture-pdf/pdf-comments.js',
+    'extensions/edition/live-control.js', 'extensions/edition/live-sync.js', 'extensions/lecture-pdf/pdf-comments.js',
   ]);
   const POOR = 'a|b|c|d|f|z|i2|tmp|temp|val|val2|data\\d?|obj|arr|foo|bar|baz|res2|ret|thing|stuff|truc|machin|toto';
   const poorIn = code => {

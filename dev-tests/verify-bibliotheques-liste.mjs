@@ -65,8 +65,9 @@ try {
   const handMap = verify(copy(dir => change(dir, 'index.html', 'prosemirror-state.js?v=', 'prosemirror-state.js?v=0000')));
   check('une adresse de la carte d\'importation d\'index.html changée à la main est un écart nommé (la carte est écrite par l\'outil du kit)', handMap.status === 1 && /index\.html : à changer dans la carte d'importation : prosemirror-state/.test(handMap.err), `${handMap.status} ${handMap.err}`.slice(0, 300));
 
-  // La source retirée est lue dans la page (la première adresse de script de jsDelivr de script-src) : une adresse de CDN n'est jamais écrite en entier dans un essai (la recherche d'adresses de GFS lit aussi dev-tests/).
-  const dropSource = (/https:\/\/cdn\.jsdelivr\.net\/npm\/plotly[^\s'"]+/.exec(readFileSync(join(ROOT, 'index.html'), 'utf8')) || [''])[0];
+  // La source retirée est lue dans la page (la première adresse de script de jsDelivr de script-src, suivie d'un espace, qui n'y est qu'une fois) : une adresse de CDN n'est jamais écrite en entier dans un essai (la recherche d'adresses de GFS lit aussi dev-tests/).
+  const pageText = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const dropSource = (pageText.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/[^\s'"]+(?= )/g) || []).find(address => pageText.split(`${address} `).length === 2) || '';
   const dropped = verify(copy(dir => change(dir, 'index.html', `${dropSource} `, '')));
   check('une source de script-src retirée à la main est un écart nommé (« à ajouter à script-src »)', dropSource !== '' && dropped.status === 1 && dropped.err.includes(`à ajouter à script-src : ${dropSource}`), `${dropped.status} ${dropped.err}`.slice(0, 300));
 

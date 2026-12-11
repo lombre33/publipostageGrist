@@ -284,7 +284,7 @@ const GfsLink = (function () {
     const given = data.bibliotheques && typeof data.bibliotheques === 'object' ? data.bibliotheques : {};
     Object.keys(given).forEach((id) => {
       const lib = given[id];
-      // `forme` manque chez un GFS d'avant le 16/10 : un script classique, comme Plotly.
+      // `forme` manque chez un GFS d'avant le 16/10 : un script classique, comme ECharts.
       if (ID_PATTERN.test(id) && lib && typeof lib.src === 'string' && typeof lib.integrite === 'string') nextLibraries.set(id, { src: lib.src, integrite: lib.integrite, forme: lib.forme === 'module' ? 'module' : 'script' });
     });
     const nextNatives = normalizeNatives(data.natives);

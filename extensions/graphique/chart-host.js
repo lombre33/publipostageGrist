@@ -1,6 +1,7 @@
 // Ce que l'hôte donne au module graphique du kit (celui que Grist BI écrit : décision du porteur du 18/11, « Module du kit, comme le calendrier » ; le module ne parle jamais à Grist). Publipostage+ lit Grist,
-// le module demande : `source = { tables, charger(table) }`, où `charger` rend une promesse de { colonnes, lignes }. Ce fichier est la SEULE chose que Publipostage+ écrit pour que le module trace ses
-// lignes : il ne dessine rien, ne définit aucun graphique (la définition est celle de Grist BI) et n'est pas la lecture d'un graphique de la page (chart-source.js, qui reste telle quelle).
+// le module demande : `source = { tables, charger(table) }`, où `charger` rend une promesse de { colonnes, lignes }. Ce fichier est la SEULE chose que Publipostage+ écrit pour que le module trace les lignes d'une
+// TABLE du document (le panneau de création, chart-make-ui.js, et le dessin d'un graphique créé, chart-block.js) : il ne dessine rien, ne définit aucun graphique (la définition est celle de Grist BI) et n'est pas la
+// lecture d'un graphique de la page (chart-source.js, que chart-section.js donne au module sous forme de lignes littérales).
 //  - les COLONNES, avec le type que Grist leur donne (Grist BI le devinait de la première valeur non vide) : { id, libelle, type, genre, element, format }. `genre` dit ce que la colonne peut être
 //    (text, number, bool, date, list, any, other) ; `element` le genre des éléments d'une liste ; `format` les réglages d'affichage de la colonne (devise, décimales, pourcentage), null sans ;
 //  - les LIGNES, déjà prêtes à tracer : { id, [colonne]: valeur } dans l'ordre de la table dans Grist. Une Référence porte la valeur que Grist montre (jamais l'identifiant de la ligne liée), une date
@@ -125,6 +126,9 @@ const ChartHostSource = (function () {
     return { colonnes, lignes: linesOf(colonnes, readers, deps.arrange(found)) };
   }
 
+  // Les tables du document que le module peut tracer : sans celles que Grist BI crée pour lui-même.
+  const tablesOf = deps => (deps || gristDeps()).tables().filter(name => BI_TABLES.indexOf(name) === -1);
+
   // Les liens de Publipostage+ avec Grist, tels que le code les prend dans chaque fichier ; un essai en donne d'autres.
   function gristDeps() {
     return {
@@ -143,6 +147,10 @@ const ChartHostSource = (function () {
     };
   }
 
+  // Les colonnes et les lignes de UNE table, comme `charger` les rend : `options` { scope (« all » par défaut), table, tableId, record }. Lève une erreur quand la table n'existe plus (ou est une table de Grist BI),
+  // ou quand ses lignes liées ne se lisent pas.
+  const loadTable = (options, deps) => load(deps || gristDeps(), options && options.scope === 'linked' ? 'linked' : 'all', options.table, options.tableId, options.record);
+
   // La source de lignes du module : { scope, tables: [{ id, libelle, accessible }], reglages, charger(table) }. `options` : `scope` (« all » par défaut), `tableId` et `record` (la table et la ligne
   // du document, pour « linked » ; sans ligne, une table liée n'a aucune ligne, comme une bulle sans ligne). Une table que la portée « linked » ne sait pas relier à celle du document est `accessible: false`
   // et son `charger` dit pourquoi (le message de js/variables.js).
@@ -151,7 +159,7 @@ const ChartHostSource = (function () {
     const scope = options && options.scope === 'linked' ? 'linked' : 'all';
     const tableId = options && options.tableId;
     const record = options && options.record;
-    const names = use.tables().filter(name => BI_TABLES.indexOf(name) === -1);
+    const names = tablesOf(use);
     const reach = scope === 'all' ? names.map(() => true) : await Promise.all(names.map(name => use.isLinkable(name, tableId)));
     return {
       scope,
@@ -324,5 +332,11 @@ const ChartHostSource = (function () {
     return { ok: true, definition, source: { lignes, colonnes, reglages: {} } };
   }
 
-  return { make, reports, matchColumns, planReport, aliasColumns, moduleSource, rowsOfRanks, definitionFromModel, genreOf, cellOf, columnsOf, linesOf };
+  // La source du module pour UNE table (celle d'un graphique d'un document) : { source, ids } (moduleSource), avec les réglages du document (langue des nombres, devise). `options` : voir `loadTable`.
+  async function sourceOf(options, deps) {
+    const use = deps || gristDeps();
+    return moduleSource(await load(use, options && options.scope === 'linked' ? 'linked' : 'all', options.table, options.tableId, options.record), use.settings() || {}, null);
+  }
+
+  return { make, tablesOf, loadTable, sourceOf, reports, matchColumns, planReport, aliasColumns, moduleSource, rowsOfRanks, definitionFromModel, genreOf, cellOf, columnsOf, linesOf };
 })();

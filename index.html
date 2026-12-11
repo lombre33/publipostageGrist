@@ -16,20 +16,18 @@
      Connexions : 'self' (le catalogue de modèles), https: pour ce même serveur de Grist (la lecture légère du document, les pièces jointes, l'envoi d'un PDF) et deux dossiers EXACTS de jsDelivr pour les polices du PDF,
      lues seulement dans GFS (extensions/polices/). Le serveur de Grist ne peut pas être nommé (chaque instance a le sien) : c'est la seule raison de `https:`, qui n'est donc pas « un autre site » mais l'unique
      ouverture vers un hôte quelconque, dite comme telle à GFS (« Adresses que l'app appelle ») ; js/csp-narrow.js la referme à ce seul serveur dès que son adresse est connue. Médias, workers, manifestes : rien (par default-src).
-     Plotly (le graphique, extension de Grist Factory Suite : extensions/graphique/) n'est ni dans la liste des bibliothèques de l'app ni dans l'import map : GFS le porte. Son ADRESSE EXACTE reste pourtant
-     ci-dessus (plotly.js-basic-dist-min@2.13.2, celle du catalogue de GFS pour le mode CDN, et rien d'autre : ni jsdelivr.net en entier, ni blob:) parce que GFS ne peut imposer aucune politique à un
-     sous-cadre (GitHub Pages n'envoie pas l'en-tête qui le permettrait) : sans elle le navigateur refuse le script que GFS donne. Seule, l'app ne la charge jamais, le graphique y est grisé ; la copie
-     que GFS héberge (même origine) passe par 'self' sans rien nommer. ECharts (le graphique créé, même extension) est dans le même cas : echarts@6.1.0/dist/echarts.min.js, l'adresse exacte du catalogue de GFS pour
-     son mode CDN. Une bibliothèque d'extension à venir : l'adresse exacte que GFS donne, une par bibliothèque, jamais écrite de la main de l'app. -->
+     ECharts (le moteur du graphique, extension de Grist Factory Suite : extensions/graphique/ ; le dessin est celui du module graphique du kit) n'est ni dans la liste des bibliothèques de l'app ni dans l'import map : GFS le porte.
+     Son ADRESSE EXACTE reste pourtant ci-dessus (echarts@6.1.0/dist/echarts.min.js, celle du catalogue de GFS pour le mode CDN, et rien d'autre : ni jsdelivr.net en entier, ni blob:) parce que GFS ne peut imposer aucune
+     politique à un sous-cadre (GitHub Pages n'envoie pas l'en-tête qui le permettrait) : sans elle le navigateur refuse le script que GFS donne. Seule, l'app ne la charge jamais, le graphique y est grisé ; la copie
+     que GFS héberge (même origine) passe par 'self' sans rien nommer. Une bibliothèque d'extension à venir : l'adresse exacte que GFS donne, une par bibliothèque, jamais écrite de la main de l'app. -->
 <meta http-equiv="Content-Security-Policy" content="
-  script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js
-    https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js
+  script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js
     https://cdn.jsdelivr.net/npm/docx@9.15.1/dist/index.iife.js https://cdn.jsdelivr.net/npm/docx@9.15.1/dist/charts.iife.js
     https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js
     https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js
     https://cdn.jsdelivr.net/npm/pdfmake@0.2.7/build/pdfmake.min.js https://cdn.jsdelivr.net/npm/pdfmake@0.2.7/build/vfs_fonts.js
     https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js
-    'sha256-kFn2mkv0M5so8B7oUpNLCKlZQfRSdTqkikvb1ulB7h4=' 'sha256-cSoZ+GiSJqgQuTqeYtuyqcBPYUYs3EihSAxfUbN2rgQ='
+    'sha256-WBg9PfhpuEgSY0Gi5SIXdV/TvKqRolSOD2o+JSJKTM4=' 'sha256-cSoZ+GiSJqgQuTqeYtuyqcBPYUYs3EihSAxfUbN2rgQ='
     'sha256-Ju+vNoncsiRhUbNSxr1nwqCkvJGIjcELvN5FaeZc+xw=';
   object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'none';
   default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:;
@@ -61,6 +59,8 @@
     "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=2606ad3",
     "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=2606ad3",
     "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=2606ad3",
+    "kit/graphique": "./kit/js/graphique/index.js?v=2606ad3",
+    "kit/graphique-panneau": "./kit/js/graphique/panneau.js?v=2606ad3",
     "kit/i18n": "./kit/js/i18n.js",
     "kit/marque": "./kit/js/marque.js?v=2606ad3",
     "kit/names-update": "./kit/js/names-update/index.js?v=2606ad3",

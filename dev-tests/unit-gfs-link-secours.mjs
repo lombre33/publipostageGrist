@@ -59,7 +59,7 @@ const context = (extra = {}) => Object.assign({ langue: 'fr', stockage: {} }, ex
   const link = load();
   check('hébergée, avant le contexte : null', spareOf(link, 'pdf-lib') === null);
   const given = copy('pdf-lib');
-  link.deliver({ gfs: 0, type: 'reponse', id: link.sent[0].message.id, data: context({ secours: { 'pdf-lib': given, plotly: copy('plotly', { version: '2.13.2' }) } }) });
+  link.deliver({ gfs: 0, type: 'reponse', id: link.sent[0].message.id, data: context({ secours: { 'pdf-lib': given, echarts: copy('echarts', { version: '6.1.0' }) } }) });
   await link.GfsLink.ready;
   check('le contexte porte `secours` : la copie est donnée telle que GFS la donne', same(spareOf(link, 'pdf-lib'), given), JSON.stringify(spareOf(link, 'pdf-lib')));
   check('une bibliothèque que GFS ne donne pas : null', spareOf(link, 'jszip') === null && spareOf(link, 'inconnue') === null);
@@ -118,9 +118,9 @@ const context = (extra = {}) => Object.assign({ langue: 'fr', stockage: {} }, ex
   send({ extensions: [], bibliotheques: {} });
   check('l\'événement sans la clé `secours` retire les copies (comme `natives`), sans rappeler personne', spareOf(link, 'pdf-lib') === null && spareOf(link, 'jszip') === null && changes === 0, JSON.stringify({ changes, pdf: spareOf(link, 'pdf-lib') }));
   send({ extensions: [], bibliotheques: {}, secours: { 'pdf-lib': copy('pdf-lib') } });
-  send({ extensions: ['graphique'], bibliotheques: { plotly: { src: `${GFS}/plotly.js`, integrite: 'sha384-' + 'B'.repeat(64), forme: 'script' } }, secours: { 'pdf-lib': copy('pdf-lib') } });
+  send({ extensions: ['graphique'], bibliotheques: { echarts: { src: `${GFS}/echarts.js`, integrite: 'sha384-' + 'B'.repeat(64), forme: 'script' } }, secours: { 'pdf-lib': copy('pdf-lib') } });
   check('un changement de bibliothèque (ou de copie figée) rappelle l\'abonné, une fois, et ne touche pas aux copies de secours', changes === 1 && same(spareOf(link, 'pdf-lib'), copy('pdf-lib')), JSON.stringify({ changes, pdf: spareOf(link, 'pdf-lib') }));
-  send({ extensions: ['graphique'], bibliotheques: { plotly: { src: `${GFS}/plotly.js`, integrite: 'sha384-' + 'B'.repeat(64), forme: 'script' } }, natives: { jszip: copy('jszip') }, secours: {} });
+  send({ extensions: ['graphique'], bibliotheques: { echarts: { src: `${GFS}/echarts.js`, integrite: 'sha384-' + 'B'.repeat(64), forme: 'script' } }, natives: { jszip: copy('jszip') }, secours: {} });
   check('une copie figée qui change rappelle l\'abonné ; les secours vides', changes === 2 && spareOf(link, 'pdf-lib') === null, JSON.stringify({ changes }));
 }
 

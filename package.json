@@ -124,7 +124,6 @@
         "'self'",
         "'unsafe-eval'",
         "https://docs.getgrist.com/grist-plugin-api.js",
-        "https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.13.2/plotly-basic.min.js",
         "https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
       ]
     },
@@ -134,6 +133,8 @@
         "kit/ambiance-pose": "./kit/js/ambiance-pose.js?v=2606ad3",
         "kit/correcteurs-message": "./kit/js/correcteurs-message.js?v=2606ad3",
         "kit/correcteurs-pose": "./kit/js/correcteurs-pose.js?v=2606ad3",
+        "kit/graphique": "./kit/js/graphique/index.js?v=2606ad3",
+        "kit/graphique-panneau": "./kit/js/graphique/panneau.js?v=2606ad3",
         "kit/i18n": "./kit/js/i18n.js",
         "kit/marque": "./kit/js/marque.js?v=2606ad3",
         "kit/names-update": "./kit/js/names-update/index.js?v=2606ad3",
