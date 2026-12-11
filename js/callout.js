@@ -47,7 +47,7 @@ const Callout = (function () {
     }
     return 'M' + points.join('L') + 'z';
   }
-  const ICON_ORDER = ['info', 'warning', 'alert', 'check', 'bulb', 'star'];
+  const ICON_ORDER = ['info', 'warning', 'alert', 'check', 'bulb', 'star', 'arrow'];
   const ICONS = {
     info: [CIRCLE, 'M12 16v-5', 'M12 8h.01'],
     warning: ['M12 3.5 21.4 20H2.6z', 'M12 10v4.5', 'M12 17.4h.01'],
@@ -55,6 +55,8 @@ const Callout = (function () {
     check: [CIRCLE, 'm8.2 12.4 2.7 2.7 5-5.4'],
     bulb: ['M12 3a6 6 0 0 0-3.6 10.8c.8.6 1.1 1.3 1.1 2.2h5c0-.9.3-1.6 1.1-2.2A6 6 0 0 0 12 3z', 'M9.5 18.5h5', 'M10.5 21h3'],
     star: [starPath()],
+    // La flèche vers la droite (demande du 11/12) : une flèche pleine en bloc, plus « icône » qu'une flèche à un trait (choix de la carte).
+    arrow: ['M4 9h8V5l8 7-8 7v-4H4z'],
   };
   const PRESET_ORDER = ['note', 'attention', 'important'];
   const PRESETS = {

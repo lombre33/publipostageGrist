@@ -352,8 +352,6 @@ const MainToolbar = (function () {
     ParagraphFormat.syncRow(byId('v2-btn-paragraph'), editor);
     // « Convertir le texte en variables » (menu du bouton « Insérer une variable ») : grisée avec sa raison sans sélection, sans rien à convertir dedans et sous le suivi des modifications.
     VariableConvert.syncRow(byId('v2-btn-convert-variables'), editor);
-    // « Puce… » (menu Liste) : grisée avec sa raison hors d'une liste à puces.
-    BulletFormat.syncRow(byId('v2-btn-bullet-char'), editor);
     // « Signet… » (menu du lien) : grisée avec sa raison hors d'un paragraphe ou d'un titre du texte (et dans un modèle d'e-mail), relue « Modifier le signet… » quand le bloc en porte un.
     Anchors.syncRow(byId('v2-row-bookmark'), editor, inEmailMode ? 'bookmark.email' : null);
     // « Renvoi… » (menu du lien) : grisée avec sa raison hors d'un texte de bloc (en-tête, pied de page, bloc de code, sélection sur plusieurs blocs) et dans un modèle d'e-mail, relue « Modifier le renvoi… » quand un renvoi est sélectionné.
@@ -730,37 +728,14 @@ const MainToolbar = (function () {
     if (paragraphRow) wireActionRow(paragraphRow, () => ParagraphFormat.open(editor));
     // Les menus « Souligné » (la sorte du trait) et « Aa » (petites capitales, ombre, contour, espacement ; exposant et indice ci-dessus) : chaque réglage s'applique tout de suite, sans fenêtre (js/character-format.js).
     CharacterFormat.wireMenus(() => editor);
-    // « Puce… » (js/bullet-format.js) : ouvre la fenêtre du signe de la puce ; sans effet quand la ligne est grisée (hors d'une liste à puces).
+    // « Autres formes de puces… » (js/bullet-format.js) : ouvre la fenêtre du signe de la puce, hors d'une liste comme dedans (« Valider » pose la liste au besoin).
     const bulletCharRow = byId('v2-btn-bullet-char');
     if (bulletCharRow) wireActionRow(bulletCharRow, () => BulletFormat.open(editor));
     // Une liste se pose dans toutes les cases d'une sélection de cases, ou s'en retire (EditorCore.toggleList, aussi derrière Ctrl+Maj+8 et
     // Ctrl+Maj+7, js/shortcuts.js).
     bind('v2-btn-bullet', () => EditorCore.toggleList('bulletList', 'toggleBulletList'));
-    // Style d'une liste : la crée si le curseur n'y est pas (dans chaque case d'une sélection de cases), sinon change seulement le style de la liste
-    // existante.
-    // Une ligne qui a une autre puce, un autre numéro ou une autre case change de genre pour elle seule, à son niveau, et sa liste neuve prend le style du bouton (ListKind.convert, js/list-kind.js) ; le style d'une
-    // liste qui a déjà ce genre se règle comme avant, pour la liste entière.
-    const applyListStyle = (name, command, attrs) => {
-      const kind = ListKind.KIND_OF_LIST[name];
-      // Chaque commande de la chaîne lit l'état que la précédente a laissé : poser la liste, puis régler son style, sont deux commandes (pas la suite d'un même rappel, qui lirait encore l'état d'avant).
-      let converted = false;
-      return EditorCore.runOnSelectedCells(
-        () => editor.chain().focus()
-          .command(({ tr, commands }) => {
-            converted = ListKind.convert(tr, kind, attrs);
-            if (!converted && !editor.isActive(name)) commands[command]();
-            return true;
-          })
-          .command(({ commands }) => (converted ? true : commands.updateAttributes(name, attrs)))
-          .run(),
-        chain => chain
-          .command(({ tr, state, commands }) => {
-            converted = ListKind.convert(tr, kind, attrs);
-            if (!converted && !EditorCore.isInsideNode(state.selection.$from, name)) commands[command]();
-            return true;
-          })
-          .command(({ commands }) => (converted ? true : commands.updateAttributes(name, attrs))));
-    };
+    // Style d'une liste : la crée si le curseur n'y est pas (dans chaque case d'une sélection de cases), sinon change seulement le style de la liste existante (EditorCore.applyListStyle).
+    const applyListStyle = EditorCore.applyListStyle;
     // Un bouton par style, révélés au survol du bouton « Liste à puces » (table LIST_STYLES).
     Object.entries(LIST_STYLES).forEach(([list, { attr, command, buttons }]) =>
       Object.entries(buttons).forEach(([id, style]) => bind(id, () => applyListStyle(list, command, Object.assign({ [attr]: style }, list === 'bulletList' ? { bulletChar: null } : {})))));

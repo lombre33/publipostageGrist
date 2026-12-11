@@ -63,7 +63,7 @@
 
   cases.push({
     id: 'bulletformat_apply_one_undo_nearest_list_and_style_buttons_reset',
-    description: 'BulletFormat.apply pose le signe sur la liste la plus proche du curseur (la sous-liste, pas sa mère) en UNE transaction (un Annuler le défait, un Rétablir le remet) ; hors d\'une liste à puces (un paragraphe, une liste numérotée), rien ne change et la fonction rend faux ; un bouton de style de la liste (disque, cercle, carré) retire le signe ; une liste à puces non modifiable refuse',
+    description: 'BulletFormat.apply pose le signe sur la liste la plus proche du curseur (la sous-liste, pas sa mère) en UNE transaction (un Annuler le défait, un Rétablir le remet) ; hors d\'une liste à puces (un paragraphe, une ligne numérotée) la liste à puces est posée avec le signe (la ligne numérotée change seule) ; éditeur en lecture seule : rien ne change et la fonction rend faux ; un bouton de style de la liste (disque, cercle, carré) retire le signe ; une liste à puces non modifiable refuse',
     run: async (h) => {
       await setDoc(h, '<ul><li><p>Mere</p><ul><li><p>Fille</p></li></ul></li></ul><ol><li><p>Numero</p></li></ol><p>Libre</p>');
       const out = {};
@@ -79,10 +79,16 @@
       out.undone = charOf('Fille');
       ed().commands.redo(); await sleep(50);
       out.redone = charOf('Fille');
+      // Hors d'une liste à puces (demande du 11/12) : la ligne numérotée prend la puce pour elle seule, le paragraphe devient une liste à puces, chacun avec le signe choisi.
       await cursorIn('Numero');
       out.inOrdered = BulletFormat.apply(ed(), '✓');
+      await sleep(80);
+      out.orderedNow = charOf('Numero');
+      out.olGone = !/<ol/.test(written());
       await cursorIn('Libre');
       out.inParagraph = BulletFormat.apply(ed(), '✓');
+      await sleep(80);
+      out.paragraphNow = charOf('Libre');
       await cursorIn('Fille');
       await h.clickButton('v2-btn-bullet-square');
       await sleep(100);
@@ -98,7 +104,7 @@
       out.readOnly = BulletFormat.apply(ed(), '✓');
       ed().setEditable(true);
       const pass = out.applied === true && out.child === '➢' && out.parent === '-' && out.steps === 1 && out.undone === '-' && out.redone === '➢'
-        && out.inOrdered === false && out.inParagraph === false && out.afterStyle === '-' && out.styleKept && out.again === '◆' && out.cleared === '-' && out.readOnly === false;
+        && out.inOrdered === true && out.orderedNow === '✓' && out.olGone && out.inParagraph === true && out.paragraphNow === '✓' && out.afterStyle === '-' && out.styleKept && out.again === '◆' && out.cleared === '-' && out.readOnly === false;
       return { pass, notes: JSON.stringify(out) };
     },
   });
@@ -232,6 +238,65 @@
           && JSON.stringify(cleared) === '[[null,"20pt"],[null,null]]' && look.color === null && look.size === '20pt',
         notes: JSON.stringify({ badColors, badSizes, looks, html, undone, cleared, look }),
       };
+    },
+  });
+
+  cases.push({
+    id: 'bulletformat_outside_a_bullet_list_the_row_creates_it_with_the_sign_in_one_step',
+    description: '« Autres formes de puces… » (demande du 11/12 : « le menu grisé quand on n\'a pas déjà une liste à puces, ça n\'a pas de sens ») : la ligne n\'est JAMAIS grisée et porte son nom neuf ; sur du texte simple, trois paragraphes choisis, une ligne numérotée ou une case, `apply` pose la liste à puces avec le signe (la ligne numérotée change seule, ses voisines gardent leurs numéros), la couleur et la taille aussi, et UN Annuler défait tout',
+    run: async (h) => {
+      await setDoc(h, '<p>Libre</p><p>Deux</p><p>Trois</p><ol><li><p>Un</p></li><li><p>Numero deux</p></li><li><p>Numero trois</p></li></ol><ul data-type="taskList"><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Case</p></div></li></ul>');
+      const out = {};
+      const row = () => document.getElementById('v2-btn-bullet-char');
+      const rowState = () => ({ disabled: row().getAttribute('aria-disabled') === 'true' || row().classList.contains('v2-hover-row-disabled') || !!row().disabled, label: row().textContent.trim() });
+      const undoDepth = () => { let n = 0; while (ed().can().undo() && n < 40) { ed().commands.undo(); n++; } for (let i = 0; i < n; i++) ed().commands.redo(); return n; };
+      out.rows = {};
+      for (const word of ['Libre', 'Numero deux', 'Case']) { await cursorIn(word); out.rows[word] = rowState(); }
+      const gentle = Object.values(out.rows).every(r => !r.disabled && r.label === I18n.t('bulletFormat.row') && r.label === 'Autres formes de puces…');
+      // 1) un paragraphe : la liste est posée avec le signe, en un pas
+      await cursorIn('Libre');
+      const base = undoDepth();
+      out.paragraph = BulletFormat.apply(ed(), '➢');
+      await sleep(100);
+      out.paragraphNow = charOf('Libre');
+      out.steps = undoDepth() - base;
+      ed().commands.undo(); await sleep(80);
+      out.paragraphUndone = charOf('Libre') === null && /^<p>Libre<\/p>/.test(written());
+      // 2) trois paragraphes choisis : UNE liste de trois points
+      ed().commands.setTextSelection({ from: wordRange('Deux').from + 1, to: wordRange('Trois').to - 1 }); await sleep(80);
+      out.several = BulletFormat.apply(ed(), '✓');
+      await sleep(100);
+      out.severalNow = [charOf('Deux'), charOf('Trois')];
+      out.severalOne = /<p>Libre<\/p><ul[^>]*data-bullet-char="✓"[^>]*><li><p>Deux<\/p><\/li><li><p>Trois<\/p><\/li><\/ul>/.test(written());
+      // 3) une ligne numérotée : elle seule devient une puce, ses voisines gardent leur liste numérotée
+      await cursorIn('Numero deux');
+      out.ordered = BulletFormat.apply(ed(), '❖');
+      await sleep(100);
+      const html = written();
+      out.orderedNow = [charOf('Numero deux'), charOf('Un'), charOf('Numero trois')];
+      out.neighbours = /<ol>\s*<li><p>Un<\/p><\/li><\/ol>/.test(html) && /<ol[^>]*><li><p>Numero trois<\/p><\/li><\/ol>/.test(html);
+      // 4) une case à cocher : la ligne prend la puce
+      await cursorIn('Case');
+      out.task = BulletFormat.apply(ed(), '◆');
+      await sleep(100);
+      out.taskNow = charOf('Case');
+      out.taskGone = !/data-type="taskList"/.test(written());
+      // 5) la couleur et la taille posées en même temps que la liste, un seul pas
+      await setDoc(h, '<p>Libre</p><p>Fin</p>');
+      await cursorIn('Libre');
+      const base2 = undoDepth();
+      out.look = BulletFormat.apply(ed(), '➢', { color: '#cc0000', size: '20pt' });
+      await sleep(100);
+      const li = ed().view.dom.querySelector('li');
+      out.lookNow = li ? [li.getAttribute('data-bullet-color'), li.getAttribute('data-bullet-size')] : null;
+      out.lookSteps = undoDepth() - base2;
+      out.lookChar = charOf('Libre');
+      const pass = gentle && out.paragraph === true && out.paragraphNow === '➢' && out.steps === 1 && out.paragraphUndone
+        && out.several === true && JSON.stringify(out.severalNow) === '["✓","✓"]' && out.severalOne
+        && out.ordered === true && JSON.stringify(out.orderedNow) === '["❖",null,null]' && out.neighbours
+        && out.task === true && out.taskNow === '◆' && out.taskGone
+        && out.look === true && JSON.stringify(out.lookNow) === '["#cc0000","20pt"]' && out.lookSteps === 1 && out.lookChar === '➢';
+      return { pass, notes: JSON.stringify({ gentle, out, html }) };
     },
   });
 

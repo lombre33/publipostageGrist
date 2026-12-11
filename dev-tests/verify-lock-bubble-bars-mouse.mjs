@@ -303,13 +303,7 @@ async function readRow(page, groupSelector, rowSelector) {
   t.check('menu : « Garder avec le suivant » : ni en-tête ni pied de page ✓, aucun paragraphe de texte dans la sélection ✕, le curseur est dans un titre de niveau 2', has(found.checks, /Aucun en-tête ni pied de page n’est en cours d’édition/, false) && has(found.checks, /Aucun paragraphe de texte dans la sélection.*le curseur est dans un titre de niveau 2/, true), found.checks);
   t.check('menu : le geste dit de placer le curseur dans un paragraphe du texte, et le constat lit le curseur', /placez le curseur dans un paragraphe du texte/.test(found.fix) && /Curseur un titre de niveau 2/.test(found.ctx), found);
   t.check('menu : la ligne reste grisée, le document n\'a pas bougé', (await buttonState(page, '#v2-btn-keep-next')).grey && (await html(page)) === before);
-  // Dans une liste numérotée : « Puce… » dit ce que le curseur touche.
-  await closeBubble(page);
-  const item = await boxOf(page, '.tiptap ol li p');
-  await page.mouse.click(item.x, item.y);
-  await pause(400);
-  const bullet = await readRow(page, '#v2-btn-bullet', '#v2-btn-bullet-char');
-  t.check('menu : « Puce… » dans une liste numérotée : le curseur n\'est pas dans une liste à puces, il est dans un paragraphe d\'une liste numérotée', bullet.opened && has(bullet.checks, /Le curseur n’est pas dans une liste à puces.*le curseur est dans un paragraphe, dans une liste numérotée/, true) && /placez le curseur dans une liste à puces/.test(bullet.fix), bullet);
+  // (« Puce… » n'est plus grisée depuis le 11/12 : « Autres formes de puces… » s'ouvre partout, elle n'a plus de bulle de raison.)
   // Signet… dans une liste à puces (la barre flottante d'un tableau recouvrirait le menu : le test prend une liste).
   await closeBubble(page);
   await page.evaluate(() => Editor.setHTML('<ul><li><p>Puce</p></li></ul><p>Fin</p>'));

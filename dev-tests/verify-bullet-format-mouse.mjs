@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// « Puce… » (js/bullet-format.js, ligne du menu Liste : le signe de la puce ; chantier 9d de « Import PowerPoint sans perte ») : le panneau de 700x400 d'Antoine, à la VRAIE souris (page.mouse) et au vrai clavier,
+// « Autres formes de puces… » (js/bullet-format.js, ligne du menu Liste : le signe de la puce ; chantier 9d de « Import PowerPoint sans perte ») : le panneau de 700x400 d'Antoine, à la VRAIE souris (page.mouse) et au vrai clavier,
 // en clair, en sombre et en anglais. Ce que scenarios-bullet-format.js ne peut pas voir depuis la page :
-//  - au survol de l'icône Liste, le volet s'ouvre dans le panneau et sa ligne « Puce… » est visible, au premier plan, lisible, avec son nom (français, anglais) ; hors d'une liste à puces elle est grisée, dit pourquoi et un clic n'ouvre rien ;
+//  - au survol de l'icône Liste, le volet s'ouvre dans le panneau et sa ligne « Autres formes de puces… » (« More bullet shapes… ») est visible, au premier plan, lisible, avec son nom (français, anglais) ; hors d'une liste à puces elle n'est PAS grisée (demande du 11/12) : un clic ouvre la fenêtre, « Valider » pose la liste avec le signe, UN Ctrl+Z la retire ;
 //  - dans une liste à puces, un vrai clic sur la ligne ouvre la fenêtre : titre, champ, signes courants, indication et boutons tiennent dans le panneau, le champ a le clavier ;
 //  - un signe tapé (➢) puis Entrée devient la puce de la liste (le `::marker` le montre), seulement celle de cette liste ; UN Ctrl+Z le retire, Ctrl+Maj+Z le remet ;
 //  - un signe courant choisi à la souris puis « Valider » ; « Par défaut » rend le rond ; un bouton de style (carré) retire le signe choisi ;
@@ -295,24 +295,38 @@ async function run(theme) {
   const T = theme;
   const en = (await page.evaluate(() => I18n.getLang())) === 'en';
   const texts = en
-    ? { row: 'Bullet…', aria: 'Bullet: choose the bullet character of the list', title: 'Bullet', labels: ['Character', 'Common characters', 'Color', 'Size (pt)'], buttons: ['Default', 'Cancel', 'Confirm'], notHere: 'Only in a bulleted list' }
-    : { row: 'Puce…', aria: 'Puce : choisir le signe de la puce de la liste', title: 'Puce', labels: ['Signe', 'Signes courants', 'Couleur', 'Taille (pt)'], buttons: ['Par défaut', 'Annuler', 'Valider'], notHere: 'Seulement dans une liste à puces' };
+    ? { row: 'More bullet shapes…', aria: 'More bullet shapes: choose the character, color and size of the bullet', title: 'Bullet', labels: ['Character', 'Common characters', 'Color', 'Size (pt)'], buttons: ['Default', 'Cancel', 'Confirm'] }
+    : { row: 'Autres formes de puces…', aria: 'Autres formes de puces : choisir le signe, la couleur et la taille de la puce', title: 'Puce', labels: ['Signe', 'Signes courants', 'Couleur', 'Taille (pt)'], buttons: ['Par défaut', 'Annuler', 'Valider'] };
 
-  // 1) Hors d'une liste à puces : la ligne est là, grisée, avec sa raison ; un clic n'ouvre rien.
+  // 1) Hors d'une liste à puces (demande du 11/12 : « le menu grisé quand on n'a pas déjà une liste à puces, ça n'a pas de sens ») : la ligne est là, ACTIVE, sans info-bulle ; un vrai clic ouvre la fenêtre, un signe choisi à la souris
+  // puis « Valider » pose la liste à puces avec ce signe sur le texte simple, et UN Ctrl+Z la retire.
   await setDoc(DOC);
   await clickText('Libre');
   await pressRow({ click: false });
   const free = await hit(ROW);
   const freeState = await rowState();
   check(`${T}, hors d'une liste : la ligne « ${texts.row} » est visible, au premier plan, dans le panneau`, seen(free), free);
-  check(`${T}, hors d'une liste : elle est grisée, dit « ${texts.notHere} » en info-bulle, son nom est « ${texts.row} »`, freeState.disabled && freeState.title === texts.notHere && freeState.label === texts.row && freeState.aria === texts.aria, freeState);
-  await snap(`bullet-${T}-row-disabled`);
+  check(`${T}, hors d'une liste : elle n'est pas grisée, sans info-bulle, son nom est « ${texts.row} »`, !freeState.disabled && freeState.title === '' && freeState.label === texts.row && freeState.aria === texts.aria, freeState);
+  await snap(`bullet-${T}-row-outside-a-list`);
   await page.mouse.click(free.x, free.y);
+  await page.waitForTimeout(350);
+  const outside = await windowState();
+  check(`${T}, hors d'une liste : un clic sur la ligne ouvre la fenêtre, le champ du signe est vide`, outside.shown && outside.value === '', outside);
+  const preset = await hit('#pp-bulletfmt-modal .pp-bulletfmt-preset[aria-label$="➢"]');
+  await page.mouse.click(preset.x, preset.y);
+  await page.waitForTimeout(150);
+  const ok = await hit('#pp-bulletfmt-modal .var-modal-primary');
+  await page.mouse.click(ok.x, ok.y);
+  await page.waitForTimeout(350);
+  check(`${T}, hors d'une liste : « ${texts.buttons[2]} » pose la liste à puces avec ➢ sur « Libre », la fenêtre se ferme`, !(await windowState()).shown && (await markerOf('Libre')) === '➢ ' && (await markerOf('Alpha')) === '• ', { libre: await markerOf('Libre'), alpha: await markerOf('Alpha') });
+  await snap(`bullet-${T}-created-from-text`);
+  await page.keyboard.press('Control+z');
   await page.waitForTimeout(300);
-  check(`${T}, hors d'une liste : un clic sur la ligne grisée n'ouvre pas la fenêtre`, !(await windowState()).shown);
+  check(`${T}, hors d'une liste : UN Ctrl+Z rend le texte simple (plus de puce)`, (await markerOf('Libre')) === null, await markerOf('Libre'));
   await closeMenu();
 
   // 2) Dans une liste à puces : un vrai clic ouvre la fenêtre.
+  await setDoc(DOC);
   await clickText('Alpha');
   await pressRow({ click: false });
   const inList = await rowState();
