@@ -113,6 +113,139 @@
     },
   });
 
+  // Un paragraphe d'en-tête ou de pied comme l'import Word l'écrit : `style` PUIS `data-mark-size` et `data-mark-font` (js/word-layout.js : `markup`). Le retour du 11/12 : la fenêtre « Remplacer des polices » disait
+  // « Arial' data-mark-size='11' data-mark-font='Arial → » (le nom de la police avalait les attributs qui suivent le style) et ses boutons « Remplacer » ne changeaient rien (aucun passage ne s'appelle ainsi).
+  const wordParagraph = (font, size, text) => `<p style="font-size: ${size}pt; font-family: ${font}" data-mark-size="${size}" data-mark-font="${font}">${text}</p>`;
+
+  cases.push({
+    id: 'pdffontseditor_header_and_footer_paragraphs_with_word_attributes_after_their_style_name_the_font_alone',
+    description: 'Un paragraphe d’en-tête ou de pied écrit comme l’import Word (`style` suivi de `data-mark-size` et `data-mark-font`) nomme sa police seule : « Cambria », jamais « Cambria\' data-mark-size=\'11\' data-mark-font=\'Cambria » ; l’Arial que le PDF écrit n’est pas dite du tout ; la liste de l’éditeur est celle de la fenêtre d’export, quelle que soit la forme de l’attribut',
+    run: async (h) => {
+      const bad = [];
+      // Arial s'écrit telle quelle dans le PDF : rien à dire, ni bandeau ni pastille (la capture d'Antoine, 2 lignes « Arial\' data-mark-size=… »).
+      await open(h, para('Arial', 'texte'), hf(wordParagraph('Arial', 11, 'Entête'), wordParagraph('Arial', 9, 'Pied')));
+      const arial = PdfFontNotice.fonts().map(font => font.name);
+      if (arial.length) bad.push('Arial dite : ' + arial.join(' | '));
+      if (!bar().hidden || dotOn()) bad.push('Arial : bandeau ou pastille allumés');
+      // Cambria, dans les deux zones, à deux tailles : UNE police, nommée seule.
+      await open(h, para('Arial', 'texte'), hf(wordParagraph('Cambria', 11, 'Entête'), wordParagraph('Cambria', 9, 'Pied')));
+      const names = PdfFontNotice.fonts().map(font => font.name);
+      if (names.join() !== 'Cambria') bad.push('noms=' + names.join(' | '));
+      if (names.some(name => /['"<>=]/.test(name))) bad.push('un nom porte un guillemet, un « = » ou une balise : ' + names.join(' | '));
+      // Toutes les formes que l'attribut peut prendre : le nom reste seul.
+      const shapes = {
+        'style entre guillemets simples': '<p style=\'font-size: 11pt; font-family: Cambria\' data-mark-size=\'11\' data-mark-font=\'Cambria\'>x</p>',
+        'police entre guillemets': '<p style="font-family: \'Cambria\'" data-mark-size="11" data-mark-font="Cambria">x</p>',
+        'police entre guillemets doubles écrits &quot;': '<p style="font-family: &quot;Cambria&quot;" data-mark-size="11" data-mark-font="Cambria">x</p>',
+        'police suivie de repli': '<p style="font-size: 11pt; font-family: Cambria, serif" data-mark-size="11" data-mark-font="Cambria">x</p>',
+        'attributs avant le style': '<p data-mark-size="11" data-mark-font="Cambria" style="font-size: 11pt; font-family: Cambria">x</p>',
+        'police en dernier dans le style, un autre attribut après': '<p style="font-family: Cambria" class="note" data-line-rule="atLeast">x</p>',
+        'police composée': '<p style="font-family: \'Times New Roman\', serif" data-mark-size="11" data-mark-font="Times New Roman">x</p>',
+      };
+      for (const label of Object.keys(shapes)) {
+        const expected = label === 'police composée' ? null : 'Cambria';
+        await open(h, para('Arial', 'texte'), hf(shapes[label], ''));
+        const got = PdfFontNotice.fonts().map(font => font.name);
+        const fromExport = PdfFontPlan.scan([Editor.getHTML(), Editor.getHeaderFooterData()]).replaced.map(item => item.name);
+        if (expected && got.join() !== expected) bad.push(label + ' : noms=' + got.join(' | '));
+        if (!expected && got.length) bad.push(label + ' : « Times New Roman » dite : ' + got.join(' | '));
+        if (fromExport.join() !== got.join()) bad.push(label + ' : l’export dit ' + fromExport.join(' | ') + ', l’éditeur ' + got.join(' | '));
+      }
+      return result(bad);
+    },
+  });
+
+  cases.push({
+    id: 'pdffontseditor_replace_button_changes_a_font_written_by_the_word_import_in_header_and_footer',
+    description: '« Remplacer » change une police que seul l’en-tête et le pied écrivent à la façon de l’import Word : le style du paragraphe ET `data-mark-font` (sinon la police revient à la première écriture de l’en-tête), sans toucher la taille ni les autres polices, et un seul Annuler le défait',
+    run: async (h) => {
+      const bad = [];
+      const header = wordParagraph('Cambria', 11, 'Entête') + wordParagraph('Arial', 11, 'Arial reste');
+      const footer = wordParagraph('Cambria', 9, 'Pied') + wordParagraph('Consolas', 9, 'Code reste');
+      await open(h, para('Arial', 'texte'), hf(header, footer));
+      const before = headerFooter();
+      const names = PdfFontNotice.fonts().map(font => font.name).sort();
+      if (names.join() !== 'Cambria,Consolas') bad.push('noms=' + names.join(' | '));
+      PdfFontNotice.openSwap();
+      if (!(await waitFor(swapOpen, 80))) return result(['la fenêtre ne s’est pas ouverte']);
+      const row = rowOf('Cambria');
+      if (!row) return result(['la ligne « Cambria » manque : ' + swapRows().map(r => r.querySelector('.pp-fonts-name').textContent).join(' | ')]);
+      row.querySelector('select').value = 'Georgia';
+      row.querySelector('.pp-fontswap-apply').click();
+      await sleep(120);
+      const data = Editor.getHeaderFooterData();
+      if (/Cambria/.test(data.header.default + data.footer.default)) bad.push('Cambria reste : ' + data.header.default + ' | ' + data.footer.default);
+      if (data.header.default !== wordParagraph('Georgia', 11, 'Entête') + wordParagraph('Arial', 11, 'Arial reste')) bad.push('en-tête=' + data.header.default);
+      if (data.footer.default !== wordParagraph('Georgia', 9, 'Pied') + wordParagraph('Consolas', 9, 'Code reste')) bad.push('pied=' + data.footer.default);
+      if (PdfFontNotice.fonts().map(font => font.name).join() !== 'Consolas') bad.push('reste=' + PdfFontNotice.fonts().map(font => font.name).join());
+      if (rowOf('Cambria')) bad.push('la ligne remplacée reste dans la fenêtre');
+      const status = swapOverlay().querySelector('.pp-fontswap-status').textContent;
+      if (status.indexOf('Cambria est remplacée par Georgia') === -1) bad.push('phrase=' + status);
+      editor().commands.undo();
+      await sleep(120);
+      if (headerFooter() !== before) bad.push('Annuler : l’en-tête et le pied ne sont pas revenus : ' + Editor.getHeaderFooterData().header.default);
+      if (swapOpen()) { swapOverlay().querySelector('.var-modal-primary').click(); await sleep(60); }
+      return result(bad);
+    },
+  });
+
+  // Un vrai .docx écrit ici (un paquet OPC minimal : en-tête à 11 pt, pied à 9 pt, chacun dans la police demandée), passé par le VRAI import Word : ce que l'import écrit dans l'en-tête et le pied est ce que le relevé lit,
+  // quelle que soit la forme que ses attributs prennent un jour.
+  async function wordFileWithFonts(headerFont, footerFont, defaultFont) {
+    await ExportEngines.ensure('docxImport');
+    await ExportCommon.ensureJsZipLoaded();
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const REL = R + '/';
+    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const ns = `xmlns:w="${W}" xmlns:r="${R}"`;
+    const run = (font, size, text) => `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="${size * 2}"/></w:rPr><w:t>${text}</w:t></w:r>`;
+    const rels = list => `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(item => `<Relationship Id="${item[0]}" Type="${REL}${item[1]}" Target="${item[2]}"/>`).join('')}</Relationships>`;
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>`);
+    zip.file('_rels/.rels', rels([['rId1', 'officeDocument', 'word/document.xml']]));
+    zip.file('word/document.xml', `${head}<w:document ${ns}><w:body><w:p>${run('Arial', 11, 'Corps')}</w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr></w:body></w:document>`);
+    zip.file('word/styles.xml', `${head}<w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${defaultFont || 'Arial'}" w:hAnsi="${defaultFont || 'Arial'}"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
+    zip.file('word/header1.xml', `${head}<w:hdr ${ns}><w:p>${run(headerFont, 11, 'Entête du fichier')}</w:p></w:hdr>`);
+    zip.file('word/footer1.xml', `${head}<w:ftr ${ns}><w:p>${run(footerFont, 9, 'Pied du fichier')}</w:p></w:ftr>`);
+    zip.file('word/_rels/document.xml.rels', rels([['rId1', 'styles', 'styles.xml'], ['rIdH1', 'header', 'header1.xml'], ['rIdF1', 'footer', 'footer1.xml']]));
+    return zip.generateAsync({ type: 'arraybuffer' });
+  }
+  async function openWordFile(h, headerFont, footerFont, defaultFont) {
+    const out = await DocxImport.fromBuffer(await wordFileWithFonts(headerFont, footerFont, defaultFont));
+    await h.resetEditor();
+    Editor.setHTML(out.html);
+    Editor.setHeaderFooterData(out.headerFooter || NO_HF);
+    await sleep(40);
+    PdfFontNotice.scanNow();
+    return out;
+  }
+
+  cases.push({
+    id: 'pdffontseditor_a_real_word_import_with_a_header_and_footer_in_a_font_the_pdf_writes_says_nothing',
+    description: 'Un vrai fichier Word (en-tête à 11 pt, pied à 9 pt) passé par l’import, dans une police que le PDF écrit (Arial, Calibri) : ni bandeau, ni pastille, ni ligne dans la fenêtre « Remplacer des polices » (le retour du 11/12 : deux fausses lignes « Arial\' data-mark-size=… » et des boutons sans effet) ; la liste de l’éditeur est celle de la fenêtre d’export',
+    run: async (h) => {
+      const bad = [];
+      for (const font of ['Arial', 'Calibri']) {
+        const out = await openWordFile(h, font, font, font);
+        const marks = out.headerFooter ? out.headerFooter.header.default + out.headerFooter.footer.default : '';
+        // Garde de l'essai : c'est bien la forme `style` puis `data-mark-*` que l'import écrit (sinon l'essai ne couvre plus ce pour quoi il est fait).
+        if (!/style="[^"]*font-family: [^";]+" data-mark-size="\d+" data-mark-font="[^"]+"/.test(marks)) bad.push(font + ' : l’import n’écrit plus la forme attendue : ' + marks);
+        const names = PdfFontNotice.fonts().map(item => item.name);
+        if (names.length) bad.push(font + ' dite : ' + names.join(' | '));
+        if (!bar().hidden || dotOn()) bad.push(font + ' : bandeau ou pastille allumés');
+        const exported = PdfFontPlan.scan([Editor.getHTML(), Editor.getHeaderFooterData()]).replaced.map(item => item.name);
+        if (exported.join() !== names.join()) bad.push(font + ' : l’export dit ' + exported.join(' | ') + ', l’éditeur ' + names.join(' | '));
+        PdfFontNotice.openSwap();
+        if (!(await waitFor(swapOpen, 80))) { bad.push(font + ' : la fenêtre ne s’est pas ouverte'); continue; }
+        if (swapRows().length) bad.push(font + ' : lignes dans la fenêtre : ' + swapRows().map(row => row.querySelector('.pp-fonts-name').textContent).join(' | '));
+        swapOverlay().querySelector('.var-modal-primary').click();
+        await sleep(60);
+      }
+      return result(bad);
+    },
+  });
+
   cases.push({
     id: 'pdffontseditor_same_list_as_the_export_window',
     description: 'La liste de l’éditeur est celle que la fenêtre d’export relève sur le même document : mêmes noms, mêmes polices de remplacement, dans le même ordre (le relevé de l’export est `PdfFontPlan.scan` sur le HTML et l’en-tête et le pied)',
