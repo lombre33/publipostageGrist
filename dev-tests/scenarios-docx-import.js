@@ -2111,6 +2111,53 @@
     return result(bad);
   });
 
+  // Le même habillage dans un en-tête qui porte aussi du texte (un nom de service, un numéro de page) : Word y contourne le texte du corps de la même façon, l'image reste dans l'en-tête et le corps descend sous elle.
+  add('docxImport_header_images_that_wrap_push_the_body_even_when_the_header_has_text', 'une image d\'en-tête à habillage « haut et bas » (ou « carré » sans place à côté) repousse le corps (49,4 mm) quand l\'en-tête porte aussi du texte ou un champ, et quand son repère est « depuis le paragraphe » (58,3 mm : distance d\'en-tête + 10 pt + 120 pt) ; la place d\'une ligne à côté : rien', async () => {
+    const { bad, expect } = checker();
+    const withText = (wrap, { w = 100, fromV = 'page', y = 20 } = {}) => imported({ body: p(r('Corps')), sect: CLEAR_SECT, headers: { 1: p(r('Direction des services') + loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV, y, w, h: 120, wrap: WRAPS[wrap] })) }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+    const tb = await withText('tb');
+    expect('haut et bas, en-tête avec texte : le corps descend à 49,4 mm', near(clearOf(tb), 49.39, 0.15), tb.page.wordLayout);
+    const tight = await withText('square', { w: 460 });
+    expect('carré sans place à côté, en-tête avec texte : le corps descend à 49,4 mm', near(clearOf(tight), 49.39, 0.15), tight.page.wordLayout);
+    const roomy = await withText('square', { w: 100 });
+    expect('carré avec la place d\'une ligne à côté : rien ne repousse', clearOf(roomy) === undefined, roomy.page.wordLayout);
+    const none = await withText('none');
+    expect('sans habillage : rien ne repousse', clearOf(none) === undefined, none.page.wordLayout);
+    const fromParagraph = await withText('tb', { fromV: 'paragraph', y: 10 });
+    expect('depuis le paragraphe de l\'en-tête : 58,3 mm', near(clearOf(fromParagraph), 58.3, 0.3), fromParagraph.page.wordLayout);
+    const fromCharacter = await imported({ body: p(r('Corps')), sect: CLEAR_SECT, headers: { 1: p(r('Direction') + loose({ rid: 'rIdImg1', from: 'character', x: 0, fromV: 'page', y: 20, w: 100, h: 120, wrap: WRAPS.tb })) }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+    expect('repère horizontal « depuis le caractère » : la place verticale suffit, le corps descend à 49,4 mm', near(clearOf(fromCharacter), 49.39, 0.15), fromCharacter.page.wordLayout);
+    return result(bad);
+  });
+
+  // Un en-tête de modèle d'institution : des logos ancrés (devant le texte, sans habillage) puis des lignes vides qui font de la place. Word compte chaque ligne vide dans la hauteur de l'en-tête et commence le corps SOUS
+  // l'en-tête quand celui-ci descend plus bas que la marge du haut : sans les lignes vides, le texte du corps passait sur les logos (rendez-vous d'Antoine : début de la page 3).
+  add('docxImport_empty_lines_of_a_header_push_the_body_down_like_word', 'un en-tête de logos sans habillage suivis de lignes vides descend le corps sous lui (la bande des pages d\'après porte ce qui dépasse de la marge), comme Word ; un en-tête dont la ligne tient dans la marge ne change rien', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const mmPx = 96 / 25.4;
+    try {
+      const sect = '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+      const header = empties => p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 150, h: 46, wrap: WRAPS.none })) + Array.from({ length: empties }, () => p('')).join('');
+      const measure = async (empties) => {
+        const out = await imported({ body: p(r('Corps')), sect, headers: { 1: header(empties) }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+        PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+        PageLayout.setWordLayout(out.page.wordLayout);
+        const band = WordLayout.bands(out.headerFooter);
+        return { band, wordLayout: out.page.wordLayout, zone: out.headerFooter && out.headerFooter.header ? out.headerFooter.header.default : '' };
+      };
+      const five = await measure(5);
+      const one = await measure(0);
+      expect('en-tête de 6 lignes (logo + 5 vides) : le bas dépasse la marge de 25 mm, la bande des pages d\'après le dit (au moins 10 mm)', five.band && five.band.rest.topExtraPx > 10 * mmPx, { band: five.band && five.band.rest, zone: five.zone.slice(0, 200), wordLayout: five.wordLayout });
+      expect('en-tête d\'une ligne (le logo seul) : il tient dans la marge, aucune bande', one.band && one.band.rest.topExtraPx === 0, { band: one.band && one.band.rest, zone: one.zone.slice(0, 200) });
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_header_clearance_is_kept_bounded_and_read_by_the_page_bands', 'la mise en page « comme Word » garde `clear` (> 0) et `clearFirst` (≥ 0) en mm, rejette le négatif, le texte, plus de 200 mm ; les bandes (`WordLayout.bands`) en tirent le haut de la bande de la page 1 et des suivantes, rien sans', async () => {
     const { bad, expect } = checker();
     const was = PageLayout.getWordLayout();

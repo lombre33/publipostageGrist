@@ -511,7 +511,10 @@ const DocxImport = (function () {
   // Le repère d'une image à redessiner : une même image redessinée de la même façon (le logo d'un en-tête, repris en première page) ne se redessine qu'une fois.
   function redrawMark(st, rId, src, reshape, straightPx) {
     const ctx = st.ctx;
-    const key = st.part.path + '|' + rId + '|' + JSON.stringify(reshape) + '|' + straightPx;
+    // L'image se reconnaît à ses octets, pas à l'endroit où le fichier la range : un rId d'un en-tête et celui de l'en-tête de première page désignent le plus souvent le même logo (le calque commun n'est alors posé qu'une fois).
+    if (!ctx.redrawSources) ctx.redrawSources = new Map();
+    if (!ctx.redrawSources.has(src)) ctx.redrawSources.set(src, ctx.redrawSources.size);
+    const key = ctx.redrawSources.get(src) + '|' + JSON.stringify(reshape) + '|' + straightPx;
     let rank = ctx.redrawKeys.get(key);
     if (rank === undefined) {
       rank = ctx.redraws.length;
@@ -709,28 +712,33 @@ const DocxImport = (function () {
   function zoneLayerOf(st, holder, widthPx, heightPx) {
     const part = st.part;
     if (st.depth > 0 || !part.sect || !(widthPx > 0) || !(heightPx > 0)) return null;
-    if (!kid(holder, 'wrapNone') && part.hasText) return null;
     const h = anchorSpec(kid(holder, 'positionH'));
     let v = anchorSpec(kid(holder, 'positionV'));
-    if (!h || !v || !/^(page|margin|column|leftMargin|rightMargin)$/.test(h.rel)) return null;
     const margin = kid(part.sect, 'pgMar');
     // Le haut du paragraphe d'un en-tête est à la distance d'en-tête du bord de la feuille (le premier paragraphe : Word ne dit pas la hauteur de ceux d'avant).
-    if (/^(paragraph|line)$/.test(v.rel)) {
-      if (part.footer || v.align) return null;
-      v = { rel: 'page', off: round2(Math.abs(numAttr(margin, 'header', 708)) * PX_PER_TWIP + v.off) };
-    } else if (!/^(page|margin|topMargin|bottomMargin)$/.test(v.rel)) return null;
+    let verticalKnown = !!v;
+    if (v && /^(paragraph|line)$/.test(v.rel)) {
+      if (part.footer || v.align) verticalKnown = false;
+      else v = { rel: 'page', off: round2(Math.abs(numAttr(margin, 'header', 708)) * PX_PER_TWIP + v.off) };
+    } else if (v && !/^(page|margin|topMargin|bottomMargin)$/.test(v.rel)) verticalKnown = false;
     const box = pageBoxOf(part.sect);
     const across = { from: box.left, size: box.width - box.left - box.right };
     const down = { from: box.top, size: box.height - box.top - box.bottom };
-    const left = anchorStart(h, { column: across, margin: across, page: { from: 0, size: box.width }, leftMargin: { from: 0, size: box.left }, rightMargin: { from: box.width - box.right, size: box.right } }, widthPx);
-    const top = anchorStart(v, { page: { from: 0, size: box.height }, margin: down, topMargin: { from: 0, size: box.top }, bottomMargin: { from: box.height - box.bottom, size: box.bottom } }, heightPx);
-    if (left === null || top === null) return null;
+    const horizontalKnown = !!h && /^(page|margin|column|leftMargin|rightMargin)$/.test(h.rel);
+    const left = horizontalKnown ? anchorStart(h, { column: across, margin: across, page: { from: 0, size: box.width }, leftMargin: { from: 0, size: box.left }, rightMargin: { from: box.width - box.right, size: box.right } }, widthPx) : null;
+    const top = verticalKnown ? anchorStart(v, { page: { from: 0, size: box.height }, margin: down, topMargin: { from: 0, size: box.top }, bottomMargin: { from: box.height - box.bottom, size: box.bottom } }, heightPx) : null;
     // Une image d'en-tête à habillage (haut et bas, carré, serré, traversant) : Word y contourne le TEXTE DU CORPS, sur chaque page ; sa boîte (marges d'habillage comprises) est gardée pour `headerClearOf`.
+    // Cela vaut que l'en-tête porte du texte ou non, et que l'éditeur sache poser l'image en calque ou non : le corps descend sous elle de toute façon. Seule une place verticale inconnue empêche de le dire ;
+    // un habillage « carré » dont la place à l'horizontale est inconnue est pris sur toute la largeur (le texte du corps ne passe pas à côté).
     const wrapKind = kid(holder, 'wrapTopAndBottom') ? 'tb' : kid(holder, ['wrapSquare', 'wrapTight', 'wrapThrough']) ? 'side' : '';
-    if (wrapKind && !part.footer) {
+    if (wrapKind && !part.footer && top !== null) {
       const dist = name => Math.max(0, numAttr(holder, name, 0) * PX_PER_EMU);
-      part.wraps.push({ kind: wrapKind, left: left - dist('distL'), right: left + widthPx + dist('distR'), top: top - dist('distT'), bottom: top + heightPx + dist('distB') });
+      const at = left === null ? box.left : left;
+      const reach = left === null ? across.size : widthPx;
+      part.wraps.push({ kind: wrapKind, left: at - dist('distL'), right: at + reach + dist('distR'), top: top - dist('distT'), bottom: top + heightPx + dist('distB') });
     }
+    if (!kid(holder, 'wrapNone') && part.hasText) return null;
+    if (!h || !v || !horizontalKnown || !verticalKnown || left === null || top === null) return null;
     // Le bord que Word suit d'une page à l'autre : une image alignée à droite (ou posée depuis la marge de droite) reste au bord droit d'une page plus large, une image centrée au milieu ; les autres gardent leur distance au bord gauche.
     const anchor = h.rel === 'leftMargin' ? null : (h.rel === 'rightMargin' || h.align === 'right') ? 'right' : h.align === 'center' ? 'center' : null;
     return { zone: true, layer: 'behind', left: round2(left), top: round2(top), spec: { h: anchor ? Object.assign({}, h, { anchor }) : h, v, width: round2(widthPx), height: round2(heightPx) } };
@@ -739,10 +747,20 @@ const DocxImport = (function () {
   // images ancrées dans l'en-tête : « haut et bas » le fait toujours (le corps reprend sous l'image, sur CHAQUE page) ; « carré / serré / traversant » le fait quand l'espace libre à côté des images est trop étroit pour
   // une ligne (au plus FLOW_MIN_PX de large : les lignes passent sous les images). Un espace plus large reste à faire (le texte y coule : l'éditeur ne contourne pas une image de page).
   const FLOW_MIN_PX = 57;
+  // La hauteur de paragraphes vides, comme Word la compte dans un en-tête : leur ligne (l'interligne de leur marque de paragraphe) et leurs espaces avant et après.
+  function blankLinesPx(items) {
+    return items.reduce((sum, item) => {
+      const sp = item.spacing;
+      if (!sp || sp.chars) return sum;
+      const sizePx = (sp.sizePt || 10) * 96 / 72;
+      return sum + (sp.format.lineHeight || 1.15) * sizePx + ((sp.format.spaceBefore || 0) + (sp.format.spaceAfter || 0)) * 96 / 72;
+    }, 0);
+  }
   function headerClearOf(part) {
     const box = pageBoxOf(part.sect);
     const marginTop = box.top;
     const bottoms = part.wraps.filter(w => w.kind === 'tb' && w.bottom > marginTop).map(w => w.bottom);
+    if (part.blankBottomPx > marginTop) bottoms.push(part.blankBottomPx);
     const side = part.wraps.filter(w => w.kind === 'side' && w.bottom > marginTop);
     if (side.length) {
       const from = box.left;
@@ -2655,8 +2673,12 @@ const DocxImport = (function () {
     const hasText = descendants(doc.documentElement, 't').some(t => t.textContent.trim()) || descendants(doc.documentElement, 'instrText').length > 0;
     const part = { path: entry.target, rels, images: await loadImages(ctx, rels), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [], wraps: [] };
     const items = blocksOf(ctx, part, doc.documentElement, [], 0);
+    const html = assemble(items, ctx);
+    // Un en-tête fait de logos ancrés et de lignes vides n'a plus rien à montrer une fois ses logos posés sur la feuille : l'éditeur ne lui donne alors aucune hauteur. Word, lui, compte chaque ligne vide et commence le
+    // corps sous l'en-tête quand il descend plus bas que la marge du haut : cette hauteur-là est gardée comme une poussée (`headerClearOf`), au même titre que l'habillage d'une image.
+    if (!part.footer && !PageLayout.hasZoneContent(html)) part.blankBottomPx = numAttr(kid(sectPr, 'pgMar'), 'header', 708) * PX_PER_TWIP + blankLinesPx(items);
     ctx.zoneLayers.push({ type, layers: part.layers, clear: part.footer ? 0 : headerClearOf(part) });
-    return assemble(items, ctx);
+    return html;
   }
   // Les images flottantes des en-têtes et pieds, posées sur la feuille : celles de la zone de toutes les pages sont répétées (`data-repeat`), celles de la première page seule (`titlePg`, zone `first`) ne le sont pas,
   // et une image que les deux zones portent n'est posée qu'une fois (répétée). Rend [{ html, spec }] dans l'ordre du document, à poser avant tout le reste du corps (leurs repères passent avant ceux du corps).
