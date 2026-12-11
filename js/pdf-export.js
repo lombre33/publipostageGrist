@@ -1720,8 +1720,13 @@ const PdfExport = (function () {
     if (t.hasRowBreaks && body.length) {
       // Les tranches, en lignes du plan (un groupe de lignes liées en est une) : gridRowSegments ne coupe jamais au milieu d'un groupe.
       const planRow = rawIndex => (rawIndex >= t.rawRows.length ? plan.rows.length : (plan.starts ? plan.starts.indexOf(rawIndex) : rawIndex));
-      const segments = ExportCommon.gridRowSegments(t.rawRows).map(([from, to]) => [planRow(from), planRow(to)]);
-      if (segments.length > 1 && segments.every(([from, to]) => from >= 0 && to > from)) table._rowSegments = segments;
+      const rawSegments = ExportCommon.gridRowSegments(t.rawRows);
+      const segments = rawSegments.map(([from, to]) => [planRow(from), planRow(to)]);
+      if (segments.length > 1 && segments.every(([from, to]) => from >= 0 && to > from)) {
+        table._rowSegments = segments;
+        // La page que la Lecture donne au morceau (une ligne de tableau qu'elle coupe : RowCut), 0 pour un saut de page posé à la main.
+        table._rowSegmentPages = rawSegments.map(([from]) => Number(t.rawRows[from].getAttribute('data-reader-cut-page')) || 0);
+      }
     }
     return table;
   }
@@ -1794,7 +1799,9 @@ const PdfExport = (function () {
   function cutTableBlocks(node, pageBreakBefore, rootRect, inMainFlow, captionPt, indentPt, boxWidthPt) {
     const table = tableFrom(node, pageBreakBefore, rootRect, inMainFlow, indentPt, boxWidthPt);
     const segments = table._rowSegments;
+    const segmentPages = table._rowSegmentPages;
     delete table._rowSegments;
+    delete table._rowSegmentPages;
     if (!segments) return (captionPt > 0 && splitTailRow(table, node, captionPt)) || [table];
     const { body, heights, headerRows } = table.table;
     return segments.map(([from, to], i) => {
@@ -1804,7 +1811,13 @@ const PdfExport = (function () {
       const pieceBody = (titles ? copiedTitleRows(body.slice(0, titles)) : []).concat(body.slice(from, to));
       const pieceHeights = heights ? heights.slice(0, titles).concat(heights.slice(from, to)) : null;
       const piece = Object.assign({}, table, { table: Object.assign({}, table.table, { body: pieceBody, headerRows: Math.min(headerRows || 0, pieceBody.length - 1) }, pieceHeights ? { heights: pieceHeights } : {}) });
-      if (i > 0) { piece.pageBreak = 'before'; delete piece._nestedPending; }
+      if (i > 0) {
+        // Le morceau qui suit la tête d'une ligne que la Lecture coupe ouvre la page de la Lecture, pas une page de plus : readerCutRule le passe à cette page tant que le PDF le laisse avant (un saut d'office ouvrait
+        // une page de plus quand pdfmake avait déjà repoussé la tête à cette page, à un trait près). Les morceaux d'après, qui suivent un morceau déjà en haut de sa page, gardent le saut d'office.
+        if (i === 1 && segmentPages && segmentPages[i] > 0 && readerCuts) tagTableCut(piece, segmentPages[i]);
+        else piece.pageBreak = 'before';
+        delete piece._nestedPending;
+      }
       return piece;
     });
   }
@@ -4395,6 +4408,11 @@ const PdfExport = (function () {
     readerCuts.registry.set(text.id, { page, blocks: text === block ? [block] : [block, text] });
   }
   const READER_CUT_ID = 'pp-cut-';
+  // Le morceau de tableau qui suit une coupure de la Lecture dans une ligne (cutTableBlocks) : la même règle, la marge du haut du morceau comptée pour savoir s'il est déjà en haut de sa page.
+  function tagTableCut(piece, page) {
+    piece.id = READER_CUT_ID + readerCuts.registry.size;
+    readerCuts.registry.set(piece.id, { page, blocks: [{ _margin: piece.margin }] });
+  }
 
   // Un sommaire que la racine n'a pas encore résolu (le repère vide de l'éditeur : une ligne de 15 pt) prend, le temps de la mesure des coupures, la hauteur que la Lecture lui donne : ses lignes, avec la mise en forme
   // de leurs styles (ReaderMode.resolveTocMarkers). Sans cela la Lecture comptait un sommaire d'une ligne, mettait sur la page 1 ce qui tient sous un vrai sommaire sur la page 2, et le PDF suivait cette page
@@ -4489,7 +4507,7 @@ const PdfExport = (function () {
         const cut = offsets[k];
         if (cut.lineCut && children[cut.afterIndex]) found.opens.set(LineCut.splitAt(children[cut.afterIndex], cut.lineCut.range, cut.lineCut.startRange), pageBase + 2 + k);
       }
-      splitCutRows(offsets, children);
+      splitCutRows(offsets, children, pageBase);
     }
     return offsets.length + 1;
   }
@@ -4497,17 +4515,20 @@ const PdfExport = (function () {
   // « Comme Word » (js/row-cut.js) : une ligne de tableau que la Lecture coupe entre deux lignes de texte est coupée de même ici, en une ligne par page (RowCut.splitRow : chaque ligne de page porte un saut de page avant
   // elle, le PDF coupe son tableau en morceaux, reprend les lignes de titres et peint le haut des cases à chaque page). Du dernier tableau au premier et de la dernière ligne à la première : les rangs des lignes
   // d'avant et les Range des coupures restent justes.
-  function splitCutRows(offsets, children) {
+  // Chaque ligne de page après la première dit la page que la Lecture lui donne (`data-reader-cut-page`, la même numérotation que `found.opens`) : cutTableBlocks la passe à readerCutRule plutôt qu'à un saut de page
+  // posé d'office, qui ouvrirait une page de plus quand pdfmake a déjà repoussé la tête de la ligne à cette page (un trait de plus ou de moins qu'à l'écran suffit).
+  function splitCutRows(offsets, children, pageBase) {
     const groups = [];
-    offsets.forEach((cut) => {
+    offsets.forEach((cut, k) => {
       if (!cut.rowCut || !children[cut.afterIndex]) return;
       const group = groups.find(item => item.afterIndex === cut.afterIndex && item.rowIndex === cut.rowCut.rowIndex);
-      if (group) group.fragments.push(cut.rowCut);
-      else groups.push({ afterIndex: cut.afterIndex, rowIndex: cut.rowCut.rowIndex, fragments: [cut.rowCut] });
+      if (group) { group.fragments.push(cut.rowCut); group.pages.push(pageBase + 2 + k); }
+      else groups.push({ afterIndex: cut.afterIndex, rowIndex: cut.rowCut.rowIndex, fragments: [cut.rowCut], pages: [pageBase + 2 + k] });
     });
     groups.reverse().forEach((group) => {
       const row = (TablePageCut.rowsOf(children[group.afterIndex]) || [])[group.rowIndex];
-      if (row) RowCut.splitRow(row, group.fragments);
+      if (!row) return;
+      RowCut.splitRow(row, group.fragments).slice(1).forEach((piece, k) => piece.setAttribute('data-reader-cut-page', String(group.pages[k])));
     });
   }
 
