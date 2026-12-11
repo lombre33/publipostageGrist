@@ -51,6 +51,51 @@ def words_of(page):
         out.append(w)
     return out
 
+def join_fills(fills):
+    # des fonds de même couleur, sur la même ligne et bout à bout (un surlignage tracé mot à mot par pdfmake, d'un seul tenant dans LibreOffice) ne font qu'un
+    fills = sorted(fills, key=lambda f: (f['color'], round(f['top']), f['x0']))
+    out = []
+    for f in fills:
+        last = out[-1] if out else None
+        if last and near(last['color'], f['color']) and abs(last['top'] - f['top']) < 1.5 and abs(last['bottom'] - f['bottom']) < 1.5 and f['x0'] <= last['x1'] + 3:
+            last['x1'] = max(last['x1'], f['x1'])
+        else:
+            out.append(dict(f))
+    return out
+
+def thin_fills(fills):
+    fills = join_fills(fills)
+    # un fond contenu dans un autre de même couleur (un surlignage mot à mot sous la trame du paragraphe) ou en double ne se voit pas : écarté
+    out = []
+    for i, f in enumerate(fills):
+        covered = False
+        for j, g in enumerate(fills):
+            if i == j: continue
+            inside = g['x0'] - 1.5 <= f['x0'] and g['x1'] + 1.5 >= f['x1'] and g['top'] - 1.5 <= f['top'] and g['bottom'] + 1.5 >= f['bottom'] and near(f['color'], g['color'])
+            same = abs(g['x0'] - f['x0']) < 0.5 and abs(g['x1'] - f['x1']) < 0.5 and abs(g['top'] - f['top']) < 0.5 and abs(g['bottom'] - f['bottom']) < 0.5
+            if inside and (not same or j < i): covered = True; break
+        if not covered: out.append(f)
+    return out
+
+def line_length(lines):
+    # longueur des traits après fusion des segments qui se recouvrent sur une même droite : un tableau de pdfmake trace chaque case, LibreOffice une droite
+    horizontal, vertical = {}, {}
+    for l in lines:
+        w, h = l['x1'] - l['x0'], l['bottom'] - l['top']
+        if w >= h: horizontal.setdefault(round(l['top'] * 2) / 2, []).append((l['x0'], l['x1']))
+        else: vertical.setdefault(round(l['x0'] * 2) / 2, []).append((l['top'], l['bottom']))
+    def total(groups):
+        t = 0
+        for segs in groups.values():
+            segs.sort(); cur = None
+            for a, b in segs:
+                if cur is None: cur = [a, b]
+                elif a <= cur[1] + 1: cur[1] = max(cur[1], b)
+                else: t += cur[1] - cur[0]; cur = [a, b]
+            if cur: t += cur[1] - cur[0]
+        return t
+    return total(horizontal), total(vertical)
+
 def summarize(pdf):
     info = {'pages': []}
     for page in pdf.pages:
@@ -60,6 +105,7 @@ def summarize(pdf):
             col = color(r.get('non_stroking_color')) if r.get('fill') else None
             if col and col not in ('ffffff',) and (r['x1'] - r['x0']) > 2 and (r['bottom'] - r['top']) > 2:
                 fills.append({'x0': r['x0'], 'x1': r['x1'], 'top': r['top'], 'bottom': r['bottom'], 'color': col})
+        fills = thin_fills(fills)
         lines = []
         for l in page.lines + [dict(x0=r['x0'], x1=r['x1'], top=r['top'], bottom=r['bottom']) for r in page.rects if min(r['x1'] - r['x0'], r['bottom'] - r['top']) <= 2 and max(r['x1'] - r['x0'], r['bottom'] - r['top']) > 6]:
             lines.append({'x0': l['x0'], 'x1': l['x1'], 'top': l['top'], 'bottom': l['bottom']})
@@ -114,11 +160,13 @@ def main(ref_path, other_path):
                 diffs.append('p%d fond %s décalé de %.0f pt' % (n, a['color'], d))
         for i in miss: diffs.append('p%d fond %s absent (%.0f,%.0f %.0fx%.0f)' % (n, pr['fills'][i]['color'], pr['fills'][i]['x0'], pr['fills'][i]['top'], pr['fills'][i]['x1'] - pr['fills'][i]['x0'], pr['fills'][i]['bottom'] - pr['fills'][i]['top']))
         # traits
+        hr, vr = line_length(pr['lines']); ho, vo = line_length(po['lines'])
         stats['linesRef'] += len(pr['lines'])
-        d = len(pr['lines']) - len(po['lines'])
-        if abs(d) > max(2, 0.15 * len(pr['lines'])):
-            (stats.__setitem__('linesMissing', stats['linesMissing'] + d) if d > 0 else stats.__setitem__('linesExtra', stats['linesExtra'] - d))
-            diffs.append('p%d traits : %d (réf) contre %d' % (n, len(pr['lines']), len(po['lines'])))
+        for name, a, b in (('horizontaux', hr, ho), ('verticaux', vr, vo)):
+            if abs(a - b) > max(12, 0.12 * a):
+                if a > b: stats['linesMissing'] += 1
+                else: stats['linesExtra'] += 1
+                diffs.append('p%d traits %s : %.0f pt (réf) contre %.0f pt' % (n, name, a, b))
         # mots : appariés dans l'ordre par texte
         wr, wo = pr['words'], po['words']
         j0 = 0

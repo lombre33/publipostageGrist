@@ -49,14 +49,22 @@ const PdfFontPlan = (function () {
     return closestFor(lower);
   }
 
+  // Une famille d'une valeur de `font-family`, telle qu'elle s'écrit dans du HTML ou, après la mise en « ' » des guillemets d'attribut d'un objet lu en JSON, dans un texte : entre guillemets (écrits `&quot;`, `"` ou « ' » : le
+  // nom s'arrête au guillemet qui le ferme, `=`, `;`, `<` et `>` n'en sont jamais), ou nue (elle s'arrête au premier « ' » : celui qui ferme l'attribut `style`). Sans cette règle, `style="…; font-family: Arial" data-mark-size="11"`
+  // (le paragraphe qu'écrit l'import Word : le style, PUIS ses attributs) nommait la police « Arial' data-mark-size='11' data-mark-font='Arial » et « Remplacer » ne trouvait rien (retour du 11/12).
+  const FAMILY = '(?:(?:&quot;|&#0?34;)[^;"<>}]*?(?:&quot;|&#0?34;)|\'[^\'<>;{}=]*\'|"[^"<>;{}=]*"|[^;"\'}<>,]+)';
+  // Une déclaration `font-family: …` d'un texte, avec la valeur ENTIÈRE (toutes les familles de la liste) en groupe 1. Un objet neuf à chaque appel : l'expression est globale (elle porte `lastIndex`).
+  const fontDeclaration = () => new RegExp('font-family\\s*:\\s*(' + FAMILY + '(?:\\s*,\\s*' + FAMILY + ')*)', 'gi');
+
   // Les familles que les textes nomment en premier (comme le PDF : la première de la liste), sans les noms génériques : { lower -> nom tel qu'écrit }. Un objet (l'en-tête et le pied) est lu écrit en JSON, dont les guillemets
-  // d'attribut deviennent des « ' » avant la lecture : la valeur s'arrête donc aussi à « > », sinon `style="font-family: Cambria">texte` nommait la police « Cambria'>texte ».
+  // d'attribut deviennent des « ' » avant la lecture : le nom s'arrête donc à son guillemet fermant s'il en a, sinon au premier « ' » (voir `FAMILY`), jamais plus loin.
   function familiesIn(texts) {
     const found = new Map();
-    const pattern = /font-family\s*:\s*([^;"}<>]+)/gi;
+    const pattern = fontDeclaration();
     (texts || []).forEach((raw) => {
       if (raw == null) return;
       const text = (typeof raw === 'string' ? raw : JSON.stringify(raw)).replace(/&quot;|&#0?34;|\\u0022|\\"/g, "'");
+      pattern.lastIndex = 0;
       let match;
       while ((match = pattern.exec(text))) {
         const first = match[1].split(',')[0].trim().replace(/^['"]+|['"]+$/g, '').trim();
@@ -349,5 +357,5 @@ const PdfFontPlan = (function () {
 
   const reset = () => { plan = DEFAULT_PLAN; };
 
-  return { review, reset, substituteFor, scan, familiesIn, likeOf, firstFamilyOf, describe, writtenAsIs, WRITTEN_AS_IS, current: () => plan, RULES, EXTENSION };
+  return { review, reset, substituteFor, scan, familiesIn, fontDeclaration, likeOf, firstFamilyOf, describe, writtenAsIs, WRITTEN_AS_IS, current: () => plan, RULES, EXTENSION };
 })();

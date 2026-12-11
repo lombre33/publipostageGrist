@@ -1636,6 +1636,28 @@
     },
   });
 
+  cases.push({
+    id: 'pdffid_a_header_table_keeps_its_logo_and_page_number_on_every_page',
+    description: 'Un en-tête fait d\'un tableau sans trait (logo à gauche, numéro de page à droite) s\'imprime sur chaque page : l\'image est peinte à chaque page (pdfmake ne la retrouve plus dans le fichier quand le nœud de la case est partagé entre les pages : « File not found in virtual file system »), et le numéro de la page, pas le repère',
+    run: async (h) => {
+      await h.resetEditor();
+      const logo = h.makeImage(120, 40, { logo: true });
+      const zone = '<table data-cell-padding="flush"><colgroup><col style="width: 300px"><col style="width: 300px"></colgroup><tbody><tr><td colwidth="300"><p><img class="editor-image" src="' + logo + '" style="width: 60px"></p></td>'
+        + '<td colwidth="300"><p style="text-align: right">Page <span class="page-number-badge" contenteditable="false" data-format="n">#</span></p></td></tr></tbody></table>';
+      const hf = { enabled: true, differentFirstPage: false, header: { default: zone, first: '' }, footer: { default: '', first: '' } };
+      const html = '<p>Première page</p><div class="page-break-marker"></div><p>Deuxième page</p>';
+      const result = await h.exportPdfContent(html, hf);
+      const truth = await h.extractPdfGroundTruth(result.base64);
+      const pages = truth.pages.map(page => ({ images: page.images.length, text: page.textItems.map(item => item.str).join(' ') }));
+      const checks = {
+        twoPages: pages.length === 2,
+        logoOnEachPage: pages.length === 2 && pages.every(page => page.images === 1),
+        numbersResolved: pages.length === 2 && /Page\s*1/.test(pages[0].text) && /Page\s*2/.test(pages[1].text),
+      };
+      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ pages, checks }) };
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.pdfFidelity = cases;
 })();

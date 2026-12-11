@@ -237,14 +237,23 @@ const PdfFontNotice = (function () {
     return runs;
   }
 
-  // Une déclaration `font-family` du HTML d'une zone, valeur entière (les guillemets peuvent être écrits `&quot;`), remplacée quand sa première famille est `key`.
-  const DECLARATION = /font-family\s*:\s*((?:&quot;|&#0?34;|[^;"}<>])+)/gi;
+  // Les déclarations `font-family` du HTML d'une zone, valeur entière (les guillemets peuvent être écrits `&quot;`, et l'attribut qui les porte suivi d'autres : `style="…" data-mark-size="11"`, voir `PdfFontPlan.fontDeclaration`),
+  // remplacées quand leur première famille est `key`. Le paragraphe que l'import Word écrit porte aussi la police de sa marque en `data-mark-font` (js/word-layout.js) : elle change avec elle, sinon l'interligne de la ligne
+  // (js/docx-export.js) et la police du paragraphe, que l'éditeur réécrit depuis cet attribut, reviendraient à l'ancienne police.
+  const MARK_FONT_ATTRIBUTE = /(\sdata-mark-font\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
+  const escapeAttribute = text => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   function rewriteHtml(html, key, to) {
     let changed = false;
-    const out = String(html).replace(DECLARATION, (whole, value) => {
+    let out = String(html).replace(PdfFontPlan.fontDeclaration(), (whole, value) => {
       if (lowerOf(PdfFontPlan.firstFamilyOf(value)) !== key) return whole;
       changed = true;
       return 'font-family: ' + to;
+    });
+    out = out.replace(MARK_FONT_ATTRIBUTE, (whole, head, double, single) => {
+      const value = double != null ? double : single;
+      if (lowerOf(PdfFontPlan.firstFamilyOf(value)) !== key) return whole;
+      changed = true;
+      return head + '"' + escapeAttribute(to) + '"';
     });
     return changed ? out : html;
   }

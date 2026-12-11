@@ -461,6 +461,30 @@
     return { body, styles: TIMES(TITLE_STYLE + tocStyle), numbering: '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>', media: KMEDIA(B), headers: { 1: header }, footers: { 1: footer }, headerRels: KRELS, sect: portrait };
   });
 
+  add('k11-trames-ecrites-de-toutes-les-facons', 'reconstitution', 'Trames : pleine (solid, fill auto), claire, 25 % et 50 %, rayures, sur le texte, sur une case de tableau', () => {
+    const B = brick(); const rand = rngOf(121);
+    const white = '<w:b/><w:color w:val="FFFFFF"/>';
+    const title = (text, shd, rPr = white) => B.para(text, `${shd}<w:spacing w:before="120" w:after="120"/><w:jc w:val="left"/>`, rPr);
+    const cell = (text, shd) => B.tc(B.para(text, '<w:spacing w:after="0"/>', '<w:b/>'), `<w:tcW w:w="3000" w:type="dxa"/>${shd}`);
+    let body = title('Trame pleine, fill auto', '<w:shd w:val="solid" w:color="00B0F0" w:fill="auto"/>') + speech(B, rand, 2)
+      + title('Trame claire 0070C0', '<w:shd w:val="clear" w:color="auto" w:fill="0070C0"/>') + speech(B, rand, 2)
+      + title('Vingt-cinq pour cent de noir', '<w:shd w:val="pct25" w:color="000000" w:fill="FFFFFF"/>', '<w:b/>') + speech(B, rand, 2)
+      + title('Cinquante pour cent de bleu sur jaune', '<w:shd w:val="pct50" w:color="0000FF" w:fill="FFFF00"/>', '<w:b/>') + speech(B, rand, 2)
+      + title('Rayures horizontales rouges', '<w:shd w:val="horzStripe" w:color="FF0000" w:fill="auto"/>', '<w:b/>') + speech(B, rand, 2)
+      + B.para('Texte plein ' + sentence(rand, 3, 5), '', '<w:shd w:val="solid" w:color="FFFF00" w:fill="auto"/>')
+      + B.tbl([B.tr([cell('Plein', '<w:shd w:val="solid" w:color="00B0F0" w:fill="auto"/>'), cell('Clair', '<w:shd w:val="clear" w:color="auto" w:fill="FFC000"/>'), cell('Quart', '<w:shd w:val="pct25" w:color="000000" w:fill="auto"/>')])], { grid: [3000, 3000, 3000], style: 'TableGrid', tblPr: '<w:tblW w:w="9000" w:type="dxa"/>' })
+      + speech(B, rand, 2);
+    return { body, styles: TIMES(), sect: SECT() };
+  });
+
+  add('k12-pied-numero-dans-un-cadre-avant-le-texte', 'reconstitution', 'Pied : numéro de page « Plain Number 3 » de Word (cadre xAlign right, sans habillage, sans alignement) AVANT le paragraphe de texte, qui partage sa ligne', () => {
+    const B = brick();
+    const small = '<w:color w:val="A6A6A6"/><w:sz w:val="16"/>';
+    const footer = B.p(B.fld('PAGE', '1', small) + B.r('/', small), '<w:framePr w:wrap="none" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>')
+      + B.p(B.r('Comité Innovation #47 – 8.12.2026', small), '<w:ind w:right="360"/>');
+    return { body: flow(B, 122, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), footers: { 1: footer }, sect: SECT({ refs: refs(false, true), footer: 567 }) };
+  });
+
   window.WordBench = {
     models,
     sentence, paragraphText, rngOf,
