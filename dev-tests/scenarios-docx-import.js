@@ -298,13 +298,13 @@
     return result(bad);
   });
 
-  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en majuscules ou qui cite un autre niveau en plein texte (« %1/%2 ») est remplacée par la plus proche et comptée une fois par liste et niveau ; « 1.1 » est écrit tel quel', async () => {
+  add('docxImport_numbering_the_editor_cannot_write_is_counted', 'une numérotation en chiffres avec zéro (« 01 ») ou qui cite un autre niveau en plein texte (« %1/%2 ») est remplacée par la plus proche et comptée une fois par liste et niveau ; « 1.1 » est écrit tel quel ; les majuscules (A, B, I, II) sont écrites telles quelles et ne sont plus comptées', async () => {
     const { bad, expect } = checker();
-    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'upperLetter', '%1.'), lvl(1, 'decimal', '%1/%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
+    const numbering = '<w:abstractNum w:abstractNumId="3">' + [lvl(0, 'decimalZero', '%1.'), lvl(1, 'decimal', '%1/%2')].join('') + '</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="3"/></w:num>';
     const body = p('A', numPr(5, 0)) + p('B', numPr(5, 0)) + p('A.1', numPr(5, 1)) + p('A.2', numPr(5, 1));
     const out = await imported({ body, numbering });
-    expect('deux niveaux remplacés : A, B (majuscules) et « 1/2 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
-    expect('la liste est quand même là, en lettres', /<ol[^>]*data-number-style="alpha"/.test(out.html), out.html);
+    expect('deux niveaux remplacés : « 01 » (zéro) et « 1/2 » : 2 au rapport', countOf(out.report, 'numbering') === 2, out.report);
+    expect('la liste est quand même là, en chiffres', /<ol[^>]*data-number-style="decimal"/.test(out.html) || /<ol(?![^>]*data-number-style)/.test(out.html), out.html);
     return result(bad);
   });
 
