@@ -508,7 +508,7 @@ const DocxImport = (function () {
       const before = job.src.length * 0.75;
       const after = out ? out.src.length * 0.75 : 0;
       if (!out || after > MAX_IMAGE_BYTES || ctx.imageBytes + Math.max(0, after - before) > MAX_IMAGES_BYTES) {
-        if (job.textBox) { count(ctx, 'textBoxes', -job.uses); count(ctx, 'shapes', job.uses); } else count(ctx, 'imageEffects', job.uses);
+        if (job.textBox) { if (job.textBox.paragraphs.length) count(ctx, 'textBoxes', -job.uses); count(ctx, 'shapes', job.uses); } else count(ctx, 'imageEffects', job.uses);
         results.push(null);
       } else {
         ctx.imageBytes += Math.max(0, after - before);
@@ -708,16 +708,39 @@ const DocxImport = (function () {
   // L'éditeur n'a pas de zone de texte dans un document : celle de Word est DESSINÉE (fond, trait, texte mis en forme, retournée en PNG) et reprise comme une image, posée à sa place de Word (calque) quand elle flotte sans
   // habillage, dans le texte sinon. Le texte n'y est plus modifiable : le compte rendu le dit (`textBoxes`). Le dessin se fait au moment où les images redessinées se posent (`settleRedraws`).
   const DML_SCHEME = { bg1: 'lt1', lt1: 'lt1', tx1: 'dk1', dk1: 'dk1', bg2: 'lt2', lt2: 'lt2', tx2: 'dk2', dk2: 'dk2', accent1: 'accent1', accent2: 'accent2', accent3: 'accent3', accent4: 'accent4', accent5: 'accent5', accent6: 'accent6', hlink: 'hlink', folHlink: 'folHlink' };
-  // Une couleur unie de DrawingML (`a:solidFill` : `srgbClr`, `schemeClr`, `sysClr`) en hexadécimal minuscule ; null sans couleur (`noFill`, ou rien).
-  function dmlColor(ctx, holder) {
-    const fill = kid(holder, 'solidFill');
-    const color = fill ? kids(fill)[0] : null;
+  // Une couleur de DrawingML (`srgbClr`, `schemeClr`, `sysClr`) avec ses retouches (`lumMod`, `lumOff`, `shade`, `tint` : sur la luminance, comme Word) en hexadécimal minuscule ; null sans couleur.
+  function dmlColorOf(ctx, color) {
     if (!color) return null;
     let hex = '';
     if (color.localName === 'srgbClr') hex = attr(color, 'val') || '';
     else if (color.localName === 'sysClr') hex = attr(color, 'lastClr') || (attr(color, 'val') === 'window' ? 'ffffff' : '000000');
     else if (color.localName === 'schemeClr') hex = ctx.theme.colors[DML_SCHEME[attr(color, 'val')]] || '';
-    return HEX.test(hex) ? hex.toLowerCase() : null;
+    if (!HEX.test(hex)) return null;
+    let rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+    kids(color).forEach((mod) => {
+      const v = numAttr(mod, 'val', NaN) / 100000;
+      if (!Number.isFinite(v)) return;
+      if (mod.localName === 'lumMod') rgb = lightnessMapped(rgb, l => l * v);
+      else if (mod.localName === 'lumOff') rgb = lightnessMapped(rgb, l => l + v);
+      else if (mod.localName === 'shade') rgb = lightnessMapped(rgb, l => l * v);
+      else if (mod.localName === 'tint') rgb = lightnessMapped(rgb, l => l * v + 1 - v);
+    });
+    return rgb.map(c => ('0' + c.toString(16)).slice(-2)).join('');
+  }
+  // Une couleur unie de DrawingML (`a:solidFill` : `srgbClr`, `schemeClr`, `sysClr`) en hexadécimal minuscule ; null sans couleur (`noFill`, ou rien).
+  function dmlColor(ctx, holder) {
+    const fill = kid(holder, 'solidFill');
+    return fill ? dmlColorOf(ctx, kids(fill)[0] || null) : null;
+  }
+  // Un dégradé linéaire de DrawingML (`a:gradFill`) : { angle (degrés, 0 = de gauche à droite), stops: [{ pos 0-1, color }] } ; un dégradé qui n'est pas linéaire se réduit à ses couleurs d'arrêt en travers ; null sans dégradé.
+  function dmlGradient(ctx, holder) {
+    const grad = kid(holder, 'gradFill');
+    const list = grad && kid(grad, 'gsLst');
+    if (!list) return null;
+    const stops = kids(list, 'gs').map(gs => ({ pos: numAttr(gs, 'pos', 0) / 100000, color: dmlColorOf(ctx, kids(gs)[0] || null) })).filter(stop => stop.color);
+    if (stops.length < 2) return stops.length ? { angle: 0, stops: [stops[0], Object.assign({}, stops[0], { pos: 1 })] } : null;
+    const lin = kid(grad, 'lin');
+    return { angle: lin ? numAttr(lin, 'ang', 0) / 60000 : 90, stops };
   }
   // Les paragraphes du texte d'une zone (ceux d'un contrôle de contenu compris) : chacun { align, before, after, line, runs: [{ text, b, i, u, size, color, family }] }, tailles en points.
   function textBoxParagraphs(st, content) {
@@ -755,36 +778,112 @@ const DocxImport = (function () {
     walk(content);
     return out;
   }
-  // Ce qu'il faut pour dessiner une zone de texte : { width, height, fill, line, lineWidth, insets, anchor, paragraphs } (px de mise en page), ou null sans texte (une forme sans texte reste comptée parmi les formes).
+  // Les formes que l'éditeur dessine sans texte : rectangle, rectangle à coins arrondis, ellipse, trait (la forme prédéfinie `a:prstGeom`) ; toute autre (flèche, étoile, bulle...) reste comptée parmi les formes perdues quand elle n'a pas de texte.
+  const SHAPE_KINDS = { rect: 'rect', flowChartProcess: 'rect', roundRect: 'roundRect', ellipse: 'ellipse', flowChartConnector: 'ellipse', line: 'line', straightConnector1: 'line' };
+  // La couleur et le trait que Word donne à une forme qui n'en écrit pas (`wps:style` : `fillRef`, `lnRef` vers le thème) : le remplissage plein de la couleur d'accent, le trait d'un point foncé.
+  function styleRefOf(ctx, wsp, name) {
+    const ref = kid(kid(wsp, 'style'), name);
+    if (!ref || !(numAttr(ref, 'idx', 0) > 0)) return null;
+    return { idx: numAttr(ref, 'idx', 0), color: dmlColorOf(ctx, kids(ref)[0] || null) };
+  }
+  // Ce qu'il faut pour dessiner une zone de texte ou une forme : { width, height, fill, gradient, line, lineWidth, dash, insets, anchor, paragraphs, shape, flipH, flipV, radius } (px de mise en page), ou null : sans texte et sans forme que
+  // l'éditeur dessine (une forme sans texte reste comptée parmi les formes), tournée, ou hors des mesures permises.
   function textBoxOf(st, data, widthPx, heightPx) {
     const wsp = descendants(data, 'wsp')[0];
-    const content = wsp && descendants(wsp, 'txbxContent')[0];
-    if (!content || !(widthPx > 4) || !(heightPx > 4) || widthPx > 3000 || heightPx > 3000) return null;
-    const paragraphs = textBoxParagraphs(st, content);
-    if (!paragraphs.some(p => p.runs.some(run => run.text.trim()))) return null;
+    if (!wsp) return null;
     const ctx = st.ctx;
+    const content = descendants(wsp, 'txbxContent')[0];
     const spPr = kid(wsp, 'spPr');
+    const paragraphs = content ? textBoxParagraphs(st, content) : [];
+    const hasText = paragraphs.some(p => p.runs.some(run => run.text.trim()));
+    const geometry = attr(kid(spPr, 'prstGeom'), 'prst') || 'rect';
+    const kind = SHAPE_KINDS[geometry] || null;
+    const xfrm = kid(spPr, 'xfrm');
+    if (!hasText && (!kind || numAttr(xfrm, 'rot', 0) % 21600000 !== 0)) return null;
+    const isLine = kind === 'line';
     const body = kid(wsp, 'bodyPr');
     const inset = (name, fallback) => (body && attr(body, name) !== null && attr(body, name) !== undefined ? Number(attr(body, name)) : fallback) * PX_PER_EMU;
     const ln = kid(spPr, 'ln');
-    const lineColor = ln && !kid(ln, 'noFill') ? dmlColor(ctx, ln) : null;
+    const flag = name => /^(1|true)$/i.test(String(attr(xfrm, name) || ''));
+    // Le trait : celui que la forme écrit (`a:ln`), sinon celui de son style de thème (sauf une zone de texte, que Word pose sans trait quand elle n'en écrit pas).
+    const lineStyle = !ln || (!kid(ln, 'solidFill') && !kid(ln, 'noFill')) ? styleRefOf(ctx, wsp, 'lnRef') : null;
+    const lineColor = ln && kid(ln, 'solidFill') ? dmlColor(ctx, ln) : (lineStyle && lineStyle.color ? lineStyle.color : null);
+    const lineWidth = lineColor ? Math.max(0.75, round2((ln && attr(ln, 'w') !== null ? numAttr(ln, 'w', 9525) : (lineStyle ? 6350 * lineStyle.idx : 9525)) * PX_PER_EMU)) : 0;
+    const fillStyle = spPr && !kid(spPr, 'noFill') && !kid(spPr, 'solidFill') && !kid(spPr, 'gradFill') && !kid(spPr, 'blipFill') && !kid(spPr, 'pattFill') ? styleRefOf(ctx, wsp, 'fillRef') : null;
+    const gradient = spPr && !kid(spPr, 'noFill') ? dmlGradient(ctx, spPr) : null;
+    const dash = ln && kid(ln, 'prstDash') ? attr(kid(ln, 'prstDash'), 'val') : '';
+    // Les mesures : un trait peut n'avoir ni largeur ni hauteur (un filet horizontal) ; le dessin garde au moins la largeur du trait.
+    const widthOk = isLine ? widthPx >= 0 : widthPx > 4;
+    const heightOk = isLine ? heightPx >= 0 : heightPx > 4;
+    if (!widthOk || !heightOk || widthPx > 3000 || heightPx > 3000 || (isLine && widthPx < 1 && heightPx < 1)) return null;
+    if (!hasText && !isLine && !lineColor && !gradient && !(spPr && kid(spPr, 'solidFill')) && !fillStyle) return null;
+    const width = round2(Math.max(widthPx, isLine ? Math.max(1, lineWidth) : 0));
+    const height = round2(Math.max(heightPx, isLine ? Math.max(1, lineWidth) : 0));
+    const adj = kid(kid(spPr, 'prstGeom'), 'avLst');
+    const radiusGuide = adj ? kids(adj, 'gd').find(gd => attr(gd, 'name') === 'adj') : null;
+    const radius = radiusGuide ? Math.min(0.5, Math.max(0, Number(String(attr(radiusGuide, 'fmla') || '').replace(/[^\d.-]/g, '')) / 100000 || 0.16667)) : 0.16667;
     return {
-      width: round2(widthPx), height: round2(heightPx), fill: spPr && !kid(spPr, 'noFill') ? dmlColor(ctx, spPr) : null,
-      line: lineColor, lineWidth: ln ? Math.max(0.75, round2(numAttr(ln, 'w', 9525) * PX_PER_EMU)) : 0,
+      width, height, fill: spPr && !kid(spPr, 'noFill') && !gradient ? (dmlColor(ctx, spPr) || (fillStyle && fillStyle.color) || null) : null, gradient,
+      line: lineColor, lineWidth, dash, shape: kind || 'rect', flipH: flag('flipH'), flipV: flag('flipV'), radius,
       insets: { left: inset('lIns', 91440), top: inset('tIns', 45720), right: inset('rIns', 91440), bottom: inset('bIns', 45720) },
-      anchor: (body && attr(body, 'anchor')) || 't', paragraphs,
+      anchor: (body && attr(body, 'anchor')) || 't', paragraphs: hasText ? paragraphs : [],
     };
   }
   // L'image d'une zone de texte : un repère que `settleRedraws` remplace par le dessin ; la zone flottante sans habillage dont la place se sait devient un calque (comme une image flottante).
-  function textBoxHtml(st, box, alt, widthPx, placed) {
+  function textBoxHtml(st, box, alt, widthPx, placed, side) {
     const ctx = st.ctx;
     if (placed && placed.spec && !placed.zone) ctx.anchors.push(placed.spec);
     const rank = ctx.redraws.length;
     ctx.redraws.push({ src: '', textBox: box, straightPx: widthPx, uses: 1 });
     const declarations = ['width: ' + fixed(widthPx) + 'px'];
     if (placed) declarations.push('left: ' + fixed(placed.left) + 'px', 'top: ' + fixed(placed.top) + 'px');
-    const html = '<img class="editor-image" src="' + REDRAW_MARK + rank + '" alt="' + escAttr(alt || '') + '"' + (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + ' style="' + declarations.join('; ') + '">';
+    const html = '<img class="editor-image" src="' + REDRAW_MARK + rank + '" alt="' + escAttr(alt || '') + '"' + (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (side ? ' data-align="' + side + '"' : '') + ' style="' + declarations.join('; ') + '">';
     return placed && placed.zone ? zoneLayerKept(st, html, placed) : html;
+  }
+  // Le contour de la forme (`box.shape`) sur le canvas, à `inset` du bord : un rectangle, un rectangle à coins arrondis, une ellipse ou un trait (horizontal, vertical, ou en diagonale selon ses retournements).
+  function shapePath(g, box, inset) {
+    const w = box.width;
+    const h = box.height;
+    g.beginPath();
+    if (box.shape === 'ellipse') g.ellipse(w / 2, h / 2, Math.max(0.5, w / 2 - inset), Math.max(0.5, h / 2 - inset), 0, 0, Math.PI * 2);
+    else if (box.shape === 'roundRect') {
+      const r = Math.max(0, Math.min(w, h) * box.radius);
+      const x0 = inset; const y0 = inset; const x1 = w - inset; const y1 = h - inset;
+      g.moveTo(x0 + r, y0); g.lineTo(x1 - r, y0); g.arcTo(x1, y0, x1, y0 + r, r); g.lineTo(x1, y1 - r); g.arcTo(x1, y1, x1 - r, y1, r); g.lineTo(x0 + r, y1); g.arcTo(x0, y1, x0, y1 - r, r); g.lineTo(x0, y0 + r); g.arcTo(x0, y0, x0 + r, y0, r); g.closePath();
+    } else if (box.shape === 'line') {
+      const flat = h <= Math.max(2, box.lineWidth * 1.01);
+      const upright = w <= Math.max(2, box.lineWidth * 1.01);
+      const x1 = upright ? w / 2 : (box.flipH ? w : 0); const x2 = upright ? w / 2 : (box.flipH ? 0 : w);
+      const y1 = flat ? h / 2 : (box.flipV ? h : 0); const y2 = flat ? h / 2 : (box.flipV ? 0 : h);
+      g.moveTo(x1, y1); g.lineTo(x2, y2);
+    } else g.rect(inset, inset, Math.max(0, w - 2 * inset), Math.max(0, h - 2 * inset));
+  }
+  // Le fond (`fill` = true : uni ou dégradé linéaire) ou le trait (tiret compris) de la forme.
+  function paintShape(g, box, fill) {
+    if (fill) {
+      if (box.shape === 'line' || (!box.fill && !box.gradient)) return;
+      if (box.gradient) {
+        const angle = (box.gradient.angle || 0) * Math.PI / 180;
+        const dx = Math.cos(angle); const dy = Math.sin(angle);
+        const length = Math.abs(box.width * dx) + Math.abs(box.height * dy);
+        const cx = box.width / 2; const cy = box.height / 2;
+        const gradient = g.createLinearGradient(cx - dx * length / 2, cy - dy * length / 2, cx + dx * length / 2, cy + dy * length / 2);
+        box.gradient.stops.forEach(stop => gradient.addColorStop(Math.min(1, Math.max(0, stop.pos)), '#' + stop.color));
+        g.fillStyle = gradient;
+      } else g.fillStyle = '#' + box.fill;
+      shapePath(g, box, 0);
+      g.fill();
+      return;
+    }
+    if (!(box.line && box.lineWidth > 0)) return;
+    g.strokeStyle = '#' + box.line;
+    g.lineWidth = box.lineWidth;
+    const unit = box.lineWidth;
+    const dashes = { dash: [4, 3], sysDash: [3, 1], dot: [1, 1], sysDot: [1, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3], lgDashDot: [8, 3, 1, 3] }[box.dash];
+    g.setLineDash(dashes ? dashes.map(n => n * unit) : []);
+    shapePath(g, box, box.shape === 'line' ? 0 : box.lineWidth / 2);
+    g.stroke();
+    g.setLineDash([]);
   }
   // Le dessin d'une zone de texte en PNG (au double de sa taille, pour rester net) : le fond, le trait, puis les lignes du texte, coupées aux mots, alignées et posées en haut, au milieu ou en bas comme Word ; null
   // quand le navigateur ne sait pas dessiner.
@@ -797,7 +896,7 @@ const DocxImport = (function () {
     const g = canvas.getContext('2d');
     if (!g) return null;
     g.scale(SCALE, SCALE);
-    if (box.fill) { g.fillStyle = '#' + box.fill; g.fillRect(0, 0, box.width, box.height); }
+    paintShape(g, box, true);
     const PT = 96 / 72;
     const fontOf1 = run => (run.i ? 'italic ' : '') + (run.b ? 'bold ' : '') + fixed(run.size * PT) + 'px ' + (run.family ? '"' + run.family.replace(/["']/g, '') + '", ' : '') + 'Arial, Helvetica, sans-serif';
     const maxWidth = Math.max(8, box.width - box.insets.left - box.insets.right);
@@ -844,7 +943,7 @@ const DocxImport = (function () {
       });
       y += line.height;
     });
-    if (box.line && box.lineWidth > 0) { g.strokeStyle = '#' + box.line; g.lineWidth = box.lineWidth; g.strokeRect(box.lineWidth / 2, box.lineWidth / 2, box.width - box.lineWidth, box.height - box.lineWidth); }
+    paintShape(g, box, false);
     try { return canvas.toDataURL('image/png'); } catch (e) { return null; }
   }
   // Un dessin (`w:drawing`) : une image en ligne ou flottante (posée en ligne, comptée), sinon un objet que l'éditeur ne sait pas reprendre, compté.
@@ -875,9 +974,14 @@ const DocxImport = (function () {
       const box = textBoxOf(st, data, widthPx, heightPx);
       if (box) {
         const placed = holder.localName === 'anchor' ? placementOf(st, holder, widthPx, heightPx) : null;
-        if (holder.localName === 'anchor' && !placed) count(ctx, 'floatingImages');
-        count(ctx, 'textBoxes');
-        return textBoxHtml(st, box, attr(docPr, 'descr') || attr(docPr, 'title') || '', widthPx, placed);
+        // Comme une image : habillage carré = flotte à droite ou à gauche du texte, haut et bas = son propre paragraphe ; sinon posée dans le texte, et comptée.
+        const side = holder.localName === 'anchor' && !placed ? floatSideOf(st, holder, widthPx) : null;
+        const block = holder.localName === 'anchor' && !placed && !side ? blockImageOf(st, holder, widthPx) : null;
+        if (holder.localName === 'anchor' && !placed && !side && !block) count(ctx, 'floatingImages');
+        if (box.paragraphs.length) count(ctx, 'textBoxes');
+        const html = textBoxHtml(st, box, attr(docPr, 'descr') || attr(docPr, 'title') || '', widthPx, placed, side);
+        st.blockImage = html ? block : null;
+        return html;
       }
     }
     if (GRAPHIC.chart.test(uri)) count(ctx, 'charts');
@@ -1277,7 +1381,14 @@ const DocxImport = (function () {
     // Les lignes de code de l'export de l'éditeur : le bloc de code, sans second cadre autour.
     if (isEditorCodeBox(box) && items.length && items.every(item => item.html && ExportCommon.codeEntryOf(item.html) !== null)) return ExportCommon.groupedBlocks(items.map(item => item.html));
     const page = ctx.firstSect ? firstPageBox(ctx) : null;
-    const width = page ? Math.max(40, Math.round(page.width - page.left - page.right)) : 600;
+    const textWidth = page ? Math.max(40, Math.round(page.width - page.left - page.right)) : 600;
+    // Le tableau d'une case suit les retraits du paragraphe : le texte reste au retrait, le trait (et le fond) l'entourent de la marge de la case (1 px de trait et 3 px de marge sans trait de ce côté : 3,9 et 3 px de l'éditeur, 0 sans trait ni marge).
+    const lead = box.lead || { left: 0, right: 0 };
+    const gap = side => (boxSideless(box) ? 0 : (box.sides[side] !== 'none' ? 3.9 : 3));
+    const tableLeft = Math.max(0, round2(lead.left - gap('left')));
+    const tableRight = Math.max(0, round2(lead.right - gap('right')));
+    const width = Math.max(40, Math.round(textWidth - tableLeft - tableRight));
+    const indented = tableLeft > 0.01 ? ' data-table-indent="' + tableLeft + '"' : '';
     const borders = ['top', 'right', 'bottom', 'left'].map(side => ' data-border-' + side + '="' + box.sides[side] + '"').join('');
     const style = box.fill ? ' style="background-color: #' + box.fill + '"' : '';
     // Les espaces avant et après le cadre sont HORS du cadre (`data-margin-before`/`data-margin-after`, en points) ; l'écart du trait au texte est dans le cadre (voir `finishBlocks`).
@@ -1286,7 +1397,7 @@ const DocxImport = (function () {
     // Le cadre reste avec le bloc qui le suit quand son dernier paragraphe le demande (`w:keepNext` : le style des titres de Word).
     const lastItem = items[items.length - 1];
     const keepNext = lastItem && /^<p\b[^>]*\sdata-keep-next="true"/.test(lastItem.html || '') ? ' data-keep-next="true"' : '';
-    return '<table data-cell-padding="' + (boxSideless(box) ? 'flush' : 'compact') + '"' + keepNext + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
+    return '<table data-cell-padding="' + (boxSideless(box) ? 'flush' : 'compact') + '"' + keepNext + indented + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
   }
   function hasCustomTabs(p) {
     const box = p.tabs && p.tabs.el;
@@ -1790,7 +1901,8 @@ const DocxImport = (function () {
         const render = (fmt) => {
           if (rule) return '<hr>';
           const spacing = props.spacing || {};
-          const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: level && !st.headingBold ? false : null });
+          // Le paragraphe d'une image « haut et bas » n'est que cette image : sa marque de paragraphe est d'un point, la ligne n'a pas la hauteur d'une ligne de texte (un trait de 2 px ne pèse pas 17 px).
+          const mark = WordLayout.markup(part.block ? 1 : sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: level && !st.headingBold ? false : null });
           // La trame de fond d'un titre (le titre blanc sur bandeau bleu de Word) : l'éditeur n'a pas de cadre autour d'un titre (le tableau d'une case des paragraphes sortirait le titre du plan), elle est un réglage du titre.
           const shade = level ? shadeOf(ctx, props.shd) : null;
           const attrs = direction + withStyle(ParagraphFormat.markup(fmt, partAlign, rtl), mark.style.concat(shade && shade !== 'ffffff' ? ['background-color: #' + shade, 'background-clip: content-box'] : [])) + mark.attrs + (level ? (headKind === 'none' ? ' data-unnumbered-candidate="true"' : '') + (numHang > 0 ? ' data-num-hang="' + fixed(numHang) + '"' : '') + (shade && shade !== 'ffffff' ? ' data-shade="' + shade + '"' : '') : keep);
@@ -1967,7 +2079,8 @@ const DocxImport = (function () {
     const boxed = [];
     merged.forEach((item) => {
       const last = boxed[boxed.length - 1];
-      if (item.box && last && last.box && last.box.key === item.box.key) last.items.push(item);
+      // Word ne joint les traits de deux paragraphes que s'ils ont les mêmes retraits : un autre retrait ouvre un autre cadre.
+      if (item.box && last && last.box && last.box.key === item.box.key && boxIndentKey(last.items[0]) === boxIndentKey(item)) last.items.push(item);
       else boxed.push(item.box ? { box: item.box, items: [item], sect: item.sect } : item);
     });
     return boxed.map((entry) => {
@@ -1982,8 +2095,21 @@ const DocxImport = (function () {
       const trim = boxSideless(entry.box) ? 0 : 0.75;
       if (first.spacing) { outer.before = first.spacing.format.spaceBefore || 0; retune(first, { spaceBefore: Math.max(0, (entry.box.space.top || 0) - trim) }); }
       if (last.spacing) { outer.after = last.spacing.format.spaceAfter || 0; retune(last, { spaceAfter: Math.max(0, (entry.box.space.bottom || 0) - trim) }); }
-      return { raw: boxTable(ctx, Object.assign({}, entry.box, { outer }), entry.items), sect: entry.sect };
+      // Le retrait du cadre (de Word : le trait suit le retrait gauche et droit du paragraphe) passe au tableau d'une case ; le texte garde sa place, au retrait.
+      const lead = boxLeadOf(entry);
+      if (lead) entry.items.forEach(item => retune(item, { indentLeft: 0, indentRight: 0 }));
+      return { raw: boxTable(ctx, Object.assign({}, entry.box, { outer, lead }), entry.items), sect: entry.sect };
     });
+  }
+  // Les retraits gauche et droit (pt) de l'élément d'un cadre : ce qui l'écarte de la marge ; la clé qui sépare deux cadres de retraits différents.
+  const boxIndentsOf = item => (item && item.spacing && !item.list ? { left: item.spacing.format.indentLeft || 0, right: item.spacing.format.indentRight || 0, first: item.spacing.format.indentFirst || 0 } : { left: 0, right: 0, first: 0 });
+  const boxIndentKey = item => { const x = boxIndentsOf(item); return x.left + '|' + x.right; };
+  // Le retrait que le cadre prend sur lui ({ left, right } en px), ou null : sans retrait, avec une suspension (le premier retrait sort de la case) ou avec des points de liste, le texte garde son retrait dans la case.
+  function boxLeadOf(entry) {
+    if (entry.items.some(item => item.list || !item.spacing)) return null;
+    const first = boxIndentsOf(entry.items[0]);
+    if ((!first.left && !first.right) || entry.items.some(item => boxIndentsOf(item).first < 0)) return null;
+    return { left: first.left * 96 / 72, right: first.right * 96 / 72 };
   }
   // La section (`w:sectPr`) de chaque enfant du corps : celle du paragraphe qui la termine, la dernière du corps pour ce qui suit.
   function sectionsOfBody(container) {

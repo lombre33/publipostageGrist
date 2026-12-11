@@ -1014,6 +1014,40 @@
     return result(bad);
   });
 
+  add('docxImport_a_checked_box_of_a_word_form_is_not_a_finished_task_struck_through', 'un paragraphe de formulaire de Word qui commence par une case cochée (☒ ou ☑) reste lisible : sa liste de cases est en « accent sans barre » (le texte d\'un point coché n\'est ni barré ni grisé, ce n\'est pas un point terminé) ; un point coché que l\'export de l\'éditeur a écrit (texte barré et grisé) garde le style de l\'éditeur', async () => {
+    const { bad, expect } = checker();
+    const out = await imported({ body: p(r('☒ accepté')) + p(r('☐ refusé')) });
+    const lists = Array.from(sectionOf(out).querySelectorAll('ul[data-type="taskList"]'));
+    expect('une liste de cases', lists.length === 1, out.html);
+    expect('sans la barre des points terminés (accentPlain)', lists[0] && lists[0].getAttribute('data-tasklist-style') === 'accentPlain', lists[0] && lists[0].outerHTML.slice(0, 160));
+    expect('le point coché est coché, l\'autre non', lists[0] && lists[0].querySelectorAll('li[data-checked="true"]').length === 1 && lists[0].querySelectorAll('li[data-checked="false"]').length === 1, lists[0] && lists[0].outerHTML);
+    const own = dom(ExportCommon.groupedBlocks(['<p>☑ <s><span style="color: #667085">fait</span></s></p>']));
+    const ownList = own.querySelector('ul[data-type="taskList"]');
+    expect('le point coché de l\'éditeur (barré, grisé) garde le style de l\'éditeur', ownList && !ownList.hasAttribute('data-tasklist-style') && ownList.querySelector('li[data-checked="true"]'), own.innerHTML);
+    return result(bad);
+  });
+
+  add('docxImport_a_framed_paragraph_keeps_its_text_at_its_indent_and_the_frame_follows_the_indents', 'un paragraphe encadré et en retrait (trait à gauche, retrait gauche 1,5 cm et droit 1 cm) a son texte au retrait, comme Word (pas 3,9 px plus loin) : le tableau d\'une case qui le porte est retiré de la marge du retrait moins la marge de la case, son texte garde sa place ; deux paragraphes encadrés de mêmes traits mais de retraits différents font deux cadres', async () => {
+    const { bad, expect } = checker();
+    const border = '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="7F7F7F"/></w:pBdr>';
+    const out = await imported({ body: p(r('Citation en retrait'), border + '<w:ind w:left="851" w:right="567"/>') + p(r('Autre retrait'), border + '<w:ind w:left="1134" w:right="567"/>') });
+    const tables = Array.from(sectionOf(out).querySelectorAll('table'));
+    expect('deux cadres (retraits différents)', tables.length === 2, out.html);
+    expect('le premier est retiré de la marge de 1,5 cm moins la marge de la case', tables[0] && near(parseFloat(tables[0].getAttribute('data-table-indent')), 851 / 15 - 3.9, 0.2), tables[0] && tables[0].outerHTML.slice(0, 200));
+    expect('le paragraphe n\'a plus de retrait dans la case', tables[0] && !/data-indent-left|padding-left|margin-left/.test(tables[0].querySelector('p').outerHTML), tables[0] && tables[0].querySelector('p').outerHTML);
+    await inEditor(out.html);
+    const tiptap = document.querySelector('#editor-container .tiptap');
+    const first = Array.from(tiptap.querySelectorAll('td p')).find(el => /Citation/.test(el.textContent));
+    if (first) {
+      const range = document.createRange();
+      range.selectNodeContents(first);
+      const edge = tiptap.getBoundingClientRect().left + parseFloat(getComputedStyle(tiptap).paddingLeft);
+      const x = range.getClientRects()[0].left - edge;
+      expect('le texte commence au retrait de 851 twips (56,7 px), à 0,6 px près', near(x, 851 / 15, 0.6), x);
+    } else expect('le paragraphe est dans l\'éditeur', false, tiptap.innerHTML.slice(0, 300));
+    return result(bad);
+  });
+
   add('docxImport_table_rows_are_as_high_as_in_word_a_half_point_line_weighs_067_px', 'les lignes d\'un tableau de Word (trait de 0,5 pt, 0,67 px) ont dans l\'éditeur la hauteur de leur texte plus 0,67 px, pas 1 px (le navigateur arrondit tout trait au pixel entier : chaque ligne serait 0,33 px plus haute que dans Word et un long tableau couperait une ligne plus tôt) ; la dernière ligne retranche en plus l\'excédent du trait du bas du tableau', async () => {
     const { bad, expect } = checker();
     const w = [4000, 4000];
@@ -1043,6 +1077,7 @@
     const blocks = Array.from(sectionOf(out).children);
     expect('quatre blocs : Avant, l\'image seule, le texte, Après', blocks.length === 4 && blocks[1].querySelector('img') && !blocks[1].textContent.trim() && !blocks[2].querySelector('img') && /Texte sous l'image/.test(blocks[2].textContent), out.html.slice(0, 700));
     expect('le paragraphe de l\'image est retiré de 100 pt de la colonne', blocks[1] && blocks[1].getAttribute('data-indent-left') === '100', blocks[1] && blocks[1].outerHTML.slice(0, 300));
+    expect('la marque de ce paragraphe fait un point : sa ligne n\'a pas la hauteur d\'une ligne de texte (l\'image seule la remplit)', blocks[1] && blocks[1].getAttribute('data-mark-size') === '1' && blocks[2].getAttribute('data-mark-size') !== '1', blocks[1] && blocks[1].outerHTML.slice(0, 300));
     expect('rien n\'est compté perdu', countOf(out.report, 'floatingImages') === 0, out.report);
     const centred = loose({ x: 0, w: 200, h: 120, wrap: topBottom }).replace(/<wp:positionH[^>]*>[\s\S]*?<\/wp:positionH>/, '<wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH>');
     const mid = await imported({ body: p(centred + r('Texte')), media, docRels });
@@ -2731,6 +2766,67 @@
     expect('le texte rouge est dessiné', red > 40, red);
     const plain = await imported({ body: p(`<w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="1" name="Forme"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"/></a:graphic></wp:inline></w:drawing></w:r>`) + p('Du texte') });
     expect('une forme sans texte reste comptée parmi les formes perdues', countOf(plain.report, 'shapes') === 1 && !countOf(plain.report, 'textBoxes'), plain.report);
+    return result(bad);
+  });
+
+  // Une forme (`wps:wsp` sans texte) : la géométrie, le fond, le trait et le placement s'écrivent à la demande.
+  const shapeRun = ({ w = 100, h = 40, x = 100, y = 50, geom = 'rect', fill = '<a:solidFill><a:srgbClr val="00FF00"/></a:solidFill>', ln = '<a:ln w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>', xfrm = '', wrap = '<wp:wrapNone/>', from = 'page', horizontal = null, content = '' } = {}) =>
+    '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="0"><wp:simplePos x="0" y="0"/>'
+    + (horizontal || `<wp:positionH relativeFrom="${from}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH>`) + `<wp:positionV relativeFrom="${from === 'page' ? 'page' : 'paragraph'}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`
+    + `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${wrap}<wp:docPr id="1" name="Forme"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">`
+    + `<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/><wps:spPr><a:xfrm${xfrm}/><a:prstGeom prst="${geom}"><a:avLst/></a:prstGeom>${fill}${ln}</wps:spPr>`
+    + (content ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : '') + '<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>';
+  add('docxImport_a_plain_shape_is_drawn_and_not_counted_lost', 'un rectangle, une ellipse, un trait ou un dégradé de Word sans texte (`wps:wsp`) est dessiné (fond, trait, retouches de luminance) et repris comme une image posée à sa place ; le compte rendu ne le dit pas perdu ; une forme que l\'éditeur ne sait pas dessiner (étoile) reste comptée parmi les formes', async () => {
+    const { bad, expect } = checker();
+    const is = (px, rgb, slack = 40) => px && px.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= slack) && px[3] > 200;
+    const rect = await imported({ body: p(shapeRun()) + p('Le texte') });
+    const rectImg = sectionOf(rect).querySelector('img.editor-image');
+    const rectPx = rectImg && await pixelsOfImage(rectImg.getAttribute('src'));
+    expect('le rectangle devient une image posée en calque à sa place (100 pt, 50 pt)', !!rectImg && rectImg.getAttribute('data-layer') && /left:\s*133\.33px/.test(rectImg.getAttribute('style')) && /top:\s*66\.67px/.test(rectImg.getAttribute('style')), rect.html.slice(0, 400));
+    expect('rien de perdu : ni forme ni zone de texte comptée', !countOf(rect.report, 'shapes') && !countOf(rect.report, 'textBoxes'), rect.report);
+    expect('son fond est vert et son trait de 2 pt rouge', rectPx && is(rectPx.at(100, 40), [0, 255, 0]) && is(rectPx.at(1, 40), [255, 0, 0]), rectPx && [rectPx.at(100, 40), rectPx.at(1, 40)]);
+    const ellipse = await imported({ body: p(shapeRun({ geom: 'ellipse' })) + p('Le texte') });
+    const ellipsePx = await pixelsOfImage(sectionOf(ellipse).querySelector('img.editor-image').getAttribute('src'));
+    expect('une ellipse : le coin reste transparent, le centre est plein', ellipsePx.at(2, 2)[3] < 30 && is(ellipsePx.at(100, 40), [0, 255, 0]), [ellipsePx.at(2, 2), ellipsePx.at(100, 40)]);
+    const line = await imported({ body: p(shapeRun({ geom: 'line', h: 0, w: 200, fill: '', ln: '<a:ln w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln>' })) + p('Le texte') });
+    const linePx = await pixelsOfImage(sectionOf(line).querySelector('img.editor-image').getAttribute('src'));
+    expect('un trait horizontal sans hauteur : une image du poids du trait, bleue au milieu', linePx.w >= 500 && linePx.h >= 2 && linePx.h <= 12 && is(linePx.at(200, Math.floor(linePx.h / 2)), [0, 0, 255]), [linePx.w, linePx.h]);
+    expect('le trait n\'est pas compté perdu', !countOf(line.report, 'shapes'), line.report);
+    const dark = await imported({ body: p(shapeRun({ ln: '', fill: '<a:solidFill><a:srgbClr val="FF0000"><a:lumMod val="50000"/></a:srgbClr></a:solidFill>' })) + p('Le texte') });
+    const darkPx = await pixelsOfImage(sectionOf(dark).querySelector('img.editor-image').getAttribute('src'));
+    const middle = darkPx.at(100, 40);
+    expect('une couleur à luminance réduite de moitié est un rouge foncé (128, 0, 0)', middle[0] > 100 && middle[0] < 156 && middle[1] < 30 && middle[2] < 30, middle);
+    const gradient = await imported({ body: p(shapeRun({ ln: '', fill: '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>' })) + p('Le texte') });
+    const gradientPx = await pixelsOfImage(sectionOf(gradient).querySelector('img.editor-image').getAttribute('src'));
+    expect('un dégradé de gauche à droite : rouge à gauche, bleu à droite', is(gradientPx.at(4, 40), [255, 0, 0], 50) && is(gradientPx.at(gradientPx.w - 5, 40), [0, 0, 255], 50), [gradientPx.w, gradientPx.at(4, 40), gradientPx.at(gradientPx.w - 5, 40)]);
+    const star = await imported({ body: p(shapeRun({ geom: 'star5' })) + p('Le texte') });
+    expect('une étoile sans texte reste comptée parmi les formes, sans image', countOf(star.report, 'shapes') === 1 && !sectionOf(star).querySelector('img'), star.report);
+    const invisible = await imported({ body: p(shapeRun({ fill: '<a:noFill/>', ln: '<a:ln><a:noFill/></a:ln>' })) + p('Le texte') });
+    expect('un rectangle sans fond ni trait ne dessine rien : pas d\'image', !sectionOf(invisible).querySelector('img'), invisible.html.slice(0, 300));
+    return result(bad);
+  });
+
+  add('docxImport_a_text_box_at_the_right_edge_with_square_wrap_floats_right_like_a_picture', 'une zone de texte à habillage carré alignée sur la marge droite flotte à droite (`data-align="right"`, sans calque, rien de compté perdu) et le texte l\'entoure dans l\'éditeur réel ; loin du bord elle reste en calque', async () => {
+    const { bad, expect } = checker();
+    const sq = '<wp:wrapSquare wrapText="bothSides"/>';
+    const right = '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>';
+    const words = Array.from({ length: 120 }, (_, i) => 'mot' + i).join(' ');
+    const out = await imported({ body: p(shapeRun({ w: 150, h: 60, from: 'column', y: 0, wrap: sq, horizontal: right, content: '<w:p><w:r><w:t>Date</w:t></w:r></w:p>', fill: '<a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill>' }) + r(words)) + p('Suite') });
+    const img = sectionOf(out).querySelector('img.editor-image');
+    expect('la zone flotte à droite, sans calque', !!img && img.getAttribute('data-align') === 'right' && !img.hasAttribute('data-layer'), out.html.slice(0, 400));
+    expect('elle est dite zone de texte, rien de plus perdu', countOf(out.report, 'textBoxes') === 1 && !countOf(out.report, 'floatingImages') && !countOf(out.report, 'shapes'), out.report);
+    await inEditor(out.html);
+    const view = document.querySelector('.tiptap .editor-image-view[data-align="right"], .tiptap img.editor-image[data-align="right"]');
+    const paragraph = document.querySelector('.tiptap p');
+    expect('l\'éditeur réel pose la zone à droite', !!view && !!paragraph, out.html.slice(0, 200));
+    if (view && paragraph) {
+      const box = view.getBoundingClientRect();
+      const column = paragraph.getBoundingClientRect();
+      expect('son bord droit est celui de la colonne (1,5 px)', Math.abs(box.right - column.right) <= 1.5, { zone: box.right, column: column.right });
+    }
+    const middle = await imported({ body: p(shapeRun({ w: 150, h: 60, from: 'column', x: 100, y: 0, wrap: sq, content: '<w:p><w:r><w:t>Date</w:t></w:r></w:p>' }) + r(words)) });
+    const inside = sectionOf(middle).querySelector('img.editor-image');
+    expect('au milieu de la colonne, l\'habillage carré ne flotte pas', !!inside && !inside.hasAttribute('data-align'), middle.html.slice(0, 300));
     return result(bad);
   });
 

@@ -708,7 +708,7 @@
     + `${text ? `<wps:txbx><w:txbxContent>${text}</w:txbxContent></wps:txbx>` : ''}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="t"/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>`;
   add('l35-zone-de-texte-et-formes', 'inventaire', 'Zone de texte à droite (habillage carré), rectangle plein et trait entre deux paragraphes', () => {
     const B = brick();
-    const box = wsp(B, { w: 170, h: 90, x: 270, y: 0, fill: 'FFF2CC', line: 'BF9000', text: B.para('À retenir', '<w:jc w:val="center"/>', '<w:b/>') + B.para('Date limite de dépôt : 30 septembre.') });
+    const box = wsp(B, { w: 170, h: 90, x: 283.5, y: 0, fill: 'FFF2CC', line: 'BF9000', text: B.para('À retenir', '<w:jc w:val="center"/>', '<w:b/>') + B.para('Date limite de dépôt : 30 septembre.') });
     const rect = wsp(B, { w: 120, h: 40, x: 0, y: 6, fill: '1F4E79', wrap: '<wp:wrapTopAndBottom/>', id: 2 });
     const rule = wsp(B, { w: 400, h: 0, x: 0, y: 0, line: '7F7F7F', prst: 'line', wrap: '<wp:wrapTopAndBottom/>', id: 3 });
     return { body: B.p(box + B.r(sentence(rngOf(235), 40, 50))) + flow(B, 2351, 2) + B.p(rect + B.r('Un rectangle plein bleu précède ce paragraphe.')) + flow(B, 2352, 2) + B.p(rule + B.r('Un trait gris suit ce paragraphe.')) + flow(B, 2353, 3), styles: styles({ after: 120 }), sect: SECT() };
