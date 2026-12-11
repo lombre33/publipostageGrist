@@ -1341,11 +1341,14 @@ const DocxExport = (function () {
     const cells = [];
     for (const cell of ExportCommon.cellsOf(tr)) cells.push(await wordCellFrom(cell, t));
     // cantSplit : une ligne ne se coupe pas entre deux pages, elle passe en entier à la suivante (comme dans l'éditeur, la Lecture et le PDF :
-    // js/table-page-cut.js). Word la coupe quand même si elle est plus haute que la page.
+    // js/table-page-cut.js). Word la coupe quand même si elle est plus haute que la page. Un document venu de Word (mise en page « comme Word ») coupe ses lignes entre deux lignes de texte
+    // comme Word : seules celles qui portaient `w:cantSplit` (`data-cant-split`) ne se coupent pas.
     // Hauteur réglée (`data-row-height`, en px) : un minimum (`atLeast`), comme l'éditeur et le PDF, où une ligne que son texte agrandit grandit.
     const heightPx = ExportCommon.rowHeightPx(tr);
+    const cantSplit = wordDistancesTwip ? tr.getAttribute('data-cant-split') === 'true' : true;
     return new docx.TableRow(Object.assign(
-      { children: cells, cantSplit: true },
+      { children: cells },
+      cantSplit ? { cantSplit: true } : {},
       t.isHeader ? { tableHeader: true } : {},
       heightPx ? { height: { value: Math.round(heightPx * PX_TO_TWIP), rule: docx.HeightRule.ATLEAST } } : {},
     ));

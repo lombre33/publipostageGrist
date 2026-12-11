@@ -2454,7 +2454,7 @@ const DocxImport = (function () {
         col += span;
       };
       kids(tr).forEach((c) => { if (c.localName === 'tc') take(c); else if (c.localName === 'sdt') kids(kid(c, 'sdtContent'), 'tc').forEach(take); });
-      return { tr, trPr, cells, height: numAttr(kid(trPr, 'trHeight'), 'val', 0) };
+      return { tr, trPr, cells, height: numAttr(kid(trPr, 'trHeight'), 'val', 0), cantSplit: ((el) => !!el && !/^(0|false|off)$/i.test(String(attr(el, 'val') == null ? '' : attr(el, 'val'))))(kid(trPr, 'cantSplit')) };
     });
     let grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map(g => numAttr(g, 'w', 0));
     const columns = Math.max(grid.length, ...rows.map(row => row.cells.reduce((n, c) => Math.max(n, c.col + c.span), 0)), 1);
@@ -2502,7 +2502,7 @@ const DocxImport = (function () {
     let html = '<table' + place + (padding.level === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding.level + '"' + (padding.exact ? ' data-pad-x="' + padding.exact.x + '" data-pad-y="' + padding.exact.y + '"' : '')) + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
     rows.forEach((row, r) => {
       const height = row.height > 0 ? Math.round(row.height * PX_PER_TWIP) : 0;
-      html += '<tr' + (height ? ' data-row-height="' + height + '" style="height: ' + height + 'px"' : '') + '>';
+      html += '<tr' + (height ? ' data-row-height="' + height + '" style="height: ' + height + 'px"' : '') + (row.cantSplit ? ' data-cant-split="true"' : '') + '>';
       row.cells.forEach((cell) => {
         if (cell.skip) return;
         const c = cell.col;

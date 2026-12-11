@@ -2240,6 +2240,34 @@
     return result(bad);
   });
 
+  // Word coupe une ligne de tableau entre deux lignes de texte, sauf celle qui porte `w:cantSplit` : la marque suit l'import, l'éditeur et le Word exporté (qui, dans un document venu de Word, ne l'écrit que sur ces lignes).
+  add('docxImport_a_row_that_cannot_split_keeps_its_mark_to_the_editor_and_the_word_export', 'une ligne `w:cantSplit` donne `data-cant-split="true"` (elle seule), l\'éditeur garde la marque, le Word exporté d\'un document venu de Word n\'écrit cantSplit que sur elle, celui d\'un document ordinaire sur toutes les lignes', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const rows = [tr([tc(p('Une')), tc(p('Deux'))], '<w:cantSplit/>'), tr([tc(p('Trois')), tc(p('Quatre'))]), tr([tc(p('Cinq')), tc(p('Six'))], '<w:cantSplit w:val="0"/>')];
+      const out = await imported({ body: tbl(rows), sect: '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>' });
+      const marks = Array.from(dom(out.html).querySelectorAll('tr')).map(row => row.getAttribute('data-cant-split'));
+      expect('la première ligne seule porte data-cant-split (w:val absent = vrai, 0 = faux)', JSON.stringify(marks) === '["true",null,null]', marks);
+      const saved = await inEditor(out.html);
+      const kept = Array.from(dom(saved).querySelectorAll('tr')).map(row => row.getAttribute('data-cant-split'));
+      expect('l\'éditeur garde la marque de la première ligne seule', JSON.stringify(kept) === '["true",null,null]', kept);
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      const word = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+      const flags = parts => Array.from(parts.doc.getElementsByTagName('w:tr')).map(row => row.getElementsByTagName('w:cantSplit').length);
+      expect('Word, document venu de Word : cantSplit sur la première ligne seulement', JSON.stringify(flags(word)) === '[1,0,0]', flags(word));
+      PageLayout.setWordLayout(null);
+      const plain = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+      expect('Word, document ordinaire : cantSplit sur chaque ligne, comme avant', JSON.stringify(flags(plain)) === '[1,1,1]', flags(plain));
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
   add('docxImport_an_image_that_cannot_be_redrawn_stays_whole_and_is_counted', 'une image rognée que le navigateur ne sait pas redessiner (SVG, octets illisibles) reste entière et droite et est comptée une fois par emploi ; la même image rognée deux fois n\'est redessinée qu\'une fois', async () => {
     const { bad, expect } = checker();
     const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>');
