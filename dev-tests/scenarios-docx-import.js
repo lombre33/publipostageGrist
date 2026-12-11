@@ -956,8 +956,6 @@
     return result(bad);
   });
 
-  // Une image flottante AVEC habillage (carré, serré, traversant) contre le bord gauche ou droit de la colonne, au niveau de son paragraphe, restait posée dans le texte (comptée perdue) : le texte passait sous elle, en
-  // dessous de son bas, la page se décalait (g04 du banc : 2 pages au lieu de 1). Elle flotte maintenant (`data-align`) et le texte l'entoure, comme dans Word.
   // Un tableau plus étroit que le texte que Word centre (`w:jc`), cale à droite ou retire de la marge (`w:tblInd`) : la place suit dans l'éditeur, le HTML enregistré (qui garde aussi sa largeur : un `style` posé
   // par un réglage effaçait celle que la bibliothèque écrit, et le tableau s'étirait dans la Lecture, le PDF et le Word), le PDF et le Word exporté.
   add('docxImport_a_table_centred_right_or_indented_keeps_its_place_in_the_editor_the_pdf_and_the_word_export', 'trois tableaux de 360 px : centré, retiré de 2 cm, à droite ; leur place est reprise (data-table-align, data-table-indent), l\'éditeur les pose à ces places, le HTML enregistré garde leur largeur, le PDF et le Word exporté les placent de même', async (h) => {
@@ -1016,6 +1014,85 @@
     return result(bad);
   });
 
+  // Une image à habillage « haut et bas » : le texte reprend SOUS elle, jamais à côté. Elle restait dans la ligne de son paragraphe (le texte à sa droite : 266 px d'écart, l39 du banc), comptée perdue ; elle a maintenant son
+  // paragraphe, avant le texte, alignée ou retirée du bord de la colonne comme dans Word, dans l'éditeur, le PDF et le Word exporté.
+  add('docxImport_a_top_and_bottom_image_has_its_own_paragraph_above_the_text_it_was_anchored_to', 'image « haut et bas » à 100 pt de la colonne : un paragraphe pour elle (retrait 100 pt), puis le texte du paragraphe d\'ancrage sans image ; alignée au centre : paragraphe centré ; dans une case ou un titre : laissée dans le texte et comptée ; l\'éditeur et le PDF la placent à 100 pt du bord de la colonne', async (h) => {
+    const { bad, expect } = checker();
+    const media = { 'image1.png': RED_BLUE() };
+    const docRels = [IMAGE_REL('rIdImg1', 'image1.png')];
+    const topBottom = '<wp:wrapTopAndBottom/>';
+    const out = await imported({ body: p('Avant') + p(loose({ x: 100, w: 200, h: 120, wrap: topBottom }) + r('Texte sous l\'image')) + p('Après'), media, docRels });
+    const blocks = Array.from(sectionOf(out).children);
+    expect('quatre blocs : Avant, l\'image seule, le texte, Après', blocks.length === 4 && blocks[1].querySelector('img') && !blocks[1].textContent.trim() && !blocks[2].querySelector('img') && /Texte sous l'image/.test(blocks[2].textContent), out.html.slice(0, 700));
+    expect('le paragraphe de l\'image est retiré de 100 pt de la colonne', blocks[1] && blocks[1].getAttribute('data-indent-left') === '100', blocks[1] && blocks[1].outerHTML.slice(0, 300));
+    expect('rien n\'est compté perdu', countOf(out.report, 'floatingImages') === 0, out.report);
+    const centred = loose({ x: 0, w: 200, h: 120, wrap: topBottom }).replace(/<wp:positionH[^>]*>[\s\S]*?<\/wp:positionH>/, '<wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH>');
+    const mid = await imported({ body: p(centred + r('Texte')), media, docRels });
+    const midBlocks = Array.from(sectionOf(mid).children);
+    expect('alignée au centre : son paragraphe est centré', midBlocks.length === 2 && /text-align:\s*center/.test(midBlocks[0].getAttribute('style') || '') && !midBlocks[0].getAttribute('data-indent-left'), mid.html.slice(0, 500));
+    const inCell = await imported({ body: tbl([tr([tc(p(loose({ x: 5, w: 100, h: 50, wrap: topBottom }) + r('Dans la case')))])], { grid: [4000] }), media, docRels });
+    expect('dans une case : laissée dans le texte et comptée', dom(inCell.html).querySelectorAll('td p > img').length === 1 && countOf(inCell.report, 'floatingImages') === 1, inCell.html.slice(0, 400));
+    // Dans l'éditeur réel puis le PDF : l'image à 100 pt (133 px) du bord de la colonne, le texte sous elle.
+    await inEditor(out.html);
+    await h.sleep(300);
+    const img = document.querySelector('#editor-container .tiptap img.editor-image');
+    const column = document.querySelector('#editor-container .tiptap p');
+    const text = Array.from(document.querySelectorAll('#editor-container .tiptap p')).find(el => /Texte sous/.test(el.textContent));
+    expect('éditeur : l\'image est à 133 px du bord de la colonne et le texte commence sous elle', img && column && text && near(img.getBoundingClientRect().left - column.getBoundingClientRect().left, 133.3, 1.5) && text.getBoundingClientRect().top >= img.getBoundingClientRect().bottom - 1, img && column && { dx: img.getBoundingClientRect().left - column.getBoundingClientRect().left });
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const images = [];
+    const walk = node => { if (!node || typeof node !== 'object') return; if (Array.isArray(node)) { node.forEach(walk); return; } if (node.image) images.push(node); Object.keys(node).forEach(key => { if (key !== 'image' && typeof node[key] === 'object') walk(node[key]); }); };
+    walk(pdf.content);
+    const marginLeft = images[0] && Array.isArray(images[0].margin) ? images[0].margin[0] : null;
+    expect('PDF : l\'image est à 100 pt du bord de la colonne (pas deux fois)', images.length === 1 && marginLeft !== null && near(marginLeft, 100, 1.5), { images: images.length, margin: images[0] && images[0].margin });
+    return result(bad);
+  });
+
+  // Une lettrine (la grande première lettre d'un paragraphe, `w:framePr w:dropCap`) restait un paragraphe de trois lignes à elle, la suite du texte dessous : 157 px d'écart sur le banc (l25). Sa lettre ouvre maintenant le
+  // paragraphe qui la suit, en grand.
+  add('docxImport_a_drop_cap_opens_the_paragraph_after_it_instead_of_being_a_paragraph_of_its_own', 'une lettrine « L » de 36 pt suivie de « a convention… » : un seul paragraphe « La convention… » dont la première lettre est en 36 pt ; une lettrine sans paragraphe après elle, ou de plus de trois lettres, reste un paragraphe', async () => {
+    const { bad, expect } = checker();
+    const drop = text => p(r(text, '<w:sz w:val="72"/>'), '<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:after="0" w:line="720" w:lineRule="exact"/>');
+    const out = await imported({ body: p('Avant') + drop('L') + p('a convention précise les modalités.') + p('Après') });
+    const blocks = Array.from(sectionOf(out).children);
+    expect('trois paragraphes : Avant, « La convention… », Après', blocks.length === 3 && blocks[1].textContent === 'La convention précise les modalités.', blocks.map(b => b.textContent));
+    const big = blocks[1] && blocks[1].querySelector('span[style*="font-size: 36pt"]');
+    expect('la lettre est en 36 pt, le reste du texte non', big && big.textContent === 'L' && !/font-size: 36pt/.test(blocks[1].textContent), blocks[1] && blocks[1].outerHTML.slice(0, 400));
+    const last = await imported({ body: p('Avant') + drop('L') });
+    expect('sans paragraphe après elle : elle reste un paragraphe', Array.from(sectionOf(last).children).length === 2, last.html.slice(0, 300));
+    const long = await imported({ body: drop('Lettrine') + p('suite du texte') });
+    expect('plus de trois lettres : ce n\'est pas une lettrine, deux paragraphes', Array.from(sectionOf(long).children).length === 2, long.html.slice(0, 300));
+    return result(bad);
+  });
+
+  // Les listes en lettres et en chiffres romains MAJUSCULES (« A) », « I. » : le plan d'un texte juridique) étaient remplacées par les minuscules (« a. », « i. ») et comptées perdues.
+  const UPPER_LISTS = '<w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%1)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+    + '<w:abstractNum w:abstractNumId="10"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="9"><w:abstractNumId w:val="9"/></w:num><w:num w:numId="10"><w:abstractNumId w:val="10"/></w:num>';
+  add('docxImport_upper_case_letter_and_roman_lists_keep_their_capitals_in_the_editor_the_pdf_and_the_word_export', 'listes « A) B) » et « I. II. » : `data-number-style` alpha-upper / roman-upper, rien de compté perdu ; l\'éditeur écrit « A) », « B) », « II. » ; le PDF aussi ; le Word exporté garde upperLetter et upperRoman', async (h) => {
+    const { bad, expect } = checker();
+    const item = (id, text) => p(text, numPr(id, 0));
+    const out = await imported({ body: item(9, 'Alpha') + item(9, 'Beta') + p('Entre') + item(10, 'Premier') + item(10, 'Second'), numbering: UPPER_LISTS });
+    const lists = Array.from(sectionOf(out).querySelectorAll('ol'));
+    expect('deux listes numérotées : majuscules lettres, majuscules romaines', lists.length === 2 && lists[0].getAttribute('data-number-style') === 'alpha-upper' && lists[1].getAttribute('data-number-style') === 'roman-upper', out.html.slice(0, 600));
+    expect('rien n\'est compté perdu', !countOf(out.report, 'numbering'), out.report);
+    await inEditor(out.html);
+    await h.sleep(300);
+    const markers = Array.from(document.querySelectorAll('#editor-container .tiptap ol > li > p:first-child')).map(el => getComputedStyle(el, '::before').content.replace(/["']/g, ''));
+    // `content` rend la déclaration (le compteur et son texte), pas le texte peint.
+    expect('l\'éditeur compte en lettres majuscules (« ) » derrière) puis en romains majuscules (« . » derrière)', markers.length === 4 && /upper-alpha\) \)/.test(markers[0]) && /upper-alpha\) \)/.test(markers[1]) && /upper-roman\) \./.test(markers[2]) && /upper-roman\) \./.test(markers[3]), markers);
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const gt = await h.extractPdfGroundTruth(pdf.base64);
+    const written = gt.pages[0].textItems.map(item => item.str.trim()).filter(Boolean);
+    expect('le PDF écrit A) B) I. II.', ['A)', 'B)', 'I.', 'II.'].every(mark => written.some(str => str === mark || str.indexOf(mark) === 0)), written.slice(0, 14));
+    const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+    const numbering = parts.parts['word/numbering.xml'] || '';
+    expect('le Word exporté écrit upperLetter et upperRoman', /upperLetter/.test(numbering) && /upperRoman/.test(numbering), numbering.slice(0, 300));
+    return result(bad);
+  });
+
+  // Une image flottante AVEC habillage (carré, serré, traversant) contre le bord gauche ou droit de la colonne, au niveau de son paragraphe, restait posée dans le texte (comptée perdue) : le texte passait sous elle, en
+  // dessous de son bas, la page se décalait (g04 du banc : 2 pages au lieu de 1). Elle flotte maintenant (`data-align`) et le texte l'entoure, comme dans Word.
   add('docxImport_a_wrapped_floating_image_at_the_column_edge_floats_and_the_text_goes_around_it', 'habillage carré, image alignée à droite (ou contre le bord droit) : `data-align="right"`, rien de compté ; dans l\'éditeur réel les lignes à côté d\'elle finissent avant elle et le texte reprend toute la largeur sous elle ; loin de son paragraphe (depuis la page) : posée dans le texte et comptée', async () => {
     const { bad, expect } = checker();
     const media = { 'image1.png': RED_BLUE() };

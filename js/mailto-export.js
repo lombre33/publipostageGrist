@@ -125,6 +125,8 @@ const MailtoExport = (function () {
       const numberStyle = listEl.getAttribute('data-number-style');
       if (numberStyle === 'alpha') return HeadingNumbering.formatCounterValue(number, 'lower-alpha') + '. ';
       if (numberStyle === 'roman') return HeadingNumbering.formatCounterValue(number, 'upper-roman').toLowerCase() + '. ';
+      if (numberStyle === 'alpha-upper') return HeadingNumbering.formatCounterValue(number, 'lower-alpha').toUpperCase() + '. ';
+      if (numberStyle === 'roman-upper') return HeadingNumbering.formatCounterValue(number, 'upper-roman') + '. ';
       return number + '. ';
     }
     return BulletFormat.markerOf(listEl) || BULLET_MARKERS[listEl.getAttribute('data-bullet-style')] || BULLET_MARKERS.disc;

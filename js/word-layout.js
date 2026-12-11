@@ -45,7 +45,7 @@ const WordLayout = (function () {
   // « 1.2. »). Des lettres, des chiffres, des espaces et de la ponctuation, jamais de guillemet, de barre oblique inverse, de point-virgule, d'accolade ni de chevron : le modèle passe dans une variable CSS (`--pp-num-content`).
   const NUM_TEXT = /^([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})(%[n*])([^%'"\\<>&;{}\u0000-\u001f\u007f]{0,24})$/;
   const boundedNumText = raw => (typeof raw === 'string' && NUM_TEXT.test(raw) ? raw : null);
-  const COUNTER_TYPES = { decimal: 'decimal', alpha: 'lower-alpha', roman: 'lower-roman' };
+  const COUNTER_TYPES = { decimal: 'decimal', alpha: 'lower-alpha', roman: 'lower-roman', 'alpha-upper': 'upper-alpha', 'roman-upper': 'upper-roman' };
   // Le `content` CSS du numéro : « 'Article ' counter(list-item, decimal) ' ' », le compteur des points de la liste (`list-item`) ; « %* » prend les compteurs de toutes les listes qui contiennent celle-ci. null : un modèle refusé.
   function numContentCss(template, numberStyle) {
     const m = NUM_TEXT.exec(template || '');
@@ -55,7 +55,7 @@ const WordLayout = (function () {
     const counter = m[2] === '%*' ? "counters(list-item, '.', decimal)" : 'counter(list-item, ' + type + ')';
     return [literal(m[1]), counter, literal(m[3] + ' ')].filter(Boolean).join(' ');
   }
-  // Le numéro écrit, pour les exports (le PDF) : `counts` les numéros des listes qui contiennent le point, du plus haut au sien ; `format(n, 'lower-alpha' | 'lower-roman' | 'decimal')` écrit un numéro.
+  // Le numéro écrit, pour les exports (le PDF) : `counts` les numéros des listes qui contiennent le point, du plus haut au sien ; `format(n, 'lower-alpha' | 'lower-roman' | 'upper-alpha' | 'upper-roman' | 'decimal')` écrit un numéro.
   function numberText(template, counts, numberStyle, format) {
     const m = NUM_TEXT.exec(template || '');
     if (!m || !counts.length) return null;

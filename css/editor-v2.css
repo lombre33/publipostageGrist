@@ -59,6 +59,8 @@
 :is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang] > li > p:first-child::before { content: counter(list-item, decimal) '. '; }
 :is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="alpha"] > li > p:first-child::before { content: counter(list-item, lower-alpha) '. '; }
 :is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="roman"] > li > p:first-child::before { content: counter(list-item, lower-roman) '. '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="alpha-upper"] > li > p:first-child::before { content: counter(list-item, upper-alpha) '. '; }
+:is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-number-style="roman-upper"] > li > p:first-child::before { content: counter(list-item, upper-roman) '. '; }
 :is(.tiptap, .reader-content, .pdf-measure-host) ol[data-list-hang][data-num-text] > li > p:first-child::before { content: var(--pp-num-content); }
 :is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] > li > p:first-child:is([style*="text-align: center"], [style*="text-align: right"]) { position: relative; }
 :is(.tiptap, .reader-content, .pdf-measure-host) :is(ul, ol)[data-list-hang] > li > p:first-child:is([style*="text-align: center"], [style*="text-align: right"])::before { position: absolute; left: calc(-1 * var(--pp-list-hang)); margin-left: 0; }
@@ -66,6 +68,8 @@
    suffit à rester identique au PDF (listMarkerFor, js/pdf-export.js). */
 .tiptap ol[data-number-style="alpha"], .reader-content ol[data-number-style="alpha"] { list-style-type: lower-alpha; }
 .tiptap ol[data-number-style="roman"], .reader-content ol[data-number-style="roman"] { list-style-type: lower-roman; }
+.tiptap ol[data-number-style="alpha-upper"], .reader-content ol[data-number-style="alpha-upper"] { list-style-type: upper-alpha; }
+.tiptap ol[data-number-style="roman-upper"], .reader-content ol[data-number-style="roman-upper"] { list-style-type: upper-roman; }
 /* Liste à cases (@tiptap/extension-task-list), trois styles portés par `data-tasklist-style` sur le `<ul>`, comme bulletStyle et orderedListStyle.
    Sans attribut ou « accentStrike » (défaut) : case bleue d'accent, texte barré et grisé une fois cochée. « classic » : case carrée à coche noire
    native (`accent-color: auto`), texte jamais barré. « accentPlain » : même case d'accent, texte qui reste normal une fois cochée. */

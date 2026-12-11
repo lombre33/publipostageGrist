@@ -888,10 +888,12 @@ const PdfExport = (function () {
       // Réutilise la même conversion chiffre→lettre/romain que la numérotation des titres plutôt que d'en réécrire une.
       const numberStyle = parent.getAttribute('data-number-style');
       // Le texte du numéro d'une liste de Word (« Article 1 », « 1.2 », « (a) », js/word-layout.js `numText`).
-      const written = parent.hasAttribute('data-num-text') && WordLayout.numberText(parent.getAttribute('data-num-text'), listCountsOf(node), numberStyle, (count, type) => (type === 'lower-roman' ? HeadingNumbering.formatCounterValue(count, 'upper-roman').toLowerCase() : HeadingNumbering.formatCounterValue(count, type)));
+      const written = parent.hasAttribute('data-num-text') && WordLayout.numberText(parent.getAttribute('data-num-text'), listCountsOf(node), numberStyle, (count, type) => (type === 'lower-roman' ? HeadingNumbering.formatCounterValue(count, 'upper-roman').toLowerCase() : type === 'upper-alpha' ? HeadingNumbering.formatCounterValue(count, 'lower-alpha').toUpperCase() : HeadingNumbering.formatCounterValue(count, type)));
       if (written) return written;
       if (numberStyle === 'alpha') return HeadingNumbering.formatCounterValue(n, 'lower-alpha') + '. ';
       if (numberStyle === 'roman') return HeadingNumbering.formatCounterValue(n, 'upper-roman').toLowerCase() + '. ';
+      if (numberStyle === 'alpha-upper') return HeadingNumbering.formatCounterValue(n, 'lower-alpha').toUpperCase() + '. ';
+      if (numberStyle === 'roman-upper') return HeadingNumbering.formatCounterValue(n, 'upper-roman') + '. ';
       return n + '. ';
     }
     // Le signe choisi dans « Puce… » (js/bullet-format.js) l'emporte sur le style de la liste ; un signe que la police du texte n'a pas passe par le repli de police (markerRuns).
@@ -3116,11 +3118,20 @@ const PdfExport = (function () {
 
   // Une rangée d'images : le bloc de l'image seule (« bloc » ou centrée, ou seule sur sa ligne), sinon une rangée de colonnes qui mêle les images
   // et les mots de leur ligne, aux x mesurés.
+  // Le retrait que « Paragraphe… » écrit sur un paragraphe est AUSSI son `padding-left` (voir measureIndentPt) : une image mesurée dans le paragraphe l'a déjà dans sa position, et applyParagraphFormat le
+  // rajoute au bloc ; il se retire donc de la position mesurée (une image « haut et bas » retirée de 100 pt tombait à 200 pt).
+  function ownIndentPt(node) {
+    const format = node.tagName === 'P' ? ParagraphFormat.readOf(node) : null;
+    if (!format || !format.indentLeft) return 0;
+    return Math.min((parseFloat(getComputedStyle(node).paddingLeft) || 0) * PX_TO_PT, format.indentLeft);
+  }
+
   function imageRowBlock(f, row, followed) {
     const { words, strut, originLeftPx, textAlign, baseStyle, node, cuts } = f;
+    const ownPt = ownIndentPt(node);
     if (row.own) {
       const { img, rect } = row.items[0];
-      return marginedImage(img, [Math.max(0, (rect.left - originLeftPx) * PX_TO_PT), 0, 0, 0]);
+      return marginedImage(img, [Math.max(0, (rect.left - originLeftPx) * PX_TO_PT - ownPt), 0, 0, 0]);
     }
     // Les morceaux de la ligne, de gauche à droite : chaque image, et les mots que deux images (ou le bord de la ligne) ne séparent pas.
     const sequence = [];
@@ -3140,7 +3151,7 @@ const PdfExport = (function () {
         ? buildJustifiedLine(node, it.words, cuts.before(it.firstIdx), cuts.after(it.lastIdx), (it.right - it.left) * PX_TO_PT, baseStyle)
         : extractRunsBetween(node, cuts.before(it.firstIdx), cuts.after(it.lastIdx), baseStyle);
     });
-    const leftPt = Math.max(0, (sequence[0].left - originLeftPx) * PX_TO_PT);
+    const leftPt = Math.max(0, (sequence[0].left - originLeftPx) * PX_TO_PT - ownPt);
     if (sequence.length === 1 && sequence[0].kind === 'img') {
       // Une image seule sur sa ligne : son haut, et sous elle ce que la ligne garde sous la ligne de base.
       const { img, rect } = sequence[0];

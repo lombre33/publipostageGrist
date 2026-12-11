@@ -1036,6 +1036,8 @@ const DocxExport = (function () {
   function orderedLevelFormat(numberStyle) {
     if (numberStyle === 'alpha') return docx.LevelFormat.LOWER_LETTER;
     if (numberStyle === 'roman') return docx.LevelFormat.LOWER_ROMAN;
+    if (numberStyle === 'alpha-upper') return docx.LevelFormat.UPPER_LETTER;
+    if (numberStyle === 'roman-upper') return docx.LevelFormat.UPPER_ROMAN;
     return docx.LevelFormat.DECIMAL;
   }
   // La police du signe choisi dans « Puce… » (js/bullet-format.js) : les flèches, coches et formes (à partir de U+2190) sont dans Segoe UI Symbol, le tiret et le tiret long dans la police du texte.
