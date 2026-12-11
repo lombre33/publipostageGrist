@@ -6330,7 +6330,12 @@ const PdfExport = (function () {
   // `pages` : les pages du document (`{ orientation, format }`, PageSections.pagesIn) quand elles ne sont pas toutes celle où il commence.
   async function buildHeaderFooterPdfChunks(headerFooterData, pages) {
     const empty = { enabled: false, differentFirstPage: false, header: { default: null, first: null }, footer: { default: null, first: null }, topExtraPt: 0, bottomExtraPt: 0 };
-    if (!headerFooterData || !headerFooterData.enabled) return empty;
+    if (!headerFooterData || !headerFooterData.enabled) {
+      // Sans en-tête ni pied, les images d'en-tête que Word habille (`wordLayout.clear`) repoussent quand même le corps sous elles : la bande du haut (et le décalage de la première page) suit les mêmes mesures que l'éditeur.
+      const clearing = WordLayout.bands(null);
+      if (clearing && (clearing.rest.topExtraPx > 0 || clearing.first.topExtraPx > 0)) return Object.assign({}, empty, { topExtraPt: clearing.rest.topExtraPx * PX_TO_PT, firstTopShiftPt: (clearing.first.topExtraPx - clearing.rest.topExtraPx) * PX_TO_PT });
+      return empty;
+    }
     async function resolveZone(html) {
       if (!PageLayout.hasZoneContent(html)) return { content: null, heightPt: 0 };
       // Une image d'en-tête ou de pied dont le src est une URL externe doit passer par inlineEditorImagesAsDataUri, comme celles du corps : pdfmake

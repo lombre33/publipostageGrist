@@ -316,9 +316,13 @@ const WordLayout = (function () {
     const footerHeightPx = enabled ? zoneHeightPx(data.footer && data.footer[variant], onLate) : 0;
     const headerTopPx = word.header * MM_TO_PX;
     const footerBottomPx = word.footer * MM_TO_PX;
+    // Les images ancrées dans l'en-tête que Word habille (haut et bas) repoussent le corps sous elles, quel que soit le texte de l'en-tête (`wordLayout.clear`, mm depuis le haut de la feuille) : la bande est le plus grand des deux.
+    const clearMm = variant === 'first' && word.clearFirst !== undefined ? word.clearFirst : word.clear;
+    const clearExtraPx = clearMm > 0 ? Math.max(0, clearMm * MM_TO_PX - margins.top) : 0;
+    const zoneExtraPx = headerHeightPx ? Math.max(0, headerTopPx + headerHeightPx - margins.top) : 0;
     return {
-      headerHeightPx, footerHeightPx, headerTopPx, footerBottomPx,
-      topExtraPx: headerHeightPx ? Math.max(0, headerTopPx + headerHeightPx - margins.top) : 0,
+      headerHeightPx, footerHeightPx, headerTopPx, footerBottomPx, zoneExtraPx,
+      topExtraPx: Math.max(clearExtraPx, zoneExtraPx),
       bottomExtraPx: footerHeightPx ? Math.max(0, footerBottomPx + footerHeightPx - margins.bottom) : 0,
     };
   }
@@ -328,7 +332,9 @@ const WordLayout = (function () {
     const enabled = !!(data && data.enabled);
     const margins = PageLayout.getMarginsPx();
     const rest = bandFor(data, enabled, 'default', word, margins, onLate);
-    const first = enabled && data.differentFirstPage ? bandFor(data, enabled, 'first', word, margins, onLate) : rest;
+    let first = rest;
+    if (enabled && data.differentFirstPage) first = bandFor(data, enabled, 'first', word, margins, onLate);
+    else if (word.clearFirst !== undefined) first = Object.assign({}, rest, { topExtraPx: Math.max(rest.zoneExtraPx, word.clearFirst > 0 ? Math.max(0, word.clearFirst * MM_TO_PX - margins.top) : 0) });
     return Object.assign({}, rest, { rest, first });
   }
   // La bande de la page `n` (à partir de 1) : celle de la première page pour la page 1, la même ailleurs.

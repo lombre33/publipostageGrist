@@ -290,13 +290,17 @@ const PageLayout = (function () {
   })();
   const { CUSTOM_FORMATS_MAX, CUSTOM_FORMAT_NAME_MAX, normalizeCustomFormats } = CustomFormats;
 
-  // La mise en page « comme Word » : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en mm (la valeur de `w:pgMar` de Word, 12,5 mm par défaut), ou null (absente, illisible).
+  // La mise en page « comme Word » : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en mm (la valeur de `w:pgMar` de Word, 12,5 mm par défaut), et si besoin `clear` / `clearFirst` (voir plus bas), ou null (absente, illisible).
   function normalizeWordLayout(value) {
     if (!value || typeof value !== 'object') return null;
     const clamp = (v, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n * 100) / 100)) : d; };
     const out = { header: clamp(value.header, 12.5), footer: clamp(value.footer, 12.5) };
     // `kerning` : le texte du fichier est crénelé (`w:kern`) ou non ; absent (un document importé avant ce réglage), le navigateur crène comme toujours.
     if (typeof value.kerning === 'boolean') out.kerning = value.kerning;
+    // `clear` : jusqu'où le corps descend depuis le haut de la feuille, sous les images d'un en-tête que Word habille (haut et bas) ; `clearFirst` : la même chose pour la première page quand elle a son propre en-tête (0 : rien).
+    const distance = (v) => { const n = Number(v); return v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? Math.min(200, Math.round(n * 100) / 100) : null; };
+    if (distance(value.clear) > 0) out.clear = distance(value.clear);
+    if (distance(value.clearFirst) !== null) out.clearFirst = distance(value.clearFirst);
     return out;
   }
 

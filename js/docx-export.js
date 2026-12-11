@@ -50,6 +50,8 @@ const DocxExport = (function () {
   // « Comme Word » (PageLayout `wordLayout`, js/word-layout.js) : { header, footer } = la distance de l'en-tête et du pied au bord de la feuille, en twips, ou null. Le Word écrit alors les marges du document telles quelles et ces distances, sans bande
   // en plus : Word pose le corps sous la marge, ou sous l'en-tête s'il est plus bas, comme à l'ouverture du fichier d'origine.
   let wordDistancesTwip = null;
+  // Les images d'en-tête que Word habille repoussent le corps (`wordLayout.clear` / `clearFirst`, mm depuis le haut de la feuille) ; null hors d'une mise en page « comme Word ».
+  let wordClearMm = null;
   let marginTopTwip = DEFAULT_MARGIN_TWIP, marginRightTwip = DEFAULT_MARGIN_TWIP, marginBottomTwip = DEFAULT_MARGIN_TWIP, marginLeftTwip = DEFAULT_MARGIN_TWIP;
   // Bande réservée au-dessus du corps par un en-tête (0 sans en-tête), posée par buildDocxDocument avant de construire les blocs : l'ancrage d'une
   // image en calque la compte.
@@ -91,6 +93,7 @@ const DocxExport = (function () {
     pageWatermark = PageLayout.normalizeWatermark(m.watermark);
     const word = PageLayout.normalizeWordLayout(m.wordLayout);
     wordDistancesTwip = word ? { header: Math.round(word.header * PageLayout.MM_TO_TWIP), footer: Math.round(word.footer * PageLayout.MM_TO_TWIP) } : null;
+    wordClearMm = word && (word.clear > 0 || word.clearFirst !== undefined) ? { clear: word.clear || 0, first: word.clearFirst !== undefined ? word.clearFirst : (word.clear || 0) } : null;
   }
   const STYLE = ExportCommon.EDITOR_STYLE;
   const { hexOf, cssColorHex } = ExportCommon;
@@ -2196,7 +2199,7 @@ const DocxExport = (function () {
   // paragraphe neuf et des images neuves par en-tête : un en-tête ne partage rien avec un autre. Les numéros d'objet partent de 9000, hors de ceux du
   // contenu de l'en-tête (headerFooterBlocksFrom recompte depuis 1). Le filigrane du modèle (`watermark` : watermarkImageData), s'il y en a un, est
   // la première ancre : le fond de tout le reste.
-  async function repeatedLayerParagraph(images, ctx, watermark) {
+  async function repeatedLayerParagraph(images, ctx, watermark, clearTwip) {
     const runs = watermark ? [watermarkRun(watermark)] : [];
     for (const img of images) {
       const imgData = await docxImageDataFrom(img);
@@ -2206,7 +2209,9 @@ const DocxExport = (function () {
       if (!floating) continue;
       runs.push(new docx.ImageRun({ type: imgData.type, data: imgData.data, transformation: { width: imgData.width, height: imgData.height }, altText: imageAltText(img, layerObjectId, ctx), floating }));
     }
-    return runs.length ? new docx.Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: 'exact' }, children: runs }) : null;
+    // Un en-tête dont les images habillent le texte du corps (`clearTwip` : jusqu'où le corps descend depuis le haut de la feuille) a la hauteur qui y mène : Word repousse le corps sous l'en-tête, comme sous les images.
+    const lineTwip = clearTwip > 0 && wordDistancesTwip ? Math.max(20, clearTwip - wordDistancesTwip.header) : 20;
+    return runs.length ? new docx.Paragraph({ spacing: { before: 0, after: 0, line: lineTwip, lineRule: 'exact' }, children: runs }) : null;
   }
   let layerObjectId = 9000;
   // La largeur du contenu de la page où les places des images répétées ont été prises (la première section d'un document ordinaire) ; nul : celle de la section qui s'écrit.
@@ -2326,10 +2331,17 @@ const DocxExport = (function () {
   function zonesFrom(headerFooterData) {
     const enabled = !!(headerFooterData && headerFooterData.enabled);
     const differentFirstPage = enabled && !!headerFooterData.differentFirstPage;
-    const variants = differentFirstPage ? ['default', 'first'] : ['default'];
-    const html = (zone, variant) => (enabled && headerFooterData[zone] && headerFooterData[zone][variant]) || '';
+    // Un document de Word dont l'en-tête repousse le texte (images « haut et bas ») et dont le premier paragraphe a de l'espace avant : la page 1 est
+    // repoussée de moins que les autres (Word prend le plus grand des deux, pas la somme). Sans « première page différente », le fichier écrit alors
+    // une variante de première page à l'identique de l'ordinaire, qui ne change que la ligne de poussée.
+    const syntheticFirst = !differentFirstPage && !!wordClearMm && wordClearMm.first < wordClearMm.clear;
+    const variants = (differentFirstPage || syntheticFirst) ? ['default', 'first'] : ['default'];
+    const html = (zone, variant) => {
+      const own = (enabled && headerFooterData[zone] && headerFooterData[zone][variant]) || '';
+      return own || (syntheticFirst && variant === 'first' && enabled && headerFooterData[zone] && headerFooterData[zone].default) || '';
+    };
     const bandTwip = zone => (!wordDistancesTwip && variants.some(v => PageLayout.hasZoneContent(html(zone, v))) ? HF_BAND_TWIP : 0);
-    return { enabled, differentFirstPage, variants, html, bandTwip };
+    return { enabled, differentFirstPage, syntheticFirst, variants, html, bandTwip };
   }
 
   // Les blocs du corps. Hôte de mesure hors écran le temps du parcours : measuredColumnWidthsPx a besoin d'un rendu réel, impossible sur un <div>
@@ -2378,7 +2390,7 @@ const DocxExport = (function () {
         size: Object.assign(PageLayout.pageSizeTwipFor('portrait', pageFormat), pageOrientation === 'landscape' ? { orientation: docx.PageOrientation.LANDSCAPE } : {}),
         margin: { top: marginTopTwip + topBandTwip, bottom: marginBottomTwip + bottomBandTwip, left: marginLeftTwip, right: marginRightTwip, header: wordDistancesTwip ? wordDistancesTwip.header : Math.round(marginTopTwip / 2), footer: footerDistanceTwip },
       },
-      titlePage: zones.differentFirstPage && firstSection !== false,
+      titlePage: (zones.differentFirstPage || zones.syntheticFirst) && firstSection !== false,
     };
   }
 
@@ -2402,7 +2414,8 @@ const DocxExport = (function () {
     const watermarkImage = await watermarkImageData(PageLayer.watermarkLayout(pageWatermark, pageSizePt.width, pageSizePt.height));
     for (const variant of variants) {
       const blocks = headerBlocks[variant] || [];
-      const layerParagraph = (layerImages.length || watermarkImage) ? await repeatedLayerParagraph(layerImages, ctx, watermarkImage) : null;
+      const clearMm = wordClearMm ? (variant === 'first' ? wordClearMm.first : wordClearMm.clear) : 0;
+      const layerParagraph = (layerImages.length || watermarkImage) ? await repeatedLayerParagraph(layerImages, ctx, watermarkImage, clearMm > 0 ? Math.round(clearMm * PageLayout.MM_TO_TWIP) : 0) : null;
       if (layerParagraph) blocks.push(layerParagraph);
       if (blocks.length) section.headers = Object.assign({}, section.headers, { [variant]: new docx.Header({ children: blocks }) });
     }

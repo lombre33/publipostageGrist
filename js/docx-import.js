@@ -529,9 +529,9 @@ const DocxImport = (function () {
       return '<img class="editor-image" src="' + job.src + '"' + rest.replace(/ style="[^"]*"/, '') + style + '>';
     }));
   }
-  // Ce que Word demande de l'image d'un dessin : les marges rognées (`srcRect`, en cent-millièmes de l'image), le tour (`rot`, en soixantièmes de degré, sens horaire), le miroir, et les proportions
-  // de la boîte où elle est étirée (`ratio`) ; null quand l'image est posée telle quelle.
-  function reshapeOf(crop, xfrm, widthPx, heightPx) {
+  // Ce que Word demande de l'image d'un dessin : les marges rognées (`srcRect`, en cent-millièmes de l'image), le tour (`rot`, en soixantièmes de degré, sens horaire), le miroir, les proportions
+  // de la boîte où elle est étirée (`ratio`) et les retouches de couleur (`effects`, voir `effectsOf`) ; null quand l'image est posée telle quelle.
+  function reshapeOf(crop, xfrm, widthPx, heightPx, effects) {
     const part = side => Math.max(0, numAttr(crop, side, 0) / 100000);
     const margins = { l: part('l'), t: part('t'), r: part('r'), b: part('b') };
     const cropped = margins.l > 0 || margins.t > 0 || margins.r > 0 || margins.b > 0;
@@ -539,11 +539,51 @@ const DocxImport = (function () {
     const flip = name => /^(1|true|on)$/i.test(String(attr(xfrm, name) || ''));
     const flipH = flip('flipH');
     const flipV = flip('flipV');
-    if (!cropped && !turn && !flipH && !flipV) return null;
+    if (!cropped && !turn && !flipH && !flipV && !effects) return null;
     const out = { turn, flipH, flipV };
     if (cropped) out.crop = margins;
     if (widthPx > 0 && heightPx > 0) out.ratio = round2(widthPx / heightPx);
+    if (effects) out.effects = effects;
     return out;
+  }
+  // Les retouches de couleur que Word pose sur une image (les enfants de `a:blip`) : `lum` (luminosité et contraste, avec le « Délavé » de Word = +70 % / -70 %, rendu comme LibreOffice le fait : +50 % / -70 %),
+  // `alphaModFix` (transparence), `grayscl` (niveaux de gris), `biLevel` (noir et blanc), `duotone` (deux tons), `clrChange` (couleur rendue transparente). Rend { lin, gray, bilevel, duo, clear, alpha } (la forme de
+  // `ImageIo.reshape`) ou null ; une retouche que le navigateur ne sait pas poser est comptée (`imageEffects`). La retouche « corrections » de Word 2010 (`a14:imgProps`) est déjà dans l'image du fichier : elle ne
+  // se refait pas.
+  const BLIP_EFFECTS_LOST = /^(hsl|tint|clrRepl|fillOverlay|blur|alphaBiLevel|alphaCeiling|alphaFloor|alphaInv|alphaMod|alphaRepl)$/;
+  function effectsOf(ctx, blip) {
+    if (!blip) return null;
+    const fx = {};
+    let lost = 0;
+    kids(blip).forEach((el) => {
+      const name = el.localName;
+      if (name === 'lum') {
+        let bright = Math.max(-100, Math.min(100, numAttr(el, 'bright', 0) / 1000));
+        const contrast = Math.max(-100, Math.min(100, numAttr(el, 'contrast', 0) / 1000));
+        if (bright === 70 && contrast === -70) bright = 50;
+        const slope = contrast >= 0 ? 128 / (128 - 1.27 * contrast) : (128 + 1.27 * contrast) / 128;
+        const offset = (bright * 2.55 + 128 - slope * 128) / 255;
+        fx.lin = [Math.round(slope * 10000) / 10000, Math.round(offset * 10000) / 10000];
+      } else if (name === 'alphaModFix') {
+        fx.alpha = Math.max(0, Math.min(1, numAttr(el, 'amt', 100000) / 100000));
+      } else if (name === 'grayscl') {
+        fx.gray = true;
+      } else if (name === 'biLevel') {
+        fx.bilevel = Math.max(0, Math.min(1, numAttr(el, 'thresh', 50000) / 100000));
+      } else if (name === 'duotone') {
+        const tones = kids(el).map(tone => dmlColorOf(ctx, tone)).filter(Boolean).map(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)));
+        if (tones.length === 2) fx.duo = tones; else lost += 1;
+      } else if (name === 'clrChange') {
+        const from = dmlColorOf(ctx, kids(kid(el, 'clrFrom') || el)[0] || null);
+        const toNode = kids(kid(el, 'clrTo') || el)[0] || null;
+        const clear = toNode ? kids(toNode, 'alpha').some(a => numAttr(a, 'val', 100000) === 0) : false;
+        if (from && clear) fx.clear = [0, 2, 4].map(i => parseInt(from.slice(i, i + 2), 16)); else lost += 1;
+      } else if (BLIP_EFFECTS_LOST.test(name)) {
+        lost += 1;
+      }
+    });
+    if (lost) count(ctx, 'imageEffects', lost);
+    return ImageIo.effectsOf(fx);
   }
   // La largeur que l'image prend à l'écran une fois tournée : celle de la boîte qui l'enveloppe (Word garde l'étendue de l'image droite et met la place du tour dans `effectExtent`).
   function turnedWidth(widthPx, heightPx, turn) {
@@ -646,9 +686,36 @@ const DocxImport = (function () {
     const left = anchorStart(h, { column: across, margin: across, page: { from: 0, size: box.width }, leftMargin: { from: 0, size: box.left }, rightMargin: { from: box.width - box.right, size: box.right } }, widthPx);
     const top = anchorStart(v, { page: { from: 0, size: box.height }, margin: down, topMargin: { from: 0, size: box.top }, bottomMargin: { from: box.height - box.bottom, size: box.bottom } }, heightPx);
     if (left === null || top === null) return null;
+    // Une image d'en-tête à habillage (haut et bas, carré, serré, traversant) : Word y contourne le TEXTE DU CORPS, sur chaque page ; sa boîte (marges d'habillage comprises) est gardée pour `headerClearOf`.
+    const wrapKind = kid(holder, 'wrapTopAndBottom') ? 'tb' : kid(holder, ['wrapSquare', 'wrapTight', 'wrapThrough']) ? 'side' : '';
+    if (wrapKind && !part.footer) {
+      const dist = name => Math.max(0, numAttr(holder, name, 0) * PX_PER_EMU);
+      part.wraps.push({ kind: wrapKind, left: left - dist('distL'), right: left + widthPx + dist('distR'), top: top - dist('distT'), bottom: top + heightPx + dist('distB') });
+    }
     // Le bord que Word suit d'une page à l'autre : une image alignée à droite (ou posée depuis la marge de droite) reste au bord droit d'une page plus large, une image centrée au milieu ; les autres gardent leur distance au bord gauche.
     const anchor = h.rel === 'leftMargin' ? null : (h.rel === 'rightMargin' || h.align === 'right') ? 'right' : h.align === 'center' ? 'center' : null;
     return { zone: true, layer: 'behind', left: round2(left), top: round2(top), spec: { h: anchor ? Object.assign({}, h, { anchor }) : h, v, width: round2(widthPx), height: round2(heightPx) } };
+  }
+  // Jusqu'où le corps de la page doit descendre sous les images d'un en-tête qui l'habillent (distance depuis le haut de la feuille, en px de mise en page ; 0 quand rien ne le repousse). Word écarte le texte du corps des
+  // images ancrées dans l'en-tête : « haut et bas » le fait toujours (le corps reprend sous l'image, sur CHAQUE page) ; « carré / serré / traversant » le fait quand l'espace libre à côté des images est trop étroit pour
+  // une ligne (au plus FLOW_MIN_PX de large : les lignes passent sous les images). Un espace plus large reste à faire (le texte y coule : l'éditeur ne contourne pas une image de page).
+  const FLOW_MIN_PX = 57;
+  function headerClearOf(part) {
+    const box = pageBoxOf(part.sect);
+    const marginTop = box.top;
+    const bottoms = part.wraps.filter(w => w.kind === 'tb' && w.bottom > marginTop).map(w => w.bottom);
+    const side = part.wraps.filter(w => w.kind === 'side' && w.bottom > marginTop);
+    if (side.length) {
+      const from = box.left;
+      const to = box.width - box.right;
+      const taken = side.map(w => [Math.max(from, w.left), Math.min(to, w.right)]).filter(span => span[1] > span[0]).sort((a, b) => a[0] - b[0]);
+      let free = 0;
+      let at = from;
+      taken.forEach((span) => { free = Math.max(free, span[0] - at); at = Math.max(at, span[1]); });
+      free = Math.max(free, to - at);
+      if (free <= FLOW_MIN_PX) side.forEach(w => bottoms.push(w.bottom));
+    }
+    return bottoms.length ? round2(Math.max.apply(null, bottoms)) : 0;
   }
   // Une image à habillage « haut et bas » (`wp:wrapTopAndBottom`) : le texte ne passe jamais à côté, il reprend sous l'image. Dans le corps, elle devient un paragraphe à elle (`item.block`), AVANT le texte de son paragraphe d'ancrage,
   // calée comme Word la pose : { align: 'left' | 'center' | 'right', indentPt } (alignée, ou à sa distance du bord de la colonne). null ailleurs (une case, un en-tête) : elle reste dans le texte, comptée.
@@ -715,6 +782,7 @@ const DocxImport = (function () {
     if (color.localName === 'srgbClr') hex = attr(color, 'val') || '';
     else if (color.localName === 'sysClr') hex = attr(color, 'lastClr') || (attr(color, 'val') === 'window' ? 'ffffff' : '000000');
     else if (color.localName === 'schemeClr') hex = ctx.theme.colors[DML_SCHEME[attr(color, 'val')]] || '';
+    else if (color.localName === 'prstClr') hex = VML_COLORS[String(attr(color, 'val') || '').toLowerCase()] || '';
     if (!HEX.test(hex)) return null;
     let rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
     kids(color).forEach((mod) => {
@@ -960,7 +1028,7 @@ const DocxImport = (function () {
     if (GRAPHIC.picture.test(uri)) {
       const blip = descendants(data, 'blip')[0];
       const rId = relAttr(blip, 'embed') || relAttr(blip, 'link');
-      const reshape = reshapeOf(descendants(data, 'srcRect')[0], descendants(data, 'xfrm')[0], widthPx, heightPx);
+      const reshape = reshapeOf(descendants(data, 'srcRect')[0], descendants(data, 'xfrm')[0], widthPx, heightPx, effectsOf(ctx, blip));
       // Une image flottante SANS habillage dont la place se sait (le haut de la première page : un logo d'en-tête de lettre) devient un calque ; une autre est posée dans le texte, et comptée.
       const placed = holder.localName === 'anchor' ? placementOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx, heightPx) : null;
       const side = holder.localName === 'anchor' && !placed ? floatSideOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx) : null;
@@ -989,6 +1057,23 @@ const DocxImport = (function () {
     else count(ctx, 'shapes');
     return '';
   }
+  // Les retouches d'une image du dessin à l'ancienne (`v:imagedata` : `grayscale`, `bilevel`, et `gain` / `blacklevel` en 16.16 quand ils portent un « f », le contraste et la luminosité de Word 2003) ; null sans retouche.
+  function vmlEffectsOf(image) {
+    const number = (name, fallback) => {
+      const raw = String(image.getAttribute(name) || '').trim();
+      if (!raw) return fallback;
+      const value = parseFloat(raw);
+      return Number.isFinite(value) ? (/f$/i.test(raw) ? value / 65536 : value) : fallback;
+    };
+    const flag = name => /^(t|true|1|on)$/i.test(String(image.getAttribute(name) || '').trim());
+    const fx = {};
+    if (flag('grayscale')) fx.gray = true;
+    if (flag('bilevel')) fx.bilevel = 0.5;
+    const gain = number('gain', 1);
+    const black = number('blacklevel', 0);
+    if (Math.abs(gain - 1) > 1e-4 || Math.abs(black) > 1e-4) fx.lin = [Math.round(gain * 10000) / 10000, Math.round((0.5 - gain / 2 + black) * 10000) / 10000];
+    return ImageIo.effectsOf(fx);
+  }
   // Une image ou une forme du dessin à l'ancienne (VML, `w:pict`) : l'image si elle en est une, sinon un filigrane ou une forme, comptés.
   function pictureHtml(st, pict) {
     const ctx = st.ctx;
@@ -1002,7 +1087,8 @@ const DocxImport = (function () {
       const widthPx = w ? Number(w[1]) * (unit[(w[2] || 'pt').toLowerCase()] || 1) : 0;
       const id = (shape && shape.getAttribute && shape.getAttribute('id')) || '';
       if (/PowerPlusWaterMarkObject/i.test(id)) { count(ctx, 'watermark'); return ''; }
-      return imageHtml(st, rId, widthPx, '', false);
+      const vml = vmlEffectsOf(image);
+      return imageHtml(st, rId, widthPx, '', vml ? { turn: 0, flipH: false, flipV: false, effects: vml } : false, widthPx);
     }
     const marks = descendants(pict, 'shape').filter(shape => /PowerPlusWaterMarkObject/i.test(shape.getAttribute('id') || ''));
     if (marks.length) {
@@ -2524,9 +2610,9 @@ const DocxImport = (function () {
     const rels = await ctx.pkg.rels(entry.target);
     // `sect` (ses marges et ses distances), `footer`, `hasText` (du texte ou un champ à contourner) et `layers` (les images flottantes que la zone ne garde pas : `zoneLayerOf`) ne servent qu'aux zones.
     const hasText = descendants(doc.documentElement, 't').some(t => t.textContent.trim()) || descendants(doc.documentElement, 'instrText').length > 0;
-    const part = { path: entry.target, rels, images: await loadImages(ctx, rels), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [] };
+    const part = { path: entry.target, rels, images: await loadImages(ctx, rels), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [], wraps: [] };
     const items = blocksOf(ctx, part, doc.documentElement, [], 0);
-    ctx.zoneLayers.push({ type, layers: part.layers });
+    ctx.zoneLayers.push({ type, layers: part.layers, clear: part.footer ? 0 : headerClearOf(part) });
     return assemble(items, ctx);
   }
   // Les images flottantes des en-têtes et pieds, posées sur la feuille : celles de la zone de toutes les pages sont répétées (`data-repeat`), celles de la première page seule (`titlePg`, zone `first`) ne le sont pas,
@@ -2651,6 +2737,22 @@ const DocxImport = (function () {
     // Les images flottantes de ces zones (logo posé sur la feuille) deviennent des calques répétés, posés dans le premier paragraphe du corps : leur repère passe avant celui des images du corps.
     const zoneLayers = holder ? zoneLayersHtml(ctx, holder) : [];
     if (zoneLayers.length) { html = withZoneLayers(html, zoneLayers); ctx.anchors.unshift(...zoneLayers.map(layer => layer.spec)); }
+    // Les images d'en-tête qui habillent le texte (haut et bas, carré...) repoussent le corps sous elles, sur chaque page : `clear` (pages d'après la première) et `clearFirst` (première page quand elle a son en-tête, `titlePg`) de la
+    // mise en page « comme Word », en mm depuis le haut de la feuille.
+    if (page && page.wordLayout && holder) {
+      const clearPx = type => Math.max(0, ...ctx.zoneLayers.filter(zone => zone.type === type).map(zone => zone.clear || 0));
+      const toMm = px => round2(px * 25.4 / 96);
+      const restPx = clearPx('default');
+      if (restPx > 0) page.wordLayout.clear = toMm(restPx);
+      // Le premier paragraphe de la première page garde son espace avant (les autres pages le perdent à la coupure) : Word pose sa première ligne au plus bas de « marge + espace avant » et du bas des images, l'éditeur ajoute les
+      // deux ; la première page demande donc d'autant moins.
+      const lead = items.find(item => item.spacing);
+      const beforePx = lead ? (lead.spacing.format.spaceBefore || 0) * 96 / 72 : 0;
+      const marginPx = page.top * 96 / 25.4;
+      const firstPx = kid(holder, 'titlePg') ? clearPx('first') : restPx;
+      const firstAsked = firstPx > 0 ? Math.max(marginPx, firstPx - beforePx) : 0;
+      if (kid(holder, 'titlePg') || (restPx > 0 && Math.abs(firstAsked - restPx) > 0.5)) page.wordLayout.clearFirst = toMm(firstAsked);
+    }
     // Les images rognées, tournées ou retournées se redessinent ici, dans le document et dans chaque zone, avant que le compte rendu soit établi.
     [html, zones.header.default, zones.header.first, zones.footer.default, zones.footer.first] = await settleRedraws(ctx, [html, zones.header.default, zones.header.first, zones.footer.default, zones.footer.first]);
     const different1 = !!kid(holder, 'titlePg') && (PageLayout.hasZoneContent(zones.header.first) || PageLayout.hasZoneContent(zones.footer.first));

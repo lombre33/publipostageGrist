@@ -106,9 +106,9 @@
   };
   const RED_BLUE = () => png(20, 10, (g) => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, 10, 10); g.fillStyle = '#0000ff'; g.fillRect(10, 0, 10, 10); });
   const emu = pt => Math.round(pt * 12700);
-  const drawing = ({ rid = 'rIdImg1', w = 100, h = 50, anchor = false, descr = '', crop = '', rot = 0, flip = '' } = {}) =>
+  const drawing = ({ rid = 'rIdImg1', w = 100, h = 50, anchor = false, descr = '', crop = '', rot = 0, flip = '', fx = '' } = {}) =>
     `<w:r><w:drawing><wp:${anchor ? 'anchor behindDoc="0"' : 'inline distT="0" distB="0" distL="0" distR="0"'}>${anchor ? '<wp:simplePos x="0" y="0"/>' : ''}<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:docPr id="1" name="Image" descr="${esc(descr)}"/><a:graphic><a:graphicData uri="${PIC_NS}">`
-    + `<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="i"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/>${crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${rot ? ` rot="${rot}"` : ''}${flip}><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${anchor ? 'anchor' : 'inline'}></w:drawing></w:r>`;
+    + `<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="i"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}">${fx}</a:blip>${crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${rot ? ` rot="${rot}"` : ''}${flip}><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:${anchor ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   const IMAGE_REL = (id, name) => ({ id, type: 'image', target: `media/${name}` });
 
   // Le fichier importé : `{ html, page, headerFooter, report }`.
@@ -439,7 +439,7 @@
   });
 
   // Une image flottante de Word SANS habillage (`wp:wrapNone`) : `from` / `x` (points) : d'où et de combien en travers, `fromV` / `y` : en hauteur ; `behind` : derrière le texte.
-  const loose = ({ rid = 'rIdImg1', w = 100, h = 50, from = 'column', x = 0, fromV = 'paragraph', y = 0, wrap = '<wp:wrapNone/>', behind = false } = {}) => drawing({ rid, w, h, anchor: true })
+  const loose = ({ rid = 'rIdImg1', w = 100, h = 50, from = 'column', x = 0, fromV = 'paragraph', y = 0, wrap = '<wp:wrapNone/>', behind = false, fx = '' } = {}) => drawing({ rid, w, h, anchor: true, fx })
     .replace('behindDoc="0"', `behindDoc="${behind ? 1 : 0}"`)
     .replace('<wp:simplePos x="0" y="0"/>', `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${fromV}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`)
     .replace('<wp:docPr', `${wrap}<wp:docPr`);
@@ -2003,6 +2003,200 @@
     expect('les coins sont vides (transparents), le centre est plein', px.at(0, 0)[3] === 0 && px.at(21, 21)[3] === 0 && px.at(11, 11)[3] === 255, [px.at(0, 0), px.at(11, 11)]);
     expect('sortie PNG (les coins vides demandent la transparence)', /^data:image\/png/.test(slanted.img.getAttribute('src')));
     expect('la largeur est celle de la boîte qui l\'enveloppe : 106,07 pt (141,42 px)', near(slanted.width, 141.42, 0.05), slanted.width);
+    return result(bad);
+  });
+
+  // Les retouches de couleur de Word sur une image (`a:blip` : luminosité / contraste, « Délavé », transparence, gris, noir et blanc, couleur transparente) : l'image du fichier reste en couleurs pleines, Word
+  // l'affiche autrement (le logo d'un en-tête délavé, en gris clair) ; l'import la redessine comme Word la montre, et les exports (PDF, Word) reprennent l'image redessinée.
+  // Quatre bandes de 5 points : noir, gris moyen, blanc, rouge.
+  const BANDS = () => png(20, 10, (g) => { g.fillStyle = '#000000'; g.fillRect(0, 0, 5, 10); g.fillStyle = '#808080'; g.fillRect(5, 0, 5, 10); g.fillStyle = '#ffffff'; g.fillRect(10, 0, 5, 10); g.fillStyle = '#ff0000'; g.fillRect(15, 0, 5, 10); });
+  const bands = async (src) => {
+    const px = await pixelsOf(src);
+    return { px, black: px.at(2, 5), grey: px.at(7, 5), white: px.at(12, 5), red: px.at(17, 5) };
+  };
+  const importedFx = async (fx, extra = {}) => {
+    const out = await imported({ body: p(drawing({ rid: 'rIdImg1', w: 100, h: 50, fx })), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')], ...extra });
+    const img = sectionOf(out).querySelector('img.editor-image');
+    return { out, img, src: img ? img.getAttribute('src') : '' };
+  };
+  add('docxImport_an_image_with_word_colour_effects_is_redrawn_as_word_shows_it', 'une image retouchée dans Word (`a:lum` luminosité et contraste, « Délavé » +70 % / -70 %, `a:alphaModFix` transparence, `a:grayscl`, `a:biLevel`, `a:clrChange`, `a:duotone`) est redessinée comme Word la montre, sans rien compter au compte rendu ; sans retouche (zéro), l\'image reste celle du fichier', async () => {
+    const { bad, expect } = checker();
+    const wash = await bands((await importedFx('<a:lum bright="70000" contrast="-70000"/>')).src);
+    expect('délavé : le noir devient un gris clair (≈ 216)', wash.black[3] === 255 && near(wash.black[0], 216, 8) && wash.black[0] === wash.black[1], wash.black);
+    expect('délavé : le gris moyen et le blanc deviennent blancs, le rouge rose pâle', near(wash.white[0], 255, 2) && near(wash.grey[0], 255, 4) && near(wash.red[0], 255, 2) && near(wash.red[1], 216, 8), [wash.grey, wash.white, wash.red]);
+    const half = await importedFx('<a:alphaModFix amt="50000"/>');
+    const alpha = await bands(half.src);
+    expect('transparence 50 % : le noir reste noir, à moitié transparent ; le blanc à moitié transparent aussi', near(alpha.black[3], 128, 3) && alpha.black[0] === 0 && near(alpha.white[3], 128, 3), [alpha.black, alpha.white]);
+    expect('transparence : sortie PNG', /^data:image\/png/.test(half.src));
+    const gray = await bands((await importedFx('<a:grayscl/>')).src);
+    expect('niveaux de gris : le rouge devient un gris de luminance (≈ 76), le blanc reste blanc', near(gray.red[0], 76, 6) && gray.red[0] === gray.red[1] && gray.red[1] === gray.red[2] && near(gray.white[0], 255, 2), [gray.red, gray.white]);
+    const bright = await bands((await importedFx('<a:lum bright="30000"/>')).src);
+    expect('luminosité +30 % : le noir passe à ≈ 77, le blanc reste blanc', near(bright.black[0], 77, 4) && near(bright.white[0], 255, 2), [bright.black, bright.white]);
+    const soft = await bands((await importedFx('<a:lum contrast="-40000"/>')).src);
+    expect('contraste -40 % : le noir passe à ≈ 51, le blanc à ≈ 205, le gris moyen ne bouge pas', near(soft.black[0], 51, 4) && near(soft.white[0], 205, 4) && near(soft.grey[0], 128, 3), [soft.black, soft.white, soft.grey]);
+    const hard = await bands((await importedFx('<a:lum contrast="40000"/>')).src);
+    expect('contraste +40 % : le noir reste noir, le blanc reste blanc, le gris moyen ne bouge pas', near(hard.black[0], 0, 2) && near(hard.white[0], 255, 2) && near(hard.grey[0], 128, 3), [hard.black, hard.white, hard.grey]);
+    const bilevel = await bands((await importedFx('<a:biLevel thresh="50000"/>')).src);
+    expect('noir et blanc : le gris moyen passe au blanc, le rouge (luminance 76) au noir', near(bilevel.grey[0], 255, 2) && near(bilevel.red[0], 0, 2) && near(bilevel.black[0], 0, 2), [bilevel.grey, bilevel.red]);
+    const clear = await bands((await importedFx('<a:clrChange><a:clrFrom><a:srgbClr val="FFFFFF"/></a:clrFrom><a:clrTo><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:clrTo></a:clrChange>')).src);
+    expect('couleur transparente : le blanc devient transparent, le noir et le rouge restent pleins', clear.white[3] === 0 && clear.black[3] === 255 && clear.red[3] === 255, [clear.white, clear.black, clear.red]);
+    const duo = await bands((await importedFx('<a:duotone><a:srgbClr val="000080"/><a:srgbClr val="FFFF80"/></a:duotone>')).src);
+    expect('deux tons : le noir prend le premier ton, le blanc le second', near(duo.black[0], 0, 3) && near(duo.black[2], 128, 3) && near(duo.white[0], 255, 3) && near(duo.white[1], 255, 3) && near(duo.white[2], 128, 3), [duo.black, duo.white]);
+    const plain = await importedFx('<a:lum bright="0" contrast="0"/>');
+    expect('luminosité et contraste à zéro : l\'image du fichier, telle quelle', plain.src === 'data:image/png;base64,' + BANDS(), plain.src.slice(0, 60));
+    expect('rien n\'est compté pour une retouche posée', !countOf(half.out.report, 'imageEffects') && !countOf(plain.out.report, 'imageEffects'), [half.out.report, plain.out.report]);
+    const lostFx = await importedFx('<a:hsl hue="0" sat="50000" lum="0"/>');
+    expect('une retouche que le navigateur ne sait pas poser (teinte, saturation) est comptée, l\'image reste celle du fichier', countOf(lostFx.out.report, 'imageEffects') === 1 && lostFx.src === 'data:image/png;base64,' + BANDS(), [lostFx.out.report, lostFx.src.slice(0, 40)]);
+    const twice = await imported({ body: p(drawing({ rid: 'rIdImg1', fx: '<a:grayscl/>' }) + drawing({ rid: 'rIdImg1', fx: '<a:grayscl/>' })), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+    const imgs = Array.from(sectionOf(twice).querySelectorAll('img.editor-image'));
+    expect('la même image retouchée deux fois de la même façon : deux images, une seule redessinée', imgs.length === 2 && imgs[0].getAttribute('src') === imgs[1].getAttribute('src') && imgs[0].getAttribute('src') !== 'data:image/png;base64,' + BANDS(), imgs.length);
+    return result(bad);
+  });
+
+  add('docxImport_a_washed_out_header_logo_stays_a_repeated_layer_drawn_as_word_shows_it', 'le logo d\'un en-tête délavé dans Word (`a:lum` +70 % / -70 %) reste un calque répété sur chaque page ET est redessiné en gris clair (le noir plein de l\'image du fichier n\'est pas ce que Word affiche) ; le logo non retouché garde ses couleurs', async () => {
+    const { bad, expect } = checker();
+    const hdrRels = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png'), IMAGE_REL('rIdImg2', 'image1.png')]) };
+    const sect = `<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>`;
+    const header = p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 150, h: 46, fx: '<a:lum bright="70000" contrast="-70000"/>' }) + loose({ rid: 'rIdImg2', from: 'page', x: 300, fromV: 'page', y: 20, w: 130, h: 24 }));
+    const out = await imported({ body: p(r('Corps')), sect, headers: { 1: header }, media: { 'image1.png': BANDS() }, parts: hdrRels });
+    const layers = Array.from(sectionOf(out).querySelectorAll('img.editor-image[data-repeat="true"]'));
+    expect('deux calques répétés', layers.length === 2, layers.map(img => img.outerHTML.slice(0, 100)));
+    const washed = await bands(layers[0].getAttribute('src'));
+    const kept = await bands(layers[1].getAttribute('src'));
+    expect('le premier est délavé (noir ≈ 216), le second garde son noir plein', near(washed.black[0], 216, 8) && kept.black[0] === 0, [washed.black, kept.black]);
+    return result(bad);
+  });
+
+  // Un dessin à l'ancienne (VML, `w:pict`) retouché : `grayscale` et `bilevel` de `v:imagedata` passent par le même redessin que les retouches du dessin moderne.
+  add('docxImport_a_vml_picture_with_grayscale_or_bilevel_is_redrawn_as_word_shows_it', 'une image du dessin à l\'ancienne (`v:imagedata grayscale="t"`, `bilevel="t"`) est redessinée en niveaux de gris, en noir et blanc ; sans retouche, l\'image du fichier reste telle quelle', async () => {
+    const { bad, expect } = checker();
+    const picture = attrs => p(`<w:r><w:pict><v:shape id="Image1" style="width:100pt;height:50pt"><v:imagedata r:id="rIdImg1"${attrs}/></v:shape></w:pict></w:r>`);
+    const shown = async attrs => {
+      const out = await imported({ body: picture(attrs), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+      const img = sectionOf(out).querySelector('img.editor-image');
+      return img ? img.getAttribute('src') : '';
+    };
+    const gray = await bands(await shown(' grayscale="t"'));
+    expect('grayscale : le rouge devient un gris (≈ 76), le blanc reste blanc', near(gray.red[0], 76, 6) && gray.red[0] === gray.red[1] && gray.red[1] === gray.red[2] && near(gray.white[0], 255, 2), [gray.red, gray.white]);
+    const bilevel = await bands(await shown(' bilevel="t"'));
+    expect('bilevel : noir ou blanc seulement (le gris moyen et le rouge passent d\'un côté ou de l\'autre)', [bilevel.black, bilevel.grey, bilevel.white, bilevel.red].every(c => (c[0] === 0 || c[0] === 255) && c[0] === c[1] && c[1] === c[2]), [bilevel.black, bilevel.grey, bilevel.white, bilevel.red]);
+    const plain = await shown('');
+    expect('sans retouche : l\'image du fichier', plain === 'data:image/png;base64,' + BANDS(), plain.slice(0, 60));
+    return result(bad);
+  });
+
+  // Une image ancrée dans l'en-tête que Word habille repousse le corps sous elle sur CHAQUE page (rendez-vous de la page 3 d'Antoine : le titre bleu passait sous le logo). `wordLayout.clear` (mm depuis le haut de la feuille).
+  const CLEAR_SECT = '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2268" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/></w:sectPr>';
+  const CLEAR_RELS = { 'word/_rels/header1.xml.rels': rels([IMAGE_REL('rIdImg1', 'image1.png')]) };
+  const WRAPS = { tb: '<wp:wrapTopAndBottom/>', none: '<wp:wrapNone/>', square: '<wp:wrapSquare wrapText="bothSides"/>' };
+  // Une image de 120 pt posée à 20 pt du haut de la feuille : son bas est à 140 pt (49,39 mm), sous la marge du haut (40 mm).
+  const clearImported = (wrap, { w = 100, body = p(r('Corps')) } = {}) => imported({ body, sect: CLEAR_SECT, headers: { 1: p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w, h: 120, wrap: WRAPS[wrap] })) }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+  const clearOf = out => (out.page.wordLayout || {}).clear;
+
+  add('docxImport_header_images_that_wrap_the_text_set_how_far_the_body_goes_down', 'une image d\'en-tête à habillage « haut et bas » (ou « carré » quand il ne reste pas de quoi poser une ligne à côté) fixe `wordLayout.clear` au bas de l\'image (49,4 mm) ; sans habillage, ou avec la place d\'une ligne à côté, rien ; le premier paragraphe à espace avant de 24 pt demande 8,5 mm de moins à la première page (`clearFirst`)', async () => {
+    const { bad, expect } = checker();
+    const tb = await clearImported('tb');
+    expect('haut et bas : le corps descend à 49,4 mm', near(clearOf(tb), 49.39, 0.15) && tb.page.wordLayout.clearFirst === undefined, tb.page.wordLayout);
+    expect('haut et bas : le calque de l\'image reste répété sur chaque page', sectionOf(tb).querySelectorAll('img.editor-image[data-repeat="true"]').length === 1, sectionOf(tb).innerHTML.slice(0, 300));
+    const none = await clearImported('none');
+    expect('sans habillage : rien ne repousse le corps', clearOf(none) === undefined, none.page.wordLayout);
+    const roomy = await clearImported('square', { w: 100 });
+    expect('carré, mais 7 cm libres à côté : le texte coule à côté, rien ne repousse', clearOf(roomy) === undefined, roomy.page.wordLayout);
+    const tight = await clearImported('square', { w: 460 });
+    expect('carré, sans la place d\'une ligne à côté : le corps descend sous l\'image', near(clearOf(tight), 49.39, 0.15), tight.page.wordLayout);
+    const spaced = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') });
+    expect('premier paragraphe à 24 pt d\'espace avant : la première page est repoussée de 8,5 mm de moins (40,9 mm)', near(clearOf(spaced), 49.39, 0.15) && near(spaced.page.wordLayout.clearFirst, 40.92, 0.15), spaced.page.wordLayout);
+    const roomyFirst = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="1200"/>') });
+    expect('espace avant plus grand que l\'écart : la première page garde la marge du haut (40 mm)', near(roomyFirst.page.wordLayout.clearFirst, 40, 0.15), roomyFirst.page.wordLayout);
+    return result(bad);
+  });
+
+  add('docxImport_header_clearance_is_kept_bounded_and_read_by_the_page_bands', 'la mise en page « comme Word » garde `clear` (> 0) et `clearFirst` (≥ 0) en mm, rejette le négatif, le texte, plus de 200 mm ; les bandes (`WordLayout.bands`) en tirent le haut de la bande de la page 1 et des suivantes, rien sans', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const kept = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 49.4, clearFirst: 40.9 });
+      expect('clear et clearFirst gardés', kept && kept.clear === 49.4 && kept.clearFirst === 40.9, kept);
+      const zero = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 0, clearFirst: 0 });
+      expect('clear à 0 : absent ; clearFirst à 0 : gardé (première page sans poussée)', zero && zero.clear === undefined && zero.clearFirst === 0, zero);
+      const junk = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: -3, clearFirst: 'x' });
+      expect('négatif et texte : absents', junk && junk.clear === undefined && junk.clearFirst === undefined, junk);
+      const huge = PageLayout.normalizeWordLayout({ header: 12.5, footer: 12.5, clear: 900 });
+      expect('plus de 200 mm : ramené à 200', huge && huge.clear === 200, huge);
+      const out = await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      const bands = WordLayout.bands(null);
+      const mmPx = 96 / 25.4;
+      expect('la bande des pages d\'après : 9,4 mm de plus que la marge (35,5 px)', bands && near(bands.rest.topExtraPx, (49.39 - 40) * mmPx, 0.8), bands && bands.rest);
+      expect('la bande de la première page : 0,9 mm de plus que la marge (3,5 px)', bands && near(bands.first.topExtraPx, (40.92 - 40) * mmPx, 0.8), bands && bands.first);
+      expect('la page 1 prend la bande de la première page', bands && WordLayout.bandOfPage(bands, 1) === bands.first && WordLayout.bandOfPage(bands, 2) === bands.rest, '');
+      const plain = await clearImported('none');
+      PageLayout.setMarginsMm(Object.assign({}, plain.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(plain.page.wordLayout);
+      const flat = WordLayout.bands(null);
+      expect('sans poussée : aucune bande', flat && flat.rest.topExtraPx === 0 && flat.first.topExtraPx === 0, flat);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  add('docxImport_header_clearance_moves_the_body_in_the_editor_the_pdf_and_the_word_export', 'un en-tête dont une image habille le texte descend le corps sous elle dans l\'éditeur réel (pages d\'après : 35,5 px de plus), dans le PDF (26,6 pt de plus sur la page 2), dans le Word exporté (ligne de poussée de l\'en-tête, première page à part quand son espace avant en retire)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    const lines = n => Array.from({ length: n }, (_, i) => p(r('Ligne ' + (i + 1)), '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>')).join('');
+    try {
+      const place = async (out) => {
+        PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+        PageLayout.setWordLayout(out.page.wordLayout);
+        await inEditor(out.html);
+        Editor.setHeaderFooterData(out.headerFooter || { enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+        await sleep(500);
+      };
+      // L'éditeur : la première ligne de la page 1 est plus bas de 35,5 px avec l'image qui habille.
+      const pushed = await clearImported('tb', { body: lines(70) });
+      await place(pushed);
+      const firstPushed = document.querySelector('#editor-container .tiptap > p').getBoundingClientRect().top;
+      const plain = await clearImported('none', { body: lines(70) });
+      await place(plain);
+      const firstPlain = document.querySelector('#editor-container .tiptap > p').getBoundingClientRect().top;
+      expect('éditeur : la première ligne de la page 1 est plus bas de 35,5 px quand l\'image habille le texte', near(firstPushed - firstPlain, (49.39 - 40) * 96 / 25.4, 1.2), { pousse: firstPushed, sans: firstPlain });
+      // Le PDF : la première ligne descend de 26,6 pt.
+      const pdfOf = async (out) => {
+        await place(out);
+        const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+        const gt = await h.extractPdfGroundTruth(pdf.base64);
+        const item = gt.pages[0].textItems.find(it => it.str.indexOf('Corps') === 0);
+        return item && item.y;
+      };
+      const pdfPlain = await pdfOf(await clearImported('none'));
+      const pdfPushed = await pdfOf(await clearImported('tb'));
+      expect('PDF : la première ligne descend de 26,6 pt', typeof pdfPlain === 'number' && typeof pdfPushed === 'number' && near(pdfPushed - pdfPlain, (49.39 - 40) * 72 / 25.4, 1.5), { sans: pdfPlain, pousse: pdfPushed });
+      // Le Word exporté : une ligne exacte dans l'en-tête qui descend jusqu'au bas de l'image ; avec 24 pt d'espace avant, une première page à elle (`w:titlePg`) plus courte de 8,5 mm.
+      const headerLines = async (out) => {
+        await place(out);
+        const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+        const names = Object.keys(parts.parts).filter(name => /^word\/header\d+\.xml$/.test(name));
+        const lineTwips = names.map(name => Math.max(0, ...Array.from(parts.part(name).getElementsByTagName('w:spacing')).map(el => (el.getAttribute('w:lineRule') === 'exact' ? Number(el.getAttribute('w:line')) : 0)))).sort((a, b) => b - a);
+        return { lineTwips, titlePg: Array.from(parts.doc.getElementsByTagName('w:titlePg')).filter(el => !/^(0|false|off)$/i.test(el.getAttribute('w:val') || '')).length };
+      };
+      const mmTwip = 1440 / 25.4;
+      const rest = await headerLines(await clearImported('tb'));
+      const header = 12.5 * mmTwip;
+      expect('Word : une en-tête, sa ligne de poussée va du bord de la feuille au bas de l\'image (49,4 mm moins la distance de l\'en-tête)', rest.lineTwips.length === 1 && near(rest.lineTwips[0], 49.39 * mmTwip - header, 60) && rest.titlePg === 0, rest);
+      const spaced = await headerLines(await clearImported('tb', { body: p(r('Corps'), '<w:spacing w:before="480"/>') }));
+      expect('Word : avec 24 pt d\'espace avant, une première page à part (w:titlePg) dont la ligne est plus courte de 8,5 mm', spaced.lineTwips.length === 2 && spaced.titlePg === 1 && near(spaced.lineTwips[0] - spaced.lineTwips[1], 8.47 * mmTwip, 60), spaced);
+      const flat = await headerLines(await clearImported('none'));
+      expect('Word : sans habillage, aucune ligne de poussée', flat.lineTwips.every(line => line <= 20) && flat.titlePg === 0, flat);
+    } finally {
+      Editor.setHeaderFooterData({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
     return result(bad);
   });
 
