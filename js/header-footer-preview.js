@@ -1938,65 +1938,15 @@ const HeaderFooterPreview = (function () {
     return rules;
   }
   // --- LA LIGNE DE TABLEAU COUPÉE ENTRE DEUX LIGNES DE TEXTE (brk.rowCut, js/row-cut.js) ---
-  // Les cases d'une ligne (ses <td> et <th>, dans l'ordre).
-  const cellsOfRow = row => Array.from(row.children).filter(child => /^(TD|TH)$/.test(child.tagName));
-  // Ce qu'une case garde sous son texte : son remplissage du bas et la moitié de son trait (le trait est à cheval sur le bord des cases quand les traits sont fusionnés).
-  const cellPadBottomPx = (style) => (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) / 2;
-  // Les espaceurs des cases de la ligne qu'on coupe, montrés à hauteur nulle, et le bas du texte de la page qui finit (pixels écran) : le plus bas de la fin de chaque ligne de texte que les cases qui continuent y
-  // gardent (le haut de leur espaceur) et du bas du texte de celles qui y finissent, chacun avec le remplissage du bas de sa case. Null quand la ligne n'est plus celle de la coupure.
+  // Les espaceurs des cases de la ligne qu'on coupe, montrés à hauteur nulle, et le bas du texte de la page qui finit (RowCut.openSeam). Null quand la ligne n'est plus celle de la coupure.
   function openRowCutSeam(pass, brk) {
-    const { zoom } = pass;
     if (!pass.lineSpacers) pass.lineSpacers = LineCut.spacersIn(pass.tiptapEl);
     const table = brk.afterEl.querySelector(':scope > table');
     const rows = table ? (TablePageCut.rowsOf(table) || []) : [];
     const row = rows[brk.rowCut.rowIndex];
     if (!row) return null;
-    const cells = cellsOfRow(row);
-    const rowTop = row.getBoundingClientRect().top;
-    const spacers = [];
-    let bottomScreen = -Infinity;
-    brk.rowCut.cells.forEach((entry) => {
-      const el = pass.lineSpacers[entry.rank];
-      const cell = cells[entry.cell];
-      if (!el || !cell) return;
-      el.style.display = 'block';
-      el.style.height = '0px';
-      const topScreen = el.getBoundingClientRect().top;
-      const first = cell.firstElementChild;
-      spacers.push({ el, topScreen, contentTop: first ? (first.getBoundingClientRect().top - rowTop) / zoom : 0 });
-      bottomScreen = Math.max(bottomScreen, topScreen + cellPadBottomPx(getComputedStyle(cell)) * zoom);
-    });
-    brk.rowCut.finishing.forEach((index) => {
-      const cell = cells[index];
-      const last = cell && cell.lastElementChild;
-      if (!last) return;
-      bottomScreen = Math.max(bottomScreen, last.getBoundingClientRect().bottom + (cellPadBottomPx(getComputedStyle(cell)) - LineCut.trailingEndPx(last)) * zoom);
-    });
-    return bottomScreen > -Infinity ? { row, rows, table, cells, spacers, bottomScreen } : null;
-  }
-  // Les traits que la coupure dessine : la ligne est rognée sur la couture (les bords de ses cases n'y passent pas), le trait du bas de chaque case qui finit la page se pose donc là où son texte finit, et celui
-  // du haut des cases se redessine en bas de la bande, sauf sous des lignes de titres reprises (leur copie le porte). Un trait par case, de sa couleur et de son épaisseur : une case sans trait n'en reçoit pas.
-  function addRowCutCaps(seam, cells, pageSheet, zoom, closingTopPx, openingTopPx) {
-    const sheetLeft = pageSheet.getBoundingClientRect().left;
-    cells.forEach((cell) => {
-      const style = getComputedStyle(cell);
-      const rect = cell.getBoundingClientRect();
-      const side = (edge, topPx) => {
-        const width = parseFloat(style['border' + edge + 'Width']) || 0;
-        if (!(width > 0) || style['border' + edge + 'Style'] === 'none' || style['border' + edge + 'Style'] === 'hidden') return;
-        const cap = document.createElement('div');
-        cap.className = 'v2-page-seam-cap v2-page-seam-cell-cap';
-        cap.style.left = ((rect.left - sheetLeft) / zoom) + 'px';
-        cap.style.width = (rect.width / zoom) + 'px';
-        cap.style.height = width + 'px';
-        cap.style.top = (topPx(width)) + 'px';
-        cap.style.bottom = 'auto';
-        cap.style.background = style['border' + edge + 'Color'];
-        seam.appendChild(cap);
-      };
-      if (closingTopPx) side('Bottom', closingTopPx);
-      if (openingTopPx) side('Top', openingTopPx);
-    });
+    const seam = RowCut.openSeam(row, brk.rowCut.cells.map(entry => ({ cell: entry.cell, el: pass.lineSpacers[entry.rank] })), brk.rowCut.finishing, pass.zoom);
+    return seam ? Object.assign(seam, { rows, table }) : null;
   }
   // Pose la coupure d'une ligne de tableau entre deux lignes de texte : chaque espaceur descend le texte qui le suit sous la couture (au haut de la page suivante, sous les lignes de titres reprises, avec le remplissage du haut
   // de sa case), la ligne est rognée entre le bas de ce qu'elle porte sur la page qui finit et le haut de ce qu'elle porte sur la suivante (clipRule), et les traits de ses cases se redessinent des deux côtés.
@@ -2006,16 +1956,12 @@ const HeaderFooterPreview = (function () {
     const nextBodyTopRel = afterBottomRel + remaining + seamHeight;
     const titleRows = TablePageCut.titleRowsOf(rowSeam.rows, brk.rowCut.rowIndex);
     const titlePx = titleRows ? TablePageCut.titleHeightPx(titleRows, zoom) : 0;
-    rowSeam.spacers.forEach((spacer) => {
-      const topRel = (spacer.topScreen - tiptapRect.top) / zoom;
-      spacer.el.style.height = Math.max(0, nextBodyTopRel + titlePx + spacer.contentTop - topRel) + 'px';
-    });
+    RowCut.setSpacerHeights(rowSeam.spacers, tiptapRect.top, zoom, nextBodyTopRel, titlePx);
     const nthChild = tiptapChildren.indexOf(brk.afterEl) + 1;
     const wrapperTop = brk.afterEl.getBoundingClientRect().top;
-    const stripTop = (afterBottomScreen - wrapperTop) / zoom;
     if (!tableStrips.has(nthChild)) tableStrips.set(nthChild, []);
-    tableStrips.get(nthChild).push({ top: stripTop, bottom: nextBodyTopRel + titlePx - (wrapperTop - tiptapRect.top) / zoom });
-    addRowCutCaps(seam, rowSeam.cells, pageSheet, zoom, width => -remaining - width, titleRows ? null : width => seamHeight - width);
+    tableStrips.get(nthChild).push({ top: (afterBottomScreen - wrapperTop) / zoom, bottom: nextBodyTopRel + titlePx - (wrapperTop - tiptapRect.top) / zoom });
+    RowCut.addCaps(seam, rowSeam.cells, pageSheet.getBoundingClientRect().left, zoom, width => -remaining - width, titleRows ? null : width => seamHeight - width);
     if (titleRows) addTitleCopy(seam, rowSeam.table, titleRows, pageSheet, zoom, seamHeight);
   }
   // Pose la couture qui sépare la page `i + 1` de la suivante : sa bande, la réserve sous le dernier bloc de la page qui finit, la page qui

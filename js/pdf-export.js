@@ -4461,12 +4461,12 @@ const PdfExport = (function () {
     if (allOffsets.tailAnchor || allOffsets.some(cut => cut.anchor)) return null;
     // Le repère de page qui ouvre une section ne coupe rien de plus : la section commence sur sa page (c'est la page de pdfmake qui tourne avec lui). La Lecture le retire de la feuille.
     const opening = children.length > 0 && pageBase > 0 && PageSections.isBreak(children[0]);
-    const offsets = opening ? allOffsets.filter(cut => !(cut.afterIndex === 0 && cut.rowIndex === undefined && cut.itemIndex === undefined && !cut.zone && !cut.lineCut)) : allOffsets;
+    const offsets = opening ? allOffsets.filter(cut => !(cut.afterIndex === 0 && cut.rowIndex === undefined && cut.itemIndex === undefined && !cut.zone && !cut.lineCut && !cut.rowCut)) : allOffsets;
     // Le rang de la page (à partir de 1) où le bloc de rang `index` commence : une coupure placée avant lui, au milieu d'un bloc d'avant (une zone, un tableau) ou entre deux blocs.
     const pageOf = index => pageBase + 1 + offsets.reduce((n, cut) => n + (cut.afterIndex < index ? 1 : 0), 0);
     const oversized = child => child.getBoundingClientRect().height * PX_TO_PT > TablePageCut.MAX_ROW_RATIO * tablePageHeightPt;
     offsets.forEach((cut) => {
-      if (state.adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined || cut.lineCut) return;
+      if (state.adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined || cut.lineCut || cut.rowCut) return;
       if (cut.zone) {
         const zone = children[cut.afterIndex];
         if (!found.zones.has(zone)) found.zones.set(zone, []);
@@ -4478,7 +4478,8 @@ const PdfExport = (function () {
       let index = cut.afterIndex + 1;
       while (index < children.length && !children[index].getClientRects().length) index += 1;
       if (index >= children.length || children[index].classList.contains('page-break-marker')) return;
-      if (oversized(children[index])) state.adrift = true;
+      // Un tableau que la Lecture coupe dans une de ses lignes (RowCut) est plus haut qu'une page par nature : le PDF le coupe de même (splitCutRows), il suit la Lecture après lui.
+      if (oversized(children[index]) && !offsets.some(other => other.rowCut && children[other.afterIndex] === children[index])) state.adrift = true;
       else found.opens.set(children[index], pageOf(index));
     });
     // « Comme Word » (js/line-cut.js) : un paragraphe que la Lecture coupe entre deux lignes est coupé de même ici, en deux paragraphes dont le second ouvre la page que la Lecture lui donne (readerCutRule le
@@ -4488,8 +4489,26 @@ const PdfExport = (function () {
         const cut = offsets[k];
         if (cut.lineCut && children[cut.afterIndex]) found.opens.set(LineCut.splitAt(children[cut.afterIndex], cut.lineCut.range, cut.lineCut.startRange), pageBase + 2 + k);
       }
+      splitCutRows(offsets, children);
     }
     return offsets.length + 1;
+  }
+
+  // « Comme Word » (js/row-cut.js) : une ligne de tableau que la Lecture coupe entre deux lignes de texte est coupée de même ici, en une ligne par page (RowCut.splitRow : chaque ligne de page porte un saut de page avant
+  // elle, le PDF coupe son tableau en morceaux, reprend les lignes de titres et peint le haut des cases à chaque page). Du dernier tableau au premier et de la dernière ligne à la première : les rangs des lignes
+  // d'avant et les Range des coupures restent justes.
+  function splitCutRows(offsets, children) {
+    const groups = [];
+    offsets.forEach((cut) => {
+      if (!cut.rowCut || !children[cut.afterIndex]) return;
+      const group = groups.find(item => item.afterIndex === cut.afterIndex && item.rowIndex === cut.rowCut.rowIndex);
+      if (group) group.fragments.push(cut.rowCut);
+      else groups.push({ afterIndex: cut.afterIndex, rowIndex: cut.rowCut.rowIndex, fragments: [cut.rowCut] });
+    });
+    groups.reverse().forEach((group) => {
+      const row = (TablePageCut.rowsOf(children[group.afterIndex]) || [])[group.rowIndex];
+      if (row) RowCut.splitRow(row, group.fragments);
+    });
   }
 
   // « Le PDF est la Lecture » : la Lecture, l'éditeur et le PDF coupent leurs pages avec chacun leur arithmétique (pdfmake, au point près, pour un paragraphe gardé d'une pièce ; au pixel pour la

@@ -208,11 +208,144 @@ const RowCut = (function () {
         if (before === null) return;
         if (end === null) { finishing.push(cell); return; }
         const lines = measured.cells[cell].lines;
-        cells.push({ cell, line: end, anchor: end > 0 ? lines[end - 1].anchor : measured.cells[cell].startAnchors[0] });
+        // `start` : la fin de l'avant-dernière ligne, où commence la dernière ligne qui reste sur la page (le PDF y raccourcit l'interligne : LineCut.splitAt) ; null quand il n'y en a pas.
+        cells.push({ cell, line: end, anchor: end > 0 ? lines[end - 1].anchor : measured.cells[cell].startAnchors[0], start: end > 1 ? lines[end - 2].anchor : null });
       });
       return { rowIndex, fragment: index + 1, cells, finishing, bottom: cut.bottom };
     });
   }
 
-  return { WIDOWS, ORPHANS, isSplittable, measure, plan, fragmentsOf, blocksOf };
+  // --- LA COUTURE D'UNE LIGNE COUPÉE (l'éditeur et la Lecture la posent de la même façon) ---
+  // Les cases d'une ligne (ses <td> et <th>, dans l'ordre).
+  const cellsOf = row => Array.from(row.children).filter(child => /^(TD|TH)$/.test(child.tagName));
+  // Ce qu'une case garde sous son texte : son remplissage du bas et la moitié de son trait (le trait est à cheval sur le bord des cases quand les traits sont fusionnés).
+  const padBottomOf = (style) => (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) / 2;
+
+  // Montre les espaceurs des cases qui continuent (`entries` : [{ cell, el }], l'élément posé dans la case de rang `cell` par la pagination) à hauteur nulle, et lit où finit le texte de la page qui finit : le plus bas de
+  // la fin de la dernière ligne que chaque case qui continue y garde (le haut de son espaceur) et du bas du texte des cases qui y finissent (`finishing` : leurs rangs), chacun avec le remplissage du bas de sa case.
+  // `zoom` : le facteur de la feuille (les rectangles sont en pixels écran). Rend { cells, spacers: [{ el, topScreen, contentTop }], bottomScreen } (pixels écran ; `contentTop` : où commence le texte de la case, depuis
+  // le haut de la ligne, en pixels de mise en page), ou null quand rien n'est posé.
+  function openSeam(row, entries, finishing, zoom) {
+    const cells = cellsOf(row);
+    const rowTop = row.getBoundingClientRect().top;
+    const spacers = [];
+    let bottomScreen = -Infinity;
+    entries.forEach((entry) => {
+      const cell = cells[entry.cell];
+      if (!entry.el || !cell) return;
+      entry.el.style.display = 'block';
+      entry.el.style.height = '0px';
+      const topScreen = entry.el.getBoundingClientRect().top;
+      const first = cell.firstElementChild;
+      spacers.push({ el: entry.el, topScreen, contentTop: first ? (first.getBoundingClientRect().top - rowTop) / zoom : 0 });
+      bottomScreen = Math.max(bottomScreen, topScreen + padBottomOf(getComputedStyle(cell)) * zoom);
+    });
+    finishing.forEach((index) => {
+      const cell = cells[index];
+      const last = cell && cell.lastElementChild;
+      if (!last) return;
+      bottomScreen = Math.max(bottomScreen, last.getBoundingClientRect().bottom + (padBottomOf(getComputedStyle(cell)) - LineCut.trailingEndPx(last)) * zoom);
+    });
+    return bottomScreen > -Infinity ? { cells, spacers, bottomScreen } : null;
+  }
+  // La hauteur de chaque espaceur : le texte qui le suit commence en haut de la page suivante (`nextBodyTopRel`, depuis le haut de la feuille `rootTop`, en pixels de mise en page), sous les lignes de titres reprises
+  // (`titlePx`) et avec le remplissage du haut de sa case.
+  function setSpacerHeights(spacers, rootTop, zoom, nextBodyTopRel, titlePx) {
+    spacers.forEach((spacer) => {
+      const topRel = (spacer.topScreen - rootTop) / zoom;
+      spacer.el.style.height = Math.max(0, nextBodyTopRel + titlePx + spacer.contentTop - topRel) + 'px';
+    });
+  }
+  // Les traits que la coupure dessine dans la bande de couture `seam` : la ligne est rognée sur la couture (les bords de ses cases n'y passent pas), le trait du bas de chaque case qui finit la page se pose là où son
+  // texte finit (`closingTop(épaisseur)` : sa place depuis le haut de la bande), celui du haut des cases se redessine en bas de la bande (`openingTop(épaisseur)`, null sous des lignes de titres reprises : leur copie le
+  // porte). Un trait par case, de sa couleur et de son épaisseur ; une case sans trait n'en reçoit pas. `sheetLeft` : le bord gauche de la bande, en pixels écran.
+  function addCaps(seam, cells, sheetLeft, zoom, closingTop, openingTop) {
+    cells.forEach((cell) => {
+      const style = getComputedStyle(cell);
+      const rect = cell.getBoundingClientRect();
+      const side = (edge, topOf) => {
+        const width = parseFloat(style['border' + edge + 'Width']) || 0;
+        const kind = style['border' + edge + 'Style'];
+        if (!(width > 0) || kind === 'none' || kind === 'hidden') return;
+        const cap = document.createElement('div');
+        cap.className = 'v2-page-seam-cap v2-page-seam-cell-cap';
+        cap.style.left = ((rect.left - sheetLeft) / zoom) + 'px';
+        cap.style.width = (rect.width / zoom) + 'px';
+        cap.style.height = width + 'px';
+        cap.style.top = topOf(width) + 'px';
+        cap.style.bottom = 'auto';
+        cap.style.background = style['border' + edge + 'Color'];
+        seam.appendChild(cap);
+      };
+      if (closingTop) side('Bottom', closingTop);
+      if (openingTop) side('Top', openingTop);
+    });
+  }
+
+  // --- LE PDF : LA LIGNE COUPÉE EN DEUX LIGNES, UNE PAR PAGE ---
+  // Une case sans rien : un paragraphe vide (la ligne d'une page où cette case n'a plus de texte).
+  function emptyCellLike(cell) {
+    const empty = cell.cloneNode(false);
+    empty.removeAttribute('id');
+    empty.appendChild(document.createElement('p'));
+    return empty;
+  }
+  // Le reste d'une case à partir de la position `range` (un Range réduit à un point, dans un de ses blocs de texte) passe dans une nouvelle case ; la case garde ce qui précède. Un paragraphe que la position coupe
+  // est coupé en deux (LineCut.splitAt) ; une position au début d'un bloc, ou à la fin de son texte, le laisse entier. `startRange` : le début de la dernière ligne qui reste (LineCut.splitAt).
+  function splitCell(cell, range, startRange) {
+    let block = range.startContainer;
+    while (block && block.parentNode !== cell && block !== cell) block = block.parentNode;
+    let first = null;
+    if (block === cell) {
+      first = cell.childNodes[range.startOffset] || null;
+    } else if (block) {
+      const rest = document.createRange();
+      rest.setStart(range.startContainer, range.startOffset);
+      rest.setEnd(block, block.childNodes.length);
+      const left = rest.cloneContents();
+      const hasText = /\S/.test(left.textContent) || !!left.querySelector('img, svg, [contenteditable="false"]:not(.' + LineCut.SPACER_CLASS + ')');
+      const atStart = range.startContainer === block && range.startOffset === 0;
+      if (atStart) first = block;
+      else if (!hasText) first = block.nextSibling;
+      else first = LineCut.splitAt(block, range, startRange);
+    }
+    while (first && first.nodeType === 1 && first.classList.contains(LineCut.SPACER_CLASS)) first = first.nextSibling;
+    const tail = cell.cloneNode(false);
+    tail.removeAttribute('id');
+    while (first) { const next = first.nextSibling; tail.appendChild(first); first = next; }
+    // Le saut de ligne qui terminait la dernière ligne de la page ne s'ouvre pas en ligne vide sur la page d'après.
+    const lead = tail.firstElementChild;
+    if (lead && /^(P|H[1-6])$/.test(lead.tagName) && lead.firstChild && lead.firstChild.nodeType === 1 && lead.firstChild.tagName === 'BR' && lead.childNodes.length > 1) lead.removeChild(lead.firstChild);
+    if (!tail.firstElementChild) tail.appendChild(document.createElement('p'));
+    if (!cell.firstElementChild) cell.appendChild(document.createElement('p'));
+    // L'espace après le dernier paragraphe de ce qui reste sur la page n'a pas besoin d'y tenir (Word, la Lecture : `trail` de `plan`) ; pdfmake le compterait dans la hauteur de la ligne.
+    const last = cell.lastElementChild;
+    if (last && TEXT_BLOCK.test(last.tagName)) { last.removeAttribute('data-space-after'); last.style.paddingBottom = ''; }
+    return tail;
+  }
+  // Coupe la ligne `row` (un <tr> du DOM du PDF) en une ligne par page : la ligne elle-même (la première page) puis, après elle, une ligne par coupure de `fragments` (ceux de `fragmentsOf`, leurs `cells` portant
+  // `range` et `startRange`, les positions du DOM de la Lecture). Chaque ligne de page porte `data-page-break-before` : le PDF coupe son tableau en morceaux avant elle (tableBlocksFrom), reprend les lignes de
+  // titres et peint le haut des cases. Une hauteur réglée (`data-row-height`, un minimum pour la ligne entière) n'a plus de sens pour ses morceaux. Rend les lignes, dans l'ordre.
+  function splitRow(row, fragments) {
+    const cells = cellsOf(row);
+    const pieces = fragments.map(() => cells.map(() => null));
+    for (let k = fragments.length - 1; k >= 0; k--) {
+      fragments[k].cells.forEach((entry) => {
+        if (cells[entry.cell] && entry.range) pieces[k][entry.cell] = splitCell(cells[entry.cell], entry.range, entry.startRange);
+      });
+    }
+    const rows = [row];
+    fragments.forEach((fragment, k) => {
+      const next = row.cloneNode(false);
+      next.removeAttribute('id');
+      next.setAttribute('data-page-break-before', '');
+      cells.forEach(cell => next.appendChild(pieces[k][cells.indexOf(cell)] || emptyCellLike(cell)));
+      rows[rows.length - 1].after(next);
+      rows.push(next);
+    });
+    rows.forEach(item => item.removeAttribute('data-row-height'));
+    return rows;
+  }
+
+  return { WIDOWS, ORPHANS, isSplittable, measure, plan, fragmentsOf, blocksOf, cellsOf, openSeam, setSpacerHeights, addCaps, splitRow };
 })();

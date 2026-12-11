@@ -203,7 +203,7 @@
   add('c09-ligne-ne-pas-couper', 'tableau', 'Ligne de tableau « ne pas couper » (cantSplit) : elle passe entière à la page suivante, ses voisines se coupent', () => {
     const B = brick(); const w = [3024, 3024, 3024];
     const table = (rand, i) => B.tbl([B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), '<w:cantSplit/>'), B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), i % 2 ? '<w:cantSplit/>' : ''), B.tr(tallCells(B, rand, w, ['', '', ''], [[2], [2], [2]]))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
-    return { body: splitSweep(B, 491, [14, 17, 20, 23, 26, 29], table), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 491, [14, 17, 20, 23, 26, 29], table), styles: styles({ font: 'Calibri', after: 120, widow: false }), sect: SECT() };
   });
   add('c10-ligne-veuves-et-orphelines', 'tableau', 'Cellules de courts paragraphes (2 à 4 lignes) coupées entre deux pages : veuves et orphelines contrôlées dans la cellule (ARTEFACT LibreOffice : il ne les contrôle pas dans une cellule, sa référence est celle de c11 ; Word, lui, les contrôle : règle « w:widowControl » de la norme sans exception de tableau)', () => {
     const B = brick(); const w = [3024, 3024, 3024];
