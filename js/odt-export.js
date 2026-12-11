@@ -689,7 +689,7 @@ const OdtExport = (function () {
     const { placed, width } = ExportCommon.placeCells(rows);
     if (!width) return '';
     const sides = ExportCommon.cellBorderSides(table);
-    const level = CellPadding.levelOf(table);
+    const level = CellPadding.keyOf(table);
     const widths = columnWidthsOf(ctx, table, placed, width);
     const total = widths.reduce((sum, value) => sum + value, 0);
     const breakBefore = takeBreak(ctx);

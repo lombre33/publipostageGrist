@@ -142,6 +142,19 @@ const WordLayout = (function () {
               parseHTML: node => { const n = parseFloat(node.getAttribute('data-table-indent')); return Number.isFinite(n) && n > 0 && n <= 1500 ? Math.round(n * 100) / 100 : null; },
               renderHTML: attrs => (attrs.tableIndent == null ? {} : { 'data-table-indent': String(attrs.tableIndent), style: 'margin-left: ' + attrs.tableIndent + 'px' }),
             },
+            // Les marges EXACTES des cases d'un tableau de Word (`w:tblCellMar`, px : `cellPadX` sur les côtés, `cellPadY` en haut et en bas), `data-pad-x` et `data-pad-y` : 170 twips font 11,33 px, qu'aucun niveau de
+            // marges de l'éditeur (js/cell-padding.js) ne donne ; chaque ligne du tableau en gardait 3 px de moins (cumulés sur toutes les lignes). Posées avec le niveau « marges de Word » ; rendues en variables
+            // `--pp-cell-pad-*` que css/editor-v2.css lit pour les cases. `null` : les marges du niveau.
+            cellPadX: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-pad-x')); return Number.isFinite(n) && n >= 0 && n <= 60 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.cellPadX == null ? {} : { 'data-pad-x': String(attrs.cellPadX), style: '--pp-cell-pad-x: ' + attrs.cellPadX + 'px' }),
+            },
+            cellPadY: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-pad-y')); return Number.isFinite(n) && n >= 0 && n <= 60 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.cellPadY == null ? {} : { 'data-pad-y': String(attrs.cellPadY), style: '--pp-cell-pad-y: ' + attrs.cellPadY + 'px' }),
+            },
             // « Garder avec le suivant » d'un paragraphe encadré de Word (un titre à filet : son cadre est un tableau d'une case) : le tableau reste sur la page du bloc qui le suit (js/keep-with-next.js).
             keepNext: {
               default: false,

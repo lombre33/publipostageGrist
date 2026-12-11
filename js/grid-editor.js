@@ -906,7 +906,7 @@ const GridEditor = (function () {
       const info = scopedTable(ed);
       if (!info || !CellPadding.LEVELS.includes(level)) return false;
       if (cellPaddingLevel(ed) === level) return true;
-      ed.view.dispatch(ed.state.tr.setNodeMarkup(info.pos, undefined, Object.assign({}, info.node.attrs, { cellPadding: CellPadding.normalize(level) })));
+      ed.view.dispatch(ed.state.tr.setNodeMarkup(info.pos, undefined, Object.assign({}, info.node.attrs, { cellPadding: CellPadding.normalize(level), cellPadX: null, cellPadY: null })));
       return true;
     }
 

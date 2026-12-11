@@ -1014,9 +1014,25 @@
     return result(bad);
   });
 
+  // docProps/core.xml d'un fichier que l'éditeur a écrit : l'auteur « Un-named » (celui de la bibliothèque `docx`). Sans lui, un fichier est celui d'un autre auteur (Word, LibreOffice...).
+  const OWN_CORE = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Un-named</dc:creator></cp:coreProperties>';
+  const WORD_CORE = OWN_CORE.replace('Un-named', 'Marie Dupont');
+  add('docxImport_ballot_boxes_and_courier_lines_stay_text_in_a_file_another_program_wrote', 'un Word d\'un autre auteur garde ses ☐ en caractères du texte et ses lignes en Courier en paragraphes (retraits et retours à la ligne de Word : ni liste de cases décalée de 28 px, ni bloc de code gris) ; le fichier que l\'éditeur a écrit les regroupe comme avant (aller-retour)', async () => {
+    const { bad, expect } = checker();
+    const body = p(r('☐ Premier point')) + p(r('☐ Second point')) + p(r('let a = 1;', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>')) + p(r('let b = 2;', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>'));
+    const foreign = await imported({ body, parts: { 'docProps/core.xml': WORD_CORE } });
+    expect('Word d\'un autre auteur : pas de liste de cases ni de bloc de code', !/data-type="taskList"|<pre/.test(foreign.html), foreign.html.slice(0, 400));
+    expect('les quatre paragraphes sont gardés, la case en tête du texte', Array.from(sectionOf(foreign).querySelectorAll('p')).map(el => el.textContent).join('|') === '☐ Premier point|☐ Second point|let a = 1;|let b = 2;', foreign.html.slice(0, 400));
+    const noCore = await imported({ body });
+    expect('sans propriétés de document : de même (pas un fichier de l\'éditeur)', !/data-type="taskList"|<pre/.test(noCore.html), noCore.html.slice(0, 300));
+    const own = await imported({ body, parts: { 'docProps/core.xml': OWN_CORE } });
+    expect('fichier de l\'éditeur : la liste de cases et le bloc de code reviennent', /data-type="taskList"/.test(own.html) && /<pre><code>let a = 1;\nlet b = 2;<\/code><\/pre>/.test(own.html), own.html.slice(0, 500));
+    return result(bad);
+  });
+
   add('docxImport_a_checked_box_of_a_word_form_is_not_a_finished_task_struck_through', 'un paragraphe de formulaire de Word qui commence par une case cochée (☒ ou ☑) reste lisible : sa liste de cases est en « accent sans barre » (le texte d\'un point coché n\'est ni barré ni grisé, ce n\'est pas un point terminé) ; un point coché que l\'export de l\'éditeur a écrit (texte barré et grisé) garde le style de l\'éditeur', async () => {
     const { bad, expect } = checker();
-    const out = await imported({ body: p(r('☒ accepté')) + p(r('☐ refusé')) });
+    const out = await imported({ body: p(r('☒ accepté')) + p(r('☐ refusé')), parts: { 'docProps/core.xml': OWN_CORE } });
     const lists = Array.from(sectionOf(out).querySelectorAll('ul[data-type="taskList"]'));
     expect('une liste de cases', lists.length === 1, out.html);
     expect('sans la barre des points terminés (accentPlain)', lists[0] && lists[0].getAttribute('data-tasklist-style') === 'accentPlain', lists[0] && lists[0].outerHTML.slice(0, 160));
@@ -2827,6 +2843,42 @@
     const middle = await imported({ body: p(shapeRun({ w: 150, h: 60, from: 'column', x: 100, y: 0, wrap: sq, content: '<w:p><w:r><w:t>Date</w:t></w:r></w:p>' }) + r(words)) });
     const inside = sectionOf(middle).querySelector('img.editor-image');
     expect('au milieu de la colonne, l\'habillage carré ne flotte pas', !!inside && !inside.hasAttribute('data-align'), middle.html.slice(0, 300));
+    return result(bad);
+  });
+
+  // Des marges de cases qui ne sont aucun niveau de l'éditeur (170 twips = 11,33 px) : le niveau « marges de Word » avec les marges EXACTES (data-pad-x, data-pad-y), reprises par l'éditeur, la Lecture et les exports.
+  add('docxImport_table_cell_margins_that_are_no_editor_level_keep_their_exact_size', 'des marges de case de 170 twips (0,3 cm) ou qui diffèrent en haut et en bas : « marges de Word » et `data-pad-x`/`data-pad-y` exacts (px) ; l\'éditeur réel donne 11,33 px de marge haute et basse à ses cases, le Word, l\'ODT et l\'HTML exportés écrivent les mêmes marges ; un niveau choisi à la main les remplace', async () => {
+    const { bad, expect } = checker();
+    const table = (top, left, bottom = top, right = left) => tbl([tr([tc(p('A'), '<w:tcW w:w="4000" w:type="dxa"/>'), tc(p('B'), '<w:tcW w:w="4000" w:type="dxa"/>')])], { grid: [4000, 4000], tblPr: `<w:tblCellMar><w:top w:w="${top}" w:type="dxa"/><w:left w:w="${left}" w:type="dxa"/><w:bottom w:w="${bottom}" w:type="dxa"/><w:right w:w="${right}" w:type="dxa"/></w:tblCellMar>` });
+    const out = await imported({ body: table(170, 170) });
+    const mark = /<table[^>]*data-cell-padding="word"[^>]*data-pad-x="11\.33"[^>]*data-pad-y="11\.33"/.test(out.html);
+    expect('170 twips partout : « marges de Word » avec 11,33 px exacts', mark, out.html.slice(0, 300));
+    const split = await imported({ body: table(100, 108, 300, 108) });
+    expect('100 en haut et 300 en bas : la hauteur d\'une ligne est gardée (200 twips = 13,33 px en moyenne)', /data-pad-y="13\.33"/.test(split.html) && /data-pad-x="7\.2"/.test(split.html), split.html.slice(0, 300));
+    const exactLevel = await imported({ body: table(60, 90) });
+    expect('60 et 90 twips sont ceux du niveau normal : pas de marge exacte en plus', !/data-pad-/.test(exactLevel.html), exactLevel.html.slice(0, 300));
+    await inEditor(out.html);
+    const cell = document.querySelector('.tiptap table td');
+    const cs = cell && getComputedStyle(cell);
+    expect('l\'éditeur réel : 11,33 px en haut et en bas', cs && Math.abs(parseFloat(cs.paddingTop) - 11.33) < 0.05 && Math.abs(parseFloat(cs.paddingBottom) - 11.33) < 0.6, cs && [cs.paddingTop, cs.paddingBottom]);
+    expect('11,33 px sur les côtés (une case sans trait n\'en retire rien)', cs && Math.abs(parseFloat(cs.paddingLeft) - 11.33) < 0.05 && Math.abs(parseFloat(cs.paddingRight) - 11.33) < 0.05, cs && [cs.paddingLeft, cs.paddingRight]);
+    const saved = Editor.getHTML();
+    expect('l\'enregistrement garde les marges exactes', /data-pad-x="11\.33"/.test(saved) && /data-pad-y="11\.33"/.test(saved), saved.slice(0, 300));
+    const holder = document.createElement('div');
+    Dom.setMarkup(holder, saved);
+    const savedTable = holder.querySelector('table');
+    const words = CellPadding.wordMargins(savedTable);
+    expect('le Word exporté écrit 170 twips partout', words.top === 170 && words.bottom === 170 && words.left === 170 && words.right === 170, words);
+    expect('l\'ODT exporté : 0,3 cm', CellPadding.odtMargins(savedTable).top === '0.3cm' && CellPadding.odtMargins(CellPadding.keyOf(savedTable)).left === '0.3cm', [CellPadding.odtMargins(savedTable), CellPadding.keyOf(savedTable)]);
+    expect('l\'HTML exporté : 11.33px 11.33px', CellPadding.cssPadding(savedTable) === '11.33px 11.33px', CellPadding.cssPadding(savedTable));
+    // Un niveau choisi dans le menu « Bordures » remplace les marges exactes.
+    EditorCore.getEditor().commands.focus();
+    EditorCore.getEditor().commands.setTextSelection(4);
+    GridEditor.setCellPadding(EditorCore.getEditor(), 'large');
+    await new Promise(resolve => setTimeout(resolve, 80));
+    const after = Editor.getHTML();
+    const csAfter = getComputedStyle(document.querySelector('.tiptap table td'));
+    expect('« Large » remplace les marges exactes (8 px)', !/data-pad-/.test(after) && /data-cell-padding="large"/.test(after) && Math.abs(parseFloat(csAfter.paddingTop) - 8) < 0.05, [after.slice(0, 200), csAfter.paddingTop]);
     return result(bad);
   });
 

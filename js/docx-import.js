@@ -1923,13 +1923,16 @@ const DocxImport = (function () {
   }
   const NESTED_MIN_TWIP = 200;   // l'écart de retrait à partir duquel une liste d'une autre numérotation est une sous-liste
   // Les blocs en balisage : les listes sont emboîtées selon leur niveau (jamais de saut de niveau), une liste change quand sa sorte ou son style change (js/pptx-import.js:assemble).
-  function assemble(items) {
+  function assemble(items, ctx) {
     let out = '';
     const stack = [];
     const closeTo = (depth) => { while (stack.length > depth) out += '</li></' + (stack.pop().tag === 'ol' ? 'ol' : 'ul') + '>'; };
     // Des paragraphes consécutifs qui commencent par une case (☐ ☑ ☒) ou dont tout le texte est à chasse fixe (le bloc de code d'un export) : la liste de cases et le bloc de code de l'éditeur.
     let plain = [];
-    const flushPlain = () => { if (plain.length) { out += ExportCommon.groupedBlocks(plain); plain = []; } };
+    // Ces deux regroupements sont ceux des fichiers que l'éditeur a écrits (leur aller-retour) : le ☐ d'un Word d'un autre auteur reste un caractère du texte et son texte en Courier du texte, avec les retraits et les retours à la ligne de Word
+    // (une liste de cases retire chaque ligne de 28 px et revient sous le texte, pas sous la case).
+    const groups = !ctx || ctx.ownFile;
+    const flushPlain = () => { if (plain.length) { out += groups ? ExportCommon.groupedBlocks(plain) : plain.join(''); plain = []; } };
     items.forEach((item) => {
       if (!item.list) {
         closeTo(0);
@@ -2179,7 +2182,7 @@ const DocxImport = (function () {
         if (k < weighed) acc += heights[k];
       }
       // Un trait de fin de section qui rompt la colonne (saut de page) ne se range pas dans une zone.
-      const column = list => (list.length ? assemble(list) : '') || '<p></p>';
+      const column = list => (list.length ? assemble(list, ctx) : '') || '<p></p>';
       const mm = round2(spec.left * 25.4 / 96);
       ctx.columnsDone.add(sect);
       out.push({ raw: '<div class="two-columns-zone" style="--layout-left: ' + mm + 'mm; --layout-left-mm: ' + mm + 'mm" data-zone-gap="' + round2(spec.gap) + '"><div class="two-columns-column">' + column(run.slice(0, best)) + '</div><div class="two-columns-column">' + column(run.slice(best)) + '</div></div>', sect });
@@ -2275,9 +2278,11 @@ const DocxImport = (function () {
     return out;
   }
 
-  // Les marges des cases (`w:tblCellMar`) d'un tableau : celles du tableau, sinon de son style, sinon celles que Word donne sans rien dire (0 en haut et en bas, 108 twips sur les côtés), en NIVEAU de marges de
-  // l'éditeur (js/cell-padding.js) : le plus proche. Sans cela chaque ligne d'un tableau de Word est 8 px plus haute que dans Word (4 px de marge en haut et en bas contre 0).
-  function cellPaddingLevel(direct, whole) {
+  // Les marges des cases (`w:tblCellMar`) d'un tableau : celles du tableau, sinon de son style, sinon celles que Word donne sans rien dire (0 en haut et en bas, 108 twips sur les côtés). Rend { level, exact } : le
+  // niveau de marges de l'éditeur (js/cell-padding.js) quand les marges sont exactement les siennes (compact, normal, large, sans marge, ou « marges de Word » sans rien d'écrit) ; sinon « marges de Word » avec les
+  // marges EXACTES en px (`exact` : { x, y }), pour que chaque ligne ait la hauteur de Word (170 twips = 11,33 px en haut et en bas, pas les 8 px du niveau « large » : 3 px de moins par ligne, cumulés sur tout le
+  // tableau). Des marges haute et basse (ou gauche et droite) qui diffèrent se partagent : la hauteur d'une ligne et la largeur du texte restent celles de Word.
+  function cellPaddingOf(direct, whole) {
     const sides = { top: 0, left: 108, bottom: 0, right: 108 };
     [whole.tbl && whole.tbl.tblCellMar, direct.tblCellMar].forEach((holder) => {
       const box = holder && holder.el;
@@ -2295,7 +2300,8 @@ const DocxImport = (function () {
       const gap = Math.abs(CellPadding.PX[level].y - y) + Math.abs(CellPadding.PX[level].x - x);
       if (!best || gap < best.gap - 1e-9) best = { level, gap };
     });
-    return best.level;
+    if (best.gap <= 0.05 || x > 60 || y > 60) return { level: best.level, exact: null };
+    return { level: CellPadding.WORD, exact: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 } };
   }
   function tableHtml(ctx, part, tbl, layers, depth) {
     const tblPr = kid(tbl, 'tblPr');
@@ -2355,7 +2361,7 @@ const DocxImport = (function () {
     const dataLast = look.lastRow ? lastRow - 1 : lastRow;
     const dataColFirst = look.firstColumn ? 1 : 0;
     const dataColLast = look.lastColumn ? columns - 2 : columns - 1;
-    const padding = cellPaddingLevel(direct, whole);
+    const padding = cellPaddingOf(direct, whole);
     // La place d'un tableau plus étroit que le texte : centré ou à droite (`w:jc`), ou retiré de la marge de gauche (`w:tblInd`, twips), du tableau ou de son style ; au niveau du texte seulement (la case d'un autre tableau, une
     // liste, ne le dit pas : js/word-layout.js, `tableAlign`, `tableIndent`).
     const placeOf = (name) => { const found = direct[name] || whole.tbl[name]; return found || null; };
@@ -2364,7 +2370,7 @@ const DocxImport = (function () {
     const indentTwip = depth === 0 && !alignment && placeOf('tblInd') && /^(dxa)?$/i.test(String(placeOf('tblInd').type || '')) ? Number(placeOf('tblInd').w) : 0;
     const indentPx = indentTwip > 0 ? Math.round(indentTwip * PX_PER_TWIP * 100) / 100 : 0;
     const place = (alignment ? ' data-table-align="' + alignment + '"' : '') + (indentPx > 0.5 ? ' data-table-indent="' + indentPx + '"' : '');
-    let html = '<table' + place + (padding === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding + '"') + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
+    let html = '<table' + place + (padding.level === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding.level + '"' + (padding.exact ? ' data-pad-x="' + padding.exact.x + '" data-pad-y="' + padding.exact.y + '"' : '')) + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
     rows.forEach((row, r) => {
       const height = row.height > 0 ? Math.round(row.height * PX_PER_TWIP) : 0;
       html += '<tr' + (height ? ' data-row-height="' + height + '" style="height: ' + height + 'px"' : '') + '>';
@@ -2422,7 +2428,7 @@ const DocxImport = (function () {
         });
         const valign = attr(kid(cell.tcPr, 'vAlign'), 'val');
         const span = widthsPx.slice(c, c + cell.span);
-        const content = assemble(blocksOf(ctx, part, cell.tc, textLayers, depth + 1));
+        const content = assemble(blocksOf(ctx, part, cell.tc, textLayers, depth + 1), ctx);
         const tag = r < headerRows ? 'th' : 'td';
         html += '<' + tag + (cell.span > 1 ? ' colspan="' + cell.span + '"' : '') + (cell.down > 1 ? ' rowspan="' + cell.down + '"' : '') + ' colwidth="' + span.join(',') + '"'
           + (pattern ? ' data-fill-pattern="' + pattern.kind + '" data-fill-ink="' + pattern.ink + '" style="' + (fill ? 'background-color: #' + fill + '; ' : '') + escAttr(CellPattern.attributes(pattern).style) + '"'
@@ -2521,7 +2527,7 @@ const DocxImport = (function () {
     const part = { path: entry.target, rels, images: await loadImages(ctx, rels), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [] };
     const items = blocksOf(ctx, part, doc.documentElement, [], 0);
     ctx.zoneLayers.push({ type, layers: part.layers });
-    return assemble(items);
+    return assemble(items, ctx);
   }
   // Les images flottantes des en-têtes et pieds, posées sur la feuille : celles de la zone de toutes les pages sont répétées (`data-repeat`), celles de la première page seule (`titlePg`, zone `first`) ne le sont pas,
   // et une image que les deux zones portent n'est posée qu'une fois (répétée). Rend [{ html, spec }] dans l'ordre du document, à poser avant tout le reste du corps (leurs repères passent avant ceux du corps).
@@ -2552,6 +2558,9 @@ const DocxImport = (function () {
     return '<p>' + imgs + '</p>' + html;
   }
 
+  // L'auteur que les exports de l'éditeur écrivent dans docProps/core.xml : « Un-named » (celui que la bibliothèque `docx` donne sans rien dire : tous les fichiers écrits avant ce changement) ou le nom du produit. Un fichier d'un autre
+  // auteur (Word, LibreOffice, Google Docs...) n'est pas un fichier de l'éditeur.
+  const OWN_CREATORS = /^(Un-named|Grist Factory)$/;
   // --- Le document -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
   // Le document d'un paquet Word : { html, page, headerFooter (ou null), report: [{ key, n }], paragraphs }.
   async function fromBuffer(buffer, options) {
@@ -2572,8 +2581,10 @@ const DocxImport = (function () {
     const styles = readStyles(await pkg.xml(byType('styles') || 'word/styles.xml'));
     const numbering = readNumbering(await pkg.xml(byType('numbering') || 'word/numbering.xml'));
     const settings = await pkg.xml(byType('settings') || 'word/settings.xml');
+    const core = await pkg.xml('docProps/core.xml');
+    const creator = core ? (descendants(core.documentElement, 'creator')[0] || {}).textContent || '' : '';
     const ctx = {
-      pkg, theme, styles, numbering, report: new Map(), anchors: [], headingKinds: [], columnsDone: new Set(), fontsSeen: new Set(), imageBytes: 0, fields: [], sections: [], counters: new Map(), started: new Set(), noteCounter: 0,
+      ownFile: OWN_CREATORS.test(creator.trim()), pkg, theme, styles, numbering, report: new Map(), anchors: [], headingKinds: [], columnsDone: new Set(), fontsSeen: new Set(), imageBytes: 0, fields: [], sections: [], counters: new Map(), started: new Set(), noteCounter: 0,
       footnotes: await readNotes(pkg, byType('footnotes') || 'word/footnotes.xml', 'footnote'),
       endnotes: await readNotes(pkg, byType('endnotes') || 'word/endnotes.xml', 'endnote'),
       tabStop: null, revisions: new Map(), revisionAnon: 0, suivi: {}, comments: new Map(), threads: [], openComments: new Set(),
@@ -2600,7 +2611,7 @@ const DocxImport = (function () {
     if (finalSect) ctx.sections.length = 0;
     // Un saut de page de fin de section en fin de document n'ouvre pas de page vide.
     while (items.length && items[items.length - 1].raw === '<div class="page-break-marker"></div>') items.pop();
-    let html = assemble(items);
+    let html = assemble(items, ctx);
     const first = sections[0] || finalSect;
     const page = first ? pageOf(first) : null;
     // Word ne crène le texte que si son style le demande (`w:kern`, le plus petit corps crénelé, en demi-points) : sans lui, les lettres gardent leur chasse brute, et le texte est de 0,3 à 0,5 % plus large que celui du navigateur, qui crène toujours.
