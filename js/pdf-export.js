@@ -6159,6 +6159,11 @@ const PdfExport = (function () {
     }
     if (out.columns) out.columns = resolvePageNumberPlaceholders(out.columns, currentPage, pageCount);
     if (out.stack) out.stack = resolvePageNumberPlaceholders(out.stack, currentPage, pageCount);
+    // Les cases d'un tableau et les éléments d'une liste (le numéro de page d'un pied en tableau, le logo d'un en-tête à deux cases) : copiés de même, sans quoi pdfmake écrit ses mesures et le nom
+    // qu'il donne à une image (`$$pdfmake$$1`) sur le nœud partagé, et le fichier, qui refait le document, ne retrouve plus l'image (« File not found in virtual file system »).
+    if (out.table && Array.isArray(out.table.body)) out.table = Object.assign({}, out.table, { body: out.table.body.map(row => resolvePageNumberPlaceholders(row, currentPage, pageCount)) });
+    if (out.ul) out.ul = resolvePageNumberPlaceholders(out.ul, currentPage, pageCount);
+    if (out.ol) out.ol = resolvePageNumberPlaceholders(out.ol, currentPage, pageCount);
     return out;
   }
 
