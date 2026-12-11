@@ -2200,6 +2200,46 @@
     return result(bad);
   });
 
+  // Word étire l'image dans la boîte de son dessin (`a:ext`) même quand les proportions ne sont pas celles du fichier (un logo « écrasé » en tirant une poignée de côté) : l'éditeur gardait celles du fichier.
+  add('docxImport_a_picture_stretched_in_its_box_is_redrawn_to_the_shape_of_the_box', 'une image que Word étire dans sa boîte (proportions de `a:ext` ≠ celles du fichier, PNG ou JPEG, dessin moderne ou à l\'ancienne) est redessinée à la forme de la boîte ; à 2 % près (arrondi d\'un redimensionnement) ou à proportions égales, l\'image du fichier reste telle quelle', async () => {
+    const { bad, expect } = checker();
+    const shown = async (box, media, name = 'image1.png', draw = drawing) => {
+      const out = await imported({ body: p(draw({ rid: 'rIdImg1', ...box })), media: { [name]: media }, docRels: [IMAGE_REL('rIdImg1', name)] });
+      const img = sectionOf(out).querySelector('img.editor-image');
+      return { out, src: img ? img.getAttribute('src') : '', width: img && parseFloat((img.getAttribute('style') || '').replace(/.*width:\s*([\d.]+)px.*/, '$1')) };
+    };
+    const whole = 'data:image/png;base64,' + BANDS();
+    const squeezed = await shown({ w: 100, h: 100 }, BANDS());
+    const squeezedPixels = await pixelsOf(squeezed.src);
+    expect('PNG 20×10 dans une boîte carrée : redessiné carré (20×20), la bande noire reste à gauche et la rouge à droite', squeezedPixels.w === squeezedPixels.h && near(squeezedPixels.at(2, 10)[0], 0, 2) && near(squeezedPixels.at(squeezedPixels.w - 3, 10)[0], 255, 2) && near(squeezedPixels.at(squeezedPixels.w - 3, 10)[1], 0, 2), [squeezedPixels.w, squeezedPixels.h]);
+    expect('la largeur de l\'image reste celle de la boîte (133,33 px)', near(squeezed.width, 133.33, 0.05), squeezed.width);
+    const tall = await shown({ w: 50, h: 100 }, BANDS());
+    const tallPixels = await pixelsOf(tall.src);
+    expect('boîte en hauteur (1 pour 2) : redessinée à ces proportions', near(tallPixels.w / tallPixels.h, 0.5, 0.02), [tallPixels.w, tallPixels.h]);
+    const same = await shown({ w: 100, h: 50 }, BANDS());
+    expect('proportions du fichier (2 pour 1) : l\'image du fichier, telle quelle', same.src === whole, same.src.slice(0, 50));
+    const rounded = await shown({ w: 100, h: 51 }, BANDS());
+    expect('à 2 % près (100 × 51 pour un fichier 2 pour 1) : l\'image du fichier, telle quelle', rounded.src === whole, rounded.src.slice(0, 50));
+    const canvas = document.createElement('canvas');
+    canvas.width = 20; canvas.height = 10;
+    canvas.getContext('2d').fillRect(0, 0, 20, 10);
+    const jpeg = canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+    const jpeged = await shown({ w: 40, h: 80 }, jpeg, 'image1.jpeg');
+    const jpegedPixels = await pixelsOf(jpeged.src);
+    expect('JPEG 20×10 dans une boîte en hauteur : redessiné à ces proportions (1 pour 2)', near(jpegedPixels.w / jpegedPixels.h, 0.5, 0.02), [jpegedPixels.w, jpegedPixels.h]);
+    const picture = (box) => p(`<w:r><w:pict><v:shape id="Image1" style="width:${box.w}pt;height:${box.h}pt"><v:imagedata r:id="rIdImg1"/></v:shape></w:pict></w:r>`);
+    const oldWay = await imported({ body: picture({ w: 100, h: 100 }), media: { 'image1.png': BANDS() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+    const oldImg = sectionOf(oldWay).querySelector('img.editor-image');
+    const oldPixels = oldImg && await pixelsOf(oldImg.getAttribute('src'));
+    expect('dessin à l\'ancienne (largeur et hauteur du style) : redessiné carré', !!oldPixels && oldPixels.w === oldPixels.h, oldPixels && [oldPixels.w, oldPixels.h]);
+    const header = p(loose({ rid: 'rIdImg1', from: 'page', x: 30, fromV: 'page', y: 20, w: 100, h: 100 }));
+    const layered = await imported({ body: p(r('Corps')), sect: CLEAR_SECT, headers: { 1: header }, media: { 'image1.png': BANDS() }, parts: CLEAR_RELS });
+    const layer = sectionOf(layered).querySelector('img.editor-image[data-repeat="true"]');
+    const layerPixels = layer && await pixelsOf(layer.getAttribute('src'));
+    expect('logo d\'en-tête étiré (calque répété) : redessiné carré', !!layerPixels && layerPixels.w === layerPixels.h, layerPixels && [layerPixels.w, layerPixels.h]);
+    return result(bad);
+  });
+
   add('docxImport_an_image_that_cannot_be_redrawn_stays_whole_and_is_counted', 'une image rognée que le navigateur ne sait pas redessiner (SVG, octets illisibles) reste entière et droite et est comptée une fois par emploi ; la même image rognée deux fois n\'est redessinée qu\'une fois', async () => {
     const { bad, expect } = checker();
     const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>');

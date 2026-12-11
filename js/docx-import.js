@@ -440,6 +440,30 @@ const DocxImport = (function () {
     }
   }
 
+  // La taille en points de l'image d'un fichier PNG, JPEG, GIF ou BMP, lue dans son en-tête ({ w, h }), ou null (autre format, en-tête illisible) : Word étire l'image dans la boîte du dessin (`a:ext`), même quand les
+  // proportions ne sont pas celles du fichier ; l'éditeur, lui, garde celles du fichier tant qu'on ne lui dit pas la forme voulue.
+  function naturalSizeOf(bytes) {
+    const at = i => bytes[i];
+    const be32 = i => ((at(i) * 256 + at(i + 1)) * 256 + at(i + 2)) * 256 + at(i + 3);
+    const le32 = i => ((at(i + 3) * 256 + at(i + 2)) * 256 + at(i + 1)) * 256 + at(i);
+    const sized = (w, h) => (w > 0 && h > 0 ? { w, h } : null);
+    if (bytes.length > 24 && at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return sized(be32(16), be32(20));
+    if (bytes.length > 10 && at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46) return sized(at(6) + at(7) * 256, at(8) + at(9) * 256);
+    if (bytes.length > 26 && at(0) === 0x42 && at(1) === 0x4d) return sized(le32(18), Math.abs(le32(22) | 0));
+    if (bytes.length > 4 && at(0) === 0xff && at(1) === 0xd8) {
+      let i = 2;
+      while (i + 9 < bytes.length) {
+        if (at(i) !== 0xff) { i += 1; continue; }
+        const marker = at(i + 1);
+        if (marker === 0xff) { i += 1; continue; }
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { i += 2; continue; }
+        const length = at(i + 2) * 256 + at(i + 3);
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return sized(at(i + 7) * 256 + at(i + 8), at(i + 5) * 256 + at(i + 6));
+        i += 2 + length;
+      }
+    }
+    return null;
+  }
   // Les images d'une partie (le document, un en-tête, un pied de page) : lues une fois, en adresse de données, avec le plafond de poids du modèle.
   async function loadImages(ctx, rels) {
     const images = new Map();
@@ -453,7 +477,11 @@ const DocxImport = (function () {
       const bytes = b64.length * 0.75;
       if (!b64 || bytes > MAX_IMAGE_BYTES || ctx.imageBytes + bytes > MAX_IMAGES_BYTES) { images.set(entry.id, { unsupported: true }); continue; }
       ctx.imageBytes += bytes;
-      images.set(entry.id, { src: 'data:' + mime + ';base64,' + b64 });
+      let natural = null;
+      if (/^(png|jpe?g|gif|bmp)$/.test(ext)) {
+        try { natural = naturalSizeOf(await file.async('uint8array')); } catch (e) { natural = null; }
+      }
+      images.set(entry.id, { src: 'data:' + mime + ';base64,' + b64, natural });
     }
     return images;
   }
@@ -545,6 +573,17 @@ const DocxImport = (function () {
     if (widthPx > 0 && heightPx > 0) out.ratio = round2(widthPx / heightPx);
     if (effects) out.effects = effects;
     return out;
+  }
+  // Une image que Word étire dans sa boîte : les proportions de la boîte (`a:ext`, ou la hauteur du dessin à l'ancienne) ne sont pas celles du fichier (au-delà de 2 %, l'arrondi d'un redimensionnement de Word). L'image est redessinée
+  // à la forme de la boîte, comme pour une image rognée ; null quand les proportions sont celles du fichier (ou ne se lisent pas).
+  const STRETCH_TOLERANCE = 0.02;
+  function stretchOf(st, rId, widthPx, heightPx) {
+    const image = st.part.images.get(rId);
+    const natural = image && image.natural;
+    if (!natural || !(widthPx > 0) || !(heightPx > 0)) return null;
+    const asked = widthPx / heightPx;
+    if (Math.abs(natural.w / natural.h / asked - 1) <= STRETCH_TOLERANCE) return null;
+    return { turn: 0, flipH: false, flipV: false, ratio: round2(asked) };
   }
   // Les retouches de couleur que Word pose sur une image (les enfants de `a:blip`) : `lum` (luminosité et contraste, avec le « Délavé » de Word = +70 % / -70 %, rendu comme LibreOffice le fait : +50 % / -70 %),
   // `alphaModFix` (transparence), `grayscl` (niveaux de gris), `biLevel` (noir et blanc), `duotone` (deux tons), `clrChange` (couleur rendue transparente). Rend { lin, gray, bilevel, duo, clear, alpha } (la forme de
@@ -1028,7 +1067,7 @@ const DocxImport = (function () {
     if (GRAPHIC.picture.test(uri)) {
       const blip = descendants(data, 'blip')[0];
       const rId = relAttr(blip, 'embed') || relAttr(blip, 'link');
-      const reshape = reshapeOf(descendants(data, 'srcRect')[0], descendants(data, 'xfrm')[0], widthPx, heightPx, effectsOf(ctx, blip));
+      const reshape = reshapeOf(descendants(data, 'srcRect')[0], descendants(data, 'xfrm')[0], widthPx, heightPx, effectsOf(ctx, blip)) || stretchOf(st, rId, widthPx, heightPx);
       // Une image flottante SANS habillage dont la place se sait (le haut de la première page : un logo d'en-tête de lettre) devient un calque ; une autre est posée dans le texte, et comptée.
       const placed = holder.localName === 'anchor' ? placementOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx, heightPx) : null;
       const side = holder.localName === 'anchor' && !placed ? floatSideOf(st, holder, reshape ? turnedWidth(widthPx, heightPx, reshape.turn) : widthPx) : null;
@@ -1083,12 +1122,16 @@ const DocxImport = (function () {
       const shape = image.parentNode;
       const style = (shape && shape.getAttribute && shape.getAttribute('style')) || '';
       const w = /(?:^|;)\s*width\s*:\s*([\d.]+)\s*(pt|px|in|cm|mm)?/i.exec(style);
+      const tall = /(?:^|;)\s*height\s*:\s*([\d.]+)\s*(pt|px|in|cm|mm)?/i.exec(style);
       const unit = { pt: 96 / 72, px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 };
       const widthPx = w ? Number(w[1]) * (unit[(w[2] || 'pt').toLowerCase()] || 1) : 0;
+      const heightPx = tall ? Number(tall[1]) * (unit[(tall[2] || 'pt').toLowerCase()] || 1) : 0;
       const id = (shape && shape.getAttribute && shape.getAttribute('id')) || '';
       if (/PowerPlusWaterMarkObject/i.test(id)) { count(ctx, 'watermark'); return ''; }
       const vml = vmlEffectsOf(image);
-      return imageHtml(st, rId, widthPx, '', vml ? { turn: 0, flipH: false, flipV: false, effects: vml } : false, widthPx);
+      const stretched = stretchOf(st, rId, widthPx, heightPx);
+      const reshape = vml ? Object.assign({ turn: 0, flipH: false, flipV: false }, stretched || {}, { effects: vml }) : stretched || false;
+      return imageHtml(st, rId, widthPx, '', reshape, widthPx);
     }
     const marks = descendants(pict, 'shape').filter(shape => /PowerPlusWaterMarkObject/i.test(shape.getAttribute('id') || ''));
     if (marks.length) {
