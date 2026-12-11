@@ -644,7 +644,9 @@ const DocxImport = (function () {
     const left = anchorStart(h, { column: across, margin: across, page: { from: 0, size: box.width }, leftMargin: { from: 0, size: box.left }, rightMargin: { from: box.width - box.right, size: box.right } }, widthPx);
     const top = anchorStart(v, { page: { from: 0, size: box.height }, margin: down, topMargin: { from: 0, size: box.top }, bottomMargin: { from: box.height - box.bottom, size: box.bottom } }, heightPx);
     if (left === null || top === null) return null;
-    return { zone: true, layer: 'behind', left: round2(left), top: round2(top), spec: { h, v, width: round2(widthPx), height: round2(heightPx) } };
+    // Le bord que Word suit d'une page à l'autre : une image alignée à droite (ou posée depuis la marge de droite) reste au bord droit d'une page plus large, une image centrée au milieu ; les autres gardent leur distance au bord gauche.
+    const anchor = h.rel === 'leftMargin' ? null : (h.rel === 'rightMargin' || h.align === 'right') ? 'right' : h.align === 'center' ? 'center' : null;
+    return { zone: true, layer: 'behind', left: round2(left), top: round2(top), spec: { h: anchor ? Object.assign({}, h, { anchor }) : h, v, width: round2(widthPx), height: round2(heightPx) } };
   }
   // Une image flottante AVEC habillage du texte (carré, serré, traversant : `wp:wrapSquare|wrapTight|wrapThrough`) posée contre le bord gauche ou droit de la colonne, au niveau de son paragraphe : une image qui flotte dans l'éditeur
   // (`data-align` gauche ou droite : le texte l'entoure, le PDF et le Word exporté aussi). 'left' | 'right', ou null quand la place n'est pas celle-là (au milieu, loin de son paragraphe, dans une case, un en-tête).
@@ -1143,6 +1145,8 @@ const DocxImport = (function () {
   }
   // Le niveau de titre (1 à 6) d'un paragraphe d'après son style : « Titre 1 » (nommé `heading 1` dans le fichier, quelle que soit la langue de Word) à « Titre 6 ».
   function headingLevel(resolved) {
+    // Un style fondé sur « Titre 1 » mais en niveau hiérarchique 9 (corps de texte : le titre de la table des matières, `TOCHeading`) n'est pas un titre : Word ne le liste pas.
+    if (resolved.p.outlineLvl && Number(resolved.p.outlineLvl.val) >= 9) return 0;
     for (let i = resolved.chain.length - 1; i >= 0; i--) {
       const style = resolved.chain[i];
       const m = /^heading\s*([1-6])$/i.exec(style.name) || /^(?:heading|titre)([1-6])$/i.exec(style.id);
@@ -1392,20 +1396,68 @@ const DocxImport = (function () {
   }
   // Les réglages du sommaire que dit sa consigne : `\o "1-3"` (les titres de niveau 1 à 3), `\t "Style,2"` (des styles ajoutés, avec leur niveau), `\n` (sans numéros de page). Rien d'écrit pour ce que l'éditeur
   // fait déjà par défaut (tous les niveaux, avec les numéros) : le repère reste `<div class="toc-marker">`.
-  function tocAttrsOf(instr) {
-    if (!instr) return '';
+  function tocAttrsOf(ctx, instr) {
     const levels = [];
-    const range = /\\o\s+["\u201c\u201d]?\s*(\d)\s*-\s*(\d)/i.exec(instr);
+    const range = instr ? /\\o\s+["\u201c\u201d]?\s*(\d)\s*-\s*(\d)/i.exec(instr) : null;
     if (range) levels.push(Number(range[1]), Number(range[2]));
-    const styles = /\\t\s+["\u201c\u201d]([^"\u201c\u201d]*)["\u201c\u201d]/i.exec(instr);
+    const styles = instr ? /\\t\s+["\u201c\u201d]([^"\u201c\u201d]*)["\u201c\u201d]/i.exec(instr) : null;
     if (styles) styles[1].split(/[;,]/).forEach((part, k) => { if (k % 2 === 1 && /^\s*[1-9]\s*$/.test(part)) levels.push(Number(part)); });
-    const options = { pages: !/\\n(?![a-z])(?!\s+["\u201c\u201d]?\d)/i.test(instr) };
+    // Un sommaire de Word garde la mise en forme de ses lignes (js/toc-options.js : `word`) : celle des styles « TM 1 » à « TM 6 » du fichier.
+    const options = { pages: !(instr && /\\n(?![a-z])(?!\s+["\u201c\u201d]?\d)/i.test(instr)), word: true, leader: tocLeaderOf(ctx), levels: tocLevelStyles(ctx) };
     if (levels.length) { options.from = Math.min(...levels); options.to = Math.max(...levels); }
     const attrs = TocOptions.domAttrs(options);
     return Object.keys(attrs).map(key => ' ' + key + '="' + attrs[key] + '"').join('');
   }
-  const TOC_STYLE = /^(?:toc\s*\d|toc heading|table of contents|contents heading|tm\s*\d|en-t[eê]te de table des mati[eè]res|table des mati[eè]res|sommaire|titre de table des mati[eè]res)/i;
-  const isTocParagraph = resolved => resolved.chain.some(style => TOC_STYLE.test(style.name) || /^TOC\d?$|^TOCHeading$/i.test(style.id));
+  // Ce que Word applique à un style (de paragraphe) : { p, r, styleId, chain } comme `resolveParagraph`, sans réglage direct.
+  function resolveStyleId(ctx, styleId) {
+    const chain = styleChain(ctx.styles, styleId);
+    const p = layer({}, ctx.styles.defaults.p);
+    const r = layer({}, ctx.styles.defaults.r);
+    chain.forEach((style) => { layer(p, style.p); layer(r, style.r); });
+    return { p, r, styleId, chain };
+  }
+  // Le style des entrées du niveau `level` du sommaire (« TM 1 » : id `TOC1`, nom `toc 1`, `Table des matières 1`), ou null.
+  function tocStyleOf(ctx, level) {
+    const wanted = new RegExp('^(?:toc|tm|table of contents|table des mati[eè]res|sommaire)\\s*' + level + '$', 'i');
+    for (const style of ctx.styles.byId.values()) if (wanted.test(style.id) || wanted.test(style.name || '')) return style;
+    return null;
+  }
+  // Les sept réglages de chaque niveau (js/toc-options.js : retrait, avant, après, corps, interligne, gras, police) : ceux des styles du fichier jusqu'au dernier niveau qui en a un ; rien (liste vide) sans style de sommaire.
+  function tocLevelStyles(ctx) {
+    const found = [];
+    for (let level = 1; level <= 6; level++) {
+      const style = tocStyleOf(ctx, level);
+      if (!style) { found.push(null); continue; }
+      const resolved = resolveStyleId(ctx, style.id);
+      const spacing = resolved.p.spacing || {};
+      const ind = resolved.p.ind || {};
+      const left = ind.left !== undefined ? ind.left : ind.start;
+      const auto = (value, key) => (value === '1' || value === 'true' ? 280 : (key !== undefined ? Number(key) : 0));
+      const line = spacing.line !== undefined && (!spacing.lineRule || spacing.lineRule === 'auto') ? Number(spacing.line) / 240 : 0;
+      found.push({
+        indent: Math.max(0, twipsToPt(Number(left) || 0) - twipsToPt(Number(ind.hanging) || 0)),
+        before: twipsToPt(auto(spacing.beforeAutospacing, spacing.before)),
+        after: twipsToPt(auto(spacing.afterAutospacing, spacing.after)),
+        size: resolved.r.sz ? Number(resolved.r.sz.val) / 2 : 0,
+        line: Number.isFinite(line) ? Math.round(line * 1000) / 1000 : 0,
+        bold: isOn(resolved.r.b),
+        font: familyOf(fontNameOf(ctx, resolved.r)) || '',
+      });
+    }
+    let last = found.length;
+    while (last > 0 && !found[last - 1]) last--;
+    return found.slice(0, last).map((entry, at) => entry || { indent: at * 11, before: 0, after: 5, size: 0, line: 0, bold: false, font: '' });
+  }
+  // Les points de conduite du sommaire : ceux du cran à droite du premier niveau (`dot` : des points) ; sans style de sommaire, des points comme Word en pose.
+  function tocLeaderOf(ctx) {
+    const style = tocStyleOf(ctx, 1);
+    if (!style) return 'dots';
+    const stops = tabStopsOf(ctx, resolveStyleId(ctx, style.id), null, null).filter(stop => stop.type === 'right');
+    return stops.length && !stops.some(stop => stop.leader && stop.leader !== 'none') ? 'none' : 'dots';
+  }
+  // Les lignes du sommaire (« TM 1 » à « TM 9 ») : elles ne font qu'un repère. Le titre qui le précède (« En-tête de table des matières », `TOCHeading`) reste un paragraphe : Word l'écrit hors du champ, avec sa mise en forme.
+  const TOC_STYLE = /^(?:toc|tm|table of contents|table des mati[eè]res|sommaire)\s*\d$/i;
+  const isTocParagraph = resolved => resolved.chain.some(style => TOC_STYLE.test(style.name) || /^TOC\d$/i.test(style.id));
 
   // --- Tabulations en colonnes ---------------------------------------------------------------------------------------------------------------------------------------------------------
   // L'éditeur n'a pas de taquets de tabulation : un paragraphe « gauche \t droite » (l'en-tête et le pied de Word, une ligne de signature) ne s'y aligne que sur des crans réguliers. Quand les crans de Word
@@ -1538,7 +1590,7 @@ const DocxImport = (function () {
     if (depth === 0 && part.body && isTocParagraph(resolved)) {
       const sectPr = kid(pPr, 'sectPr');
       if (sectPr) ctx.sections.push(sectPr);
-      return [{ raw: '<div class="toc-marker"' + tocAttrsOf(tocInstruction(ctx)) + '></div>', toc: true }];
+      return [{ raw: '<div class="toc-marker"' + tocAttrsOf(ctx, tocInstruction(ctx)) + '></div>', toc: true }];
     }
     const level = headingLevel(resolved);
     // La marque du paragraphe : sa taille et sa police sont celles de la ligne que Word compte (une ligne vide a la hauteur de sa marque ; un texte plus petit que la marque tient dans la ligne de la marque) : le paragraphe de l'éditeur les prend

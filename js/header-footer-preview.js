@@ -1667,7 +1667,9 @@ const HeaderFooterPreview = (function () {
           }
           const left = Math.round(margins.left + leftPt * PT_TO_PX - shiftX);
           const top = Math.round(page.bodyTop - lastPageLayout.tiptapTop + topPt * PT_TO_PX - shiftY);
-          patches.push({ pos, attrs: Object.assign({}, attrs, { left, top, pageIndex: grid.pageIndex, pageLeftPt: roundPt(leftPt), pageTopPt: roundPt(topPt) }) });
+          // Une image répétée que Word cale à droite ou au centre garde ce bord : sur une page d'une autre largeur (une section paysage) ses copies le suivent (PageLayer.anchorShift).
+          const anchor = attrs.repeat && (spec.h.anchor === 'right' || spec.h.anchor === 'center') ? spec.h.anchor : null;
+          patches.push({ pos, attrs: Object.assign({}, attrs, { left, top, pageIndex: grid.pageIndex, pageLeftPt: roundPt(leftPt), pageTopPt: roundPt(topPt), pageAnchor: anchor }) });
         });
       });
     } finally {
@@ -1801,7 +1803,7 @@ const HeaderFooterPreview = (function () {
         const rect = img.getBoundingClientRect();
         items.push({
           src: node.attrs.src, width: rect.width / view.zoom, height: rect.height / view.zoom,
-          leftPt: node.attrs.pageLeftPt, topPt: node.attrs.pageTopPt, opacity: node.attrs.opacity,
+          leftPt: node.attrs.pageLeftPt, topPt: node.attrs.pageTopPt, opacity: node.attrs.opacity, anchor: node.attrs.pageAnchor,
           // La page où l'original se trouve déjà : sa copie y serait un doublon.
           skipPage: PageLayer.pageIndexAt(pages, view.toLayoutY(rect.top + rect.height / 2)),
         });

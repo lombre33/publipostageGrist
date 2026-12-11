@@ -1356,6 +1356,8 @@ const ReaderMode = (function () {
       const rect = img.getBoundingClientRect();
       return {
         src: img.currentSrc || img.src, width: rect.width / paged.zoom, height: rect.height / paged.zoom, leftPt: grid.leftPt, topPt: grid.topPt,
+        // Calée sur le bord droit ou le milieu de sa page (PageLayer.anchorShift) : la largeur de la feuille où elle est posée sert de repère aux copies des feuilles d'une autre largeur.
+        anchor: grid.anchor, refWidth: paged.sheetWidth,
         opacity: img.style.opacity !== '' ? parseFloat(img.style.opacity) : 1, fromPage, toPage,
         skipPage: PageLayer.pageIndexAt(paged.pages, paged.toLayoutY(rect.top + rect.height / 2)),
       };
@@ -1862,12 +1864,22 @@ const ReaderMode = (function () {
       const listed = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => TocOptions.covers(options, entry.level));
       marker.innerHTML = '';
       marker.classList.add('toc-resolved');
-      const title = document.createElement('div'); title.className = 'toc-title'; title.textContent = I18n.t('pdf.tocTitle'); marker.appendChild(title);
+      // Un sommaire venu de Word (TocOptions : `word`) n'a pas de titre « Sommaire » : celui de Word est un paragraphe à part, que l'import a gardé.
+      if (!options.word) { const title = document.createElement('div'); title.className = 'toc-title'; title.textContent = I18n.t('pdf.tocTitle'); marker.appendChild(title); }
+      if (options.word) marker.setAttribute(TocOptions.ATTR_LOOK, 'word');
       if (!listed.length) { const empty = document.createElement('div'); empty.className = 'toc-empty'; empty.textContent = I18n.t('pdf.tocEmpty'); marker.appendChild(empty); return; }
       // Chaque ligne est un lien (js/toc-links.js) : un clic, ou Entrée sur la ligne atteinte au clavier, amène le titre en haut de la zone de lecture. Le titre est celui de
       // ce rang parmi les titres de ce document : `headings` garde les éléments eux-mêmes, que la mise en page de la Lecture déplace (feuilles, sections) sans les copier.
       listed.forEach(({ entry, index }) => {
         const line = document.createElement('div'); line.className = 'toc-entry toc-level-' + entry.level;
+        // La mise en forme du style de Word (retrait, espaces, corps, interligne, gras) : les mêmes points que dans l'éditeur et le PDF (TocOptions.wordLevel).
+        const look = TocOptions.wordLevel(options, entry.level);
+        if (look) {
+          const px = 96 / 72;
+          line.style.cssText = 'margin-left:' + (look.indent * px) + 'px;padding:0;margin-top:' + (look.before * px) + 'px;margin-bottom:' + (look.after * px) + 'px;'
+            + (look.size ? 'font-size:' + look.size + 'pt;' : '') + (look.bold ? 'font-weight:700;' : '') + (look.font ? 'font-family:' + look.font + ';' : '')
+            + 'line-height:' + (Math.round((look.line || 1) * WordLayout.naturalLineOf(look.font || getComputedStyle(marker).fontFamily) * 1000) / 1000) + ';';
+        }
         line.appendChild(TocLinks.link(entry.text, () => headings[index], { focusable: true }));
         marker.appendChild(line);
       });

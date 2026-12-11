@@ -1794,7 +1794,8 @@ const EditorNodes = (function () {
       if (!changed) return false;
       const marked = (n, name) => !!n && n.marks.some(m => m.type.name === name);
       if (marked(node, 'deletion')) return false;
-      const attrs = Object.assign({}, before, patch);
+      // Une image que la personne déplace n'est plus calée sur un bord de la page : sa place est celle qu'elle vient de lui donner.
+      const attrs = Object.assign({}, before, patch, before.pageAnchor && 'pageLeftPt' in patch ? { pageAnchor: null } : {});
       if (Editor.isTrackChangesOn() && !marked(node, 'insertion')) {
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, attrs));
         const doc = editor.state.doc;
@@ -1837,6 +1838,8 @@ const EditorNodes = (function () {
         pageIndex: { default: null, parseHTML: el => (el.hasAttribute('data-page-index') ? parseInt(el.getAttribute('data-page-index'), 10) : null), renderHTML: noBareRender },
         pageLeftPt: { default: null, parseHTML: el => (el.hasAttribute('data-page-left-pt') ? parseFloat(el.getAttribute('data-page-left-pt')) : null), renderHTML: noBareRender },
         pageTopPt: { default: null, parseHTML: el => (el.hasAttribute('data-page-top-pt') ? parseFloat(el.getAttribute('data-page-top-pt')) : null), renderHTML: noBareRender },
+        // Le bord que la copie suit sur une page d'une autre largeur (PageLayer : `right` ou `center`), posé à l'import d'un Word qui aligne l'image à droite ou au centre ; effacé dès que la personne la déplace.
+        pageAnchor: { default: null, parseHTML: el => (['right', 'center'].includes(el.getAttribute('data-page-anchor')) ? el.getAttribute('data-page-anchor') : null), renderHTML: noBareRender },
         // « Sur toutes les pages » (js/page-layer.js) : l'image « derrière le texte » est peinte à la même place de chaque page. Posé par la barre
         // flottante, effacé dès que l'image quitte « derrière le texte » ; sans grille page il ne produit rien (PageLayer.isRepeatedAttrs).
         repeat: { default: false, parseHTML: el => el.getAttribute('data-repeat') === 'true', renderHTML: noBareRender },
@@ -2242,6 +2245,7 @@ const EditorNodes = (function () {
           if (nodeAttrs.pageIndex != null) attrs['data-page-index'] = String(nodeAttrs.pageIndex);
           if (nodeAttrs.pageLeftPt != null) attrs['data-page-left-pt'] = String(nodeAttrs.pageLeftPt);
           if (nodeAttrs.pageTopPt != null) attrs['data-page-top-pt'] = String(nodeAttrs.pageTopPt);
+          if (nodeAttrs.pageAnchor) attrs['data-page-anchor'] = nodeAttrs.pageAnchor;
           if (nodeAttrs.repeat) attrs['data-repeat'] = 'true';
           if (nodeAttrs.anim) attrs['data-ff-anim'] = nodeAttrs.anim;   // l'animation de l'image (js/block-anim.js)
           if (AltText.isDecorative(nodeAttrs.decorative)) attrs['data-decorative'] = 'true';
@@ -2440,6 +2444,7 @@ const EditorNodes = (function () {
     // le sommaire (le vide à droite d'une ligne, le cadre), un clic sélectionne le bloc comme avant, pour le supprimer ou le copier.
     // Ses réglages (les niveaux de titres listés, le numéro de page de chaque titre : js/toc-options.js) sont l'attribut `options`, nul tant qu'ils sont ceux d'avant ; la barre qui surmonte
     // le sommaire sélectionné les pose (js/floating-toolbars.js:createTocToolbar). Un réglage changé fait un autre nœud : ProseMirror refait l'aperçu.
+    const TOC_PX_PER_PT = 96 / 72;
     function createTocNode(Node) {
       return Node.create({
         name: 'toc',
@@ -2469,6 +2474,7 @@ const EditorNodes = (function () {
             const dom = document.createElement('div');
             dom.className = 'toc-marker';
             const options = TocOptions.normalize(node.attrs.options);
+            if (options.word) dom.setAttribute(TocOptions.ATTR_LOOK, 'word');
             const styleOnRoot = () => nodeViewEditor.view.dom.dataset.headingStyle || 'none';
             const headingElements = () => Array.from(nodeViewEditor.view.dom.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6'));
             // Le curseur au début du titre atteint. Sans lui, la personne verrait le titre mais taperait encore là où elle était ; un document en lecture seule garde son curseur.
@@ -2497,9 +2503,28 @@ const EditorNodes = (function () {
               listed.forEach(({ entry, index }) => {
                 const line = document.createElement('div');
                 line.className = 'toc-entry-preview';
-                line.style.paddingLeft = ((entry.level - 1) * 14) + 'px';
+                // Un sommaire de Word (js/toc-options.js : `word`) : le retrait, l'espace, le corps, l'interligne et le gras de SES styles, des points de conduite avant le numéro de page.
+                const look = TocOptions.wordLevel(options, entry.level);
+                if (look) {
+                  line.style.paddingLeft = (look.indent * TOC_PX_PER_PT) + 'px';
+                  line.style.marginTop = (look.before * TOC_PX_PER_PT) + 'px';
+                  line.style.marginBottom = (look.after * TOC_PX_PER_PT) + 'px';
+                  if (look.size) line.style.fontSize = look.size + 'pt';
+                  if (look.bold) line.style.fontWeight = '700';
+                  if (look.font) line.style.fontFamily = look.font;
+                  line.style.lineHeight = String(Math.round((look.line || 1) * WordLayout.naturalLineOf(look.font || getComputedStyle(dom).fontFamily) * 1000) / 1000);
+                } else {
+                  line.style.paddingLeft = ((entry.level - 1) * 14) + 'px';
+                }
                 // Le titre se cherche à chaque clic (le même rang parmi les titres de premier niveau d'alors) : l'aperçu ne garde aucun élément du document.
                 line.appendChild(TocLinks.link(entry.text, () => headingElements()[index], { onGo: placeCaretIn }));
+                if (look && options.pages && options.leader === 'dots') {
+                  const leader = document.createElement('span');
+                  leader.className = 'toc-leader';
+                  leader.setAttribute('aria-hidden', 'true');
+                  leader.textContent = '.'.repeat(400);
+                  line.appendChild(leader);
+                }
                 if (options.pages) { line.dataset.heading = String(index); line.dataset.page = '–'; }
                 dom.appendChild(line);
               });

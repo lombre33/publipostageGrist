@@ -403,13 +403,20 @@ const DocxExport = (function () {
     }
     const xEmu = Math.round((marginLeftTwip / TWIPS_PER_PT + leftPt) * EMU_PER_PT);
     const yEmu = Math.round(((marginTopTwip + topBandTwip) / TWIPS_PER_PT + topPt) * EMU_PER_PT);
+    // Une image répétée calée sur le bord droit ou le milieu de sa page (`data-page-anchor`) garde ce repère dans le Word : depuis la marge de droite (son décalage, négatif, compté depuis le début de cette marge, dans la
+    // largeur de la page où sa place a été prise) ou centrée sur la marge ; sur la page d'une section plus large, Word la suit comme l'éditeur.
+    const anchor = imgNode.getAttribute('data-repeat') === 'true' ? PageLayer.anchorOf(imgNode.getAttribute('data-page-anchor')) : null;
+    const refContentPt = (layerRefContentTwip || CONTENT_WIDTH_TWIP) / TWIPS_PER_PT;
+    const horizontalPosition = anchor === 'right' ? { relative: docx.HorizontalPositionRelativeFrom.RIGHT_MARGIN, offset: Math.round((leftPt - refContentPt) * EMU_PER_PT) }
+      : anchor === 'center' ? { relative: docx.HorizontalPositionRelativeFrom.MARGIN, align: docx.HorizontalPositionAlign.CENTER }
+        : { relative: docx.HorizontalPositionRelativeFrom.PAGE, offset: xEmu };
     return {
       behindDocument: layer === 'behind',
       zIndex: 1000 + uniqueId,  // unique par image, comme altText.id : sans lui docx.js prend la hauteur de l'image
       // La place est celle de la PAGE : portée par une cellule (une zone ou un tableau ouvre le document, ou l'image y a été rangée, js/export-common.js:anchorFirstPageImages),
       // l'image ne doit pas se placer dans la cellule - Word lit `layoutInCell="1"` comme « dans la cellule », et docx.js l'écrit par défaut.
       layoutInCell: false,
-      horizontalPosition: { relative: docx.HorizontalPositionRelativeFrom.PAGE, offset: xEmu },
+      horizontalPosition,
       verticalPosition: { relative: docx.VerticalPositionRelativeFrom.PAGE, offset: yEmu },
     };
   }
@@ -1846,28 +1853,46 @@ const DocxExport = (function () {
   // alors aucun numéro en le mettant à jour).
   function buildTocBlocks(ctx, pageBreakBefore, options) {
     const titleText = I18n.t('pdf.tocTitle');
-    const { from, to, pages } = TocOptions.normalize(options);
+    const { from, to, pages, word } = TocOptions.normalize(options);
     const range = from + '-' + to;
-    const title = new docx.Paragraph({ children: [new docx.TextRun({ text: titleText, bold: true, size: 32 })], spacing: { after: 160 }, pageBreakBefore: !!pageBreakBefore });
+    // Un sommaire venu de Word n'a pas de titre : le sien est un paragraphe à part, que l'import a gardé ; le saut de page qui le précède passe alors à la première entrée.
+    const title = word ? null : new docx.Paragraph({ children: [new docx.TextRun({ text: titleText, bold: true, size: 32 })], spacing: { after: 160 }, pageBreakBefore: !!pageBreakBefore });
     const entries = ctx.headingBlocks.filter(hb => hb.text && TocOptions.covers(options, hb.level));
     const result = entries.length
-      ? entries.map(hb => new docx.Paragraph({ style: 'TOC' + hb.level, children: [new docx.InternalHyperlink({ anchor: hb.anchor, children: [new docx.TextRun(hb.text)] })] }))
-      : [new docx.Paragraph({ children: [new docx.TextRun({ text: I18n.t('docx.tocEmpty'), italics: true })] })];
+      ? entries.map((hb, at) => new docx.Paragraph({ style: 'TOC' + hb.level, pageBreakBefore: !!(word && pageBreakBefore && at === 0), children: [new docx.InternalHyperlink({ anchor: hb.anchor, children: [new docx.TextRun(hb.text)] })] }))
+      : [new docx.Paragraph({ pageBreakBefore: !!(word && pageBreakBefore), children: [new docx.TextRun({ text: I18n.t('docx.tocEmpty'), italics: true })] })];
     ctx.hasToc = true;
+    if (!ctx.tocOptions) ctx.tocOptions = options;
     const field = new docx.TableOfContents(titleText, Object.assign({
       hyperlink: true, headingStyleRange: range, useAppliedParagraphOutlineLevel: true, hideTabAndPageNumbersInWebView: true,
       beginDirty: entries.length > 0, contentChildren: result,
     }, pages ? {} : { pageNumbersEntryLevelsRange: range }));
-    return [title, field];
+    return title ? [title, field] : [field];
   }
   // Les styles de sommaire des niveaux 1 à 6 (nom interne « toc N » : Word le reconnaît et l'affiche sous son propre nom) : l'indentation par niveau
   // et le gras du premier niveau de la liste d'avant. Word les applique aussi aux lignes qu'il réécrit en mettant le sommaire à jour.
-  function tocParagraphStyles() {
-    return [1, 2, 3, 4, 5, 6].map(level => ({
-      id: 'TOC' + level, name: 'toc ' + level, uiPriority: 39, unhideWhenUsed: true,
-      paragraph: { spacing: { after: 60 }, indent: { left: (level - 1) * INDENT_STEP_TWIP } },
-      run: Object.assign({ size: DEFAULT_HALF_PT }, level === 1 ? { bold: true } : {}),
-    }));
+  // Un sommaire venu de Word (TocOptions : `word`) reprend les réglages de SES styles : retrait, espaces, interligne, corps, gras, police, et le cran à droite (aux points de conduite) où Word range le numéro de page.
+  function tocParagraphStyles(options) {
+    const normalized = TocOptions.normalize(options);
+    return [1, 2, 3, 4, 5, 6].map((level) => {
+      const look = TocOptions.wordLevel(normalized, level);
+      if (!look) {
+        return {
+          id: 'TOC' + level, name: 'toc ' + level, uiPriority: 39, unhideWhenUsed: true,
+          paragraph: { spacing: { after: 60 }, indent: { left: (level - 1) * INDENT_STEP_TWIP } },
+          run: Object.assign({ size: DEFAULT_HALF_PT }, level === 1 ? { bold: true } : {}),
+        };
+      }
+      const tabs = normalized.pages ? [{ type: docx.TabStopType.RIGHT, position: CONTENT_WIDTH_TWIP, leader: normalized.leader === 'dots' ? docx.LeaderType.DOT : docx.LeaderType.NONE }] : [];
+      return {
+        id: 'TOC' + level, name: 'toc ' + level, uiPriority: 39, unhideWhenUsed: true,
+        paragraph: Object.assign({
+          spacing: Object.assign({ before: Math.round(look.before * 20), after: Math.round(look.after * 20) }, look.line ? { line: Math.round(look.line * 240), lineRule: docx.LineRuleType.AUTO } : {}),
+          indent: { left: Math.round(look.indent * 20) },
+        }, tabs.length ? { tabStops: tabs } : {}),
+        run: Object.assign({ size: Math.round((look.size || DEFAULT_HALF_PT / 2) * 2) }, look.bold ? { bold: true } : {}, look.font ? { font: look.font } : {}),
+      };
+    });
   }
 
   // Le paragraphe est-il à garder avec le suivant ? L'image que suit une légende, et chaque légende qu'une autre légende suit (« Rester ensemble »,
@@ -2154,6 +2179,8 @@ const DocxExport = (function () {
     return runs.length ? new docx.Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: 'exact' }, children: runs }) : null;
   }
   let layerObjectId = 9000;
+  // La largeur du contenu de la page où les places des images répétées ont été prises (la première section d'un document ordinaire) ; nul : celle de la section qui s'écrit.
+  let layerRefContentTwip = null;
 
   // `clipped` : le contenu dépasse la zone (zoneOverflows), il est enfermé dans la ligne à hauteur exacte de clippedZoneBlocks.
   async function headerFooterBlocksFrom(html, ctx, clipped) {
@@ -2391,6 +2418,7 @@ const DocxExport = (function () {
       anchorBookmarks = anchorBookmarksOf(parts.flatMap(part => Array.from(part.container.children)));
       for (const [index, part] of parts.entries()) {
         applyPage(part.orientation, part.format);
+        if (index === 0) layerRefContentTwip = isMacro ? null : CONTENT_WIDTH_TWIP;
         ctx.measureRoot = part.container;
         ctx.sectionStart = index > 0;
         // Les images en calque des pages 2 et suivantes : au paragraphe de leur page (ExportCommon.anchorLaterPageImages). Un document aux pages tournées n'a pas de pagination d'un seul tenant : il n'y touche pas.
@@ -2441,7 +2469,7 @@ const DocxExport = (function () {
     const headingStyles = {};
     Object.keys(HEADING_HALF_PT).forEach((tag) => { headingStyles['heading' + tag.slice(1)] = { run: { font: BODY_FONT, size: HEADING_HALF_PT[tag], bold: true, color: 'auto' } }; });
     doc.styles = { default: Object.assign({ document: { run: { font: BODY_FONT, size: DEFAULT_HALF_PT } } }, headingStyles) };
-    const paragraphStyles = (ctx.hasToc ? tocParagraphStyles() : []).concat(ctx.hasQuote ? [quoteParagraphStyle()] : []);
+    const paragraphStyles = (ctx.hasToc ? tocParagraphStyles(ctx.tocOptions) : []).concat(ctx.hasQuote ? [quoteParagraphStyle()] : []);
     if (paragraphStyles.length) doc.styles.paragraphStyles = paragraphStyles;
     const file = new docx.Document(doc);
     // docx.js écrit numbering.xml AVANT les en-têtes et les pieds : l'instance d'une liste posée dans l'un d'eux n'y serait pas déclarée, le paragraphe

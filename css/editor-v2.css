@@ -686,6 +686,12 @@
 .tiptap .toc-entry-preview[data-page] { display: flex; gap: 8px; }
 .tiptap .toc-entry-preview[data-page] .toc-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tiptap .toc-entry-preview[data-page]::after { content: attr(data-page); flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+/* Un sommaire venu de Word (`data-toc-look="word"`, js/toc-options.js) : les lignes ont le corps et l'interligne de leur style, sans la boîte en pointillés qui prend de la place (le trait est un contour, hors de la mise en page, pour que
+   le sommaire tienne la hauteur qu'il a dans Word) ; des points de conduite remplissent la ligne entre le titre et le numéro de page, à la hauteur du texte, sans écart de part et d'autre. */
+.tiptap .toc-marker[data-toc-look="word"] { margin: 0; padding: 0; border: none; outline: 1px dashed #6b7280; outline-offset: 3px; border-radius: 0; font-size: inherit; color: inherit; }
+.tiptap .toc-marker[data-toc-look="word"] .toc-entry-preview[data-page] { gap: 0; }
+.tiptap .toc-marker[data-toc-look="word"] .toc-entry-preview[data-page] .toc-link { flex: none; max-width: 85%; }
+.tiptap .toc-marker[data-toc-look="word"] .toc-leader { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; padding-left: 0.15em; }
 
 /* Le drapeau d'un signet (js/anchors.js:flagElement) : un repère de l'éditeur seulement, dans la marge à gauche du début du bloc qui porte le signet. `position: absolute` sans
    `top` ni `left` le laisse là où il serait dans la ligne (le début du bloc) et la marge négative le sort du texte : rien ne se décale, et aucun repère de position n'est posé sur
