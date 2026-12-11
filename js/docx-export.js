@@ -1223,6 +1223,10 @@ const DocxExport = (function () {
     const columnCount = ExportCommon.cellsOf(rows[0]).reduce((sum, c) => sum + ExportCommon.spanOf(c, 'colspan'), 0) || 1;
     // Un tableau d'une colonne de zone à deux colonnes se règle sur le texte de sa colonne, plus étroit que la page.
     const columnPx = ExportCommon.zoneColumnWidthPx(tableEl);
+    // La place d'un tableau plus étroit que le texte (`data-table-align`, `data-table-indent`, js/word-layout.js) : centré ou à droite (`w:jc`), ou retiré de la marge de gauche (`w:tblInd`).
+    const alignment = ({ center: docx.AlignmentType.CENTER, right: docx.AlignmentType.RIGHT })[tableEl.getAttribute('data-table-align')] || null;
+    const ownIndentTwip = !alignment && parseFloat(tableEl.getAttribute('data-table-indent')) > 0 ? Math.round(parseFloat(tableEl.getAttribute('data-table-indent')) * PX_TO_TWIP) : 0;
+    indentTwip += ownIndentTwip;
     const availableTwip = (columnPx > 0 ? Math.min(CONTENT_WIDTH_TWIP, Math.round(columnPx * PX_TO_TWIP)) : CONTENT_WIDTH_TWIP) - indentTwip;
     // Les marges des cases du tableau (js/cell-padding.js), celles de son niveau - « Normal » compris : 4 px en haut et en bas, 6 px sur les côtés, comme l'éditeur et le PDF (`w:tblCellMar`) -, et la largeur des
     // colonnes compte leur somme à la place des 216 twips de Word : le contenu mesuré garde sa largeur.
@@ -1248,6 +1252,7 @@ const DocxExport = (function () {
       const wordTable = new docx.Table(Object.assign(
         { rows: pieceRows, width: { size: tableWidthTwip(colWidthsTwip, availableTwip), type: docx.WidthType.DXA }, columnWidths: colWidthsTwip },
         indentTwip ? { indent: { size: indentTwip, type: docx.WidthType.DXA } } : {},
+        alignment ? { alignment } : {},
         borderSides ? { borders: NO_BORDERS } : {},
         cellMargins ? { margins: { marginUnitType: docx.WidthType.DXA, top: cellMargins.top, bottom: cellMargins.bottom, left: cellMargins.left, right: cellMargins.right } } : {},
       ));

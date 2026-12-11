@@ -130,6 +130,18 @@ const WordLayout = (function () {
               parseHTML: node => { const n = parseFloat(node.getAttribute('data-margin-after')); return Number.isFinite(n) && n > 0 && n <= 400 ? Math.round(n * 100) / 100 : null; },
               renderHTML: attrs => (attrs.marginAfter == null ? {} : { 'data-margin-after': String(attrs.marginAfter), style: 'margin-bottom: ' + attrs.marginAfter + 'pt' }),
             },
+            // La place d'un tableau plus étroit que le texte (`w:jc` et `w:tblInd` de Word) : centré ou calé à droite (`tableAlign`, `data-table-align`), ou retiré de la marge de gauche (`tableIndent`, px,
+            // `data-table-indent`). Rendu en `margin-left` et `margin-right` du tableau, que les exports lisent sur le tableau mesuré ; `null` : contre la marge de gauche, comme avant.
+            tableAlign: {
+              default: null,
+              parseHTML: node => { const v = node.getAttribute('data-table-align'); return v === 'center' || v === 'right' ? v : null; },
+              renderHTML: attrs => (attrs.tableAlign ? { 'data-table-align': attrs.tableAlign, style: attrs.tableAlign === 'center' ? 'margin-left: auto; margin-right: auto' : 'margin-left: auto; margin-right: 0' } : {}),
+            },
+            tableIndent: {
+              default: null,
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-table-indent')); return Number.isFinite(n) && n > 0 && n <= 1500 ? Math.round(n * 100) / 100 : null; },
+              renderHTML: attrs => (attrs.tableIndent == null ? {} : { 'data-table-indent': String(attrs.tableIndent), style: 'margin-left: ' + attrs.tableIndent + 'px' }),
+            },
             // « Garder avec le suivant » d'un paragraphe encadré de Word (un titre à filet : son cadre est un tableau d'une case) : le tableau reste sur la page du bloc qui le suit (js/keep-with-next.js).
             keepNext: {
               default: false,

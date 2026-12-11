@@ -940,6 +940,64 @@
 
   // Une image flottante AVEC habillage (carré, serré, traversant) contre le bord gauche ou droit de la colonne, au niveau de son paragraphe, restait posée dans le texte (comptée perdue) : le texte passait sous elle, en
   // dessous de son bas, la page se décalait (g04 du banc : 2 pages au lieu de 1). Elle flotte maintenant (`data-align`) et le texte l'entoure, comme dans Word.
+  // Un tableau plus étroit que le texte que Word centre (`w:jc`), cale à droite ou retire de la marge (`w:tblInd`) : la place suit dans l'éditeur, le HTML enregistré (qui garde aussi sa largeur : un `style` posé
+  // par un réglage effaçait celle que la bibliothèque écrit, et le tableau s'étirait dans la Lecture, le PDF et le Word), le PDF et le Word exporté.
+  add('docxImport_a_table_centred_right_or_indented_keeps_its_place_in_the_editor_the_pdf_and_the_word_export', 'trois tableaux de 360 px : centré, retiré de 2 cm, à droite ; leur place est reprise (data-table-align, data-table-indent), l\'éditeur les pose à ces places, le HTML enregistré garde leur largeur, le PDF et le Word exporté les placent de même', async (h) => {
+    const { bad, expect } = checker();
+    const w = [1800, 1800, 1800];
+    const table = (tag, tblPr) => tbl([tr(w.map((x, j) => tc(p(tag + j), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, tblPr: `<w:tblW w:w="5400" w:type="dxa"/>${tblPr}` });
+    const out = await imported({ body: p('Avant') + table('Centre', '<w:jc w:val="center"/>') + p('Milieu') + table('Retrait', '<w:tblInd w:w="1134" w:type="dxa"/>') + p('Suite') + table('Droite', '<w:jc w:val="right"/>') + p('Fin') });
+    const tables = Array.from(dom(out.html).querySelectorAll('table'));
+    expect('trois tableaux', tables.length === 3, tables.length);
+    expect('le premier est centré', tables[0] && tables[0].getAttribute('data-table-align') === 'center', out.html.slice(0, 200));
+    expect('le deuxième est retiré de 1 134 twips (75,6 px), non centré', tables[1] && !tables[1].hasAttribute('data-table-align') && near(parseFloat(tables[1].getAttribute('data-table-indent')), 75.6, 0.1), tables[1] && tables[1].outerHTML.slice(0, 120));
+    expect('le troisième est à droite', tables[2] && tables[2].getAttribute('data-table-align') === 'right', tables[2] && tables[2].outerHTML.slice(0, 120));
+    const saved = await inEditor(out.html);
+    const savedTables = Array.from(dom(saved).querySelectorAll('table'));
+    expect('le HTML enregistré garde la largeur de chaque tableau (360 px)', savedTables.length === 3 && savedTables.every(t => /(^|;)\s*width:\s*360px/.test(t.getAttribute('style') || '')), savedTables.map(t => t.getAttribute('style')));
+    const shown = Array.from(document.querySelectorAll('.tiptap table'));
+    const column = document.querySelector('.tiptap p').getBoundingClientRect();
+    if (shown.length === 3) {
+      const [a, b, c] = shown.map(t => t.getBoundingClientRect());
+      expect('éditeur : le tableau centré est au milieu de la colonne', near(a.left - column.left, (column.width - 360) / 2, 1.5) && near(a.width, 360, 1.5), { left: a.left - column.left, width: a.width, column: column.width });
+      expect('éditeur : le tableau retiré est à 75,6 px de la marge', near(b.left - column.left, 75.6, 1.5), b.left - column.left);
+      expect('éditeur : le tableau à droite finit au bord droit de la colonne', near(column.right - c.right, 0, 1.5), column.right - c.right);
+    } else expect('trois tableaux dans l\'éditeur', false, shown.length);
+    // Le PDF : le texte de la première case de chaque tableau, l'écart de l'un à l'autre est celui des places.
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const gt = await h.extractPdfGroundTruth(pdf.base64);
+    const items = gt.pages.flatMap(page => page.textItems);
+    const at = tag => (items.find(item => item.str.indexOf(tag + '0') === 0) || {}).x;
+    const [xc, xi, xd] = [at('Centre'), at('Retrait'), at('Droite')];
+    const contentPt = column.width * 0.75;
+    expect('PDF : le tableau retiré commence 56,7 pt plus à droite que le premier de la page (retrait de 1 134 twips)', typeof xi === 'number' && typeof xc === 'number' && near(xc - xi, (contentPt - 270) / 2 - 56.7, 2.5), { xc, xi });
+    expect('PDF : le tableau à droite commence 270 pt avant le bord droit du texte', typeof xd === 'number' && typeof xi === 'number' && near(xd - xi, contentPt - 270 - 56.7, 2.5), { xd, xi });
+    // La Lecture : les mêmes places, les tableaux gardent leur largeur de 360 px.
+    await h.renderReaderMode(Editor.getHTML(), Editor.getHeaderFooterData());
+    await sleep(250);
+    const readerTables = Array.from(document.querySelectorAll('#reader-container .reader-content table'));
+    const readerColumn = document.querySelector('#reader-container .reader-content p');
+    if (readerTables.length === 3 && readerColumn) {
+      const [ra, rb, rc] = readerTables.map(t => t.getBoundingClientRect());
+      const col = readerColumn.getBoundingClientRect();
+      expect('Lecture : trois tableaux de 360 px, centré, retiré de 75,6 px, à droite', near(ra.width, 360, 1.5) && near(ra.left - col.left, (col.width - 360) / 2, 1.5) && near(rb.left - col.left, 75.6, 1.5) && near(col.right - rc.right, 0, 1.5), { widths: [ra.width, rb.width, rc.width], a: ra.left - col.left, b: rb.left - col.left, c: col.right - rc.right });
+    } else expect('Lecture : trois tableaux', false, readerTables.length);
+    // Le Word exporté : `w:jc` des deux tableaux calés, `w:tblInd` du retiré.
+    const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+    const wordTables = Array.from(parts.doc.getElementsByTagName('w:tbl'));
+    const prop = (t, name) => { const el = t.getElementsByTagName('w:tblPr')[0] && t.getElementsByTagName('w:tblPr')[0].getElementsByTagName(name)[0]; return el || null; };
+    expect('Word : trois tableaux', wordTables.length === 3, wordTables.length);
+    if (wordTables.length === 3) {
+      expect('Word : le premier est centré', prop(wordTables[0], 'w:jc') && prop(wordTables[0], 'w:jc').getAttribute('w:val') === 'center', null);
+      expect('Word : le deuxième est retiré de 1 134 twips (50 près)', prop(wordTables[1], 'w:tblInd') && near(Number(prop(wordTables[1], 'w:tblInd').getAttribute('w:w')), 1134, 50), prop(wordTables[1], 'w:tblInd') && prop(wordTables[1], 'w:tblInd').getAttribute('w:w'));
+      expect('Word : le troisième est à droite', prop(wordTables[2], 'w:jc') && prop(wordTables[2], 'w:jc').getAttribute('w:val') === 'right', null);
+      const grid = wordTables[0].getElementsByTagName('w:tblGrid')[0];
+      const total = Array.from(grid.getElementsByTagName('w:gridCol')).reduce((sum, col) => sum + Number(col.getAttribute('w:w')), 0);
+      expect('Word : le tableau garde sa largeur de 5 400 twips (60 près)', near(total, 5400, 60), total);
+    }
+    return result(bad);
+  });
+
   add('docxImport_a_wrapped_floating_image_at_the_column_edge_floats_and_the_text_goes_around_it', 'habillage carré, image alignée à droite (ou contre le bord droit) : `data-align="right"`, rien de compté ; dans l\'éditeur réel les lignes à côté d\'elle finissent avant elle et le texte reprend toute la largeur sous elle ; loin de son paragraphe (depuis la page) : posée dans le texte et comptée', async () => {
     const { bad, expect } = checker();
     const media = { 'image1.png': RED_BLUE() };

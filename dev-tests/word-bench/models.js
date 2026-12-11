@@ -505,6 +505,145 @@
     return { body, styles: styles({ extra: tocStyles }), sect: SECT() };
   });
 
+  // ============================================================================================================================================================================================
+  // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
+  // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges
+  // différentes, caractères mis en forme, caractères spéciaux, espacement contextuel, listes à redémarrage, marges en miroir, centrage vertical de la page, bordures de page, numéros de ligne, titres numérotés,
+  // liens et signets, tabulations décimales, lettrine, en-tête par section) : la référence est LibreOffice, le banc dit ce qui s'écarte.
+  // ============================================================================================================================================================================================
+  const small = (B, rand, w, tblPr, rows = 3) => B.tbl(Array.from({ length: rows }, () => B.tr(w.map(x => B.tc(B.para(sentence(rand, 2, 4)), `<w:tcW w:w="${x}" w:type="dxa"/>`)))), { grid: w, style: 'TableGrid', tblPr: `<w:tblW w:w="${w.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${tblPr}` });
+  add('l01-tableaux-centre-indente-droite', 'inventaire', 'Trois tableaux étroits : centré, indenté de 2 cm, aligné à droite', () => {
+    const B = brick(); const rand = rngOf(201); const w = [1800, 1800, 1800];
+    return { body: flow(B, 2011, 2) + small(B, rand, w, '<w:jc w:val="center"/>') + flow(B, 2012, 1) + small(B, rand, w, '<w:tblInd w:w="1134" w:type="dxa"/>') + flow(B, 2013, 1) + small(B, rand, w, '<w:jc w:val="right"/>') + flow(B, 2014, 2), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l02-tableau-hauteurs-de-ligne', 'inventaire', 'Lignes de tableau : hauteur exacte, au moins, ne pas couper, alignement vertical au centre', () => {
+    const B = brick(); const rand = rngOf(202); const w = [3024, 3024, 3024];
+    const row = (trPr, text) => B.tr(w.map((x, j) => B.tc(B.para(j === 0 ? text : sentence(rand, 2, 5)), `<w:tcW w:w="${x}" w:type="dxa"/><w:vAlign w:val="${j === 1 ? 'center' : 'top'}"/>`)), trPr);
+    const rows = [row('<w:trHeight w:val="1200" w:hRule="atLeast"/>', 'Au moins 2,1 cm'), row('<w:trHeight w:val="500" w:hRule="exact"/>', 'Exacte 0,9 cm'), row('<w:cantSplit/>', sentence(rand, 22, 30)), row('<w:trHeight w:val="1700" w:hRule="exact"/>', 'Exacte 3 cm'), row('', 'Sans hauteur')];
+    return { body: flow(B, 2021, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2022, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l03-tableau-imbrique', 'inventaire', 'Un tableau dans la case d’un autre tableau', () => {
+    const B = brick(); const rand = rngOf(203); const inner = [1500, 1500];
+    const nested = B.tbl([B.tr(inner.map(x => B.tc(B.para(sentence(rand, 2, 3)), `<w:tcW w:w="${x}" w:type="dxa"/>`))), B.tr(inner.map(x => B.tc(B.para(sentence(rand, 2, 3)), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: inner, style: 'TableGrid', tblPr: '<w:tblW w:w="3000" w:type="dxa"/>' });
+    const w = [4536, 4536];
+    const rows = [B.tr([B.tc(B.para(sentence(rand, 8, 12)), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para('Tableau intérieur :') + nested + B.para(''), '<w:tcW w:w="4536" w:type="dxa"/>')]), B.tr([B.tc(B.para(sentence(rand, 3, 5)), '<w:tcW w:w="4536" w:type="dxa"/>'), B.tc(B.para(sentence(rand, 3, 5)), '<w:tcW w:w="4536" w:type="dxa"/>')])];
+    return { body: flow(B, 2031, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' }) + flow(B, 2032, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l04-tableau-largeurs-en-pourcentage', 'inventaire', 'Tableau à 100 % de la largeur, colonnes à 20 / 30 / 50 %, mise en page fixe', () => {
+    const B = brick(); const rand = rngOf(204); const pct = [1000, 1500, 2500]; const w = [1814, 2722, 4536];
+    const rows = Array.from({ length: 5 }, () => B.tr(pct.map(x => B.tc(B.para(sentence(rand, 3, 8)), `<w:tcW w:w="${x}" w:type="pct"/>`))));
+    return { body: flow(B, 2041, 2) + B.tbl(rows, { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="fixed"/>' }) + flow(B, 2042, 3), styles: styles({ after: 100 }), sect: SECT() };
+  });
+  add('l05-image-haut-et-bas', 'inventaire', 'Image à habillage « haut et bas » au milieu du texte', () => {
+    const B = brick();
+    return { body: flow(B, 2051, 3, [3, 4]) + B.p(B.loose({ from: 'column', x: 100, w: 200, h: 120, wrap: '<wp:wrapTopAndBottom/>' }) + B.r(paragraphText(rngOf(2052), 3))) + flow(B, 2053, 8, [2, 4]), styles: styles({ after: 120 }), media: { 'image1.png': B.logo('HAUT-BAS', 400, 240, '#2e75b6') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+  add('l06-numeros-de-page-romains', 'inventaire', 'Pied « Page n » en chiffres romains, la numérotation commence à 3', () => {
+    const B = brick();
+    return { body: flow(B, 2061, TEXT_PAGES), styles: styles(), footers: { 1: B.p(B.r('Page ') + B.fld('PAGE', 'iii'), '<w:jc w:val="center"/>') }, sect: SECT({ refs: refs(false, true), extra: '<w:pgNumType w:fmt="lowerRoman" w:start="3"/>' }) };
+  });
+  add('l07-entetes-pairs-et-impairs', 'inventaire', 'En-têtes différents sur les pages paires et impaires', () => {
+    const B = brick();
+    const evenRef = '<w:headerReference w:type="even" r:id="rIdH3"/>';
+    return { body: flow(B, 2071, TEXT_PAGES), styles: styles(), settings: '<w:evenAndOddHeaders/>', headers: { 1: B.p(B.r('PAGE IMPAIRE – convention'), '<w:jc w:val="right"/>'), 3: B.p(B.r('PAGE PAIRE – direction du développement'), '<w:jc w:val="left"/>') }, sect: SECT({ refs: refs(true, false) + evenRef }) };
+  });
+  add('l08-sections-aux-marges-differentes', 'inventaire', 'Deux sections : la seconde a des marges plus larges à gauche et plus étroites en haut', () => {
+    const B = brick();
+    const first = SECT();
+    return { body: flow(B, 2081, 6) + `<w:p><w:pPr>${first}</w:pPr></w:p>` + B.para('Seconde section', '<w:pStyle w:val="Heading1"/>') + flow(B, 2082, 8), styles: styles({ after: 100 }), sect: SECT({ left: 2835, right: 1134, top: 850 }) };
+  });
+  add('l09-caracteres-mis-en-forme', 'inventaire', 'Soulignements variés, barré, petites capitales, capitales, exposant, indice, surlignage, espacement, échelle, position', () => {
+    const B = brick(); const rand = rngOf(209);
+    const run = (label, rPr) => B.r(label + ' ', rPr) + B.r(sentence(rand, 4, 7) + ' ');
+    const lines = [
+      run('Double souligné', '<w:u w:val="double"/>'), run('Pointillé', '<w:u w:val="dotted"/>'), run('Vague', '<w:u w:val="wave"/>'), run('Mots seuls', '<w:u w:val="words"/>'), run('Barré', '<w:strike/>'), run('Double barré', '<w:dstrike/>'),
+      run('Petites capitales', '<w:smallCaps/>'), run('Capitales', '<w:caps/>'), run('Surligné jaune', '<w:highlight w:val="yellow"/>'), run('Surligné cyan', '<w:highlight w:val="cyan"/>'), run('Couleur rouge', '<w:color w:val="C00000"/>'),
+      run('Espacement 2 pt', '<w:spacing w:val="40"/>'), run('Étiré 150 %', '<w:w w:val="150"/>'), run('Resserré 70 %', '<w:w w:val="70"/>'), run('Relevé', '<w:position w:val="8"/>'), run('Abaissé', '<w:position w:val="-8"/>'),
+      run('Exposant', '<w:vertAlign w:val="superscript"/>'), run('Indice', '<w:vertAlign w:val="subscript"/>'), run('Gras italique', '<w:b/><w:i/>'), run('Corps 16', '<w:sz w:val="32"/>'), run('Ombré', '<w:shadow/>'), run('Contour', '<w:outline/>'),
+    ];
+    return { body: lines.map(l => B.p(l, '<w:spacing w:after="160"/>')).join('') + flow(B, 2091, 3), styles: styles({ font: 'Calibri' }), sect: SECT() };
+  });
+  add('l10-caracteres-speciaux', 'inventaire', 'Espaces insécables, tiret insécable, trait d’union facultatif, saut de ligne, tabulations, symbole Wingdings', () => {
+    const B = brick(); const rand = rngOf(210);
+    const long = 'Le montant de 12 500 € doit être versé avant le 15 janvier ; ' + paragraphText(rand, 2);
+    const body = B.p(B.r(long)) + B.p(B.r('Premier-') + '<w:r><w:noBreakHyphen/></w:r>' + B.r('insécable et ') + B.r('inter') + '<w:r><w:softHyphen/></w:r>' + B.r('nationalisation ' + paragraphText(rand, 2)))
+      + B.p(B.r('Ligne un') + '<w:r><w:br/></w:r>' + B.r('ligne deux') + '<w:r><w:br/></w:r>' + B.r('ligne trois ' + sentence(rand, 3, 6)))
+      + B.p(B.r('A') + B.tab + B.r('B') + B.tab + B.tab + B.r('C') + B.tab + B.r('fin de ligne'))
+      + B.p(B.r('Symbole : ') + '<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>' + B.r(' puis du texte'));
+    return { body: body + flow(B, 2101, 4), styles: styles({ after: 140 }), sect: SECT() };
+  });
+  add('l11-espacement-contextuel', 'inventaire', 'Espacement entre paragraphes de même style supprimé (contextualSpacing) et espaces avant/après', () => {
+    const B = brick(); const rand = rngOf(211);
+    const style = '<w:style w:type="paragraph" w:styleId="SansEspace"><w:name w:val="SansEspace"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="240"/><w:contextualSpacing/></w:pPr></w:style>';
+    let body = flow(B, 2111, 1, [2, 3]);
+    for (let i = 0; i < 5; i++) body += B.para(sentence(rand, 6, 12), '<w:pStyle w:val="SansEspace"/>');
+    body += flow(B, 2112, 2, [2, 3], '<w:spacing w:before="480" w:after="120"/>');
+    for (let i = 0; i < 4; i++) body += B.para(sentence(rand, 6, 12), '<w:spacing w:before="300" w:after="300"/><w:contextualSpacing/>');
+    return { body: body + flow(B, 2113, 6), styles: styles({ after: 100, extra: style }), sect: SECT() };
+  });
+  add('l12-listes-redemarrage-et-formats', 'inventaire', 'Listes : numérotation qui reprend à 5, lettres majuscules, romains, texte « Étape n : », redémarrage', () => {
+    const B = brick(); const rand = rngOf(212);
+    const lv = (i, fmt, text, start = 1, left = 720, hanging = 360) => `<w:lvl w:ilvl="${i}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl>`;
+    const numbering = `<w:abstractNum w:abstractNumId="0">${lv(0, 'decimal', '%1.', 5)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lv(0, 'upperLetter', '%1)')}</w:abstractNum>`
+      + `<w:abstractNum w:abstractNumId="2">${lv(0, 'upperRoman', '%1.', 1, 900, 540)}</w:abstractNum><w:abstractNum w:abstractNumId="3">${lv(0, 'decimal', 'Étape %1 :', 1, 1134, 1134)}</w:abstractNum>`
+      + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="3"/></w:num>'
+      + '<w:num w:numId="5"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>';
+    const item = (id, n) => Array.from({ length: n }, () => B.para(sentence(rand, 5, 12), `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`)).join('');
+    return { body: flow(B, 2121, 1, [2, 3]) + item(1, 3) + flow(B, 2122, 1, [1, 2]) + item(2, 3) + item(3, 3) + flow(B, 2123, 1, [1, 2]) + item(4, 3) + flow(B, 2124, 1, [1, 2]) + item(5, 3) + flow(B, 2125, 5), styles: styles({ after: 100 }), numbering, sect: SECT() };
+  });
+  add('l13-marges-en-miroir-et-reliure', 'inventaire', 'Marges en miroir avec une reliure de 1 cm', () => {
+    const B = brick();
+    return { body: flow(B, 2131, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: styles(), settings: '<w:mirrorMargins/>', sect: SECT({ left: 1701, right: 1134 }).replace('w:gutter="0"', 'w:gutter="567"') };
+  });
+  add('l14-page-de-garde-centree-verticalement', 'inventaire', 'Première section centrée verticalement (page de garde) puis texte courant', () => {
+    const B = brick();
+    const cover = B.para('Rapport annuel', '<w:pStyle w:val="Title"/>') + B.para('Direction du développement', '<w:jc w:val="center"/>');
+    const first = SECT({ extra: '<w:vAlign w:val="center"/>' });
+    return { body: cover + `<w:p><w:pPr>${first}</w:pPr></w:p>` + flow(B, 2141, 8), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l15-bordures-de-page', 'inventaire', 'Bordure de page simple de 1,5 pt à 24 pt du bord', () => {
+    const B = brick();
+    const borders = '<w:pgBorders w:offsetFrom="page">' + ['top', 'left', 'bottom', 'right'].map(s => `<w:${s} w:val="single" w:sz="12" w:space="24" w:color="1F3864"/>`).join('') + '</w:pgBorders>';
+    return { body: flow(B, 2151, 12), styles: styles(), sect: SECT().replace(/(<w:pgMar [^>]*\/>)/, '$1' + borders) };
+  });
+  add('l16-numeros-de-ligne', 'inventaire', 'Numéros de ligne en marge, redémarrés à chaque page', () => {
+    const B = brick();
+    return { body: flow(B, 2161, 6), styles: styles(), sect: SECT({ extra: '<w:lnNumType w:countBy="1" w:restart="newPage"/>' }) };
+  });
+  add('l17-titres-numerotes-multiniveaux', 'inventaire', 'Titres 1 et 2 liés à une liste à plusieurs niveaux (1., 1.1, 1.1.1)', () => {
+    const B = brick(); const rand = rngOf(217);
+    const lv = (i, text) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading${i + 1}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${432 + 144 * i}" w:hanging="${432 + 144 * i}"/></w:pPr></w:lvl>`;
+    const numbering = `<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/>${lv(0, '%1.')}${lv(1, '%1.%2')}${lv(2, '%1.%2.%3')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`;
+    const num = (i) => `<w:numPr><w:ilvl w:val="${i}"/><w:numId w:val="1"/></w:numPr>`;
+    let body = '';
+    ['Contexte', 'Objectifs', 'Moyens'].forEach((t, i) => { body += B.para(t, '<w:pStyle w:val="Heading1"/>' + num(0)) + flow(B, 2171 + i, 1, [2, 3]); [1, 2].forEach((k) => { body += B.para('Point ' + k, '<w:pStyle w:val="Heading2"/>' + num(1)) + flow(B, 2175 + i * 3 + k, 1, [2, 3]); }); body += B.para('Détail', '<w:pStyle w:val="Heading3"/>' + num(2)) + flow(B, 2180 + i, 1, [2, 3]); });
+    return { body, styles: styles({ after: 100 }), numbering, sect: SECT() };
+  });
+  add('l18-liens-et-signets', 'inventaire', 'Lien externe, lien interne vers un signet, renvoi (REF), signet sur un titre', () => {
+    const B = brick(); const rand = rngOf(218);
+    const link = `<w:hyperlink r:id="rIdLink1"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>https://www.example.org/page</w:t></w:r></w:hyperlink>`;
+    const inner = `<w:hyperlink w:anchor="cible"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>aller à la cible</w:t></w:r></w:hyperlink>`;
+    const body = B.p(B.r('Voir ') + link + B.r(' ou bien ') + inner + B.r('. ' + sentence(rand, 4, 8))) + flow(B, 2181, 3) + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="cible"/><w:r><w:t>La cible</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>'
+      + B.p(B.r('Rappel : voir « ') + B.fld('REF cible \\h', 'La cible') + B.r(' » plus haut.')) + flow(B, 2182, 3);
+    return { body, styles: styles({ after: 120 }), docRels: [{ id: 'rIdLink1', type: 'hyperlink', target: 'https://www.example.org/page', external: true }], sect: SECT() };
+  });
+  add('l22-tabulations-decimales', 'inventaire', 'Tabulations décimales et barre (tableau de montants sans tableau)', () => {
+    const B = brick(); const tabs = '<w:tabs><w:tab w:val="left" w:pos="1134"/><w:tab w:val="decimal" w:pos="5103"/><w:tab w:val="bar" w:pos="5670"/><w:tab w:val="decimal" w:pos="8222"/></w:tabs>';
+    const amounts = [['Fournitures', '1 250,50', '98,5'], ['Déplacements', '12 480,00', '1 204,25'], ['Prestations', '3,75', '14 000,00'], ['Frais de gestion', '999,99', '7,05']];
+    return { body: flow(B, 2221, 2) + B.p(B.r('Poste') + B.tab + B.r('Prévu') + B.tab + B.tab + B.r('Réalisé'), `${tabs}<w:spacing w:after="60"/>`, '') + amounts.map(([a, b, c]) => B.p(B.r(a) + B.tab + B.tab + B.r(b) + B.tab + B.tab + B.r(c), `${tabs}<w:spacing w:after="60"/>`)).join('') + flow(B, 2222, 3), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l25-lettrine', 'inventaire', 'Lettrine de trois lignes en tête de paragraphe', () => {
+    const B = brick(); const rand = rngOf(225);
+    const drop = B.p(B.r('L', '<w:sz w:val="72"/>'), '<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:after="0" w:line="720" w:lineRule="exact"/>');
+    return { body: flow(B, 2251, 1) + drop + B.p(B.r('a convention précise les modalités de reversement. ' + paragraphText(rand, 4)), '<w:jc w:val="both"/>') + flow(B, 2252, 4), styles: styles({ after: 120 }), sect: SECT() };
+  });
+  add('l29-en-tete-different-par-section', 'inventaire', 'Deux sections : chacune son en-tête, la seconde avec une première page différente', () => {
+    const B = brick();
+    const first = SECT({ refs: refs(true, false) });
+    const secondRefs = '<w:headerReference w:type="default" r:id="rIdH2"/><w:headerReference w:type="first" r:id="rIdH3"/><w:titlePg/>';
+    return { body: flow(B, 2291, 6) + `<w:p><w:pPr>${first}</w:pPr></w:p>` + flow(B, 2292, 12), styles: styles({ after: 100 }), headers: { 1: B.p(B.r('PREMIÈRE PARTIE'), '<w:jc w:val="right"/>'), 2: B.p(B.r('SECONDE PARTIE'), '<w:jc w:val="right"/>'), 3: B.p(B.r('OUVERTURE DE LA SECONDE PARTIE'), '<w:jc w:val="center"/>') }, sect: SECT({ refs: secondRefs }) };
+  });
+
   window.WordBench = {
     models,
     sentence, paragraphText, rngOf,

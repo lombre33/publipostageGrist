@@ -1426,6 +1426,15 @@ const PdfExport = (function () {
   // Ce qui contient un tableau sans que celui-ci passe d'une page à l'autre : une case, une liste, une citation, un encadré, une colonne.
   const PAGE_FLOW_BREAKERS = 'td, th, li, blockquote, .callout, .two-columns-column';
 
+  // Un tableau centré, à droite ou retiré de la marge (`w:jc`, `w:tblInd` de Word) : sa distance, en pt, au bord gauche de ce qui le contient (la marge de l'éditeur rend ces places, les exports les relisent). 0 sans marque.
+  function tableOwnIndentPt(node) {
+    if (!node.hasAttribute('data-table-align') && !node.hasAttribute('data-table-indent')) return 0;
+    const parent = node.parentElement;
+    if (!parent) return 0;
+    const inset = (parseFloat(getComputedStyle(parent).paddingLeft) || 0) + (parseFloat(getComputedStyle(parent).borderLeftWidth) || 0);
+    return Math.max(0, node.getBoundingClientRect().left - parent.getBoundingClientRect().left - inset) * PX_TO_PT;
+  }
+
   function tableFrom(node, pageBreakBefore, rootRect, inMainFlow, indentPt, boxWidthPt) {
     const rows = ExportCommon.tableRows(node);
     const rawRows = rows.length ? rows : Array.from(node.querySelectorAll('tr'));
@@ -1434,7 +1443,9 @@ const PdfExport = (function () {
     // Un tableau dont aucune case n'a de trait (le tableau sans trait d'un paragraphe à tabulations, d'un en-tête de Word) n'a pas de trait à réserver : pdfmake compte la largeur de chaque trait même quand il
     // ne le dessine pas (une ligne de plus de 0,5 pt par tableau, 1,7 px par ligne de tabulation sur une page de texte tabulé).
     const linePt = bordersAllNone(rawRows) ? 0 : TABLE_LINE_PT;
-    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, indentPt, boxWidthPt, linePt);
+    // La place d'un tableau plus étroit que le texte (`data-table-align`, `data-table-indent` : js/word-layout.js) est prise sur le tableau mesuré : sa distance au bord gauche de ce qui le contient.
+    const ownIndent = tableOwnIndentPt(node);
+    const widths = columnWidthsPt(node, columnCount, pads.left + pads.right, (indentPt || 0) + ownIndent, boxWidthPt, linePt);
     // Les réglages de la grille (hauteur d'une ligne, alignement vertical, bords, quadrillage, saut de page avant une ligne) se lisent sur la marque
     // de l'enregistrement de tout tableau, grille ou tableau de document : un tableau que personne n'a réglé n'en porte aucune et sort comme avant, sauf
     // la hauteur de ses lignes, qui est celle de l'écran (`rowHeightsPt`).
@@ -1447,7 +1458,7 @@ const PdfExport = (function () {
     const rowAreasPt = hasRowHeights || hasValign ? gridRowAreasPt(rawRows, pads, linePt) : null;
     const isGrid = hasRowHeights && exportsGridModel;
     const t = {
-      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: indentPt || 0, linePt,
+      node, rawRows, rootRect, inMainFlow, columnCount, pads, widths, indentPt: (indentPt || 0) + ownIndent, linePt,
       // La grille ouverte : pas de suite de texte ni de page, donc ni lignes de titres reprises, ni lignes gardées entières. Un tableau à sauts de page
       // avant une ligne est coupé en morceaux (tableBlocksFrom), grille ou tableau de document.
       isGrid,
@@ -1735,11 +1746,11 @@ const PdfExport = (function () {
     // Les lignes de titres restent au premier morceau (jamais toutes les lignes de lui : pdfmake ne reprend rien au-dessus de rien) ; la dernière
     // ligne, seule, n'en reprend pas.
     const heights = table.table.heights;
-    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [0, tableMarginTopPt(), 0, 0] });
+    const head = Object.assign({}, table, { table: Object.assign({}, table.table, { body: body.slice(0, -1), headerRows: Math.min(table.table.headerRows || 0, body.length - 2) }, heights ? { heights: heights.slice(0, -1) } : {}), margin: [table.margin[0], tableMarginTopPt(), 0, 0] });
     const baseLayout = table.layout;
     const tail = Object.assign({}, table, {
       table: Object.assign({}, table.table, { body: body.slice(-1), headerRows: 0 }, heights ? { heights: heights.slice(-1) } : {}),
-      margin: [0, 0, 0, tableMarginPt()],
+      margin: [table.margin[0], 0, 0, tableMarginPt()],
       layout: Object.assign({}, baseLayout, { hLineWidth: (i, tableNode) => (i === 0 && tableNode.pageBreak !== 'before' ? 0 : baseLayout.hLineWidth(i, tableNode)) }),
       _keepTail: true,
       _keepUnitPt: tailPt,

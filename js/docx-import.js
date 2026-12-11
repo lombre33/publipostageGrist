@@ -2140,7 +2140,15 @@ const DocxImport = (function () {
     const dataColFirst = look.firstColumn ? 1 : 0;
     const dataColLast = look.lastColumn ? columns - 2 : columns - 1;
     const padding = cellPaddingLevel(direct, whole);
-    let html = '<table' + (padding === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding + '"') + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
+    // La place d'un tableau plus étroit que le texte : centré ou à droite (`w:jc`), ou retiré de la marge de gauche (`w:tblInd`, twips), du tableau ou de son style ; au niveau du texte seulement (la case d'un autre tableau, une
+    // liste, ne le dit pas : js/word-layout.js, `tableAlign`, `tableIndent`).
+    const placeOf = (name) => { const found = direct[name] || whole.tbl[name]; return found || null; };
+    const jc = String((placeOf('jc') || {}).val || '').toLowerCase();
+    const alignment = depth === 0 ? (jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : null) : null;
+    const indentTwip = depth === 0 && !alignment && placeOf('tblInd') && /^(dxa)?$/i.test(String(placeOf('tblInd').type || '')) ? Number(placeOf('tblInd').w) : 0;
+    const indentPx = indentTwip > 0 ? Math.round(indentTwip * PX_PER_TWIP * 100) / 100 : 0;
+    const place = (alignment ? ' data-table-align="' + alignment + '"' : '') + (indentPx > 0.5 ? ' data-table-indent="' + indentPx + '"' : '');
+    let html = '<table' + place + (padding === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding + '"') + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
     rows.forEach((row, r) => {
       const height = row.height > 0 ? Math.round(row.height * PX_PER_TWIP) : 0;
       html += '<tr' + (height ? ' data-row-height="' + height + '" style="height: ' + height + 'px"' : '') + '>';
