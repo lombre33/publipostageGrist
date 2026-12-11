@@ -24,6 +24,9 @@
   /* Texte discret posé sur la page blanche (éditeur, Lecture) : la page reste blanche en sombre, ce gris ne s'y éclaircit donc pas (`--text-faint`
      sombre sur blanc : 2,46:1 ; celui-ci : 4,97:1). Défini ici seulement, les blocs sombres ne le redéfinissent pas. */
   --paper-text-faint: #667085;
+  /* Le bleu et son fond pâle posés sur la page blanche (poignée et pastille d'un titre replié, js/heading-fold.js) : la page reste blanche en sombre, `--accent` s'y éclaircirait. 6,3:1 sur blanc ; 5,6:1 sur le fond pâle. */
+  --paper-accent: #2558c4;
+  --paper-accent-soft: #e8f0fe;
   --accent: #2f6fed;
   --accent-hover: #2558c4;
   /* Fond des boutons pleins à texte blanc : le même bleu dans les deux thèmes (blanc dessus : 4,55:1). `--accent`, éclairci en sombre pour se lire

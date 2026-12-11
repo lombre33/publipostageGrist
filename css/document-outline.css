@@ -27,7 +27,7 @@
 .pp-outline-close:focus-visible, .pp-outline-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .pp-outline-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; }
-.pp-outline-row { margin: 0; padding: 0; }
+.pp-outline-row { position: relative; margin: 0; padding: 0; }
 /* Un titre par ligne, sur deux lignes au plus (le nom entier est dans le title) ; le retrait suit le niveau, relatif au plus haut niveau du document (un document qui commence au Titre 2 n'est pas décalé). */
 .pp-outline-item {
   --pp-outline-depth: 0;
@@ -58,6 +58,46 @@
 .pp-outline-item[data-depth="5"] { --pp-outline-depth: 5; }
 .pp-outline-item:hover { background: var(--surface-sunken); }
 .pp-outline-item.is-current { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); font-weight: 700; }
+/* Titres repliables (js/heading-fold.js) : un triangle devant chaque titre repliable (la liste se décale d'autant, d'un bloc, dès qu'un titre l'est), « Tout replier » et « Tout déplier » en tête. Un titre
+   caché par un titre replié reste listé, en gris (le gris de la liste, 4,5:1 au moins) : un clic dessus le montre. */
+.pp-outline-tools { flex: none; display: flex; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.pp-outline-tools[hidden] { display: none; }
+.pp-outline-tool { flex: 1 1 0; min-width: 0; margin: 0; padding: 3px 4px; border: 1px solid var(--border); border-radius: var(--radius-xs, 5px); background: transparent; color: var(--text); font: inherit; font-size: 11px; line-height: 1.3; cursor: pointer; }
+.pp-outline-tool:hover:not(:disabled) { background: var(--surface-sunken); }
+.pp-outline-tool:disabled { color: var(--text-muted); cursor: default; }
+.pp-outline-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pp-outline-list.has-fold .pp-outline-item { padding-left: calc(28px + var(--pp-outline-depth) * 12px); }
+.pp-outline-fold {
+  --pp-outline-depth: 0;
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: calc(6px + var(--pp-outline-depth) * 12px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: var(--radius-xs, 5px);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.pp-outline-fold[data-depth="1"] { --pp-outline-depth: 1; }
+.pp-outline-fold[data-depth="2"] { --pp-outline-depth: 2; }
+.pp-outline-fold[data-depth="3"] { --pp-outline-depth: 3; }
+.pp-outline-fold[data-depth="4"] { --pp-outline-depth: 4; }
+.pp-outline-fold[data-depth="5"] { --pp-outline-depth: 5; }
+.pp-outline-fold svg { width: 11px; height: 11px; fill: currentColor; pointer-events: none; }
+.pp-outline-fold.is-folded svg { transform: rotate(-90deg); }
+.pp-outline-fold:hover { background: var(--surface-sunken); color: var(--text); }
+.pp-outline-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pp-outline-item.is-folded-away { color: var(--text-muted); }
+
 .pp-outline-empty { margin: 0; padding: 12px 10px; color: var(--text-muted); line-height: 1.35; }
 .pp-outline-empty[hidden] { display: none; }
 

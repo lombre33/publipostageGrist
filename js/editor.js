@@ -598,6 +598,8 @@ const Editor = (function () {
       Caption.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
       // Dernière ligne d'un paragraphe justifié (js/last-line-spacing.js) : ses espaces reprennent leur largeur naturelle si elle tient ainsi, comme dans Word ; une décoration, rien dans le document.
       LastLineSpacing.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
+      // Titres repliables (js/heading-fold.js) : le texte sous un titre se masque à l'écran de l'éditeur seulement ; une décoration, rien dans le document, ni Annuler.
+      HeadingFold.createExtension(Extension, { Plugin, PluginKey, Decoration, DecorationSet }),
       // « Garder avec le suivant » (js/keep-with-next.js) : un attribut du paragraphe, sans plugin.
       KeepWithNext.createExtension(Extension),
       // « En bas de la page » (js/bottom-anchor.js) : un attribut des blocs de premier niveau, plus la marque que la pagination de l'éditeur lit sur leur élément.
@@ -1204,6 +1206,8 @@ const Editor = (function () {
     settleLoadedDocument(html || '');
     // Un document vient d'être posé (ouverture, import, un autre modèle) : le bandeau des polices que le PDF ne peut pas écrire se refait pour lui (js/pdf-font-notice.js).
     if (typeof PdfFontNotice !== 'undefined') PdfFontNotice.documentLoaded();
+    // Les titres qu'on y avait repliés reviennent (clearHistory ci-dessus a remis le plugin à zéro) : js/heading-fold.js.
+    if (typeof HeadingFold !== 'undefined') HeadingFold.loaded();
   }
 
   // Montre une autre feuille d'une grille à onglets (js/grid-sheets.js) : le tableau de l'éditeur est remplacé par `html`, celui de la feuille qu'on ouvre, comme le fait le chargement d'un modèle (ni suivi, ni 'update' : rien

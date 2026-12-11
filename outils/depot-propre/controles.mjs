@@ -434,6 +434,7 @@ if (has('README.md')) {
     pp_export_pdf_many: ['pdf en plusieurs fichiers', 'pdfs in several files'],
     pp_export_attach: ['joindre à la ligne', 'attach to the row'],
     pp_page_zoom: ['niveau de zoom', 'zoom level'],
+    pp_heading_fold: ['titres repliés par document', 'folded headings per document'],
     pp_pdf_protection: ['pdf protégé', 'protected pdf'],
     pp_news_seen: ['fenêtre des nouveautés', 'news window'],
     pp_layer_checks: ['images devant ou derrière le texte', 'images in front of or behind the text'],

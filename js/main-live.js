@@ -20,6 +20,7 @@ const MainLive = (function () {
       EditorCore.getEditor().on('update', scheduleEmailLengthGauge);
       WordCount.wire(EditorCore.getEditor()); // le compteur de mots, de signes et de pages (js/word-count.js), caché au départ
       DocumentOutline.wire(EditorCore.getEditor()); // le plan du document, à gauche du texte (js/document-outline.js), fermé au départ
+      HeadingFold.wire(); // les titres repliables : la pastille « N repliés » et la ligne de la palette (js/heading-fold.js)
       PdfFontNotice.wire(EditorCore.getEditor()); // les polices que le PDF ne peut pas écrire : le bandeau, la fenêtre de remplacement et la pastille de « Police » (js/pdf-font-notice.js)
       if (templateNameInput) templateNameInput.addEventListener('input', markAutosaveDirty);
       if (pdfFilenameInput) pdfFilenameInput.addEventListener('input', markAutosaveDirty);

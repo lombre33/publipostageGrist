@@ -341,6 +341,7 @@
     SlidesEntry.changed();
     // Le plan du document (js/document-outline.js) relit ce que l'écran montre : l'éditeur, la Lecture, une grille ou une présentation qui n'ont pas de plan.
     DocumentOutline.sync();
+    HeadingFold.sync();
   }
 
   // Range le document `id` dans le dossier `folder` que GFS a donné (« Nouveau » cliqué dans ce dossier de « Mes fichiers ») : sa ligne de rangement de la personne, comme un « Déplacer vers » mais sans historique (rien à annuler : le document naît
@@ -582,6 +583,8 @@
     // classe), et un classeur de 20 colonnes de 64 px arriverait à 36 px par colonne.
     if (GridEditor.isGridType(typeModele)) { editorContainer.classList.remove('a4-preview'); readerContainer.classList.remove('a4-preview'); }
     // Une grille dont le texte porte plusieurs tableaux nommés est une grille à onglets (js/grid-sheets.js) : seule sa première feuille entre dans l'éditeur.
+    // Les titres repliés se retiennent document par document (js/heading-fold.js) : il lui faut le numéro du document qui va se charger, que setCurrentTemplate ne donne qu'après.
+    HeadingFold.forDocument(tpl ? tpl.id : null);
     Editor.setHTML(plan ? plan.first : (tpl ? tpl.contenu : ''), tpl ? tpl.suiviModifications : null, { sheets: GridEditor.isGridType(typeModele) });
     Editor.setHeaderFooterData(tpl ? tpl.headerFooter : null);
   }
