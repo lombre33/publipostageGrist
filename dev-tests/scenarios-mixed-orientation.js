@@ -1520,5 +1520,44 @@ window.EditorTestSuites.mixedOrientation = (function () {
         return verdict(problems, {});
       },
     },
+    // Le PDF d'un document aux pages tournées coupait ses pages tout seul (pdfmake, un paragraphe de plus d'une ligne et demie gardé d'une pièce) : la Lecture, elle, ne rend ses coupures qu'à un document d'une
+    // seule page-type, et le PDF perdait ce qu'elle sait (un titre n'est jamais seul au bas d'une page, un paragraphe se coupe entre deux lignes comme Word). Il suit la Lecture par section, dans la page de
+    // chacune (compte rendu d'Antoine : page 2 paysage, pages 3 et 4 coupées 36 à 39 mots plus tôt que Word).
+    {
+      id: 'mixed_pdf_cuts_a_turned_section_where_the_reading_cuts_it_and_keeps_a_title_with_its_paragraph',
+      description: 'PDF d\'un document dont la section du milieu est paysage, mise en page Word : à tout nombre de lignes avant le titre, le titre et son paragraphe de trois lignes sont sur la même page (celle que la Lecture leur donne), et le titre est sur la page que la Lecture lui donne',
+      async run(h) {
+        const problems = [];
+        await plainPage(h);
+        const was = PageLayout.getWordLayout();
+        PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+        await h.sleep(150);
+        const turn = '<div class="page-break-marker" contenteditable="false" data-page-orientation="landscape">Saut de page</div>';
+        const back = '<div class="page-break-marker" contenteditable="false" data-page-orientation="portrait">Saut de page</div>';
+        const body = 'Mots de ce paragraphe de trois lignes : ' + 'suite du texte '.repeat(21);
+        const documentOf = fillers => start('portrait') + '<p>Ouverture du document.</p>' + turn + Array.from({ length: fillers }, (_, i) => '<p>Ligne courte ' + i + '.</p>').join('') + '<h1>Titre cible</h1><p>' + body + '</p><p>Fin de la section.</p>' + back + '<p>Retour au portrait.</p>';
+        const seen = [];
+        try {
+          for (let fillers = 18; fillers <= 34; fillers++) {
+            const html = documentOf(fillers);
+            const pdf = await pdfPages(h, html, NO_HF);
+            const text = pdf.pages.map(page => page.words.join(' '));
+            const headingPage = text.findIndex(t => t.indexOf('Titre cible') !== -1);
+            const paragraphPages = text.map((t, i) => (t.indexOf('Mots de ce paragraphe') !== -1 || t.indexOf('suite du texte') !== -1 ? i : -1)).filter(i => i >= 0);
+            seen.push(fillers + ':' + pdf.sizes + '/' + (headingPage + 1) + '/' + paragraphPages.map(i => i + 1).join('+'));
+            if (paragraphPages.some(i => i !== headingPage)) problems.push(fillers + ' lignes avant : titre page ' + (headingPage + 1) + ', paragraphe pages ' + paragraphPages.map(i => i + 1).join('+'));
+            // La page que la Lecture donne au titre : les pages des feuilles d'avant, puis le rang de sa page dans sa feuille (les bandes de coupure qui le précèdent).
+            const reading = await readSheets(h, html, NO_HF);
+            const sheetRank = reading.sheets.findIndex(sheet => sheet.el.querySelector('h1'));
+            const bands = Array.from(reading.box.querySelectorAll(':scope > .v2-pagination-overlay')[sheetRank].querySelectorAll('.v2-page-band'));
+            const headingTop = reading.sheets[sheetRank].el.querySelector('h1').getBoundingClientRect().top;
+            const readingHeadingPage = reading.sheets.slice(0, sheetRank).reduce((n, sheet) => n + sheet.pages, 0) + 1 + bands.filter(band => band.getBoundingClientRect().top < headingTop).length;
+            seen[seen.length - 1] += '|' + readingHeadingPage;
+            if (headingPage + 1 !== readingHeadingPage) problems.push(fillers + ' lignes avant : le titre est page ' + (headingPage + 1) + ' au PDF, page ' + readingHeadingPage + ' à la Lecture');
+          }
+        } finally { PageLayout.setWordLayout(was); h.setA4Preview(false); }
+        return verdict(problems, { seen: seen.join(' ') });
+      },
+    },
   ];
 })();
