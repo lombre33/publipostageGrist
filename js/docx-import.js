@@ -1208,10 +1208,13 @@ const DocxImport = (function () {
     return out;
   }
   const NO_BORDER = /^(nil|none)$/i;
-  function hasBorders(ctx, p) {
+  // Le paragraphe a-t-il au moins un trait (`w:pBdr`) ?
+  function hasBorderLines(p) {
     const box = p.pBdr && p.pBdr.el;
-    const lines = box ? kids(box).some(side => !NO_BORDER.test(attr(side, 'val') || 'none')) : false;
-    return lines || !!shadeOf(ctx, p.shd);
+    return box ? kids(box).some(side => !NO_BORDER.test(attr(side, 'val') || 'none')) : false;
+  }
+  function hasBorders(ctx, p) {
+    return hasBorderLines(p) || !!shadeOf(ctx, p.shd);
   }
   // Le paragraphe n'a qu'un filet au bas et rien d'autre (ni autre côté, ni fond).
   function isRuleParagraph(ctx, p) {
@@ -1640,7 +1643,8 @@ const DocxImport = (function () {
     // La citation de l'éditeur (trait gris à gauche, que l'export écrit en bordure) revient en citation, pas en cadre : le trait est celui de `blockquote`.
     const ownQuote = !!framed && st.quote && isEditorQuoteBox(framed);
     const box = ownQuote ? null : framed;
-    if (hasBorders(ctx, props) && !rule && !box && !ownQuote) lose(st, 'paragraphBorders');
+    // Un titre garde sa trame (`data-shade`) : seuls ses traits sont perdus.
+    if ((level ? hasBorderLines(props) : hasBorders(ctx, props)) && !rule && !box && !ownQuote) lose(st, 'paragraphBorders');
     const align = alignOf(props, rtl);
     const direction = TextDirection.markup(rtl);
     const keep = isOn(props.keepNext) && !level ? ' data-keep-next="true"' : '';
@@ -1718,7 +1722,9 @@ const DocxImport = (function () {
         if (rule) return '<hr>';
         const spacing = props.spacing || {};
         const mark = WordLayout.markup(sizePt, markFont, { lineRule: spacing.lineRule, keepLines: isOn(props.keepLines), widowControl: props.widowControl === undefined ? true : isOn(props.widowControl), markBold: level && !st.headingBold ? false : null });
-        const attrs = direction + withStyle(ParagraphFormat.markup(fmt, align, rtl), mark.style) + mark.attrs + (level ? (headKind !== 'legal' ? ' data-unnumbered-candidate="true"' : '') + (numHang > 0 ? ' data-num-hang="' + fixed(numHang) + '"' : '') : keep);
+        // La trame de fond d'un titre (le titre blanc sur bandeau bleu de Word) : l'éditeur n'a pas de cadre autour d'un titre (le tableau d'une case des paragraphes sortirait le titre du plan), elle est un réglage du titre.
+        const shade = level ? shadeOf(ctx, props.shd) : null;
+        const attrs = direction + withStyle(ParagraphFormat.markup(fmt, align, rtl), mark.style.concat(shade && shade !== 'ffffff' ? ['background-color: #' + shade, 'background-clip: content-box'] : [])) + mark.attrs + (level ? (headKind !== 'legal' ? ' data-unnumbered-candidate="true"' : '') + (numHang > 0 ? ' data-num-hang="' + fixed(numHang) + '"' : '') + (shade && shade !== 'ffffff' ? ' data-shade="' + shade + '"' : '') : keep);
         return level ? '<h' + level + attrs + '>' + html + '</h' + level + '>' : '<p' + attrs + '>' + html + '</p>';
       };
       const entry = { html: render(format) };

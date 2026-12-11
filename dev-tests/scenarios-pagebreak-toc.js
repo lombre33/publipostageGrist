@@ -1429,6 +1429,46 @@
     },
   });
 
+  // La trame de fond d'un titre (`data-shade`, le titre blanc sur bandeau bleu de Word) dans les sorties : le PDF peint un bandeau derrière le texte du titre (pas derrière l'espace avant et après), le sommaire
+  // lit toujours le titre, le Word porte la trame du paragraphe. Ignorée, le titre blanc disparaissait sur le blanc de la page.
+  cases.push({
+    id: 'toc_heading_shading_pdf_paints_a_band_behind_the_title_and_word_export_writes_the_paragraph_shading',
+    description: 'Un titre à trame (`data-shade="00b0f0"`) : dans le PDF, un bandeau bleu à la largeur du texte derrière la ligne du titre (le texte du titre est dedans, l\'espace avant le titre est en dehors), le sommaire liste le titre et lui donne sa page ; dans le Word, le paragraphe du titre a la trame 00B0F0 et son niveau de plan',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      const html = '<div class="toc-marker"></div><p>Avant le titre.</p><h1 data-shade="00b0f0" data-space-before="18" data-space-after="6" style="padding-top: 18pt; padding-bottom: 6pt; background-color: #00b0f0; color: #ffffff"><span style="color: #ffffff">Titre sur bandeau</span></h1><p>Après le titre.</p>';
+      const result = await h.exportPdfContent(html, null);
+      const truth = await h.extractPdfGroundTruth(result.base64);
+      const boxes = await h.extractPdfBoxes(result.base64);
+      const fills = (boxes.pages[0] ? boxes.pages[0].shapes : []).filter(shape => /fill/.test(shape.kind) && shape.fill === '#00b0f0');
+      const items = truth.pages[0].textItems.filter(it => it.str.trim());
+      const titleItems = items.filter(it => it.str === 'Titre' || it.str === 'sur' || it.str === 'bandeau');
+      const entry = items.filter(it => it.str === 'Titre');
+      if (fills.length !== 1) bad.push('bandeaux bleus : ' + fills.length + ' (un attendu) ' + JSON.stringify(fills));
+      else {
+        const band = fills[0];
+        const text = titleItems[titleItems.length - 1] || null;
+        const lastTitle = items.filter(it => it.str === 'Titre').pop();
+        if (!lastTitle) bad.push('texte du titre introuvable : ' + items.map(it => it.str).join(' ').slice(0, 100));
+        else if (!(lastTitle.y >= band.y1 - 2 && lastTitle.y <= band.y2 + 2)) bad.push('le texte (y=' + lastTitle.y.toFixed(1) + ') n\'est pas dans le bandeau (' + band.y1 + ' à ' + band.y2 + ')');
+        if (band.y2 - band.y1 > 40) bad.push('bandeau trop haut (' + (band.y2 - band.y1).toFixed(1) + ' pt) : il couvre aussi l\'espace avant ou après le titre');
+        if (band.x2 - band.x1 < 400) bad.push('bandeau trop étroit : ' + (band.x2 - band.x1).toFixed(1) + ' pt');
+      }
+      const numbers = items.filter(it => /^[0-9]+$/.test(it.str)).map(it => it.str);
+      if (entry.length < 2) bad.push('le sommaire n\'a pas listé le titre (« Titre » ' + entry.length + ' fois)');
+      if (numbers.length < 1) bad.push('pas de numéro de page au sommaire');
+      const parts = await h.exportDocxParts(html, null, PageLayout.getMarginsTwip());
+      // Le sommaire cite aussi ce titre : celui du texte est le dernier paragraphe qui le porte.
+      const heading = Array.from(parts.doc.getElementsByTagName('w:p')).filter(p => /Titre sur bandeau/.test(Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent).join(''))).pop();
+      const shd = heading && heading.getElementsByTagName('w:shd')[0];
+      if (!shd || (shd.getAttribute('w:fill') || '').toLowerCase() !== '00b0f0') bad.push('trame du paragraphe du Word : ' + (shd ? shd.getAttribute('w:fill') : 'aucune'));
+      const outline = heading && heading.getElementsByTagName('w:outlineLvl')[0];
+      if (!outline || outline.getAttribute('w:val') !== '0') bad.push('niveau de plan du titre du Word : ' + (outline ? outline.getAttribute('w:val') : 'aucun'));
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.pageBreakToc = cases;
 })();

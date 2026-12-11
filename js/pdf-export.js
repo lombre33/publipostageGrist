@@ -295,6 +295,8 @@ const PdfExport = (function () {
     const out = Object.assign({}, parent);
     applyTagStyle(out, node, isElement ? node.tagName : '');
     applyInlineStyle(out, css);
+    // Le fond d'un titre à trame (`data-shade`) est un bandeau derrière sa ligne (shadedHeadingBlocks), pas un surlignage de chacun de ses mots.
+    if (isElement && node.hasAttribute('data-shade') && /^H[1-6]$/.test(node.tagName)) { if (parent && parent.background) out.background = parent.background; else delete out.background; }
     return out;
   }
 
@@ -3647,10 +3649,38 @@ const PdfExport = (function () {
     // les blocs suivants sont ceux de leurs sous-listes, le posent sur leur seul bloc de texte (textBlockFrom).
     const placed = tag === 'P' || /^H[1-6]$/.test(tag) ? applyParagraphFormat(blocks, node) : blocks;
     if (tag === 'P' || /^H[1-6]$/.test(tag)) fitLineBoxes(placed, node);
+    if (/^H[1-6]$/.test(tag) && node.hasAttribute('data-shade')) return shadedHeadingBlocks(placed, node);
     if (tag === 'P' && node.querySelector('[data-pp-last-line]')) shortenLastLine(placed, node);
     // Les lignes d'un paragraphe centré ou à droite se rangent dans un seul bloc, y compris quand la Lecture l'ouvre sur une page (tagReaderCut pose alors l'`id` sur le texte de la première ligne) : rangées une à une dans la pile d'une colonne, à côté de cases à cocher, elles faisaient glisser la suite de la colonne de deux pages (une page blanche).
     if (tag === 'P' && Array.isArray(placed) && placed._edgeLines && placed.length > 1) return [edgeLinesEnvelope(placed)];
     return placed;
+  }
+
+  // Un titre à trame de fond (`data-shade`, WordLayout : le titre blanc sur bandeau bleu de Word) : son texte dans une table d'une case que pdfmake remplit de la couleur de la trame. Le bandeau couvre le
+  // texte du titre (sa ligne, avec le décalage de ligne de base de fitLineBox), pas l'espace avant et après le titre ni son retrait, qui restent en marge de la table, comme la trame d'un paragraphe de Word.
+  // Le sommaire et les signets lisent la table comme le titre (`_isHeading`...) et posent leur destination sur le texte (`_headingLeaf`). Un titre posé en plusieurs blocs (image dans la ligne, habillage) garde
+  // ses blocs, sans bandeau.
+  function shadedHeadingBlocks(blocks, node) {
+    const shade = (node.getAttribute('data-shade') || '').toLowerCase();
+    const list = Array.isArray(blocks) ? blocks : [blocks];
+    if (!/^[0-9a-f]{6}$/.test(shade) || list.length !== 1) return blocks;
+    const inner = list[0];
+    if (!inner || typeof inner !== 'object' || inner.text === undefined || inner._pendingImgNode || inner.absolutePosition || inner._floatOverlay || inner._carried || inner._stretch || inner._shiftInner) return blocks;
+    const margin = inner.margin || [0, 0, 0, 0];
+    const before = Math.min(Math.max(0, margin[1]), Math.max(0, parseFloat(node.getAttribute('data-space-before')) || 0));
+    const after = Math.min(Math.max(0, margin[3]), Math.max(0, parseFloat(node.getAttribute('data-space-after')) || 0));
+    const none = () => 0;
+    const table = {
+      table: { widths: ['*'], body: [[inner]], dontBreakRows: true },
+      layout: { fillColor: () => '#' + shade, hLineWidth: none, vLineWidth: none, paddingLeft: none, paddingRight: none, paddingTop: none, paddingBottom: none },
+      margin: [margin[0], before, margin[2], after],
+      _isHeading: inner._isHeading, _headingLevel: inner._headingLevel, _headingText: inner._headingText, _headingLeaf: inner,
+    };
+    inner.margin = [0, margin[1] - before, 0, margin[3] - after];
+    if (inner.pageBreak) { table.pageBreak = inner.pageBreak; delete inner.pageBreak; }
+    if (inner.pageOrientation) { table.pageOrientation = inner.pageOrientation; delete inner.pageOrientation; }
+    delete inner._isHeading; delete inner._headingLevel; delete inner._headingText;
+    return [table];
   }
 
   // La dernière ligne d'une page coupée à la ligne n'a besoin que de son texte : l'interligne en plus (sous le texte, interligne multiple) peut sortir dans la marge, comme dans Word et dans la
