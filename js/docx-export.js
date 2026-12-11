@@ -1840,6 +1840,8 @@ const DocxExport = (function () {
       // outlineLevel : le niveau de plan que le style Word « Titre N » porte déjà pour Word, mais pas pour LibreOffice, dont la mise à jour du
       // sommaire (menu Outils > Mettre à jour) ne retrouve sinon aucun titre et vide le sommaire.
       if (isHeading) { opts.heading = docx.HeadingLevel[HEADING_LEVEL[node.tagName]]; opts.outlineLevel = parseInt(node.tagName.slice(1), 10) - 1; }
+      // La trame de fond d'un titre (WordLayout, `shade` : le titre blanc sur bandeau bleu venu de Word) : la trame du paragraphe, que Word couvre le texte et pas les espaces avant et après.
+      if (isHeading && /^[0-9a-f]{6}$/i.test(node.getAttribute('data-shade') || '')) opts.shading = { type: docx.ShadingType.CLEAR, fill: node.getAttribute('data-shade').toUpperCase(), color: 'auto' };
       if (node.tagName === 'BLOCKQUOTE') { opts.style = QUOTE_STYLE_ID; ctx.hasQuote = true; opts.indent = { left: QUOTE_INDENT_TWIP }; opts.border = { left: { style: 'single', size: 16, color: 'CBD5E1', space: 8 } }; }
       return new docx.Paragraph(opts);
     });
