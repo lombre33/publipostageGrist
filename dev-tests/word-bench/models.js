@@ -193,19 +193,19 @@
     const B = brick(); const w = [3024, 3024, 3024];
     const head = B.tr(w.map((x, j) => B.tc(B.para(`Colonne ${j + 1}`, '', '<w:b/>'), `<w:tcW w:w="${x}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>`)), '<w:tblHeader/>');
     const table = (rand) => B.tbl([head, B.tr(tallCells(B, rand, w, ['', '', 'FFF2CC'])), B.tr(w.map(x => B.tc(B.para('Fin de ligne'), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
-    return { body: splitSweep(B, 471, [14, 16, 18, 20, 22, 24, 26], table), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 471, [14, 16, 18, 20, 22, 24, 26], table), styles: styles({ font: 'Calibri', after: 120, widow: false }), sect: SECT() };
   });
   add('c08-ligne-de-deux-pages', 'tableau', 'Une seule ligne de tableau sans bordure haute de plus d’une page : coupée en deux fois, de page en page', () => {
     const B = brick(); const w = [4536, 4536];
     const table = (rand) => B.tbl([B.tr([B.tc(Array.from({ length: 12 }, () => B.para(paragraphText(rand, 3))).join(''), `<w:tcW w:w="4536" w:type="dxa"/>`), B.tc(Array.from({ length: 5 }, () => B.para(paragraphText(rand, 4))).join(''), `<w:tcW w:w="4536" w:type="dxa"/>`)])], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` });
-    return { body: splitSweep(B, 481, [3, 9, 15], table), styles: styles({ after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 481, [3, 9, 15], table), styles: styles({ after: 120, widow: false }), sect: SECT() };
   });
   add('c09-ligne-ne-pas-couper', 'tableau', 'Ligne de tableau « ne pas couper » (cantSplit) : elle passe entière à la page suivante, ses voisines se coupent', () => {
     const B = brick(); const w = [3024, 3024, 3024];
     const table = (rand, i) => B.tbl([B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), '<w:cantSplit/>'), B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), i % 2 ? '<w:cantSplit/>' : ''), B.tr(tallCells(B, rand, w, ['', '', ''], [[2], [2], [2]]))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
-    return { body: splitSweep(B, 491, [14, 17, 20, 23, 26, 29], table), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 491, [14, 17, 20, 23, 26, 29], table), styles: styles({ font: 'Calibri', after: 120, widow: false }), sect: SECT() };
   });
-  add('c10-ligne-veuves-et-orphelines', 'tableau', 'Cellules de courts paragraphes (2 à 4 lignes) coupées entre deux pages : veuves et orphelines contrôlées dans la cellule', () => {
+  add('c10-ligne-veuves-et-orphelines', 'tableau', 'Cellules de courts paragraphes (2 à 4 lignes) coupées entre deux pages : veuves et orphelines contrôlées dans la cellule (ARTEFACT LibreOffice : il ne les contrôle pas dans une cellule, sa référence est celle de c11 ; Word, lui, les contrôle : règle « w:widowControl » de la norme sans exception de tableau)', () => {
     const B = brick(); const w = [3024, 3024, 3024];
     const table = (rand) => B.tbl([B.tr(w.map((x, j) => B.tc(Array.from({ length: 7 - j * 2 }, () => B.para(sentence(rand, 8 + j * 4, 14 + j * 6))).join(''), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
     return { body: splitSweep(B, 501, [20, 21, 22, 23, 24, 25, 26, 27], table), styles: styles({ font: 'Calibri', after: 80 }), sect: SECT() };
@@ -219,7 +219,7 @@
     const B = brick(); const w = [3024, 3024, 3024];
     const pad = '<w:tblCellMar><w:top w:w="170" w:type="dxa"/><w:left w:w="170" w:type="dxa"/><w:bottom w:w="170" w:type="dxa"/><w:right w:w="170" w:type="dxa"/></w:tblCellMar>';
     const table = (rand) => B.tbl([B.tr(tallCells(B, rand, w, ['DEEAF6', '', 'E2EFD9'], [[2, 2], [4], [1, 2]])), B.tr(tallCells(B, rand, w, ['', '', ''], [[1], [1], [1]]))], { grid: w, style: 'TableGrid', tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${pad}` });
-    return { body: splitSweep(B, 511, [16, 19, 22, 25], table), styles: styles({ after: 100 }), sect: SECT() };
+    return { body: splitSweep(B, 511, [16, 19, 22, 25], table), styles: styles({ after: 100, widow: false }), sect: SECT() };
   });
 
   // ============================================================================================================================================================================================
@@ -566,6 +566,35 @@
   add('m03-debut-de-page-images-en-ligne', 'reconstitution', 'Trois sections sous un en-tête à deux images EN LIGNE séparées par une tabulation (marge haute 2 cm) : l\'en-tête repousse le corps à chaque page', () => topDoc(133, B => B.p(B.F.drawing({ rid: 'rIdLogo', w: 195, h: 60 }) + B.tab + B.F.drawing({ rid: 'rIdCr', w: 130, h: 24 }), '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>'), { top: 1134 }));
   add('m04-debut-de-page-images-habillage-carre', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées à habillage carré (marge haute 2 cm) : le texte du corps les contourne', () => topDoc(134, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 0, fromV: 'page', y: 20, wrap: 'wrapSquare', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, wrap: 'wrapSquare', id: 2 })), { top: 1134 }));
 
+  // N. OÙ L'IMAGE D'EN-TÊTE SE POSE (11/12, Antoine : « toujours pas » : le logo d'en-tête était peint 34 px plus bas sur les pages que dans Word, avec le corps) : deux images ancrées sans habillage, ancrées sur la
+  // page, la marge, le paragraphe ou la ligne, avec des paragraphes vides sous celui qui les porte. Le banc lit le haut de la première image (`WORD_BENCH_PROBE`) et le compare à celui de LibreOffice.
+  const headerImagePlace = (seed, fromV, yLogo, yCr, blanks, top) => () => {
+    const B = brick();
+    const header = B.p(anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 6, fromV, y: yLogo, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV, y: yCr, id: 2 }))
+      + Array.from({ length: blanks }, () => B.p(B.r(''))).join('');
+    return { body: flow(B, seed, 16, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: header }, headerRels: KRELS, sect: SECT({ top, header: 708, refs: refs(true, false) }) };
+  };
+  add('n01-image-d-entete-ancree-sur-la-page', 'reconstitution', 'En-tête : deux images ancrées sur la PAGE (20 pt et 36 pt du bord), trois paragraphes vides dessous, marge haute de 2 cm : où l\'image est posée sur chaque page', headerImagePlace(141, 'page', 20, 36, 3, 1134));
+  add('n02-image-d-entete-ancree-sur-la-marge', 'reconstitution', 'En-tête : deux images ancrées sur la MARGE haute (2 pt et 18 pt sous elle), trois paragraphes vides dessous, marge haute de 2 cm', headerImagePlace(142, 'margin', 2, 18, 3, 1134));
+  add('n03-image-d-entete-ancree-sur-le-paragraphe', 'reconstitution', 'En-tête : deux images ancrées sur le PARAGRAPHE (0 et 14 pt sous lui), trois paragraphes vides dessous, marge haute de 2 cm', headerImagePlace(143, 'paragraph', 0, 14, 3, 1134));
+  add('n04-image-d-entete-sur-la-page-sans-paragraphe-vide', 'reconstitution', 'En-tête : deux images ancrées sur la page, aucun paragraphe vide, marge haute de 4 cm (comme k01 : le corps ne bouge pas)', headerImagePlace(144, 'page', 20, 36, 0, 2268));
+  add('n06-image-d-entete-ancree-sur-la-ligne', 'reconstitution', 'En-tête : deux images ancrées sur la LIGNE (0 et 14 pt), trois paragraphes vides dessous, marge haute de 2 cm', headerImagePlace(146, 'line', 0, 14, 3, 1134));
+  add('n07-image-d-entete-ancree-sur-la-marge-haute', 'reconstitution', 'En-tête : deux images ancrées sur la MARGE HAUTE (topMargin, 2 pt et 18 pt), trois paragraphes vides dessous, marge haute de 2 cm', headerImagePlace(147, 'topMargin', 2, 18, 3, 1134));
+  add('n08-image-d-entete-sur-la-page-et-texte-qui-repousse', 'reconstitution', 'En-tête : deux images ancrées sur la page (20 et 36 pt) et QUATRE LIGNES DE TEXTE dessous, marge haute de 1,5 cm : l\'en-tête repousse le corps, les images ne bougent pas (elles tiennent à la page)', () => {
+    const B = brick();
+    const header = B.p(anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 }) + B.r('Direction de la recherche'))
+      + ['Service des partenariats', 'Comité d\'orientation', 'Compte rendu de séance'].map(text => B.p(B.r(text))).join('');
+    return { body: flow(B, 148, 16, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: header }, headerRels: KRELS, sect: SECT({ top: 850, header: 708, refs: refs(true, false) }) };
+  });
+  add('n09-image-d-entete-premiere-page-differente', 'reconstitution', 'En-tête de première page DIFFÉRENT (quatre lignes de texte) de celui des autres pages (une ligne) : les mêmes deux images ancrées sur la page, marge haute de 1,5 cm : les images sont à la même place de la page 1 et des suivantes', () => {
+    const B = brick();
+    const logos = () => anchored(B, { rid: 'rIdLogo', w: 150, h: 46, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 });
+    const rest = B.p(logos() + B.r('Direction de la recherche'));
+    const first = B.p(logos() + B.r('Direction de la recherche')) + ['Service des partenariats', 'Comité d\'orientation', 'Compte rendu de séance'].map(text => B.p(B.r(text))).join('');
+    return { body: flow(B, 149, 16, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), media: KMEDIA(B), headers: { 1: rest, 2: first }, headerRels: KRELS, sect: SECT({ top: 850, header: 708, refs: '<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="first" r:id="rIdH2"/><w:titlePg/>' }) };
+  });
+  add('n05-image-d-entete-ancree-sur-la-page-et-la-marge-haute-courte', 'reconstitution', 'En-tête : deux images ancrées sur la page (20 et 36 pt), six paragraphes vides dessous, marge haute de 1,5 cm : l\'en-tête repousse le corps de plusieurs lignes', headerImagePlace(145, 'page', 20, 36, 6, 850));
+
   // ============================================================================================================================================================================================
   // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
   // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges
@@ -854,7 +883,7 @@
       const buffer = await F.docx(options);
       // Le paquet de DocxFixtures est le plus court que l'import lise ; LibreOffice (et Word) veulent en plus les types de contenu de chaque partie.
       const zip = await JSZip.loadAsync(buffer);
-      if (headerRels && headerRels.length) zip.file('word/_rels/header1.xml.rels', F.rels(headerRels));
+      if (headerRels && headerRels.length) Object.keys(options.headers || { 1: '' }).forEach(name => zip.file('word/_rels/header' + name + '.xml.rels', F.rels(headerRels)));
       const MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
       const kind = { document: 'document.main', styles: 'styles', numbering: 'numbering', settings: 'settings', footnotes: 'footnotes', endnotes: 'endnotes', comments: 'comments' };
       const overrides = [];

@@ -420,6 +420,8 @@ const PageZoom = (function () {
     pill.style.setProperty('--pp-zoom-right', Math.max(0, Math.round(root.clientWidth - (box.left + container.clientLeft + container.clientWidth))) + 'px');
     pill.style.setProperty('--pp-zoom-top', Math.max(0, Math.round(top)) + 'px');
     stepAside();
+    // La pastille « N repliés » (js/heading-fold.js) se tient sous celle-ci.
+    if (typeof HeadingFold !== 'undefined') HeadingFold.placeChip();
   }
 
   // Deux choses peuvent tomber sur le coin de la pastille et la font descendre ou reculer, jamais sauter sous la souris (sa place ne dépend pas du survol) :

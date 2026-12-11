@@ -1,0 +1,97 @@
+/* Les titres repliables (js/heading-fold.js) : le texte sous un titre se masque à l'écran de l'éditeur seulement (jamais dans la Lecture, le PDF, les exports ni l'impression, qui lisent le document).
+   Le triangle (poignée) se tient dans la marge de la page, à gauche du titre, et n'apparaît qu'au survol du titre (toujours visible sur un écran tactile, et pour un titre replié) ; un titre replié montre
+   en plus une pastille « ⋯ 3 blocs » à la suite de son texte. Poignée et pastille sont de vrais petits éléments du titre (pas des pseudo-éléments : la numérotation des titres et les repères d'une section
+   répétée occupent déjà ::before et ::after). La feuille est réduite à l'écran (`zoom: var(--pp-fit-zoom)`) : poignée et pastille ont le zoom inverse pour garder leur taille. Les couleurs viennent des jetons
+   de css/style.css : la page reste blanche en sombre, d'où les jetons `--paper-*`. */
+
+/* Le texte replié : un bloc de premier niveau sans rectangle ; la pagination (js/header-footer-preview.js) l'ignore et les pages se resserrent sur ce qu'on voit. Là où le repli ne vaut pas (une
+   présentation, une grille : `pp-fold-off` sur #editor-container), rien n'est caché. */
+#editor-container:not(.pp-fold-off) .tiptap > .pp-fold-hidden { display: none !important; }
+
+.tiptap > .pp-fold-able { position: relative; }
+
+.pp-fold-handle {
+  position: absolute;
+  left: -30px;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 1.3em;
+  zoom: calc(1 / var(--pp-fit-zoom, 1));
+  box-sizing: border-box;
+  border-radius: 4px;
+  color: var(--paper-text-faint);
+  cursor: pointer;
+  opacity: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: inherit;
+  transition: opacity 0.12s;
+}
+/* Une section répétée (js/loop-sections.js) ouvre une barre dans la marge : la poignée se range plus loin. */
+.tiptap > .pp-loop-section-first > .pp-fold-handle { left: -52px; }
+.pp-fold-handle svg { width: 12px; height: 12px; fill: currentColor; pointer-events: none; transition: transform 0.12s; }
+.pp-fold-handle.is-folded svg { transform: rotate(-90deg); }
+.pp-fold-able:hover > .pp-fold-handle,
+.pp-fold-handle.is-folded,
+.pp-fold-handle:hover { opacity: 1; }
+.pp-fold-handle:hover { background: var(--paper-accent-soft); color: var(--paper-accent); }
+.pp-fold-handle.is-folded { color: var(--paper-accent); }
+
+/* La pastille du texte replié : à la suite du titre, le nombre de blocs cachés (le texte est dans `data-text`, pas dans le titre : il ne se copie pas avec lui). */
+.pp-fold-pill {
+  display: inline-block;
+  margin-left: 0.6em;
+  padding: 1px 8px;
+  zoom: calc(1 / var(--pp-fit-zoom, 1));
+  border-radius: 999px;
+  background: var(--paper-accent-soft);
+  color: var(--paper-accent);
+  font: 600 12px/1.5 var(--font-ui);
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pp-fold-pill::after { content: attr(data-text); }
+.pp-fold-pill:hover { box-shadow: inset 0 0 0 1px var(--paper-accent); }
+
+/* Hors du repli (une présentation, une grille) : ni poignée ni pastille. */
+#editor-container.pp-fold-off .pp-fold-handle,
+#editor-container.pp-fold-off .pp-fold-pill { display: none; }
+
+/* Sans survol possible (écran tactile) : la poignée reste visible. */
+@media (hover: none) {
+  .pp-fold-handle { opacity: 1; }
+}
+
+@media print {
+  .pp-fold-handle, .pp-fold-pill { display: none !important; }
+}
+
+/* La pastille « N repliés » : sous celle du zoom (coin haut droit du document), un clic déplie tout. js/heading-fold.js la pose (top et right) d'après la pastille du zoom. */
+.pp-fold-chip {
+  position: fixed;
+  z-index: var(--z-page-zoom);
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md, 8px);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  font: 12px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pp-fold-chip[hidden] { display: none; }
+.pp-fold-chip:hover { background: var(--surface-sunken); }
+.pp-fold-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Le contrôle dont dépend la ligne de la palette (js/shortcuts.js) : un bouton hors écran, jamais vu ni atteint au clavier. */
+.pp-fold-control { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }

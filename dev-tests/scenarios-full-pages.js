@@ -346,6 +346,87 @@ window.EditorTestSuites.fullPages = (function () {
     });
   });
 
+  // Un document « comme Word » dont la première page repousse moins le corps que les suivantes (un en-tête de Word qui descend plus bas que la marge sur les pages d'après, la première étant libre) : la
+  // grille de l'image est comptée depuis le haut du corps de la page 1, mais ses copies tiennent à la feuille, comme l'original, le PDF et le Word (une seule place par image) : elles ne descendent pas
+  // de l'écart de poussée (logos de l'université 34 px plus bas sur les pages 2 et suivantes d'un compte rendu Word, sous le titre qui les recouvrait).
+  const PUSHED = { header: 12.5, footer: 12.5, clear: 35, clearFirst: 20 };
+  const PUSH_TOP_PT = -40;
+  async function setupWordPush(h, makeHtml, layout = PUSHED) {
+    await h.resetEditor();
+    PageLayout.setMarginsMm({ top: 20, bottom: 20, left: 20, right: 20, wordLayout: undefined });
+    PageLayout.setWordLayout(PageLayout.normalizeWordLayout(layout));
+    h.setA4Preview(true);
+    Editor.setHeaderFooterData(clone(EMPTY));
+    Editor.setHTML(makeHtml());
+    Editor.refreshLayout();
+    await h.sleep(500);
+  }
+  async function withWordPush(run) {
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try { return await run(); } finally {
+      Editor.setHeaderFooterData(clone(EMPTY));
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+  }
+  const pushedImage = () => layerImg({ repeat: true, leftPt: 10, topPt: PUSH_TOP_PT, top: PageLayout.getMarginsPx().top + PUSH_TOP_PT * PT }) + lines(130);
+  cases.push({
+    id: 'fullpages_editor_copies_keep_the_page_distance_when_the_first_page_pushes_the_body_less',
+    description: 'Éditeur, document « comme Word » : le corps est repoussé de 0 mm en page 1 et de 15 mm (56,7 px) sur les suivantes ; la copie de l\'image « Sur toutes les pages » des pages 2 et 3 est à la même distance du haut de la feuille que l\'original de la page 1 (1 px près), et le PDF la pose au même endroit sur chaque page',
+    run: (h) => withWordPush(async () => {
+      await setupWordPush(h, pushedImage);
+      const g = editorPages();
+      const bands = WordLayout.bands(null);
+      const img = g.ec.querySelector('.tiptap img.editor-image');
+      const originPt = r2((img.getBoundingClientRect().top - g.sheetRect.top) / g.z / PT);
+      const byPage = {};
+      copiesOf(g.ec, g.z).forEach(b => { byPage[pageOfBox(b.box, g.pages)] = b.images.map(i => i.y); });
+      const { truth } = await pdfOf(h, Editor.getHTML(), Editor.getHeaderFooterData());
+      const pdf = truth.pages.map(p => p.images.map(i => r2(i.y)));
+      const pages = Object.keys(byPage).map(Number).sort();
+      const sameDistance = pages.every(k => byPage[k].length === 1 && near(byPage[k][0], originPt, 0.75));
+      const pdfSame = pdf.length >= 3 && pdf.every(list => list.length === 1 && near(list[0], pdf[0][0], 0.5)) && near(pdf[0][0], originPt, 1);
+      const pass = g.pages.length >= 3 && !!bands && bands.rest.topExtraPx - bands.first.topExtraPx > 50 && pages.join() === '1,2' && sameDistance && pdfSame;
+      return { pass, notes: JSON.stringify({ original: originPt, copies: byPage, pdf: pdf.slice(0, 3), poussees: bands && [bands.first.topExtraPx, bands.rest.topExtraPx], pages: g.pages.length }) };
+    }),
+  });
+  cases.push({
+    id: 'fullpages_reader_copies_keep_the_page_distance_when_the_first_page_pushes_the_body_less',
+    description: 'Lecture, document « comme Word » : le corps est repoussé de 0 mm en page 1 et de 15 mm sur les suivantes ; la copie de l\'image « Sur toutes les pages » des pages 2 et 3 est à la même distance du haut de la feuille que l\'original de la page 1 (1 px près)',
+    run: (h) => withWordPush(async () => {
+      await setupWordPush(h, pushedImage);
+      await h.renderReaderMode(Editor.getHTML(), Editor.getHeaderFooterData());
+      await h.sleep(300);
+      const r = readerPages();
+      const orig = r.rc.querySelector('.reader-content img.editor-image');
+      const originPt = r2((orig.getBoundingClientRect().top - r.paperRect.top) / r.z / PT);
+      const byPage = {};
+      copiesOf(r.rc, r.z).forEach(b => { byPage[pageOfBox(b.box, r.pages)] = b.images.map(i => i.y); });
+      restoreReader(h);
+      const pages = Object.keys(byPage).map(Number).sort();
+      const sameDistance = pages.every(k => byPage[k].length === 1 && near(byPage[k][0], originPt, 0.75));
+      return { pass: r.pages.length >= 3 && pages.join() === '1,2' && sameDistance, notes: JSON.stringify({ original: originPt, copies: byPage, pages: r.pages.length }) };
+    }),
+  });
+
+  cases.push({
+    id: 'fullpages_word_export_anchors_the_repeated_image_where_the_editor_draws_it_when_the_body_is_pushed',
+    description: 'Word exporté, document « comme Word » dont l\'en-tête repousse le corps de 10 mm en page 1 et de 25 mm ensuite : l\'image « Sur toutes les pages » est ancrée à la page à la distance du haut de la feuille où l\'éditeur dessine l\'original (1 pt près), dans l\'en-tête de chaque variante',
+    run: (h) => withWordPush(async () => {
+      await setupWordPush(h, pushedImage, { header: 12.5, footer: 12.5, clear: 45, clearFirst: 30 });
+      const g = editorPages();
+      const originPt = r2((g.ec.querySelector('.tiptap img.editor-image').getBoundingClientRect().top - g.sheetRect.top) / g.z / PT);
+      const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+      const names = Object.keys(parts.parts).filter(name => /^word\/header\d+\.xml$/.test(name));
+      const offsets = names.flatMap(name => Array.from(parts.part(name).getElementsByTagName('wp:positionV')).map(el => {
+        const offset = el.getElementsByTagName('wp:posOffset')[0];
+        return { name, relativeFrom: el.getAttribute('relativeFrom'), pt: offset ? r2(Number(offset.textContent) / 12700) : null };
+      }));
+      const pass = offsets.length >= 1 && offsets.every(o => o.relativeFrom === 'page' && o.pt !== null && near(o.pt, originPt, 1));
+      return { pass, notes: JSON.stringify({ original: originPt, word: offsets }) };
+    }),
+  });
   cases.push({
     id: 'fullpages_copies_are_clipped_to_their_page_and_ignore_the_mouse',
     description: 'Éditeur et Lecture : chaque page de copies est une boîte de la hauteur d\'une feuille qui rogne ce qui dépasse (le PDF coupe de même au bord de la page), et ni la couche ni les copies ne prennent la souris',

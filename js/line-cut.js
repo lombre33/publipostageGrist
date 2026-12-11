@@ -246,5 +246,5 @@ const LineCut = (function () {
     spacersIn(root).forEach((el) => { el.style.display = 'none'; el.style.height = '0px'; });
   }
 
-  return { SPACER_CLASS, ORPHANS, WIDOWS, MAX_OVERSHOOT_PX, isOn, isCuttable, rulesOf, keepsWithNext, trailingExtraPx, trailingEndPx, measure, plan, headPx, splitAt, spacerElement, spacersIn, hideSpacers };
+  return { SPACER_CLASS, ORPHANS, WIDOWS, MAX_OVERSHOOT_PX, isOn, isCuttable, rulesOf, keepsWithNext, trailingExtraPx, trailingEndPx, tokensOf, linesOf, measure, plan, headPx, splitAt, spacerElement, spacersIn, hideSpacers };
 })();

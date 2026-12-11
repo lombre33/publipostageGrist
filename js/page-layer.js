@@ -8,8 +8,9 @@
 // même angle pour les quatre rendus) et son dessin à l'écran (paintCopies).
 //
 // La place est celle de la grille page que l'éditeur capture à chaque positionnement de l'image (data-page-index / data-page-left-pt /
-// data-page-top-pt) : en points depuis le coin haut gauche du contenu de la page (marges et bande d'en-tête comprises, cf. computePageGridPosition,
-// js/header-footer-preview.js). Une image qui n'a pas cette grille (document ancien, jamais positionné dans l'Aperçu A4) n'est jamais répétée : sans
+// data-page-top-pt) : en points depuis le coin haut gauche du contenu de la page où l'image a été posée (marges et bande d'en-tête comprises, cf.
+// computePageGridPosition, js/header-footer-preview.js). Les copies gardent la distance au bord de la feuille de CETTE page : une autre page dont la bande
+// d'en-tête est plus haute ou plus basse (première page différente, en-tête de Word qui repousse le corps) n'y déplace pas l'image. Une image qui n'a pas cette grille (document ancien, jamais positionné dans l'Aperçu A4) n'est jamais répétée : sans
 // place connue, il n'y a rien à reproduire.
 const PageLayer = (function () {
   const SELECTOR = 'img.editor-image[data-layer="behind"][data-repeat="true"]';
@@ -153,7 +154,10 @@ const PageLayer = (function () {
         img.draggable = false;
         img.src = item.src;
         img.style.left = (spec.contentLeft + item.leftPt * PT_TO_PX + anchorShift(item.anchor, pageWidth, ref)) + 'px';
-        img.style.top = (page.bodyTop - page.top + item.topPt * PT_TO_PX) + 'px';
+        // La grille est comptée depuis le haut du corps de la page où l'original se trouve (`skipPage`), bande d'en-tête comprise : la copie garde SA distance au bord de la feuille, comme dans le
+        // PDF et le Word (une seule place par image) - une première page dont l'en-tête repousse le corps autrement que les suivantes ne doit pas la déplacer.
+        const origin = spec.pages[item.skipPage] || page;
+        img.style.top = (origin.bodyTop - origin.top + item.topPt * PT_TO_PX) + 'px';
         img.style.width = item.width + 'px';
         img.style.height = item.height + 'px';
         if (item.opacity != null && item.opacity !== 1) img.style.opacity = String(item.opacity);

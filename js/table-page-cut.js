@@ -19,7 +19,7 @@ const TablePageCut = (function () {
   // alors un bloc d'une pièce) :
   //  - un seul <tbody>, sans <thead> ni <tfoot> : ce que l'éditeur et getHTML() produisent ;
   //  - toutes ses lignes sont des <tr> (une ligne proposée en suivi des modifications est enveloppée dans un <ins> ou un <del>) ;
-  //  - au moins deux lignes : un tableau d'une ligne n'a aucun endroit où se couper.
+  //  - au moins deux lignes : un tableau d'une ligne n'a aucun endroit où se couper (sauf si la ligne elle-même se coupe entre deux lignes de texte, un document « comme Word »).
   // Une ligne à hauteur réglée (`data-row-height`, js/grid-editor.js) se coupe comme une autre : sa hauteur est un minimum que `measure` lit sur le
   // rendu. La grille ouverte n'a pas de feuille A4 : ni l'aperçu ni la Lecture ne la découpent, et le PDF la range lui-même (js/pdf-export.js).
   function rowsOf(table) {
@@ -27,7 +27,9 @@ const TablePageCut = (function () {
     const sections = Array.from(table.children).filter(child => /^(THEAD|TBODY|TFOOT)$/.test(child.tagName));
     if (sections.length !== 1 || sections[0].tagName !== 'TBODY') return null;
     const rows = Array.from(sections[0].children);
-    if (rows.length < 2 || rows.some(row => row.tagName !== 'TR')) return null;
+    if (rows.some(row => row.tagName !== 'TR')) return null;
+    // Un tableau d'une seule ligne n'a aucun endroit où se couper entre deux lignes, sauf quand cette ligne se coupe entre deux lignes de texte (js/row-cut.js).
+    if (rows.length < 2 && !(rows.length === 1 && RowCut.isSplittable(rows[0]))) return null;
     return rows;
   }
 
@@ -82,18 +84,33 @@ const TablePageCut = (function () {
     const pads = rows.map(row => (padOf && padOf(row)) || 0);
     const padOfUnit = unit => pads.slice(unit.from, unit.to).reduce((sum, pad) => sum + pad, 0);
     const heights = units.map(unit => (rects[unit.to - 1].bottom - rects[unit.from].top) / zoom - padOfUnit(unit));
-    if (!rowsFit(heights, pageHeightPx)) return null;
+    // Les lignes de titres, reprises en haut de chaque page où le tableau se poursuit (cf. titleRowsOf) : combien de groupes elles font et leur hauteur.
+    const titleCount = titleCountOf(rows);
+    const titleUnits = titleCount ? units.filter(unit => unit.to <= titleCount).length : 0;
+    const titlePx = titleCount ? (rects[titleCount - 1].bottom - rects[0].top) / zoom : 0;
+    // Les lignes qui se coupent entre deux lignes de texte (js/row-cut.js, un document « comme Word ») : un groupe d'une seule ligne, hors des lignes de titres. Elles sortent de la règle des 90 % : une ligne plus haute
+    // que la page se coupe sur ses pages au lieu de rester un bloc d'une pièce. Hors d'un document « comme Word » : aucune.
+    const splittable = (unit, i) => unit.to - unit.from === 1 && i >= titleUnits && RowCut.isSplittable(rows[unit.from]);
+    if (!heights.every((height, i) => rowsFit([height], pageHeightPx) || splittable(units[i], i))) return null;
     const tops = units.map(unit => (rects[unit.from].top - blockRect.top) / zoom);
     const total = blockRect.height / zoom;
     const segs = tops.map((top, i) => ((i + 1 < tops.length ? tops[i + 1] : total) - top) - padOfUnit(units[i]));
     segs[0] += tops[0];
     const keepsTail = captionPx > 0 && heights[heights.length - 1] + captionPx <= MAX_ROW_RATIO * pageHeightPx;
     if (keepsTail) segs[segs.length - 1] += captionPx;
-    // Les lignes de titres, reprises en haut de chaque page où le tableau se poursuit (cf. titleRowsOf) : combien de groupes elles font et leur hauteur.
-    const titleCount = titleCountOf(rows);
-    const titleUnits = titleCount ? units.filter(unit => unit.to <= titleCount).length : 0;
-    const titlePx = titleCount ? (rects[titleCount - 1].bottom - rects[0].top) / zoom : 0;
-    return { rows, units, starts: units.map(unit => unit.from), forced: forcedOf(rows, units), segs, heights, keepsTail, titleUnits, titlePx };
+    // Le plan de coupure d'une ligne, mesuré à la demande (`plan` n'y recourt que pour une ligne qui ne tient pas) : `rowMeasures[i]()` rend les mesures de RowCut (les mêmes à chaque appel), null pour
+    // une ligne qui ne se coupe pas.
+    const mayCut = LineCut.isOn();
+    const rowMeasures = units.map((unit, i) => {
+      if (!mayCut || unit.to - unit.from !== 1 || i < titleUnits || (keepsTail && i === units.length - 1)) return null;
+      let measured;
+      return () => (measured === undefined ? (measured = RowCut.measure(rows[unit.from], zoom, pads[unit.from])) : measured);
+    });
+    const splits = rowMeasures.map(measureRow => (measureRow ? (room, fullRoom, nextRoom, titleHeightPx) => {
+      const measured = measureRow();
+      return measured ? RowCut.plan(measured, room, fullRoom, PageLayout.PAGE_FIT_SLACK_PX, { nextRoom, titlePx: titleHeightPx }) : null;
+    } : null));
+    return { rows, units, starts: units.map(unit => unit.from), forced: forcedOf(rows, units), segs, heights, keepsTail, titleUnits, titlePx, splits, rowMeasures, lead: tops[0] };
   }
 
   // --- LES LIGNES DE TITRES (w:tblHeader de Word, <th> du début du tableau) ---
@@ -170,28 +187,62 @@ const TablePageCut = (function () {
   //  - cuts : les rangs de lignes (à partir de 1) qui ouvrent une page ;
   //  - ranks : les rangs des tranches qui les portent (les mêmes sans case fusionnée), pour retrouver la hauteur de ce qui précède ;
   //  - forcedCuts : pour chaque coupure de `cuts`, vrai quand un saut de page avant la ligne l'a voulue (faux : la place manquait) ;
-  //  - consumedAfter : ce que la dernière page du tableau porte, pour le bloc suivant.
-  // Une ligne seule en haut de page qui dépasse la page reste là et déborde : il n'y a rien de mieux à faire (rowsFit l'écarte déjà du plan).
-  function plan(consumedBefore, segs, capacity, starts, forced, gapAbove, trails, titleUnits, titlePx) {
+  //  - consumedAfter : ce que la dernière page du tableau porte, pour le bloc suivant ;
+  //  - events : les changements de page dans l'ordre, des lignes qui ouvrent une page ({ type: 'row', rank, rowIndex, forced }) et des lignes COUPÉES entre deux lignes de texte ({ type: 'split', rank,
+  //    rowIndex, cuts }, `cuts` : celles de RowCut.plan, une par page que la ligne quitte). Sans `splits`, ils sont ceux de `cuts`.
+  // `splits` (facultatif, ceux de `measure`) : pour la tranche i, de quoi couper sa ligne (js/row-cut.js) `(room, fullRoom, nextRoom, titlePx)` ou null ; `lead` : la hauteur du tableau au-dessus de sa première ligne.
+  // Une ligne qui se coupe ne passe à la page suivante que si aucune de ses cases n'y garde une ligne de texte (`whole`), et une ligne plus haute que la page se coupe en haut de page. Une ligne seule en haut de page qui dépasse la page
+  // et ne se coupe pas reste là et déborde : il n'y a rien de mieux à faire (rowsFit l'écarte déjà du plan).
+  function plan(consumedBefore, segs, capacity, starts, forced, gapAbove, trails, titleUnits, titlePx, splits, lead) {
     const ranks = [];
     const forcedCuts = [];
+    const events = [];
     let blockBreakBefore = false;
     let acc = consumedBefore + (gapAbove || 0);
+    const slack = PageLayout.PAGE_FIT_SLACK_PX;
     // La page que la coupure ouvre commence par les lignes de titres du tableau (cf. titleRowsOf) : elles prennent leur place avant la tranche qui l'ouvre.
     const reopened = i => (titlePx > 0 && i >= (titleUnits || 0) ? titlePx : 0);
+    const rowIndexOf = i => (starts ? starts[i] : i);
+    const cutBefore = (i, wanted) => {
+      if (i === 0) { blockBreakBefore = true; return; }
+      ranks.push(i);
+      forcedCuts.push(wanted);
+      events.push({ type: 'row', rank: i, rowIndex: rowIndexOf(i), forced: wanted });
+    };
     segs.forEach((seg, i) => {
+      const trail = (trails && trails[i]) || 0;
+      const split = (splits && splits[i]) || null;
+      const title = i === 0 ? 0 : reopened(i);
+      const leadPx = i === 0 ? (lead || 0) : 0;
+      const used = i > 0 ? acc : consumedBefore;
+      // Une ligne qui se coupe : où elle finit sur chaque page ; null quand elle tient (ou ne se coupe pas), ou que rien d'elle ne tient dans `room`.
+      const splitInto = (room) => {
+        if (!split) return null;
+        const result = split(room, capacity - title - leadPx, capacity - title, title);
+        return result && result.cuts ? result : null;
+      };
+      const keepSplit = (result) => { events.push({ type: 'split', rank: i, rowIndex: rowIndexOf(i), cuts: result.cuts }); acc = result.consumedAfter; };
       if (i > 0 && forced && forced[i]) {
-        ranks.push(i);
-        forcedCuts.push(true);
-        acc = seg + reopened(i);
-      } else if ((i > 0 ? acc : consumedBefore) > 0 && acc + seg - ((trails && trails[i]) || 0) > capacity - PageLayout.PAGE_FIT_SLACK_PX) {
-        if (i === 0) blockBreakBefore = true; else { ranks.push(i); forcedCuts.push(false); }
-        acc = seg + (i === 0 ? 0 : reopened(i));
+        cutBefore(i, true);
+        acc = seg + title;
+        const result = seg - trail > capacity - title - slack ? splitInto(capacity - title) : null;
+        if (result) keepSplit(result);
+      } else if (used > 0 && acc + seg - trail > capacity - slack) {
+        const result = splitInto(capacity - acc - leadPx);
+        if (result) { keepSplit(result); return; }
+        cutBefore(i, false);
+        acc = seg + title;
+        const reopenedResult = seg - trail > capacity - title - slack ? splitInto(capacity - title - leadPx) : null;
+        if (reopenedResult) keepSplit(reopenedResult);
+      } else if (split && acc + seg - trail > capacity - slack) {
+        // La ligne est en haut de page et plus haute qu'elle.
+        const result = splitInto(capacity - acc - leadPx);
+        if (result) keepSplit(result); else acc += seg;
       } else {
         acc += seg;
       }
     });
-    return { blockBreakBefore, cuts: ranks.map(rank => (starts ? starts[rank] : rank)), ranks, forcedCuts, consumedAfter: acc };
+    return { blockBreakBefore, cuts: ranks.map(rank => (starts ? starts[rank] : rank)), ranks, forcedCuts, events, consumedAfter: acc };
   }
 
   // Règle CSS qui descend la ligne `rowIndex` (0 = la première) de `padPx` en rembourrant le haut de ses cases ; la bande de couture, posée sur le

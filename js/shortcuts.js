@@ -178,7 +178,7 @@ const Shortcuts = (function () {
     return { formProblem, RESERVED };
   })();
 
-  const { click, mouseDown, headingRow, findPanel, editMode, templatesList, toggleListInCells, insertTodayChip, insertLoopEnd, openKeysList, outlineToggle, usable } = (function () {
+  const { click, mouseDown, headingRow, findPanel, editMode, templatesList, toggleListInCells, insertTodayChip, insertLoopEnd, openKeysList, outlineToggle, foldHeading, foldAll, unfoldAll, usable } = (function () {
     // Les gestes d'une action, et les deux actions qui n'ont pas de bouton
 
     const byId = id => document.getElementById(id);
@@ -269,7 +269,12 @@ const Shortcuts = (function () {
     openKeysList.element = () => byId('v2-btn-settings');
     // Le plan du document : ouvre ou ferme, comme le clic de la souris sur la languette (ou sur « Fermer » du volet). Faux quand il n'a rien à lister ici (grille, présentation...).
     const outlineToggle = via(() => (typeof DocumentOutline !== 'undefined' && DocumentOutline.isAvailable() ? DocumentOutline.toggle() : false), () => (typeof DocumentOutline !== 'undefined' ? DocumentOutline.controlElement() : null));
-    return { click, mouseDown, headingRow, findPanel, editMode, templatesList, toggleListInCells, insertTodayChip, insertLoopEnd, openKeysList, outlineToggle, usable };
+    // Les titres repliables (js/heading-fold.js) : replier ou déplier le titre où est le curseur, tout replier, tout déplier. Son contrôle est caché hors du texte en Édition (Lecture, grille, présentation) : la palette grise la ligne et dit pourquoi (LockReasons).
+    const foldVia = gesture => via(() => (typeof HeadingFold !== 'undefined' && HeadingFold.available() ? gesture() : false), () => (typeof HeadingFold !== 'undefined' ? HeadingFold.controlElement() : null));
+    const foldHeading = foldVia(() => HeadingFold.toggleAtCursor());
+    const foldAll = foldVia(() => HeadingFold.foldAll());
+    const unfoldAll = foldVia(() => HeadingFold.unfoldAll());
+    return { click, mouseDown, headingRow, findPanel, editMode, templatesList, toggleListInCells, insertTodayChip, insertLoopEnd, openKeysList, outlineToggle, foldHeading, foldAll, unfoldAll, usable };
   })();
 
   const { ACTIONS, GROUPS, BY_ID } = (function () {
@@ -304,6 +309,9 @@ const Shortcuts = (function () {
       // Le contrôle du style de l'État (js/state-check-pane.js) : le volet des constats, à droite du texte. Même chemin que la souris : la ligne du menu « Édition collaborative » ; grisée (mode éteint, extension absente), elle explique.
       { id: 'stateCheck', group: 'view', label: 'state.check.title', key: '', scope: 'app', hint: tip('v2-btn-state-check'), run: click('v2-btn-state-check') },
       { id: 'documentOutline', group: 'view', label: 'shortcuts.action.documentOutline', key: '', scope: 'app', hint: tip('v2-outline-tab'), run: outlineToggle },
+      { id: 'foldHeading', group: 'view', label: 'shortcuts.action.foldHeading', key: '', scope: 'app', run: foldHeading },
+      { id: 'foldAll', group: 'view', label: 'shortcuts.action.foldAll', key: '', scope: 'app', run: foldAll },
+      { id: 'unfoldAll', group: 'view', label: 'shortcuts.action.unfoldAll', key: '', scope: 'app', run: unfoldAll },
       { id: 'settings', group: 'view', label: 'settings.tooltip', key: '', scope: 'app', hint: tip('v2-btn-settings'), run: click('v2-btn-settings') },
       { id: 'keysList', group: 'view', label: 'shortcuts.action.keysList', key: 'Mod+/', scope: 'app', run: openKeysList },
       // Palette de commandes (js/command-palette.js) : chercher une commande par son nom et la lancer, comme « Rechercher dans les menus » de Google Docs - Alt+/ (⌥/ sur Mac). Ctrl+K reste « Lien… » : le lien garde sa touche, la palette prend celle de Google Docs.

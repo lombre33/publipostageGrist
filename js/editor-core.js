@@ -1099,6 +1099,8 @@ const EditorCore = (function () {
   // Rien à faire quand elle est déjà à la vue.
   function scrollToPosition(view, pos) {
     if (!view || !view.dom) return;
+    // Un titre replié qui cache cette position se déplie d'abord (js/heading-fold.js) : on ne va pas à un texte qu'on ne voit pas.
+    if (typeof HeadingFold !== 'undefined') HeadingFold.reveal(view, pos);
     let rect = view.coordsAtPos(pos);
     if (rect.top === 0 && rect.bottom === 0) {
       const { node } = view.domAtPos(pos);

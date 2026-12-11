@@ -41,6 +41,9 @@
 /* Le rond, le tiret ou le numéro suit la couleur et la taille du début du texte de son point (js/list-markers.js : l'éditeur pose les deux variables en décoration, la Lecture et les exports sur le HTML résolu). Une
    variable CSS s'hérite : sans la remise à zéro du <li>, une sous-liste recevrait le réglage de son parent ; le style en ligne que porte un point l'emporte sur elle. Sans variable, la couleur et la taille du point,
    comme avant. */
+/* Ni ligatures dans la Lecture ni dans l'hôte de mesure du PDF, comme dans l'éditeur (la feuille de ProseMirror les coupe : `font-variant-ligatures: none`) : Word et pdfmake n'en font pas, et un paragraphe dont la
+   ligne tient à quelques dixièmes de pixel près (« fi », « fl » plus étroits) ne se coupait pas au même mot : une ligne de moins dans la mesure du PDF, une coupure de page une ligne plus bas (banc c07). */
+:is(.reader-content, .pdf-measure-host) { font-variant-ligatures: none; font-feature-settings: "liga" 0; }
 .tiptap li, .reader-content li { --pp-marker-color: initial; --pp-marker-size: initial; }
 .tiptap li::marker, .reader-content li::marker { color: var(--pp-marker-color, currentcolor); font-size: var(--pp-marker-size, 1em); }
 /* Une liste venue d'un fichier Word (`data-list-hang`, js/word-layout.js) : la puce ou le numéro est à `retrait − suspension` du bord et le texte au retrait, comme dans Word. `::marker` ne se déplace pas (il finit toujours contre le texte) :

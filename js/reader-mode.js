@@ -179,10 +179,30 @@ const ReaderMode = (function () {
     // couper ainsi (ligne ou groupe de lignes plus haut que la page...) suit la règle des autres blocs.
     const placeCutTable = (block, cuttable) => {
       const { child, index, top } = block;
-      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx);
+      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx, cuttable.splits, cuttable.lead);
       placedAny = true;
       if (tablePlan.blockBreakBefore) cutBefore(top, index);
-      tablePlan.cuts.forEach((rowIndex, k) => offsets.push({ top: top + cuttable.segs.slice(0, tablePlan.ranks[k]).reduce((sum, seg) => sum + seg, 0), afterIndex: index, rowIndex, remainingPx: 0 }));
+      const rowTop = rank => top + cuttable.segs.slice(0, rank).reduce((sum, seg) => sum + seg, 0);
+      tablePlan.events.forEach((event) => {
+        if (event.type === 'row') { offsets.push({ top: rowTop(event.rank), afterIndex: index, rowIndex: event.rowIndex, remainingPx: 0 }); return; }
+        // Une ligne coupée entre deux lignes de texte (js/row-cut.js) : une coupure par page que la ligne quitte ; pour chaque case qui continue, `range` est la position du texte où son espaceur se pose (un Range
+        // qui suit le texte quand un espaceur d'avant le coupe), comme pour une coupure à la ligne.
+        RowCut.fragmentsOf(event.rowIndex, event.cuts, cuttable.rowMeasures[event.rank]()).forEach((fragment) => {
+          fragment.cells.forEach((entry) => {
+            entry.range = document.createRange();
+            entry.range.setStart(entry.anchor.node, entry.anchor.offset);
+            entry.range.collapse(true);
+            if (entry.start) {
+              entry.startRange = document.createRange();
+              entry.startRange.setStart(entry.start.node, entry.start.offset);
+              entry.startRange.collapse(true);
+            }
+            delete entry.anchor;
+            delete entry.start;
+          });
+          offsets.push({ top: rowTop(event.rank) + fragment.bottom, afterIndex: index, rowCut: fragment, remainingPx: 0 });
+        });
+      });
       consumed = tablePlan.consumedAfter;
       if (cuttable.keepsTail) counted = index + 1 + block.captions.length;
     };
@@ -760,12 +780,43 @@ const ReaderMode = (function () {
       lineSpacer.style.display = 'block';
       lineSpacer.style.height = '0px';
     }
-    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (lineSpacer ? lineSpacer.getBoundingClientRect().top : (rowAbove ? rowAbove.getBoundingClientRect().bottom : (itemAbove ? TablePageCut.itemBottom(itemAbove) : (el ? el.getBoundingClientRect().bottom : wrapperRect.top + offset.top * zoom))));
+    // Coupure dans une ligne de tableau, entre deux lignes de texte (offset.rowCut, js/row-cut.js) : un espaceur par case qui continue, posé à la fin de sa dernière ligne qui reste (comme celui d'un paragraphe),
+    // montré sans hauteur d'abord ; le bas de la page qui finit est le plus bas de leur texte et de celui des cases qui y finissent.
+    let rowSeam = null;
+    if (offset.rowCut && el) {
+      const row = (TablePageCut.rowsOf(el) || [])[offset.rowCut.rowIndex];
+      const entries = offset.rowCut.cells.map((entry) => {
+        const spacerEl = LineCut.spacerElement();
+        entry.range.insertNode(spacerEl);
+        return { cell: entry.cell, el: spacerEl };
+      });
+      rowSeam = row ? RowCut.openSeam(row, entries, offset.rowCut.finishing, zoom) : null;
+    }
+    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (rowSeam ? rowSeam.bottomScreen : lineSpacer ? lineSpacer.getBoundingClientRect().top : (rowAbove ? rowAbove.getBoundingClientRect().bottom : (itemAbove ? TablePageCut.itemBottom(itemAbove) : (el ? el.getBoundingClientRect().bottom : wrapperRect.top + offset.top * zoom))));
     const afterBottomRel = (afterBottomScreen - wrapperRect.top) / zoom;
     const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
     if (offset.anchor) pass.anchorShifts.push(anchorShiftOf(pass, offset.anchor, el, i));
     if (zoneCut) {
       zoneCut.rules.forEach(rule => { marginRules.push(rule); steps.add(rule); });
+    } else if (rowSeam) {
+      // La ligne coupée : chaque espaceur descend le texte qui le suit sous la couture (haut de la page suivante, sous les lignes de titres reprises, avec le remplissage du haut de sa case) ; la ligne est rognée entre
+      // le bas de ce qu'elle porte sur la page qui finit et le haut de ce qu'elle porte sur la suivante, et les traits de ses cases se redessinent des deux côtés (RowCut.addCaps).
+      const nextBodyTopRel = afterBottomRel + remaining + seamHeight;
+      const titleRows = TablePageCut.titleRowsOf(TablePageCut.rowsOf(el) || [], offset.rowCut.rowIndex);
+      const titlePx = titleRows ? TablePageCut.titleHeightPx(titleRows, zoom) : 0;
+      RowCut.setSpacerHeights(rowSeam.spacers, wrapperRect.top, zoom, nextBodyTopRel, titlePx);
+      if (!tableStrips.has(offset.afterIndex)) tableStrips.set(offset.afterIndex, []);
+      tableStrips.get(offset.afterIndex).push({ top: (afterBottomScreen - el.getBoundingClientRect().top) / zoom, bottom: nextBodyTopRel + titlePx - (el.getBoundingClientRect().top - wrapperRect.top) / zoom });
+      RowCut.addCaps(seam, rowSeam.cells, wrapperRect.left, zoom, width => -remaining - width, titleRows ? null : width => seamHeight - width);
+      if (titleRows) {
+        const tableRect = el.getBoundingClientRect();
+        const copy = TablePageCut.titleCopy(el, titleRows);
+        copy.style.left = ((tableRect.left - wrapperRect.left) / zoom) + 'px';
+        copy.style.top = seamHeight + 'px';
+        copy.style.width = (tableRect.width / zoom) + 'px';
+        copy.style.height = titlePx + 'px';
+        seam.appendChild(copy);
+      }
     } else if (rowOpening) {
       // La ligne qui ouvre la page descend de la réserve de la page qui finit, puis de la couture (rembourrage haut de ses cases) ; le tableau est
       // rogné sur cette hauteur (TablePageCut.clipRule, plus bas) : la réserve et les marges de la couture, transparentes, ne montrent ni le fond
@@ -868,7 +919,7 @@ const ReaderMode = (function () {
     // document : la lecture les voit.
     const { zones, geometry, totalPages, wrapperChildren, wrapperRect, wrapperLeft, wrapperWidth, zoom, toLayoutY, overlay, steps, marginRules, pages, headAreaPx, sheetSel } = pass;
     let count = 0;
-    while (start + count < offsets.length && offsets[start + count].rowIndex == null && offsets[start + count].itemIndex == null && !offsets[start + count].lineCut && !offsets[start + count].zone && !offsets[start + count].anchor && wrapperChildren[offsets[start + count].afterIndex]) count++;
+    while (start + count < offsets.length && offsets[start + count].rowIndex == null && offsets[start + count].itemIndex == null && !offsets[start + count].lineCut && !offsets[start + count].rowCut && !offsets[start + count].zone && !offsets[start + count].anchor && wrapperChildren[offsets[start + count].afterIndex]) count++;
     if (count < 2) return 0;
     const built = [];
     for (let i = 0; i < count; i++) {

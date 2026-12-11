@@ -1490,6 +1490,188 @@
     return result(bad);
   });
 
+  // « Comme Word » (js/row-cut.js) : une ligne de tableau plus haute que la place restante se COUPE entre deux lignes de texte, chaque case à sa ligne (avant : elle passait entière à la page suivante et laissait un grand blanc
+  // en bas de la page). Le document : de quoi mettre le tableau au milieu de la première page, une ligne de titres et UNE ligne de deux cases (A : 240 mots numérotés en quatre paragraphes, B : 100 mots en deux).
+  const rowCutDocument = () => {
+    const numbered = (prefix, from, count) => Array.from({ length: count }, (_, i) => prefix + (from + i)).join(' ');
+    const para = text => p(text, '<w:spacing w:before="0" w:after="120"/>');
+    const filler = [1, 2, 3, 4, 5, 6].map(n => para('Remplissage ' + n + ' ' + 'mot texte '.repeat(40))).join('');
+    const cellA = [0, 60, 120, 180].map(from => para(numbered('a', from, 60))).join('');
+    const cellB = [0, 90, 180].map(from => para(numbered('b', from, 90))).join('');
+    const title = tr([tc(p('Titre A', '<w:spacing w:after="0"/>'), '<w:tcW w:w="4536" w:type="dxa"/>'), tc(p('Titre B', '<w:spacing w:after="0"/>'), '<w:tcW w:w="4536" w:type="dxa"/>')], '<w:tblHeader/>');
+    const row = tr([tc(cellA, '<w:tcW w:w="4536" w:type="dxa"/>'), tc(cellB, '<w:tcW w:w="4536" w:type="dxa"/>')]);
+    return filler + tbl([title, row], { grid: [4536, 4536], style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
+  };
+  const visibleCellSpacers = () => Array.from(document.querySelectorAll('#editor-container .tiptap td .pp-line-cut')).filter(el => getComputedStyle(el).display !== 'none');
+  add('docxImport_word_layout_the_editor_cuts_a_table_row_between_two_lines', 'dans l\'éditeur réel, un document `wordLayout` coupe la ligne de tableau qui chevauche le bas de la page ENTRE DEUX LIGNES DE TEXTE (un espaceur par case qui continue, tout le texte conservé) ; sans `wordLayout`, la ligne passe entière à la page suivante', async () => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const spacers = visibleCellSpacers();
+      expect('un espaceur de coupure est posé dans chaque case qui continue sur la page suivante (les deux cases)', spacers.length === 2, spacers.length);
+      const cells = Array.from(document.querySelectorAll('#editor-container .tiptap tbody tr:last-child td'));
+      // Les mots sont numérotés (a0, a1... b0, b1...) : les paragraphes se touchent dans le texte brut (« a59a60 »).
+      const wordsOf = text => text.match(/[ab]\d+/g) || [];
+      expect('la case A garde ses 240 mots, la case B ses 270 (aucun texte perdu ni doublé)', wordsOf(cells[0].textContent).length === 240 && wordsOf(cells[1].textContent).length === 270, [wordsOf(cells[0].textContent).length, wordsOf(cells[1].textContent).length]);
+      const keptBefore = (cell) => {
+        const spacer = cell.querySelector('.pp-line-cut');
+        if (!spacer) return 0;
+        const range = document.createRange();
+        range.setStart(cell, 0);
+        range.setEndBefore(spacer);
+        return wordsOf(range.toString()).length;
+      };
+      const keptA = keptBefore(cells[0]);
+      expect('la page porte une partie de la case A, pas la case entière ni rien', keptA > 14 && keptA < 240, keptA);
+      expect('et de la case B', keptBefore(cells[1]) > 14 && keptBefore(cells[1]) < 270, keptBefore(cells[1]));
+      expect('le tableau ouvre sa page 2 avec la ligne de titres reprise (au moins deux pages)', HeaderFooterPreview.pageBreaks().length >= 1, HeaderFooterPreview.pageBreaks().length);
+      PageLayout.setWordLayout(null);
+      await sleep(1200);
+      expect('sans mise en page Word, aucune coupure dans une case : la ligne passe entière', visibleCellSpacers().length === 0, visibleCellSpacers().length);
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Le PDF ne compte pas les traits du tableau comme le navigateur : à un trait près, la tête d'une ligne coupée tient sur la page pour la Lecture et pas pour pdfmake, qui la passe à la page suivante. Le morceau qui suit
+  // (ouvert d'office sur une page) tombait alors sur une troisième page : le PDF avait une page de plus que l'éditeur. Le fichier est le modèle l01 du banc (trois tableaux étroits : centré, retiré, à droite), texte de
+  // remplissage inventé ; le troisième tableau est coupé par la Lecture à quelques traits du bas de la page 1.
+  const L01_DOCX = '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';
+  add('docxImport_word_layout_the_pdf_never_has_more_pages_than_the_editor_when_a_cut_row_head_is_pushed', 'le modèle l01 du banc (trois tableaux étroits dont le dernier est coupé par la Lecture en bas de la page 1) : le PDF a le même nombre de pages que l\'éditeur (2), pas une page de plus', async (h) => {
+    await ready();
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const bytes = Uint8Array.from(atob(L01_DOCX), ch => ch.charCodeAt(0));
+      const out = await DocxImport.fromBuffer(bytes.buffer);
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      Editor.setHeaderFooterData(out.headerFooter || { enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+      await sleep(1200);
+      const editorPages = HeaderFooterPreview.pageBreaks().length + 1;
+      const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+      const gt = await h.extractPdfGroundTruth(pdf.base64);
+      expect('l\'éditeur a deux pages', editorPages === 2, editorPages);
+      expect('le PDF n\'a pas de page de plus que l\'éditeur', gt.pages.length <= editorPages, { editorPages, pdfPages: gt.pages.length });
+    } finally {
+      Editor.setHeaderFooterData({ enabled: false, differentFirstPage: false, header: { default: '', first: '' }, footer: { default: '', first: '' } });
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // La Lecture coupe la ligne au même endroit que l'éditeur : mêmes mots de la case A sur la première page, un espaceur par case qui continue, tout le texte conservé.
+  add('docxImport_word_layout_the_reader_cuts_a_table_row_where_the_editor_cuts_it', 'la Lecture d\'un document `wordLayout` coupe la ligne de tableau entre les mêmes lignes de texte que l\'éditeur (mêmes mots de la case A avant l\'espaceur, une coupure par case qui continue)', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: undefined }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const wordsOf = text => text.match(/[ab]\d+/g) || [];
+      const keptBefore = (cell) => {
+        const spacer = cell && cell.querySelector('.pp-line-cut');
+        if (!spacer) return -1;
+        const range = document.createRange();
+        range.setStart(cell, 0);
+        range.setEndBefore(spacer);
+        return wordsOf(range.toString()).length;
+      };
+      const editorCells = Array.from(document.querySelectorAll('#editor-container .tiptap tbody tr:last-child td'));
+      const editorKept = editorCells.map(keptBefore);
+      expect('l\'éditeur coupe les deux cases', editorKept.every(count => count > 0), editorKept);
+      await h.renderReaderMode(Editor.getHTML(), null);
+      await sleep(600);
+      const readerCells = Array.from(document.querySelectorAll('#reader-container .reader-content tbody tr:last-child td'));
+      const readerKept = readerCells.map(keptBefore);
+      expect('la Lecture pose un espaceur dans chacune des deux cases', readerKept.length === 2 && readerKept.every(count => count > 0), readerKept);
+      expect('autant de mots avant la coupure dans la Lecture que dans l\'éditeur, case par case', JSON.stringify(readerKept) === JSON.stringify(editorKept), { editorKept, readerKept });
+      expect('aucun texte perdu : 240 mots dans la case A, 270 dans la case B', readerCells.length === 2 && wordsOf(readerCells[0].textContent).length === 240 && wordsOf(readerCells[1].textContent).length === 270, readerCells.map(cell => wordsOf(cell.textContent).length));
+      const seam = document.querySelector('#reader-container .v2-page-seam-cap, #reader-container .v2-page-band');
+      expect('la couture de la page est posée', !!seam, '');
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+      const reader = document.getElementById('reader-container');
+      if (reader) reader.style.display = 'none';
+    }
+    return result(bad);
+  });
+
+  // Le PDF coupe la ligne à la ligne de texte où l'éditeur la coupe, case par case (lu par pdf.js) : autant de mots de la case A sur la première page, et la page suivante reprend à son mot suivant.
+  add('docxImport_word_layout_the_pdf_cuts_a_table_row_where_the_editor_cuts_it', 'le PDF d\'un document `wordLayout` coupe la ligne de tableau entre les mêmes lignes de texte que l\'éditeur : mêmes mots de la case A sur la page 1, la page 2 reprend au mot suivant, aucun texte perdu', async (h) => {
+    const { bad, expect } = checker();
+    const was = PageLayout.getWordLayout();
+    const margins = PageLayout.getMarginsMm();
+    try {
+      const out = await imported({ body: rowCutDocument() });
+      PageLayout.setMarginsMm(Object.assign({}, out.page, { wordLayout: out.page.wordLayout }));
+      PageLayout.setWordLayout(out.page.wordLayout);
+      await inEditor(out.html);
+      await sleep(1200);
+      const cellA = document.querySelector('#editor-container .tiptap tbody tr:last-child td');
+      const spacer = cellA && cellA.querySelector('.pp-line-cut');
+      expect('l\'éditeur coupe la case A', !!spacer, '');
+      if (spacer) {
+        const range = document.createRange();
+        range.setStart(cellA, 0);
+        range.setEndBefore(spacer);
+        const editorWords = range.toString().match(/a\d+/g) || [];
+        const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+        const gt = await h.extractPdfGroundTruth(pdf.base64);
+        const wordsOnPage = (page, prefix) => gt.pages[page].textItems.flatMap(item => item.str.split(/\s+/)).filter(word => new RegExp('^' + prefix + '\\d+$').test(word));
+        const pageOneA = wordsOnPage(0, 'a');
+        expect('le PDF a deux pages au moins', gt.pages.length >= 2, gt.pages.length);
+        expect('autant de mots de la case A sur la première page du PDF que dans l\'éditeur', pageOneA.length === editorWords.length, { editor: editorWords.length, pdf: pageOneA.length });
+        const pageTwoA = wordsOnPage(1, 'a');
+        expect('la page 2 reprend la case A au mot suivant', pageTwoA[0] === 'a' + editorWords.length, pageTwoA.slice(0, 3));
+        expect('les 240 mots de la case A sont dans le PDF, une fois chacun', gt.pages.reduce((sum, page, index) => sum + wordsOnPage(index, 'a').length, 0) === 240, '');
+        expect('les 270 mots de la case B aussi', gt.pages.reduce((sum, page, index) => sum + wordsOnPage(index, 'b').length, 0) === 270, '');
+        const titles = gt.pages.map(page => (page.textItems.map(item => item.str).join(' ').match(/Titre\s*A/g) || []).length);
+        expect('la ligne de titres est reprise en haut de la page 2', titles[0] === 1 && titles[1] === 1, titles);
+      }
+    } finally {
+      PageLayout.setWordLayout(was);
+      PageLayout.setMarginsMm(Object.assign({}, margins, was ? { wordLayout: was } : {}));
+    }
+    return result(bad);
+  });
+
+  // Sans ligatures comme l'éditeur : la Lecture et l'hôte de mesure du PDF mesuraient le texte AVEC (« fi », « fl » plus étroits) : un paragraphe à la limite de la ligne y avait une ligne de moins que dans l'éditeur, Word
+  // et pdfmake, et la coupure d'une ligne de tableau tombait une ligne plus bas dans le PDF (banc c07).
+  add('docxImport_word_layout_the_reader_and_the_pdf_measure_host_have_no_ligatures_like_the_editor', 'la Lecture (`.reader-content`) et l\'hôte de mesure du PDF (`.pdf-measure-host`) coupent les ligatures comme l\'éditeur : mêmes largeurs de texte, mêmes coupures de ligne', async () => {
+    const { bad, expect } = checker();
+    const editorStyle = getComputedStyle(document.querySelector('#editor-container .tiptap'));
+    expect('l\'éditeur n\'a pas de ligatures (la référence)', editorStyle.fontVariantLigatures === 'none', editorStyle.fontVariantLigatures);
+    ['reader-content', 'pdf-measure-host'].forEach((name) => {
+      const host = document.createElement('div');
+      host.className = name;
+      host.style.cssText = 'position:absolute;left:-9999px;top:0;width:300px;';
+      host.textContent = 'fi fl office';
+      document.body.appendChild(host);
+      try {
+        const style = getComputedStyle(host);
+        expect('.' + name + ' : font-variant-ligatures: none', style.fontVariantLigatures === 'none', style.fontVariantLigatures);
+        expect('.' + name + ' : font-feature-settings "liga" 0', /"liga"\s*0/.test(style.fontFeatureSettings), style.fontFeatureSettings);
+      } finally { host.remove(); }
+    });
+    return result(bad);
+  });
+
   // Une image qui finit de charger juste après la dernière pagination (taille de la feuille déjà celle d'après, aucun observateur ne bouge) : les coupures restaient celles d'avant (un paragraphe finissait dans la
   // marge basse de la page, la coupure tombait quatre lignes plus loin que dans Word et le PDF, vu sur « image en ligne »). L'éditeur repagine à l'arrivée de l'image.
   add('docxImport_word_layout_the_editor_repaginates_when_an_image_finishes_loading', 'dans l\'éditeur réel, une image qui finit de charger fait refaire la pagination même si la feuille garde sa taille, et aucune ligne de texte ne reste dans la bande de la couture', async () => {

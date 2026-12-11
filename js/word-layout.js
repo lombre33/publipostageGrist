@@ -236,7 +236,13 @@ const WordLayout = (function () {
             apply(tr, value) {
               const meta = tr.getMeta(key);
               if (meta) {
-                const widgets = meta.positions.map(pos => Decoration.widget(pos, () => LineCut.spacerElement(), { side: 1, ignoreSelection: true, key: 'pp-line-cut:' + pos }));
+                // Deux espaceurs à la même position (la case d'une ligne de tableau qui n'a rien gardé sur une page) ne partagent pas leur clé : chacun garde son élément.
+                const seen = new Map();
+                const widgets = meta.positions.map((pos) => {
+                  const again = seen.get(pos) || 0;
+                  seen.set(pos, again + 1);
+                  return Decoration.widget(pos, () => LineCut.spacerElement(), { side: 1, ignoreSelection: true, key: 'pp-line-cut:' + pos + (again ? ':' + again : '') });
+                });
                 return { positions: meta.positions.slice(), set: widgets.length ? DecorationSet.create(tr.doc, widgets) : DecorationSet.empty };
               }
               if (!tr.docChanged || !value.positions.length) return value;

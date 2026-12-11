@@ -53,7 +53,9 @@ const PageChip = (function () {
   // posée au-dessus, comme avant, pour ne pas sortir du cadre.
   function placeAtCorner() {
     const root = document.documentElement;
-    const zoom = document.getElementById('pp-page-zoom');
+    // La pastille « N repliés » (js/heading-fold.js), quand elle est là, est sous celle du zoom : celle-ci se pose sous elle.
+    const fold = document.getElementById('pp-fold-chip');
+    const zoom = fold && !fold.hidden && fold.getClientRects().length ? fold : document.getElementById('pp-page-zoom');
     const rect = zoom ? zoom.getBoundingClientRect() : null;
     const found = rect && rect.width > 0;
     chip.style.left = 'auto';
