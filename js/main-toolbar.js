@@ -281,8 +281,11 @@ const MainToolbar = (function () {
     const own = EditorCore.isCellSelection(editor.state.selection) ? undefined : ListKind.innermost(editor.state.selection.$from);
     const onList = list => (own === undefined ? editor.isActive(list) : !!own && own.node.type.name === list);
     setActive('v2-btn-bullet', Object.keys(LIST_STYLES).some(onList));
+    // Une liste à puces qui porte un signe (➢, ➔, ✓…) enfonce le bouton de ce signe, s'il est dans le menu, et aucun des trois styles : le signe prend la place du style (js/bullet-format.js).
+    const sign = onList('bulletList') ? BulletFormat.normalized((own ? own.node.attrs : editor.getAttributes('bulletList')).bulletChar) : null;
+    BulletFormat.QUICK.forEach(({ id, sign: quick }) => setActive('v2-btn-bullet-sign-' + id, sign === quick));
     Object.entries(LIST_STYLES).forEach(([list, { attr, fallback, buttons }]) => {
-      const style = onList(list) ? (own ? own.node.attrs[attr] : editor.getAttributes(list)[attr]) || fallback : null;
+      const style = onList(list) && !(list === 'bulletList' && sign) ? (own ? own.node.attrs[attr] : editor.getAttributes(list)[attr]) || fallback : null;
       Object.entries(buttons).forEach(([id, name]) => setActive(id, style === name));
     });
   }
@@ -739,6 +742,9 @@ const MainToolbar = (function () {
     // Un bouton par style, révélés au survol du bouton « Liste à puces » (table LIST_STYLES).
     Object.entries(LIST_STYLES).forEach(([list, { attr, command, buttons }]) =>
       Object.entries(buttons).forEach(([id, style]) => bind(id, () => applyListStyle(list, command, Object.assign({ [attr]: style }, list === 'bulletList' ? { bulletChar: null } : {})))));
+    // Les quatre signes à un clic du menu Liste (BulletFormat.QUICK, ➢ ➔ ✓ ❖) : posent la liste à puces avec ce signe, partout (un texte simple, une ligne numérotée ou à case en prend la forme), en un seul pas d'historique, comme la fenêtre
+    // « Autres formes de puces… » ; ils n'ont ni grisé ni état propre au-delà du bouton enfoncé du signe de la liste du curseur (syncTextButtons).
+    BulletFormat.QUICK.forEach(({ id, sign }) => bind('v2-btn-bullet-sign-' + id, () => BulletFormat.apply(editor, sign)));
     // Hors d'une liste, la commande ne fait rien sans erreur : le bouton se grise (syncBlockButtons) au lieu de disparaître. Sur une sélection de
     // cases, chaque liste des cases se décale (EditorCore.shiftListsInSelectedCells : les commandes ne regardent que la case de tête et se grisent) ;
     // le premier élément d'une liste ne se décale pas, comme dans une case seule.

@@ -2,14 +2,22 @@
    (css/paragraph-format.css, chargé avant). */
 .pp-parafmt-field .pp-bulletfmt-input { width: 4em; text-align: center; font-size: 1.1em; }
 .pp-bulletfmt-presets { display: flex; flex-wrap: wrap; gap: 4px; }
-.pp-bulletfmt-preset { min-width: 32px; height: 32px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-md, 6px); background: var(--surface); color: var(--text); font-size: 1.1em; cursor: pointer; }
+.pp-bulletfmt-preset { min-width: 30px; height: 24px; padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 6px); background: var(--surface); color: var(--text); font-size: 1.1em; cursor: pointer; }
 .pp-bulletfmt-preset:hover { background: var(--surface-sunken); }
 .pp-bulletfmt-preset[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .pp-bulletfmt-preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Lot 9e : la couleur (un code et onze teintes) et la taille de la puce, sur une ligne chacune pour que la fenêtre tienne dans 700 x 400 sans défilement. */
-#pp-bulletfmt-modal .pp-parafmt-grid { grid-template-columns: 110px minmax(0, 1fr); }
+#pp-bulletfmt-modal .pp-parafmt-grid { grid-template-columns: 120px minmax(0, 1fr); row-gap: 4px; }
+#pp-bulletfmt-modal .pp-modal-box { --pp-modal-w: 580px; }
+/* La galerie : quatre rangées de huit signes, un intitulé par rangée. Resserrée pour que la fenêtre entière tienne sans défilement dans le panneau de 700 x 400. */
+#pp-bulletfmt-modal .pp-bulletfmt-family { line-height: 24px; }
+#pp-bulletfmt-modal .pp-bulletfmt-presets { gap: 3px; }
+/* La ligne d'erreur cachée ne prend pas de place (sans cela elle ajoute 23 px, de quoi faire défiler la fenêtre à 700 x 400). */
+#pp-bulletfmt-modal .pp-parafmt-note[hidden] { display: none; }
 .pp-parafmt-field .pp-bulletfmt-color, .pp-parafmt-field .pp-bulletfmt-size { width: 128px; }
 .pp-bulletfmt-swatches { flex-wrap: nowrap; gap: 2px; }
 .pp-bulletfmt-swatch { flex: none; width: 13px; height: 13px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
 .pp-bulletfmt-swatch[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--accent); }
 .pp-bulletfmt-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Les quatre signes à un clic du menu Liste (#v2-bullet-signs, index.html) : le signe lui-même fait l'icône, à la taille des icônes de la rangée. Plus spécifique que `#v2-toolbar button` (30 × 28, centré). */
+#v2-toolbar .v2-bullet-sign { font-size: 15px; line-height: 1; font-weight: 400; }

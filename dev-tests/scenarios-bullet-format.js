@@ -241,6 +241,132 @@
     },
   });
 
+  // --- La rangée de signes du menu Liste et la galerie par familles (demande du 11/12 : « avoir plus de types de puces, des flèches comme le ➢ d'un import Word ») ---------------------------------------------
+  cases.push({
+    id: 'bulletformat_gallery_is_four_families_of_eight_valid_signs_and_the_menu_row_is_part_of_it',
+    description: 'La galerie : quatre familles de huit signes, chacun un caractère permis et un seul, sans doublon ; PRESETS les aligne dans l\'ordre des rangées et garde les douze anciens ; les quatre signes du menu Liste (➢ ➔ ✓ ❖) en font partie, ont chacun un bouton nommé FR et EN, et le signe écrit dans index.html est celui de QUICK',
+    run: async () => {
+      const families = BulletFormat.FAMILIES;
+      const all = [].concat(...families.map(f => f.signs));
+      const invalid = all.filter(char => BulletFormat.normalized(char) !== char);
+      const former = ['–', '—', '➢', '➔', '►', '✓', '✔', '■', '◆', '★', '✦', '❖'];
+      const lost = former.filter(char => BulletFormat.PRESETS.indexOf(char) === -1);
+      const buttons = BulletFormat.QUICK.map(({ id, sign }) => {
+        const el = document.getElementById('v2-btn-bullet-sign-' + id);
+        return { id, inGallery: BulletFormat.PRESETS.indexOf(sign) !== -1, text: el && el.textContent, same: !!el && el.dataset.sign === sign && el.textContent === sign, name: el && el.getAttribute('aria-label'), tip: el && el.getAttribute('data-tip'), fr: I18n.t('bulletFormat.quick.' + id), };
+      });
+      const named = buttons.every(b => b.name && b.name === b.fr && b.tip === b.fr && b.fr.indexOf(b.text) !== -1 && !/^bulletFormat\./.test(b.fr));
+      const keys = ['arrows', 'checks', 'shapes', 'others'].map(id => 'bulletFormat.family.' + id).concat(BulletFormat.QUICK.map(({ id }) => 'bulletFormat.quick.' + id));
+      const texts = keys.map(key => I18n.t(key));
+      const lang = I18n.getLang();
+      let english;
+      try { I18n.setLang('en'); english = keys.map(key => I18n.t(key)); } finally { I18n.setLang(lang); }
+      const pass = families.length === 4 && families.every(f => f.signs.length === 8) && all.length === 32 && new Set(all).size === 32 && invalid.length === 0
+        && JSON.stringify(BulletFormat.PRESETS) === JSON.stringify(all) && lost.length === 0
+        && buttons.length === 4 && buttons.every(b => b.inGallery && b.same) && named && texts.every((t, i) => t && t !== keys[i]) && english.every((t, i) => t && t !== keys[i] && t !== texts[i]);
+      return { pass, notes: JSON.stringify({ invalid, lost, buttons, texts, english }) };
+    },
+  });
+
+  cases.push({
+    id: 'bulletformat_menu_row_of_signs_makes_the_list_anywhere_in_one_step_and_shows_the_current_sign',
+    description: 'Le menu Liste (demande du 11/12) : un clic sur ➢ ➔ ✓ ou ❖ pose la liste avec ce signe sur un texte simple, une ligne numérotée ou à case, en UN seul Annuler ; le bouton du signe de la liste du curseur est enfoncé et aucun des trois styles ; un bouton de style (disque) retire le signe et reprend l\'enfoncé ; deux listes voisines gardent chacune le leur',
+    run: async (h) => {
+      await setDoc(h, '<p>Libre</p><p>Deux</p><ol><li><p>Un</p></li><li><p>Numero deux</p></li></ol>');
+      const out = {};
+      const id = { '➢': 'arrowhead', '➔': 'arrow', '✓': 'check', '❖': 'diamonds' };
+      const pressed = ids => ids.filter(name => document.getElementById(name).classList.contains('is-active'));
+      const signButtons = Object.values(id).map(key => 'v2-btn-bullet-sign-' + key);
+      const styles = ['v2-btn-bullet-disc', 'v2-btn-bullet-circle', 'v2-btn-bullet-square'];
+      const undoDepth = () => { let n = 0; while (ed().can().undo() && n < 40) { ed().commands.undo(); n++; } for (let i = 0; i < n; i++) ed().commands.redo(); return n; };
+      out.each = {};
+      for (const sign of ['➢', '➔', '✓', '❖']) {
+        await setDoc(h, '<p>Libre</p><p>Deux</p>');
+        await cursorIn('Libre');
+        const base = undoDepth();
+        await h.clickButton('v2-btn-bullet-sign-' + id[sign]);
+        await sleep(120);
+        out.each[sign] = { char: charOf('Libre'), steps: undoDepth() - base, signs: pressed(signButtons).join(), styles: pressed(styles).join(), marker: markerContent('Libre') };
+        ed().commands.undo(); await sleep(80);
+        out.each[sign].undone = charOf('Libre') === null && /^<p>Libre<\/p>/.test(written());
+      }
+      // une ligne numérotée : elle seule devient une puce à signe
+      await setDoc(h, '<ol><li><p>Un</p></li><li><p>Numero deux</p></li><li><p>Trois</p></li></ol>');
+      await cursorIn('Numero deux');
+      await h.clickButton('v2-btn-bullet-sign-arrowhead');
+      await sleep(120);
+      out.ordered = [charOf('Numero deux'), charOf('Un'), charOf('Trois')];
+      // le signe passe d'un bouton à l'autre ; un style le retire
+      await h.clickButton('v2-btn-bullet-sign-check');
+      await sleep(120);
+      out.swapped = { char: charOf('Numero deux'), signs: pressed(signButtons).join() };
+      await h.clickButton('v2-btn-bullet-disc');
+      await sleep(120);
+      out.style = { char: charOf('Numero deux'), signs: pressed(signButtons).join(), styles: pressed(styles).join() };
+      // hors d'une liste : aucun bouton de signe enfoncé
+      await setDoc(h, '<p>Libre</p>');
+      await cursorIn('Libre');
+      out.outside = pressed(signButtons.concat(styles)).join();
+      const pass = ['➢', '➔', '✓', '❖'].every(sign => out.each[sign].char === sign && out.each[sign].steps === 1 && out.each[sign].signs === 'v2-btn-bullet-sign-' + id[sign] && out.each[sign].styles === '' && out.each[sign].undone
+          && typeof out.each[sign].marker === 'string' && out.each[sign].marker.indexOf(sign) !== -1)
+        && JSON.stringify(out.ordered) === '["➢",null,null]'
+        && out.swapped.char === '✓' && out.swapped.signs === 'v2-btn-bullet-sign-check'
+        && out.style.char === '-' && out.style.signs === '' && out.style.styles === 'v2-btn-bullet-disc' && out.outside === '';
+      return { pass, notes: JSON.stringify(out) };
+    },
+  });
+
+  cases.push({
+    id: 'bulletformat_window_gallery_is_four_labelled_rows_and_a_click_then_validate_makes_the_list',
+    description: 'La fenêtre : la galerie s\'écrit en quatre rangées de huit signes, un intitulé par rangée (Flèches, Coches et cases, Formes, Autres), le signe choisi y est enfoncé ; choisir un signe de la galerie qui n\'était pas dans les douze anciens (➣) puis « Valider » pose la liste avec ce signe sur un texte simple, en un seul Annuler',
+    run: async (h) => {
+      await setDoc(h, '<p>Libre</p><p>Fin</p>');
+      await cursorIn('Libre');
+      BulletFormat.open(ed());
+      await sleep(150);
+      const modal = document.getElementById('pp-bulletfmt-modal');
+      const groups = Array.from(modal.querySelectorAll('.pp-bulletfmt-presets')).filter(g => g.querySelector('.pp-bulletfmt-preset'));
+      const rows = groups.map(g => Array.from(g.querySelectorAll('.pp-bulletfmt-preset')).map(b => b.textContent).join(''));
+      const labels = Array.from(modal.querySelectorAll('.pp-parafmt-label')).map(l => l.textContent.trim()).filter(Boolean);
+      const wantRows = BulletFormat.FAMILIES.map(f => f.signs.join(''));
+      const families = BulletFormat.FAMILIES.map(f => I18n.t('bulletFormat.family.' + f.id));
+      const labelled = families.every(name => name && labels.indexOf(name) !== -1);
+      const target = Array.from(modal.querySelectorAll('.pp-bulletfmt-preset')).find(b => b.textContent === '➣');
+      target.click();
+      await sleep(60);
+      const pressed = Array.from(modal.querySelectorAll('.pp-bulletfmt-preset[aria-pressed="true"]')).map(b => b.textContent).join();
+      const field = document.getElementById('pp-bulletfmt-char').value;
+      const undoBefore = (() => { let n = 0; while (ed().can().undo() && n < 40) { ed().commands.undo(); n++; } for (let i = 0; i < n; i++) ed().commands.redo(); return n; })();
+      document.getElementById('pp-bulletfmt-modal').querySelector('.var-modal-actions .primary, .var-modal-actions button:last-child').click();
+      await sleep(150);
+      const char = charOf('Libre');
+      let n = 0; while (ed().can().undo() && n < 40) { ed().commands.undo(); n++; } for (let i = 0; i < n; i++) ed().commands.redo();
+      const steps = n - undoBefore;
+      const pass = JSON.stringify(rows) === JSON.stringify(wantRows) && rows.length === 4 && labelled && pressed === '➣' && field === '➣' && char === '➣' && steps === 1;
+      return { pass, notes: JSON.stringify({ rows, labels, families, pressed, field, char, steps }) };
+    },
+  });
+
+  cases.push({
+    id: 'bulletformat_every_gallery_sign_survives_the_word_round_trip',
+    description: 'Word : les 32 signes de la galerie, écrits dans le numbering.xml à l\'export, sont relus tels quels à l\'import (une liste à puces, le même signe) ; aucun ne devient le rond',
+    run: async (h) => {
+      await ExportEngines.ensure('docxImport');
+      const all = BulletFormat.PRESETS;
+      const html = all.map((char, i) => '<ul data-bullet-char="' + char + '" style="--pp-bullet-char: \'' + char + ' \'"><li><p>P' + i + '</p></li></ul><p>sep' + i + '</p>').join('');
+      const out = await h.exportDocxParts(html);
+      const back = await DocxImport.fromBuffer(await out.blob.arrayBuffer());
+      const dom = new DOMParser().parseFromString('<body>' + back.html + '</body>', 'text/html');
+      const got = all.map((char, i) => {
+        const p = Array.from(dom.querySelectorAll('li p')).find(el => el.textContent === 'P' + i);
+        const list = p && p.closest('ul');
+        return list ? list.getAttribute('data-bullet-char') : null;
+      });
+      const wrong = all.map((char, i) => [char, got[i]]).filter(([want, have]) => want !== have);
+      return { pass: wrong.length === 0, notes: JSON.stringify(wrong) };
+    },
+  });
+
   cases.push({
     id: 'bulletformat_outside_a_bullet_list_the_row_creates_it_with_the_sign_in_one_step',
     description: '« Autres formes de puces… » (demande du 11/12 : « le menu grisé quand on n\'a pas déjà une liste à puces, ça n\'a pas de sens ») : la ligne n\'est JAMAIS grisée et porte son nom neuf ; sur du texte simple, trois paragraphes choisis, une ligne numérotée ou une case, `apply` pose la liste à puces avec le signe (la ligne numérotée change seule, ses voisines gardent leurs numéros), la couleur et la taille aussi, et UN Annuler défait tout',

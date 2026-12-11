@@ -158,6 +158,13 @@ const GridEditor = (function () {
               parseHTML: el => el.getAttribute('data-page-break-before') === 'true',
               renderHTML: attrs => (attrs.pageBreakBefore ? { 'data-page-break-before': 'true' } : {}),
             },
+            // Ligne qui ne se coupe pas entre deux pages (`w:cantSplit` de Word) : dans un document venu de Word, une ligne plus haute que la place restante se coupe entre deux lignes de texte (js/table-page-cut.js), sauf
+            // celle-ci, qui passe entière à la page suivante. Faux pour toute autre ligne : aucun changement de rendu ni de HTML.
+            cantSplit: {
+              default: false,
+              parseHTML: el => el.getAttribute('data-cant-split') === 'true',
+              renderHTML: attrs => (attrs.cantSplit ? { 'data-cant-split': 'true' } : {}),
+            },
             // Le tableau croisé que cette ligne porte (js/pivot-editor.js) : sa définition en JSON (js/pivot.js:normalize), `data-pivot` dans le HTML du modèle. À la Lecture et à l'export, la ligne devient son
             // tableau (js/pivot-zones.js). Null pour toute autre ligne : aucun changement de rendu ni de HTML.
             pivot: {
