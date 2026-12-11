@@ -381,6 +381,8 @@ for (const m of models) {
     entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
     await sleep(600);
     const ed = await readEditor();
+    // Une sonde : WORD_BENCH_PROBE='<expression JS>' est évaluée dans la page après l'import de chaque modèle et son résultat est écrit dans la sortie (pour voir un style calculé, une structure).
+    if (process.env.WORD_BENCH_PROBE) console.log('SONDE', m.id, JSON.stringify(await page.evaluate(process.env.WORD_BENCH_PROBE)));
     // Même tri des deux côtés : le numéro d'un titre numéroté est du texte dans l'éditeur (compteur lisible), un signe de liste ne l'est pas.
     ed.words = withoutListMarkers(ed.words);
     const textWidth = geometry.w - geometry.left - geometry.right;

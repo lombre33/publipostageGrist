@@ -1014,6 +1014,24 @@
     return result(bad);
   });
 
+  add('docxImport_table_rows_are_as_high_as_in_word_a_half_point_line_weighs_067_px', 'les lignes d\'un tableau de Word (trait de 0,5 pt, 0,67 px) ont dans l\'éditeur la hauteur de leur texte plus 0,67 px, pas 1 px (le navigateur arrondit tout trait au pixel entier : chaque ligne serait 0,33 px plus haute que dans Word et un long tableau couperait une ligne plus tôt) ; la dernière ligne retranche en plus l\'excédent du trait du bas du tableau', async () => {
+    const { bad, expect } = checker();
+    const w = [4000, 4000];
+    const row = i => tr(w.map(x => tc(p('Ligne ' + i), `<w:tcW w:w="${x}" w:type="dxa"/>`)));
+    const out = await imported({ body: tbl([0, 1, 2, 3, 4, 5].map(row), { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="8000" w:type="dxa"/>' }) });
+    await inEditor(out.html);
+    const table = document.querySelector('#editor-container .tiptap table');
+    const rows = table ? Array.from(table.querySelectorAll('tr')) : [];
+    expect('six lignes', rows.length === 6, rows.length);
+    if (rows.length === 6) {
+      const textHeight = rows[2].querySelector('p').getBoundingClientRect().height;
+      const heights = rows.map(el => el.getBoundingClientRect().height);
+      expect('une ligne du milieu : la hauteur du paragraphe plus 0,67 px', near(heights[2], textHeight + 0.67, 0.06) && near(heights[3], textHeight + 0.67, 0.06), [textHeight, heights]);
+      expect('la dernière ligne : la hauteur du paragraphe plus 0,34 px (le trait du bas du tableau pèse 0,33 px de trop pour le navigateur)', near(heights[5], textHeight + 0.34, 0.06), [textHeight, heights]);
+    }
+    return result(bad);
+  });
+
   // Une image à habillage « haut et bas » : le texte reprend SOUS elle, jamais à côté. Elle restait dans la ligne de son paragraphe (le texte à sa droite : 266 px d'écart, l39 du banc), comptée perdue ; elle a maintenant son
   // paragraphe, avant le texte, alignée ou retirée du bord de la colonne comme dans Word, dans l'éditeur, le PDF et le Word exporté.
   add('docxImport_a_top_and_bottom_image_has_its_own_paragraph_above_the_text_it_was_anchored_to', 'image « haut et bas » à 100 pt de la colonne : un paragraphe pour elle (retrait 100 pt), puis le texte du paragraphe d\'ancrage sans image ; alignée au centre : paragraphe centré ; dans une case ou un titre : laissée dans le texte et comptée ; l\'éditeur et le PDF la placent à 100 pt du bord de la colonne', async (h) => {
