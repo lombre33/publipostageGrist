@@ -114,7 +114,20 @@ function compareZones(refZone, outZone) {
 // Appariement des mots par plus longue sous-suite commune (les textes sont presque toujours identiques).
 function align(a, b) {
   const n = a.length, m = b.length;
-  if (n * m > 9e6) return null;
+  // Un long document (des milliers de mots) : la plus longue sous-suite commune coûterait trop ; les deux textes sont presque identiques, on avance de front et, à chaque écart, on saute le plus petit nombre de mots qui les remet en face.
+  if (n * m > 9e6) {
+    const out = [];
+    let x = 0, y = 0;
+    while (x < n && y < m) {
+      if (a[x] === b[y]) { out.push([x, y]); x++; y++; continue; }
+      let found = false;
+      for (let d = 1; d <= 60 && !found; d++) {
+        if (x + d < n && a[x + d] === b[y] && a[x + d + 1] === b[y + 1]) { x += d; found = true; } else if (y + d < m && a[x] === b[y + d] && a[x + 1] === b[y + d + 1]) { y += d; found = true; }
+      }
+      if (!found) { x++; y++; }
+    }
+    return out;
+  }
   const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
   const pairs = [];
@@ -412,6 +425,7 @@ for (const m of models) {
   } catch (e) { entry.error = String(e.message || e).slice(0, 200); }
   results.push(entry);
   const i = entry.import;
+  if (!entry.error && (!i || i.error || !i.dx)) entry.error = 'import : ' + JSON.stringify(i).slice(0, 160);
   console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95} lignes réelles ${entry.pdf.real}${zoneText(entry.pdf)}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95} lignes réelles ${entry.export.real}${zoneText(entry.export)}` : '')}`);
 }
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 1));

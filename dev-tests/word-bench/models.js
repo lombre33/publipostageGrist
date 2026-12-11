@@ -695,6 +695,11 @@
   add('l33-long-document-times-justifie', 'inventaire', 'Long document justifié (8 à 10 pages) : Times 12, titres, puces, tableaux', () => {
     const B = brick(); return { body: longDocument(B, 2330, { jc: '<w:jc w:val="both"/>' }), styles: styles({ font: 'Times New Roman', size: 24, after: 120, line: 264 }), numbering: LISTS, sect: SECT({ top: 1134, bottom: 1134, left: 1304, right: 1304 }) };
   });
+  add('l42-document-de-quarante-pages', 'inventaire', 'Document de 40 pages et plus : Calibri 11, quatre rapports de suite (titres, puces, tableaux, interligne 1,08), dérive des coupures sur la durée', () => {
+    const B = brick();
+    const body = [2420, 2421, 2422, 2423].map(seed => longDocument(B, seed)).join('');
+    return { body, styles: styles({ font: 'Calibri', size: 22, after: 160, line: 259 }), numbering: LISTS, sect: SECT() };
+  });
   add('l34-long-document-arial-sans-tableaux', 'inventaire', 'Long texte (8 pages) : Arial 10, titres, puces, sans tableau, interligne 1,15', () => {
     const B = brick(); return { body: longDocument(B, 2340, { tables: false }), styles: styles({ font: 'Arial', size: 20, after: 140, line: 276 }), numbering: LISTS, sect: SECT({ left: 1701, right: 1134 }) };
   });
