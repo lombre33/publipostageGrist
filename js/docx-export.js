@@ -698,6 +698,27 @@ const DocxExport = (function () {
       return blob;
     }
   }
+  // Le champ du sommaire tel que Word l'écrit : son ouverture (`begin`, l'instruction `TOC`, `separate`) DANS le paragraphe de la première entrée, et sa fermeture (`end`) dans celui de la dernière. docx.js
+  // les met chacune dans un paragraphe à elle : deux lignes vides, avant et après les entrées, dans tout lecteur qui n'a pas mis le sommaire à jour (LibreOffice, un aperçu, Word avant la mise à jour : le
+  // champ est marqué à refaire, Word le refait à l'ouverture et les efface alors). Le sommaire de Word qu'on rouvre garde, lui, son propre paragraphe vide après : une seule ligne vide en tout, comme dans le fichier d'origine.
+  const TOC_OPEN_RUN = /<w:p>(<w:r><w:fldChar w:fldCharType="begin"[^>]*\/><w:instrText[^>]*>[^<]*\bTOC\b[^<]*<\/w:instrText><w:fldChar w:fldCharType="separate"\/><\/w:r>)<\/w:p>(<w:p><w:pPr><w:pStyle w:val="TOC\d"\/><\/w:pPr>)/;
+  const TOC_CLOSE_RUN = /<\/w:p><w:p>(<w:r><w:fldChar w:fldCharType="end"\/><\/w:r>)<\/w:p>(<\/w:sdtContent>)/;
+  const tocFieldInEntries = xml => xml.replace(TOC_OPEN_RUN, '$2$1').replace(TOC_CLOSE_RUN, '$1</w:p>$2');
+  async function finishDocxToc(blob, hasToc) {
+    if (!hasToc) return blob;
+    try {
+      await ExportCommon.ensureJsZipLoaded();
+      const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+      const xml = await zip.file('word/document.xml').async('string');
+      const done = tocFieldInEntries(xml);
+      if (done === xml) return blob;
+      zip.file('word/document.xml', done, { createFolders: false });
+      return await zip.generateAsync({ type: 'blob', mimeType: blob.type, compression: 'DEFLATE' });
+    } catch (e) {
+      console.warn('[DocxExport] sommaire : le champ reste dans ses deux paragraphes à part :', e);
+      return blob;
+    }
+  }
   // La marque « décorative » de Word (la case « Image décorative » de js/alt-text.js) : l'extension de Microsoft dans les propriétés de l'objet (`wp:docPr`) de chaque image au titre DECORATIVE_TITLE,
   // dont le titre est alors retiré (il ne servait que de repère). Dans le corps, les en-têtes et les pieds. Sans la bibliothèque des archives, le fichier reste tel qu'écrit : l'image a alors un
   // titre « pp-decorative » dans Word, sans autre mal.
@@ -1819,6 +1840,8 @@ const DocxExport = (function () {
       // outlineLevel : le niveau de plan que le style Word « Titre N » porte déjà pour Word, mais pas pour LibreOffice, dont la mise à jour du
       // sommaire (menu Outils > Mettre à jour) ne retrouve sinon aucun titre et vide le sommaire.
       if (isHeading) { opts.heading = docx.HeadingLevel[HEADING_LEVEL[node.tagName]]; opts.outlineLevel = parseInt(node.tagName.slice(1), 10) - 1; }
+      // La trame de fond d'un titre (WordLayout, `shade` : le titre blanc sur bandeau bleu venu de Word) : la trame du paragraphe, que Word couvre le texte et pas les espaces avant et après.
+      if (isHeading && /^[0-9a-f]{6}$/i.test(node.getAttribute('data-shade') || '')) opts.shading = { type: docx.ShadingType.CLEAR, fill: node.getAttribute('data-shade').toUpperCase(), color: 'auto' };
       if (node.tagName === 'BLOCKQUOTE') { opts.style = QUOTE_STYLE_ID; ctx.hasQuote = true; opts.indent = { left: QUOTE_INDENT_TWIP }; opts.border = { left: { style: 'single', size: 16, color: 'CBD5E1', space: 8 } }; }
       return new docx.Paragraph(opts);
     });
@@ -2478,6 +2501,7 @@ const DocxExport = (function () {
     ctx.numberingConfigs.forEach(config => file.Numbering.createConcreteNumberingInstance(config.reference, 0));
     file.ppWaterfalls = ctx.waterfalls;
     file.ppDecorative = !!ctx.decorative;
+    file.ppToc = !!ctx.hasToc;
     return file;
   }
 
@@ -2488,7 +2512,7 @@ const DocxExport = (function () {
     await ensureDocxLibLoaded();
     const { resolvedHtml, filename, resolvedHeaderFooterData } = await ExportCommon.resolveRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData);
     const doc = await buildDocxDocument(resolvedHtml, resolvedHeaderFooterData);
-    const blob = await finishDocxDecorative(await finishDocxWaterfalls(await docx.Packer.toBlob(doc), doc.ppWaterfalls || []), doc.ppDecorative);
+    const blob = await finishDocxToc(await finishDocxDecorative(await finishDocxWaterfalls(await docx.Packer.toBlob(doc), doc.ppWaterfalls || []), doc.ppDecorative), doc.ppToc);
     return { blob, filename };
   }
   async function exportCurrentRecord(htmlContent, tableId, record, filenameTemplate, headerFooterData, marginsTwip) {

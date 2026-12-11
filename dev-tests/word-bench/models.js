@@ -447,7 +447,7 @@
     const small = '<w:color w:val="A6A6A6"/><w:sz w:val="16"/>';
     const footer = B.p(B.r('Comité Innovation #47 – 8.12.2026', small)) + B.p(B.fld('PAGE', '1', small) + B.r('/', small), '<w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/><w:jc w:val="right"/>');
     const present = B.tbl([B.tr([['UB : Étienne DUGUET, Mathieu BÉCUE', 'Bordeaux INP : Sylvie RENAUD', 'ESTIA : Jérémy LEGARDEUR'], ['INRAe : Olivier LAVIALLE', 'Inria : Nicolas ROUSSEL', 'IOGS : Audrey DURAND']].map(col => B.tc(col.map(t => B.para(t, '<w:jc w:val="left"/><w:spacing w:after="0"/>', '<w:b/><w:sz w:val="20"/>')).join(''), '<w:tcW w:w="4536" w:type="dxa"/>'))) ], { grid: [4536, 4536], tblPr: B.noBorders + '<w:tblW w:w="9072" w:type="dxa"/>' });
-    const toc = ['Relevé des décisions', 'Mi-Parcours InnovationS : validation de la demande de prolongation', 'Événement LabComs : format et date', 'Projet Espaces Totem Innovation'].map((t, k, all) => `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${k === 0 ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-1" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${B.r(t)}${B.tab}${B.r(String(k + 2))}${k === all.length - 1 ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''}</w:p>`).join('');
+    const toc = ['Relevé des décisions', 'Mi-Parcours InnovationS : validation de la demande de prolongation InnovationS, retours sur le questionnaire', 'Événement LabComs : format et date', 'Projet Espaces Totem Innovation'].map((t, k, all) => `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${k === 0 ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-1" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}${B.r(t)}${B.tab}${B.r(String(k + 2))}${k === all.length - 1 ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''}</w:p>`).join('');
     const rows = Array.from({ length: 5 }, (_, i) => B.tr(['Décision', 'Porteur', 'Échéance'].map((h, c) => B.tc(B.para(i === 0 ? h : sentence(rand, 3, 9), '<w:jc w:val="left"/>', i === 0 ? '<w:b/>' : ''), `<w:tcW w:w="${[8000, 3000, 2600][c]}" w:type="dxa"/>`))));
     const wide = B.tbl(rows, { grid: [8000, 3000, 2600], tblPr: '<w:tblW w:w="13600" w:type="dxa"/><w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + '</w:tblBorders>' });
     const arrow = B.para('Le comité valide la demande de prolongation du programme.', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="720" w:hanging="360"/><w:jc w:val="left"/>', '<w:b/><w:sz w:val="26"/>');
@@ -457,8 +457,11 @@
       + `<w:p><w:pPr>${portrait}</w:pPr></w:p>`
       + B.para('Relevé des décisions', '<w:pStyle w:val="TitreBleu"/>') + wide + `<w:p><w:pPr>${land}</w:pPr></w:p>`
       + B.para('Mi-Parcours InnovationS : validation de la demande de prolongation InnovationS, retours sur le questionnaire', '<w:pStyle w:val="TitreBleu"/>') + B.para('Demande de prolongation InnovationS jusqu’au 31/12/2030', '<w:keepNext/><w:jc w:val="both"/><w:spacing w:after="120"/>', '<w:b/><w:u w:val="single"/>')
-      + speech(B, rand, 4) + arrow + B.para('Demande de participation au comité Chaires Innovation', '<w:keepNext/><w:spacing w:before="240"/>', '<w:b/><w:u w:val="single"/>') + speech(B, rand, 8);
-    return { body, styles: TIMES(TITLE_STYLE + tocStyle), numbering: '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>', media: KMEDIA(B), headers: { 1: header }, footers: { 1: footer }, headerRels: KRELS, sect: portrait };
+      + speech(B, rand, 4) + arrow + B.para('Demande de participation au comité Chaires Innovation', '<w:keepNext/><w:spacing w:before="240"/>', '<w:b/><w:u w:val="single"/>') + speech(B, rand, 8)
+      + B.para('Événement LabComs : format et date', '<w:pStyle w:val="TitreBleu"/>') + speech(B, rand, 3) + B.para('Projet Espaces Totem Innovation', '<w:pStyle w:val="TitreBleu"/>') + speech(B, rand, 3);
+    // Le titre bleu de Word est un titre du plan (niveau 1) : le sommaire, `\\o "1-1" \\u`, le liste.
+    const outlined = TITLE_STYLE.replace('<w:jc w:val="left"/></w:pPr>', '<w:jc w:val="left"/><w:outlineLvl w:val="0"/></w:pPr>');
+    return { body, styles: TIMES(outlined + tocStyle), numbering: '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>', media: KMEDIA(B), headers: { 1: header }, footers: { 1: footer }, headerRels: KRELS, sect: portrait };
   });
 
   add('k11-trames-ecrites-de-toutes-les-facons', 'reconstitution', 'Trames : pleine (solid, fill auto), claire, 25 % et 50 %, rayures, sur le texte, sur une case de tableau', () => {
@@ -483,6 +486,23 @@
     const footer = B.p(B.fld('PAGE', '1', small) + B.r('/', small), '<w:framePr w:wrap="none" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>')
       + B.p(B.r('Comité Innovation #47 – 8.12.2026', small), '<w:ind w:right="360"/>');
     return { body: flow(B, 122, TEXT_PAGES, [2, 5], '<w:jc w:val="both"/>'), styles: TIMES(), footers: { 1: footer }, sect: SECT({ refs: refs(false, true), footer: 567 }) };
+  });
+
+  // Le sommaire tel que Word l'écrit : bloc de contrôle (sdt) « Table des matières », titre « Sommaire » (style TOCHeading, hors du plan), entrées de niveaux 1 et 2 en liens avec leur numéro de page (PAGEREF imbriqué), le champ fermé dans un paragraphe à part (une ligne vide, comme Word).
+  add('k13-sommaire-ecrit-par-word', 'reconstitution', 'Sommaire de Word (sdt, titre TOCHeading, niveaux 1 et 2, PAGEREF imbriqués, fin de champ dans un paragraphe à part) sous des titres de trois niveaux', () => {
+    const B = brick(); const rand = rngOf(123);
+    const level = (k) => `<w:style w:type="paragraph" w:styleId="TOC${k}"><w:name w:val="toc ${k}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:autoRedefine/><w:uiPriority w:val="39"/><w:unhideWhenUsed/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9062"/></w:tabs><w:spacing w:after="100"/><w:ind w:left="${(k - 1) * 220}"/></w:pPr><w:rPr><w:b w:val="${k === 1 ? 'true' : 'false'}"/></w:rPr></w:style>`;
+    const heading = `<w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Heading1"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:unhideWhenUsed/><w:qFormat/><w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style>`;
+    const tocStyles = level(1) + level(2) + level(3) + heading;
+    const items = [[1, 'Relevé des décisions', 2, 1], [2, 'Sous-point', 2, 2], [1, 'Mi-parcours', 3, 4], [2, 'Sous-point', 3, 5], [1, 'Événement', 4, 7], [2, 'Sous-point', 4, 8]];
+    const nested = (n) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc${n} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+    const entry = ([lv, text, page, n], k) => `<w:p><w:pPr><w:pStyle w:val="TOC${lv}"/></w:pPr>${k === 0 ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' : ''}<w:hyperlink w:anchor="_Toc${n}" w:history="1">${B.r(text)}${B.tab}${nested(n)}${B.r(String(page))}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p>`;
+    const toc = `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>${B.para('Sommaire', '<w:pStyle w:val="TOCHeading"/>')}${items.map(entry).join('')}<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>`;
+    let body = toc;
+    ['Relevé des décisions', 'Mi-parcours', 'Événement'].forEach((t, i) => {
+      body += B.para(t, '<w:pStyle w:val="Heading1"/>') + flow(B, 1500 + t.length + i, 1, [2, 3]) + B.para('Sous-point', '<w:pStyle w:val="Heading2"/>') + flow(B, 1600 + t.length, 1, [2, 3]) + B.para('Détail', '<w:pStyle w:val="Heading3"/>') + flow(B, 1700 + t.length, 1, [1, 2]);
+    });
+    return { body, styles: styles({ extra: tocStyles }), sect: SECT() };
   });
 
   window.WordBench = {

@@ -1850,12 +1850,14 @@ const ReaderMode = (function () {
     const resolved = await resolveReaderBody(wrapper, tableId, record, () => false);
     return { html: wrapper.innerHTML, hasError: !!(resolved && resolved.hasError) };
   }
-  function resolveTocMarkers(wrapper) {
+  function resolveTocMarkers(wrapper, scopes) {
     // Remplace .toc-marker par la vraie liste de titres, sans numéro de page (non paginé ici). Numérotation de HeadingNumbering, jamais lue par
     // getComputedStyle('::before').content (qui ne rend que « counter(h1c) », counter() n'étant résolu qu'à la peinture).
-    const tocMarkers = wrapper.querySelectorAll(':scope > .toc-marker');
+    // `scopes` : les éléments dont les enfants forment le document, dans l'ordre (le PDF d'un document aux pages mêlées les range en une enveloppe par section) ; sans eux, `wrapper` lui-même.
+    const roots = scopes && scopes.length ? scopes : [wrapper];
+    const tocMarkers = roots.flatMap(root => Array.from(root.querySelectorAll(':scope > .toc-marker')));
     if (!tocMarkers.length) return;
-    const headings = Array.from(wrapper.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6'));
+    const headings = roots.flatMap(root => Array.from(root.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')));
     const numberingStyle = wrapper.dataset.headingStyle || 'none';
     const entries = HeadingNumbering.entriesFor(headings, numberingStyle);
     tocMarkers.forEach(marker => {
@@ -2446,5 +2448,5 @@ const ReaderMode = (function () {
       catch (e) { return ''; }
     });
   }
-  return { render, lend, renderInto, useInlineMargins, resolvedHtml, preview, peek, inspect, resolveFilename, autoName, isAutoName, fieldText, splitBadges, computePageBreakOffsets, trimTrailingBlankBlocks, trailingTypedBreaks, checkboxNode, textMarksOf, readsAllRows: () => displayedReadsAll, showsNoRow: () => noRowShown, slideShown, showSlide };
+  return { render, lend, renderInto, useInlineMargins, resolvedHtml, preview, peek, inspect, resolveFilename, autoName, isAutoName, fieldText, splitBadges, computePageBreakOffsets, resolveTocMarkers, trimTrailingBlankBlocks, trailingTypedBreaks, checkboxNode, textMarksOf, readsAllRows: () => displayedReadsAll, showsNoRow: () => noRowShown, slideShown, showSlide };
 })();

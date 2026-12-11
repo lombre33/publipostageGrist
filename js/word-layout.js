@@ -152,6 +152,13 @@ const WordLayout = (function () {
               parseHTML: node => node.getAttribute('data-unnumbered') === 'true',
               renderHTML: attrs => (attrs.unnumbered ? { 'data-unnumbered': 'true' } : {}),
             },
+            // La trame de fond d'un titre de Word (`w:shd` du paragraphe : le titre blanc sur bandeau bleu), en hexadécimal minuscule. Le fond couvre la boîte du texte, pas l'espace avant et après le titre (le retrait et
+            // les espaces sont du remplissage : `background-clip`). Les exports la reprennent : une trame de paragraphe dans le Word, un bandeau dans le PDF.
+            shade: {
+              default: null,
+              parseHTML: node => (/^[0-9a-f]{6}$/i.test(node.getAttribute('data-shade') || '') ? node.getAttribute('data-shade').toLowerCase() : null),
+              renderHTML: attrs => (attrs.shade ? { 'data-shade': attrs.shade, style: 'background-color: #' + attrs.shade + '; background-clip: content-box' } : {}),
+            },
           },
         }, {
           types: ['paragraph', 'heading'],

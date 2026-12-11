@@ -295,6 +295,8 @@ const PdfExport = (function () {
     const out = Object.assign({}, parent);
     applyTagStyle(out, node, isElement ? node.tagName : '');
     applyInlineStyle(out, css);
+    // Le fond d'un titre à trame (`data-shade`) est un bandeau derrière sa ligne (shadedHeadingBlocks), pas un surlignage de chacun de ses mots.
+    if (isElement && node.hasAttribute('data-shade') && /^H[1-6]$/.test(node.tagName)) { if (parent && parent.background) out.background = parent.background; else delete out.background; }
     return out;
   }
 
@@ -3647,10 +3649,39 @@ const PdfExport = (function () {
     // les blocs suivants sont ceux de leurs sous-listes, le posent sur leur seul bloc de texte (textBlockFrom).
     const placed = tag === 'P' || /^H[1-6]$/.test(tag) ? applyParagraphFormat(blocks, node) : blocks;
     if (tag === 'P' || /^H[1-6]$/.test(tag)) fitLineBoxes(placed, node);
+    if (/^H[1-6]$/.test(tag) && node.hasAttribute('data-shade')) return shadedHeadingBlocks(placed, node);
     if (tag === 'P' && node.querySelector('[data-pp-last-line]')) shortenLastLine(placed, node);
     // Les lignes d'un paragraphe centré ou à droite se rangent dans un seul bloc, y compris quand la Lecture l'ouvre sur une page (tagReaderCut pose alors l'`id` sur le texte de la première ligne) : rangées une à une dans la pile d'une colonne, à côté de cases à cocher, elles faisaient glisser la suite de la colonne de deux pages (une page blanche).
     if (tag === 'P' && Array.isArray(placed) && placed._edgeLines && placed.length > 1) return [edgeLinesEnvelope(placed)];
     return placed;
+  }
+
+  // Un titre à trame de fond (`data-shade`, WordLayout : le titre blanc sur bandeau bleu de Word) : son texte dans une table d'une case que pdfmake remplit de la couleur de la trame. Le bandeau couvre le
+  // texte du titre (sa ligne, avec le décalage de ligne de base de fitLineBox), pas l'espace avant et après le titre ni son retrait, qui restent en marge de la table, comme la trame d'un paragraphe de Word.
+  // Le sommaire et les signets lisent la table comme le titre (`_isHeading`...) et posent leur destination sur le texte (`_headingLeaf`). Un titre posé en plusieurs blocs (image dans la ligne, habillage) garde
+  // ses blocs, sans bandeau.
+  function shadedHeadingBlocks(blocks, node) {
+    const shade = (node.getAttribute('data-shade') || '').toLowerCase();
+    const list = Array.isArray(blocks) ? blocks : [blocks];
+    if (!/^[0-9a-f]{6}$/.test(shade) || list.length !== 1) return blocks;
+    const inner = list[0];
+    if (!inner || typeof inner !== 'object' || inner.text === undefined || inner._pendingImgNode || inner.absolutePosition || inner._floatOverlay || inner._carried || inner._stretch || inner._shiftInner) return blocks;
+    const margin = inner.margin || [0, 0, 0, 0];
+    const before = Math.min(Math.max(0, margin[1]), Math.max(0, parseFloat(node.getAttribute('data-space-before')) || 0));
+    const after = Math.min(Math.max(0, margin[3]), Math.max(0, parseFloat(node.getAttribute('data-space-after')) || 0));
+    const none = () => 0;
+    const row = [inner];
+    const table = {
+      table: { widths: ['*'], body: [row], dontBreakRows: true },
+      layout: { fillColor: () => '#' + shade, hLineWidth: none, vLineWidth: none, paddingLeft: none, paddingRight: none, paddingTop: none, paddingBottom: none },
+      margin: [margin[0], before, margin[2], after],
+      _isHeading: inner._isHeading, _headingLevel: inner._headingLevel, _headingText: inner._headingText, _headingLeaf: inner,
+    };
+    inner.margin = [0, margin[1] - before, 0, margin[3] - after];
+    if (inner.pageBreak) { table.pageBreak = inner.pageBreak; delete inner.pageBreak; }
+    if (inner.pageOrientation) { table.pageOrientation = inner.pageOrientation; delete inner.pageOrientation; }
+    delete inner._isHeading; delete inner._headingLevel; delete inner._headingText;
+    return [table];
   }
 
   // La dernière ligne d'une page coupée à la ligne n'a besoin que de son texte : l'interligne en plus (sous le texte, interligne multiple) peut sortir dans la marge, comme dans Word et dans la
@@ -4343,6 +4374,25 @@ const PdfExport = (function () {
   }
   const READER_CUT_ID = 'pp-cut-';
 
+  // Un sommaire que la racine n'a pas encore résolu (le repère vide de l'éditeur : une ligne de 15 pt) prend, le temps de la mesure des coupures, la hauteur que la Lecture lui donne : ses lignes, avec la mise en forme
+  // de leurs styles (ReaderMode.resolveTocMarkers). Sans cela la Lecture comptait un sommaire d'une ligne, mettait sur la page 1 ce qui tient sous un vrai sommaire sur la page 2, et le PDF suivait cette page
+  // fausse. Le repère retrouve son contenu et sa classe ensuite : c'est le PDF qui écrit le sommaire (buildTocStack).
+  function withTocAsShown(root, scopes, measure) {
+    const unresolved = typeof ReaderMode.resolveTocMarkers === 'function' ? scopes.flatMap(scope => Array.from(scope.querySelectorAll(':scope > .toc-marker'))).filter(marker => !marker.classList.contains('toc-resolved')) : [];
+    if (!unresolved.length) return measure();
+    const saved = unresolved.map(marker => ({ marker, nodes: Array.from(marker.childNodes), className: marker.className, look: marker.getAttribute('data-toc-look') }));
+    try {
+      ReaderMode.resolveTocMarkers(root, scopes);
+      return measure();
+    } finally {
+      saved.forEach(({ marker, nodes, className, look }) => {
+        marker.replaceChildren(...nodes);
+        marker.className = className;
+        if (look === null) marker.removeAttribute('data-toc-look'); else marker.setAttribute('data-toc-look', look);
+      });
+    }
+  }
+
   // Les coupures de page que la Lecture trace sur `root` (ReaderMode.computePageBreakOffsets, la même mesure que l'éditeur, le Word et l'OpenDocument, à la hauteur utile d'une page du PDF, bande
   // des notes comprise : le PDF ne la déduit que pour un document qui en a, readerCutRule) : le bloc de premier niveau qui ouvre chaque page, et, pour une zone à deux colonnes que la page coupe, le bloc
   // de chaque colonne qui ouvre la page suivante. `null` quand la Lecture n'a rien à dire de ce document : un macro-modèle aux pages de formats mêlés (sections), des blocs calés « En bas de la page »
@@ -4350,46 +4400,74 @@ const PdfExport = (function () {
   function readerCutsOf(root) {
     if (!(tablePageHeightPt > 0) || typeof ReaderMode.computePageBreakOffsets !== 'function') return null;
     const children = Array.from(root.children);
-    if (!children.length || children.some(child => child.classList.contains(SECTION_CLASS) || child.classList.contains(FRAME_CLASS))) return null;
+    if (!children.length || children.some(child => child.classList.contains(FRAME_CLASS))) return null;
+    // Un document aux pages de sens ou de format mêlés (prepareSections) : la racine n'a que des enveloppes de section, chacune de la largeur de SA page. La Lecture met chaque section dans sa page
+    // (ReaderMode.paginateSections : ses coupures à elle, les pages se comptent de bout en bout) ; le PDF fait de même, enveloppe après enveloppe, dans la hauteur de la page de la section.
+    const sectioned = children.some(child => child.classList.contains(SECTION_CLASS));
+    if (sectioned && !children.every(child => child.classList.contains(SECTION_CLASS))) return null;
+    const sheets = sectioned ? children.map(el => ({ el, page: { orientation: el.getAttribute(PageSections.ATTR), format: PageSections.formatOf(el) } })) : [{ el: root, page: null }];
+    const enteredPage = modulePage();
     try {
-      const offsets = ReaderMode.computePageBreakOffsets(root, (tablePageHeightPt + FOOTNOTE_BAND_PT) / PX_TO_PT);
-      if (offsets.tailAnchor || offsets.some(cut => cut.anchor)) return null;
-      // Le rang de la page (à partir de 1) où le bloc de rang `index` commence : une coupure placée avant lui, au milieu d'un bloc d'avant (une zone, un tableau) ou entre deux blocs.
-      const pageOf = index => 1 + offsets.reduce((n, cut) => n + (cut.afterIndex < index ? 1 : 0), 0);
-      const found = { opens: new Map(), zones: new Map(), registry: new Map() };
-      // Un bloc plus haut que ce que le PDF garde d'une pièce (markWhole) : la Lecture l'ouvre sur une page neuve, le PDF le laisse commencer où il en est et le coupe entre deux lignes (comme avant,
-      // et c'est là qu'une image en calque d'un document sans grille de page se pose, anchorToOverflowingBlock). Ses pages ne sont plus celles de la Lecture : on ne leur dicte plus rien après lui.
-      const oversized = child => child.getBoundingClientRect().height * PX_TO_PT > TablePageCut.MAX_ROW_RATIO * tablePageHeightPt;
-      let adrift = false;
-      offsets.forEach((cut) => {
-        if (adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined || cut.lineCut) return;
-        if (cut.zone) {
-          const zone = children[cut.afterIndex];
-          if (!found.zones.has(zone)) found.zones.set(zone, []);
-          const cuts = found.zones.get(zone);
-          cuts.push({ ranks: cut.zone.ranks, page: pageOf(cut.afterIndex) + 1 + cuts.length });
-          return;
+      return withTocAsShown(root, sheets.map(sheet => sheet.el), () => {
+        const found = { opens: new Map(), zones: new Map(), registry: new Map() };
+        // Un bloc plus haut que ce que le PDF garde d'une pièce (markWhole) : la Lecture l'ouvre sur une page neuve, le PDF le laisse commencer où il en est et le coupe entre deux lignes (comme avant,
+        // et c'est là qu'une image en calque d'un document sans grille de page se pose, anchorToOverflowingBlock). Ses pages ne sont plus celles de la Lecture : on ne leur dicte plus rien après lui.
+        const state = { adrift: false };
+        let pageBase = 0;
+        for (const sheet of sheets) {
+          if (sheet.page) applyPage(sheet.page);
+          const pages = readerCutsOfSheet(sheet.el, pageBase, found, state);
+          if (pages === null) return null;
+          pageBase += pages;
         }
-        // Le bloc qui ouvre la page : le premier que la coupure ne précède plus, hors un bloc que la Lecture ne montre pas (rien à poser).
-        let index = cut.afterIndex + 1;
-        while (index < children.length && !children[index].getClientRects().length) index += 1;
-        if (index >= children.length || children[index].classList.contains('page-break-marker')) return;
-        if (oversized(children[index])) adrift = true;
-        else found.opens.set(children[index], pageOf(index));
+        return found;
       });
-      // « Comme Word » (js/line-cut.js) : un paragraphe que la Lecture coupe entre deux lignes est coupé de même ici, en deux paragraphes dont le second ouvre la page que la Lecture lui donne (readerCutRule le
-      // passe à cette page quand le PDF le laisse sur une page d'avant). De la dernière coupure à la première : les Range des coupures d'un même paragraphe restent justes.
-      if (!adrift) {
-        for (let k = offsets.length - 1; k >= 0; k--) {
-          const cut = offsets[k];
-          if (cut.lineCut && children[cut.afterIndex]) found.opens.set(LineCut.splitAt(children[cut.afterIndex], cut.lineCut.range, cut.lineCut.startRange), 2 + k);
-        }
-      }
-      return found;
     } catch (e) {
       console.warn('[PdfExport] coupures de la Lecture ignorées :', e);
       return null;
+    } finally {
+      applyPage(enteredPage);
     }
+  }
+
+  // Les coupures de la Lecture sur une feuille (la racine, ou l'enveloppe d'une section) : le bloc qui ouvre chaque page et le bloc de chaque colonne d'une zone que la page coupe, rangés dans `found`.
+  // `pageBase` : le nombre de pages des feuilles d'avant (une section ouvre sa page, le repère de page qui la précède est le sien). Rend le nombre de pages de la feuille, ou null quand la Lecture n'a rien
+  // à dire de ce document (un bloc calé « En bas de la page » : le PDF le cale lui-même).
+  function readerCutsOfSheet(sheet, pageBase, found, state) {
+    const children = Array.from(sheet.children);
+    const allOffsets = ReaderMode.computePageBreakOffsets(sheet, (tablePageHeightPt + FOOTNOTE_BAND_PT) / PX_TO_PT);
+    if (allOffsets.tailAnchor || allOffsets.some(cut => cut.anchor)) return null;
+    // Le repère de page qui ouvre une section ne coupe rien de plus : la section commence sur sa page (c'est la page de pdfmake qui tourne avec lui). La Lecture le retire de la feuille.
+    const opening = children.length > 0 && pageBase > 0 && PageSections.isBreak(children[0]);
+    const offsets = opening ? allOffsets.filter(cut => !(cut.afterIndex === 0 && cut.rowIndex === undefined && cut.itemIndex === undefined && !cut.zone && !cut.lineCut)) : allOffsets;
+    // Le rang de la page (à partir de 1) où le bloc de rang `index` commence : une coupure placée avant lui, au milieu d'un bloc d'avant (une zone, un tableau) ou entre deux blocs.
+    const pageOf = index => pageBase + 1 + offsets.reduce((n, cut) => n + (cut.afterIndex < index ? 1 : 0), 0);
+    const oversized = child => child.getBoundingClientRect().height * PX_TO_PT > TablePageCut.MAX_ROW_RATIO * tablePageHeightPt;
+    offsets.forEach((cut) => {
+      if (state.adrift || cut.rowIndex !== undefined || cut.itemIndex !== undefined || cut.lineCut) return;
+      if (cut.zone) {
+        const zone = children[cut.afterIndex];
+        if (!found.zones.has(zone)) found.zones.set(zone, []);
+        const cuts = found.zones.get(zone);
+        cuts.push({ ranks: cut.zone.ranks, page: pageOf(cut.afterIndex) + 1 + cuts.length });
+        return;
+      }
+      // Le bloc qui ouvre la page : le premier que la coupure ne précède plus, hors un bloc que la Lecture ne montre pas (rien à poser).
+      let index = cut.afterIndex + 1;
+      while (index < children.length && !children[index].getClientRects().length) index += 1;
+      if (index >= children.length || children[index].classList.contains('page-break-marker')) return;
+      if (oversized(children[index])) state.adrift = true;
+      else found.opens.set(children[index], pageOf(index));
+    });
+    // « Comme Word » (js/line-cut.js) : un paragraphe que la Lecture coupe entre deux lignes est coupé de même ici, en deux paragraphes dont le second ouvre la page que la Lecture lui donne (readerCutRule le
+    // passe à cette page quand le PDF le laisse sur une page d'avant). De la dernière coupure à la première : les Range des coupures d'un même paragraphe restent justes.
+    if (!state.adrift) {
+      for (let k = offsets.length - 1; k >= 0; k--) {
+        const cut = offsets[k];
+        if (cut.lineCut && children[cut.afterIndex]) found.opens.set(LineCut.splitAt(children[cut.afterIndex], cut.lineCut.range, cut.lineCut.startRange), pageBase + 2 + k);
+      }
+    }
+    return offsets.length + 1;
   }
 
   // « Le PDF est la Lecture » : la Lecture, l'éditeur et le PDF coupent leurs pages avec chacun leur arithmétique (pdfmake, au point près, pour un paragraphe gardé d'une pièce ; au pixel pour la

@@ -2157,6 +2157,40 @@
     return result(bad);
   });
 
+  // Un « Titre bleu » de la maison (style sans nom de titre, mais au niveau hiérarchique 1) est un titre du plan de Word : le sommaire `\u` le liste, le volet de navigation aussi. Ignoré, il restait un paragraphe
+  // et le sommaire de l'éditeur, qui se refait des titres, restait vide (« Aucun titre trouvé »).
+  add('docxImport_a_paragraph_of_the_word_outline_is_a_heading_even_when_its_style_is_not_called_heading', 'un paragraphe au niveau hiérarchique 1 à 6 de Word (par son style personnalisé, ou posé à la main) devient un titre de ce niveau (h1 à h6) ; le niveau 9 (corps de texte), lui, reste un paragraphe ; un style « Titre 2 » garde son niveau', async () => {
+    const { bad, expect } = checker();
+    const style = (id, name, pPr, based) => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${based || 'Normal'}"/><w:pPr>${pPr}</w:pPr></w:style>`;
+    const styles = STYLES({ extra: style('TitreBleu', 'Titre bleu', '<w:keepNext/><w:outlineLvl w:val="0"/>') + style('SousTitreBleu', 'Sous-titre bleu', '<w:outlineLvl w:val="1"/>', 'TitreBleu') + style('Corps9', 'Corps neuf', '<w:outlineLvl w:val="9"/>', 'TitreBleu') });
+    const body = p('Premier', pStyle('TitreBleu')) + p('Texte') + p('Second', pStyle('SousTitreBleu')) + p('A la main', '<w:outlineLvl w:val="2"/>') + p('Corps', pStyle('Corps9')) + p('Deux', pStyle('Heading2'));
+    const out = await imported({ body, styles });
+    const root = sectionOf(out);
+    const tags = Array.from(root.children).map(el => el.tagName + ':' + el.textContent);
+    expect('le titre bleu est un h1, le sous-titre un h2, le niveau posé à la main un h3', tags.join('|') === 'H1:Premier|P:Texte|H2:Second|H3:A la main|P:Corps|H2:Deux', tags.join('|'));
+    return result(bad);
+  });
+
+  // Le titre blanc sur bandeau bleu : un titre (Titre 1, ou un titre du plan) dont le paragraphe ou le style porte une trame. L'éditeur n'a pas de cadre autour d'un titre (le tableau d'une case des paragraphes
+  // le sortirait du plan, du sommaire et des signets) : la trame est un réglage du titre (`data-shade`, WordLayout). Ignorée, son texte blanc disparaissait sur le blanc de la page.
+  add('docxImport_a_heading_keeps_the_shading_of_its_paragraph_or_its_style', 'un titre (style de titre ou titre du plan) dont le paragraphe ou le style a une trame garde son fond : `data-shade` (hexadécimal minuscule) et `background-color` ; il reste un titre de premier niveau (sommaire) ; sans trame, ou « auto », rien ; l\'éditeur le garde', async () => {
+    const { bad, expect } = checker();
+    const style = (id, name, pPr, rPr, based) => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${based || 'Normal'}"/><w:pPr>${pPr}</w:pPr><w:rPr>${rPr}</w:rPr></w:style>`;
+    const blue = '<w:shd w:val="clear" w:color="auto" w:fill="00B0F0"/>';
+    const styles = STYLES({ extra: style('TitreBleu', 'Titre bleu', '<w:keepNext/>' + blue + '<w:outlineLvl w:val="0"/>', '<w:b/><w:color w:val="FFFFFF"/>')
+      + style('TitreAuto', 'Titre auto', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/><w:outlineLvl w:val="0"/>', '') });
+    const body = p('Du style', pStyle('TitreBleu')) + p('Texte') + p('Du paragraphe', pStyle('Heading2') + '<w:shd w:val="clear" w:color="auto" w:fill="FFC000"/>') + p('Sans trame', pStyle('Heading1')) + p('Auto', pStyle('TitreAuto'));
+    const out = await imported({ body, styles });
+    const root = sectionOf(out);
+    const tags = Array.from(root.children).map(el => el.tagName + ':' + (el.getAttribute('data-shade') || '-'));
+    expect('titre bleu du style : h1 à 00b0f0 ; titre du paragraphe : h2 à ffc000 ; sans trame et « auto » : rien', tags.join('|') === 'H1:00b0f0|P:-|H2:ffc000|H1:-|H1:-', tags.join('|') + ' ' + out.html.slice(0, 300));
+    expect('le fond est aussi écrit en style', /<h1[^>]*style="[^"]*background-color: #00b0f0/.test(out.html), out.html.slice(0, 400));
+    expect('aucun titre n\'est enfermé dans un tableau (le sommaire ne le verrait plus)', !/<table/.test(out.html), out.html.slice(0, 200));
+    const kept = await inEditor(out.html);
+    expect('l\'éditeur garde la trame des deux titres', (kept.match(/data-shade="00b0f0"/g) || []).length === 1 && (kept.match(/data-shade="ffc000"/g) || []).length === 1 && /<h1[^>]*background-color: (#00b0f0|rgb\(0, 176, 240\))/.test(kept), kept.slice(0, 500));
+    return result(bad);
+  });
+
   // Le numéro de page « Plain Number 3 » de Word : un cadre (`w:framePr xAlign="right"`) devant le paragraphe de texte du pied ; il partage la ligne du texte, à droite. Ignoré, il se posait seul, à gauche, sous le texte.
   add('docxImport_a_frame_at_the_right_edge_shares_the_line_of_the_paragraph_that_follows_it', 'un paragraphe en cadre calé à droite (`framePr xAlign="right"`) devant un autre paragraphe ne fait qu\'une ligne de deux cases avec lui : le texte à gauche, le cadre à droite, aligné à droite ; seul (sans paragraphe après), il est aligné à son bord ; un cadre en lettrine ou posé sur la page n\'est pas touché', async () => {
     const { bad, expect } = checker();
