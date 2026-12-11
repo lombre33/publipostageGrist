@@ -13,6 +13,8 @@
 //  - « Effacer la mise en forme » (audit confort du 12/11, idée 3) : le menu du pinceau commence par deux lignes à cocher, « Copier la mise en forme » (cochée) et « Effacer la mise en forme », entières et lisibles ;
 //    un vrai clic sur la seconde la coche sans perdre la sélection, le bouton change d'icône et de nom, un clic dessus remet la sélection au naturel (un seul Ctrl+Z la rend), un titre centré pris en entier
 //    redevient un paragraphe, recocher « Copier » rend le rouleau ;
+//  - l'encadré (11/12) : le curseur dans un encadré orange, un clic sur le pinceau, un vrai triple-clic sur un paragraphe : il entre dans un encadré identique (barre, icône, largeur), le pinceau se range ; un double-clic sur un mot ne
+//    l'entoure pas ; un seul Ctrl+Z rend le document d'avant ;
 //  - au clavier : Alt+Maj+C puis Alt+Maj+V sur une sélection faite aux flèches ;
 //  - en Lecture le bouton est grisé et ne fait rien ; en anglais, « Format painter (Alt+Shift+C) ».
 // Lancé par run-headless.mjs (groupe Node "formatPainterMouse", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-format-painter-mouse.mjs
@@ -436,6 +438,41 @@ async function readingPart(T) {
   check(`${T} : de retour en Édition le bouton est libre et le pinceau au repos`, sameState(await painter(), READY), await painter());
 }
 
+// === L'encadré (demande d'Antoine du 11/12, carte « Avec le paragraphe, comme Word ») : le curseur dans un encadré orange, un clic sur le pinceau, un vrai triple-clic sur un paragraphe : il entre dans un encadré identique ; un mot, non ===
+const CALLOUT_DOC = '<div class="callout" data-color="amber" data-icon="warning"><p><strong>Attention</strong> : le dossier est à déposer.</p></div><p>Cible une</p><p>Cible deux</p><p>Mot seul ici</p>';
+const calloutBoxes = () => page.evaluate(() => Array.from(document.querySelectorAll('.tiptap .callout')).map((node) => {
+  const r = node.getBoundingClientRect();
+  const before = getComputedStyle(node, '::before');
+  return { text: node.textContent, color: node.dataset.color, icon: node.dataset.icon, width: Math.round(r.width), bar: getComputedStyle(node).borderLeftColor, iconShown: before.content !== 'none' && parseFloat(before.width) > 0 };
+}));
+async function calloutPart(T) {
+  await setDoc(CALLOUT_DOC);
+  const original = await html();
+  // 1) le curseur dans l'encadré (un vrai clic), le pinceau, un vrai triple-clic sur « Cible une… »
+  await clickAt(await boxOf('le dossier'));
+  await clickButton();
+  check(`${T} : un clic dans l'encadré puis sur le pinceau l'arme`, sameState(await painter(), ARMED), await painter());
+  await tripleClick(await boxOf('Cible une'));
+  let boxes = await calloutBoxes();
+  check(`${T} : un vrai triple-clic sur « Cible une » l'entoure d'un encadré identique (orange, triangle, même barre, même largeur, icône dessinée), le pinceau est rangé`,
+    boxes.length === 2 && boxes[1].text === 'Cible une' && boxes[1].color === 'amber' && boxes[1].icon === 'warning' && boxes[1].bar === boxes[0].bar && boxes[1].width === boxes[0].width && boxes[1].iconShown && sameState(await painter(), READY), boxes);
+  check(`${T} : « Cible deux » et « Mot seul ici » n'ont pas bougé (hors encadré)`, boxes.every(box => box.text.indexOf('Cible deux') === -1 && box.text.indexOf('Mot seul') === -1), boxes);
+  await snap(`${T}-encadre`);
+  // 2) un double-clic sur un mot : le mot seul est peint, rien n'entoure son paragraphe
+  await clickAt(await boxOf('le dossier'));
+  await clickButton();
+  const beforeWord = await html();
+  await page.mouse.dblclick((await boxOf('seul')).cx, (await boxOf('seul')).cy);
+  await page.waitForTimeout(220);
+  boxes = await calloutBoxes();
+  check(`${T} : un double-clic sur « seul » ne met pas son paragraphe dans un encadré (il y en a toujours deux)`, boxes.length === 2 && (await html()) === beforeWord, { boxes: boxes.length });
+  // 3) un Ctrl+Z (vraie touche) rend le document d'avant, d'un coup
+  await page.evaluate(() => EditorCore.getEditor().chain().focus().run());
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  check(`${T} : un seul Ctrl+Z (vraie touche) rend le document d'avant le triple-clic, octet pour octet`, (await html()) === original, { now: (await html()).slice(0, 220), original: original.slice(0, 220) });
+}
+
 // === « Effacer la mise en forme » : les deux lignes du menu, le bouton qui change de geste, une étape d'Annuler (audit confort du 12/11, idée 3) ===========================================
 // Le rectangle, le texte et la lisibilité (≥ 4,5:1) d'une ligne du menu, et la coche DEVANT le libellé (visible quand la ligne est cochée).
 const choiceRow = id => page.evaluate(id => {
@@ -559,6 +596,7 @@ async function run(T) {
   await buttonPart(T);
   await paintingPart(T);
   await clearPart(T);
+  await calloutPart(T);
   await keyboardPart(T);
   await readingPart(T);
 }

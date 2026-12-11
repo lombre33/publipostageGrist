@@ -25,6 +25,10 @@ html.pp-format-painting .tiptap, html.pp-format-painting .tiptap * {
 #v2-toolbar .pp-fs-row .pp-fs-name[aria-disabled="true"] { color: var(--text-muted, #5f6b7e); cursor: not-allowed; }
 #v2-toolbar .pp-fs-row .pp-fs-name[aria-disabled="true"]:hover { background: none; }
 .pp-fs-label { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+/* La pastille d'une place qui garde un encadré : un petit encadré (teinte, barre et icône aux couleurs gardées : les variables viennent des règles `.callout[data-color]` / `.callout[data-icon]` de js/callout.js). Sur le fond du menu,
+   la teinte claire et la barre de couleur se lisent dans les deux thèmes (comme les pastilles sur papier de la fenêtre de l'encadré). */
+.pp-fs-callout { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; width: 20px; height: 16px; margin-right: 7px; background: var(--callout-tint); border-left: 3px solid var(--callout-accent); border-radius: 0 3px 3px 0; }
+.pp-fs-callout-icon { display: block; width: 10px; height: 10px; background-color: var(--callout-accent); -webkit-mask: var(--callout-icon) center / contain no-repeat; mask: var(--callout-icon) center / contain no-repeat; }
 #v2-toolbar .pp-fs-row .pp-fs-icon {
   flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid transparent; border-radius: var(--radius-xs, 5px); background: transparent; color: var(--text-muted, #5f6b7e); cursor: pointer;
