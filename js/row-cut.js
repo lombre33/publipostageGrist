@@ -1,6 +1,6 @@
 // « Coupure d'une ligne de tableau entre deux lignes de texte » : dans un document venu de Word (PageLayout `wordLayout`), une ligne de tableau qui ne tient pas dans la place restante de la page se COUPE, comme
 // Word (« Autoriser la ligne à se couper sur deux pages », le réglage de départ) : chaque case garde ses lignes de texte qui tiennent et passe le reste à la page suivante, la ligne continue en haut de la page
-// d'après (le haut de ses cases, leur fond et leur trait s'y redessinent). Demande d'Antoine du 11/12 : « Oui, comme Word ». Avant, la ligne passait en entier à la page suivante (js/table-page-cut.js) : un
+// d'après (le haut de ses cases, leur fond et leur trait s'y redessinent). Demande du 11/12 : « Oui, comme Word ». Avant, la ligne passait en entier à la page suivante (js/table-page-cut.js) : un
 // tableau de mise en page à deux grandes colonnes de texte (le compte rendu) perdait des dizaines de lignes en bas de chaque page. Hors d'un document « comme Word », rien ne change : `isSplittable` est faux.
 //
 // Ce que Word fait, et que ce module décide pour l'éditeur (js/header-footer-preview.js), la Lecture (js/reader-mode.js) et le PDF (js/pdf-export.js) :
