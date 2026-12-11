@@ -6,7 +6,9 @@
 // guillemet, ni barre oblique inverse, ni espace, ni caractère de commande : le HTML d'une autre personne passe dans une variable CSS et dans un attribut. Le rond d'origine (« • ») n'est pas un
 // réglage. Un des trois boutons de style de la liste (disque, cercle, carré) retire le signe choisi : un seul des deux dit la puce.
 //
-// La fenêtre : un champ « Signe » (un seul caractère, tapé ou collé), une rangée de signes courants à un clic, « Par défaut » (le style de la liste), « Valider » (un pas d'historique). La ligne
+// La fenêtre : un champ « Signe » (un seul caractère, tapé ou collé), la galerie de 32 signes à un clic rangés par famille (flèches, coches, formes, autres : un intitulé par rangée, demande du 11/12), « Par défaut »
+// (le style de la liste), « Valider » (un pas d'historique). Quatre de ces signes (➢ ➔ ✓ ❖) ont aussi leur bouton dans le menu Liste (QUICK, js/main-toolbar.js) : un clic y pose la liste avec le signe, comme dans la
+// galerie de puces de Word. La ligne
 // du menu, « Autres formes de puces… », n'est JAMAIS grisée (demande du 11/12) : hors d'une liste à puces, « Valider » pose la liste (le texte simple, la ligne numérotée ou à case en prend la forme) avec le signe choisi,
 // comme les trois boutons de style du menu, en un seul pas d'historique (EditorCore.applyListStyle).
 //
@@ -19,8 +21,19 @@ const BulletFormat = (function () {
   const ATTR = 'data-bullet-char';
   const VAR = '--pp-bullet-char';
   const DEFAULT_CHAR = '•';
-  // Les signes courants de la fenêtre : un tiret, des flèches, des coches, des formes, une étoile.
-  const PRESETS = ['–', '—', '➢', '➔', '►', '✓', '✔', '■', '◆', '★', '✦', '❖'];
+  // La galerie de la fenêtre, huit signes par famille (un intitulé par rangée : `bulletFormat.family.<id>`). Chaque signe est un caractère permis (`normalized`) et un seul : l'import Word (js/docx-import.js) et l'export (js/docx-export.js)
+  // les font passer tels quels, la police des puces du Word exporté est une police de symboles dès U+2190. Pas de « ● » : l'import Word lit « ● », « • », « · » et « ∙ » comme le rond d'origine (js/docx-import.js), un « ● » choisi
+  // reviendrait en « • » après un Word ; « ◉ » prend sa place.
+  const FAMILIES = [
+    { id: 'arrows', signs: ['➢', '➣', '➤', '➔', '➜', '►', '→', '»'] },
+    { id: 'checks', signs: ['✓', '✔', '✗', '✘', '☐', '☑', '☒', '❑'] },
+    { id: 'shapes', signs: ['■', '□', '▪', '◆', '◇', '◉', '○', '❖'] },
+    { id: 'others', signs: ['–', '—', '★', '☆', '✦', '✧', '✱', '✚'] },
+  ];
+  // Tous les signes de la galerie, dans l'ordre des rangées.
+  const PRESETS = FAMILIES.reduce((all, family) => all.concat(family.signs), []);
+  // Les quatre signes à un clic du menu Liste, avec la clé du nom de leur bouton (`bulletFormat.quick.<id>`) : toujours dans la galerie.
+  const QUICK = [{ id: 'arrowhead', sign: '➢' }, { id: 'arrow', sign: '➔' }, { id: 'check', sign: '✓' }, { id: 'diamonds', sign: '❖' }];
   // Les teintes proposées pour la couleur : le noir, puis les dix teintes foncées de la palette de l'éditeur (js/color-palette.js, lisibles sur la page blanche).
   const SWATCHES = () => [ColorPalette.ROWS[0][0]].concat(ColorPalette.ROWS[1]);
   const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -135,17 +148,23 @@ const BulletFormat = (function () {
     input.setAttribute('aria-describedby', 'pp-bulletfmt-hint pp-bulletfmt-error');
     const cell = el('div', 'pp-parafmt-field');
     cell.append(input);
-    const presetsLabel = el('span', 'pp-parafmt-label');
-    const presets = el('div', 'pp-bulletfmt-presets');
-    presets.setAttribute('role', 'group');
-    const buttons = PRESETS.map((char) => {
-      const button = el('button', 'pp-bulletfmt-preset', char);
-      button.type = 'button';
-      button.addEventListener('click', () => { input.value = char; render(); input.focus(); });
-      presets.appendChild(button);
-      return button;
+    grid.append(label, cell);
+    // La galerie : un intitulé et une rangée de signes par famille.
+    const buttons = [];
+    const familyLabels = FAMILIES.map((family) => {
+      const familyLabel = el('span', 'pp-parafmt-label pp-bulletfmt-family');
+      const presets = el('div', 'pp-bulletfmt-presets');
+      presets.setAttribute('role', 'group');
+      family.signs.forEach((char) => {
+        const button = el('button', 'pp-bulletfmt-preset', char);
+        button.type = 'button';
+        button.addEventListener('click', () => { input.value = char; render(); input.focus(); });
+        presets.appendChild(button);
+        buttons.push(button);
+      });
+      grid.append(familyLabel, presets);
+      return familyLabel;
     });
-    grid.append(label, cell, presetsLabel, presets);
     // Lot 9e : la couleur (un code et ses teintes) et la taille de la puce des points choisis.
     const colorLabel = el('label', 'pp-parafmt-label');
     colorLabel.htmlFor = 'pp-bulletfmt-color';
@@ -188,7 +207,7 @@ const BulletFormat = (function () {
     grid.append(notes);
     win.body.appendChild(grid);
     const { first: reset, cancel, ok } = win.addButtons('pp-bulletfmt-reset');
-    refs = { label, input, presetsLabel, buttons, colorLabel, colorInput, swatchButtons, sizeLabel, sizeInput, hint, error, reset, cancel, ok };
+    refs = { label, input, familyLabels, buttons, colorLabel, colorInput, swatchButtons, sizeLabel, sizeInput, hint, error, reset, cancel, ok };
     [input, colorInput, sizeInput].forEach((field) => {
       field.addEventListener('input', render);
       field.addEventListener('keydown', (event) => {
@@ -220,6 +239,8 @@ const BulletFormat = (function () {
     const bad = { char: refs.input, color: refs.colorInput, size: refs.sizeInput };
     Object.keys(bad).forEach((key) => { if (state.error === key) bad[key].setAttribute('aria-invalid', 'true'); else bad[key].removeAttribute('aria-invalid'); });
     refs.error.hidden = !state.error;
+    // L'erreur prend la place de l'indication tant qu'elle dure : la fenêtre garde la même hauteur et ne défile pas à 700 x 400.
+    refs.hint.hidden = !!state.error;
     refs.error.textContent = state.error ? I18n.t('bulletFormat.error.' + state.error) : '';
     refs.ok.disabled = !!state.error;
     refs.buttons.forEach((button) => { button.setAttribute('aria-pressed', button.textContent === refs.input.value.trim() ? 'true' : 'false'); });
@@ -231,10 +252,10 @@ const BulletFormat = (function () {
     if (typeof ModalBase === 'undefined' || !editor || !editor.isEditable) return false;
     ensure();
     target = editor;
-    const { label, input, presetsLabel, buttons, colorLabel, colorInput, swatchButtons, sizeLabel, sizeInput, hint, reset, cancel, ok } = refs;
+    const { label, input, familyLabels, buttons, colorLabel, colorInput, swatchButtons, sizeLabel, sizeInput, hint, reset, cancel, ok } = refs;
     win.title.textContent = I18n.t('bulletFormat.title');
     label.textContent = I18n.t('bulletFormat.char.label');
-    presetsLabel.textContent = I18n.t('bulletFormat.presets.label');
+    familyLabels.forEach((familyLabel, index) => { familyLabel.textContent = I18n.t('bulletFormat.family.' + FAMILIES[index].id); });
     input.setAttribute('aria-label', I18n.t('bulletFormat.char.aria'));
     buttons.forEach((button) => { button.setAttribute('aria-label', I18n.t('bulletFormat.preset.aria', { char: button.textContent })); });
     colorLabel.textContent = I18n.t('bulletFormat.color.label');
@@ -269,5 +290,5 @@ const BulletFormat = (function () {
     if (changed || Object.keys(look).length) apply(target, changed ? state.value : currentChar(target), Object.keys(look).length ? look : undefined);
   }
 
-  return { createExtension, normalized, colorNormalized, sizeNormalized, markerOf, markup, currentChar, currentLook, apply, open, PRESETS, DEFAULT_CHAR, ATTR, VAR };
+  return { createExtension, normalized, colorNormalized, sizeNormalized, markerOf, markup, currentChar, currentLook, apply, open, FAMILIES, PRESETS, QUICK, DEFAULT_CHAR, ATTR, VAR };
 })();
