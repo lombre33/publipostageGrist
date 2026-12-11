@@ -3670,8 +3670,9 @@ const PdfExport = (function () {
     const before = Math.min(Math.max(0, margin[1]), Math.max(0, parseFloat(node.getAttribute('data-space-before')) || 0));
     const after = Math.min(Math.max(0, margin[3]), Math.max(0, parseFloat(node.getAttribute('data-space-after')) || 0));
     const none = () => 0;
+    const row = [inner];
     const table = {
-      table: { widths: ['*'], body: [[inner]], dontBreakRows: true },
+      table: { widths: ['*'], body: [row], dontBreakRows: true },
       layout: { fillColor: () => '#' + shade, hLineWidth: none, vLineWidth: none, paddingLeft: none, paddingRight: none, paddingTop: none, paddingBottom: none },
       margin: [margin[0], before, margin[2], after],
       _isHeading: inner._isHeading, _headingLevel: inner._headingLevel, _headingText: inner._headingText, _headingLeaf: inner,
@@ -4379,13 +4380,13 @@ const PdfExport = (function () {
   function withTocAsShown(root, measure) {
     const unresolved = typeof ReaderMode.resolveTocMarkers === 'function' ? Array.from(root.querySelectorAll(':scope > .toc-marker')).filter(marker => !marker.classList.contains('toc-resolved')) : [];
     if (!unresolved.length) return measure();
-    const saved = unresolved.map(marker => ({ marker, html: marker.innerHTML, className: marker.className, look: marker.getAttribute('data-toc-look') }));
+    const saved = unresolved.map(marker => ({ marker, nodes: Array.from(marker.childNodes), className: marker.className, look: marker.getAttribute('data-toc-look') }));
     try {
       ReaderMode.resolveTocMarkers(root);
       return measure();
     } finally {
-      saved.forEach(({ marker, html, className, look }) => {
-        marker.innerHTML = html;
+      saved.forEach(({ marker, nodes, className, look }) => {
+        marker.replaceChildren(...nodes);
         marker.className = className;
         if (look === null) marker.removeAttribute('data-toc-look'); else marker.setAttribute('data-toc-look', look);
       });
