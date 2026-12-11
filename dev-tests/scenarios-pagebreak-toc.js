@@ -1367,6 +1367,68 @@
     },
   });
 
+  // Les coupures du PDF d'un document à sommaire. Le PDF suit les pages de la Lecture (readerCutsOf), qui mesure la racine du document : un sommaire que la racine n'avait pas encore résolu y tenait en UNE ligne
+  // de 15 pt, la Lecture croyait donc la page 1 bien plus vide qu'elle ne l'est, et le PDF - qui, lui, écrit le vrai sommaire - gardait au bas de la page 1 un titre et la première ligne de son paragraphe, que Word, la
+  // Lecture et l'éditeur passent en page 2 (un paragraphe de trois lignes ne se coupe pas : 2 lignes au moins de chaque côté). Le titre et les trois lignes de son paragraphe sont sur la même page, quel que soit le nombre de lignes
+  // qui précèdent (on les fait varier d'une ligne : l'une de ces valeurs tombait pile sur la coupure).
+  cases.push({
+    id: 'toc_pdf_cut_after_a_word_look_toc_keeps_a_heading_with_the_whole_three_line_paragraph_under_it',
+    description: 'PDF d\'un document à sommaire Word : sur tout nombre de lignes avant le titre, le titre et les trois lignes de son paragraphe sont sur la même page (aucun titre seul avec une ligne au bas de la page 1)',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      const wasWordLayout = PageLayout.getWordLayout();
+      PageLayout.setWordLayout({ header: 12.5, footer: 12.5 });
+      await h.sleep(150);
+      const body = 'Mots de ce paragraphe de trois lignes : ' + 'suite du texte '.repeat(13);
+      const doc = fillers => WORD_TOC() + '<h1>Premier titre</h1>' + Array.from({ length: fillers }, (_, i) => '<p>Ligne courte ' + i + '.</p>').join('') + '<h1>Titre cible</h1><p>' + body + '</p><p>Fin du texte.</p>';
+      const where = [];
+      try {
+        for (let fillers = 30; fillers <= 60; fillers++) {
+          const result = await h.exportPdfContent(doc(fillers), null);
+          const truth = await h.extractPdfGroundTruth(result.base64);
+          const pages = truth.pages.map(page => page.textItems.map(it => it.str).join(' '));
+          // Le sommaire (page 1) cite aussi ce titre : celui du texte est la DERNIÈRE page qui le porte.
+          const headingPage = pages.map(text => text.indexOf('Titre cible') !== -1).lastIndexOf(true);
+          const paragraphPages = pages.map((text, i) => (text.indexOf('Mots de ce paragraphe') !== -1 || text.indexOf('suite du texte') !== -1 ? i : -1)).filter(i => i >= 0);
+          where.push(fillers + ':' + (headingPage + 1) + '/' + paragraphPages.map(i => i + 1).join('+'));
+          if (paragraphPages.some(i => i !== headingPage)) bad.push(fillers + ' lignes avant : titre page ' + (headingPage + 1) + ', paragraphe pages ' + paragraphPages.map(i => i + 1).join('+'));
+        }
+      } finally { PageLayout.setWordLayout(wasWordLayout); }
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok ' + where.join(' ') };
+    },
+  });
+
+  // Le champ TOC écrit comme Word : son ouverture dans le paragraphe de la première entrée, sa fermeture dans celui de la dernière. docx.js les écrivait dans deux paragraphes à part : une ligne vide avant
+  // et après les entrées, que tout lecteur qui ne met pas le sommaire à jour (LibreOffice, un aperçu) montrait.
+  cases.push({
+    id: 'toc_word_export_writes_the_field_inside_the_first_and_last_entry_not_in_paragraphs_of_their_own',
+    description: 'Le Word exporté d\'un sommaire : le champ TOC s\'ouvre dans le paragraphe de la première entrée et se ferme dans celui de la dernière (aucun paragraphe vide avant ou après les entrées), pour le sommaire de l\'éditeur comme pour celui de Word',
+    run: async (h) => {
+      await h.resetEditor();
+      const bad = [];
+      const check = async (label, marker) => {
+        const parts = await h.exportDocxParts(PDF_DOC.replace('<div class="toc-marker"></div>', marker), null, PageLayout.getMarginsTwip());
+        const paragraphs = Array.from(parts.doc.getElementsByTagName('w:p'));
+        const withField = type => paragraphs.filter(p => Array.from(p.getElementsByTagName('w:fldChar')).some(f => f.getAttribute('w:fldCharType') === type));
+        const textOf = p => Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent).join('');
+        const opens = withField('begin').filter(p => /\bTOC\b/.test(Array.from(p.getElementsByTagName('w:instrText')).map(t => t.textContent).join('')));
+        const closes = withField('end');
+        if (opens.length !== 1) bad.push(label + ' : ' + opens.length + ' ouvertures du champ TOC');
+        else if (!textOf(opens[0]) || !/^TOC\d$/.test((opens[0].getElementsByTagName('w:pStyle')[0] || { getAttribute: () => '' }).getAttribute('w:val'))) bad.push(label + ' : le champ s\'ouvre dans un paragraphe sans entrée : « ' + textOf(opens[0]) + ' »');
+        const last = closes[closes.length - 1];
+        if (!last || !textOf(last)) bad.push(label + ' : le champ se ferme dans un paragraphe vide');
+        const tocParagraphs = paragraphs.filter(p => /^TOC\d$/.test((p.getElementsByTagName('w:pStyle')[0] || { getAttribute: () => '' }).getAttribute('w:val')));
+        if (tocParagraphs.length < 3) bad.push(label + ' : ' + tocParagraphs.length + ' entrées seulement');
+        const emptyNext = tocParagraphs.length && tocParagraphs[tocParagraphs.length - 1].nextElementSibling;
+        if (emptyNext && emptyNext.localName === 'p' && !textOf(emptyNext) && !emptyNext.getElementsByTagName('w:br').length) bad.push(label + ' : un paragraphe vide après la dernière entrée');
+      };
+      await check('sommaire de l\'éditeur', '<div class="toc-marker"></div>');
+      await check('sommaire de Word', WORD_TOC());
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.pageBreakToc = cases;
 })();
