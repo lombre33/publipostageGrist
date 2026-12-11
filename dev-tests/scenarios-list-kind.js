@@ -283,7 +283,7 @@
 
   cases.push({
     id: 'listkind_the_bullet_sign_window_follows_the_line',
-    description: '« Puce… » reste grisée sur une ligne numérotée ou à case sous une puce (pas de puce à régler) et se dégrise sur une ligne à puce',
+    description: '« Autres formes de puces… » n\'est jamais grisée (demande du 11/12) : ni sur une ligne numérotée ou à case sous une puce, ni sur une puce ; le signe se pose pour la LIGNE du curseur : sur une ligne numérotée ou à case, elle seule prend la puce choisie ; sur une puce, elle garde la sienne et sa liste prend le signe',
     run: async (h) => {
       await h.resetEditor();
       await load(ul(li('A', ol(li('un')) + tasks(box(false, '<p>case</p>')) + ul(li('puce')))));
@@ -292,10 +292,18 @@
       for (const word of ['un', 'case', 'puce']) {
         await caretIn(word);
         await sleep(80);
-        BulletFormat.syncRow(row(), editor());
-        states[word] = row().getAttribute('aria-disabled');
+        states[word] = row().getAttribute('aria-disabled') === 'true' || row().classList.contains('v2-hover-row-disabled');
       }
-      return { pass: states.un === 'true' && states.case === 'true' && states.puce === 'false', notes: JSON.stringify(states) };
+      // La ligne numérotée : elle seule devient une puce « ➢ », sa mère garde sa puce
+      await caretIn('un');
+      const applied = BulletFormat.apply(editor(), '➢');
+      await sleep(100);
+      const html = editor().getHTML();
+      const own = BulletFormat.currentChar(editor());
+      const numberedGone = !/<ol/.test(html);
+      await caretIn('A');
+      const parentChar = BulletFormat.currentChar(editor());
+      return { pass: !states.un && !states.case && !states.puce && applied === true && own === '➢' && numberedGone && parentChar === null, notes: JSON.stringify({ states, applied, own, numberedGone, parentChar, html: html.slice(0, 300) }) };
     },
   });
 

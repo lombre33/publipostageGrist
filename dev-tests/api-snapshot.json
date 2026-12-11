@@ -15,7 +15,7 @@
 "BlockAnim":"TYPES:d createExtension:f isDecor:f openForSelection:f patch:f textOf:f unitAt:f",
 "BookmarkDialog":"open:f",
 "BottomAnchor":"ATTR:d columnShifts:f createExtension:f eligibleBlocks:f fits:f isAnchoredElement:f run:f runFrom:f status:f syncRow:f",
-"BulletFormat":"ATTR:d DEFAULT_CHAR:d PRESETS:d VAR:d apply:f colorNormalized:f createExtension:f currentChar:f currentLook:f markerOf:f markup:f normalized:f open:f sizeNormalized:f syncRow:f",
+"BulletFormat":"ATTR:d DEFAULT_CHAR:d PRESETS:d VAR:d apply:f colorNormalized:f createExtension:f currentChar:f currentLook:f markerOf:f markup:f normalized:f open:f sizeNormalized:f",
 "Callout":"COLORS:d COLOR_ORDER:d ICON_ORDER:d PRESETS:d PRESET_ORDER:d STATE_COLOR_ORDER:d STATE_PRESETS:d colorOf:f createNode:f hasColor:f iconPng:f insertSignature:f isInside:f isStateColor:f open:f styleText:f wrapSelection:f",
 "Caption":"COLOR:d SIZE_PT:d captionsAfter:f carriesCaption:f createExtension:f fitsWithCaption:f isCaptionElement:f run:f syncButton:f",
 "CellPadding":"ATTR:d COMPACT:d FLUSH:d LARGE:d LEVELS:d LEVEL_KEYS:d LEVEL_TIP_KEYS:d NORMAL:d PX:d START_SETTING:d STORAGE:d WORD:d cssPadding:f gridStartLevel:f levelOf:f markAttrs:f normalize:f odtMargins:f pxOf:f setStartLevel:f startAttrs:f startLevel:f wordMargins:f wordSideTwip:f",

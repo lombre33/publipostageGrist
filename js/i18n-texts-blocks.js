@@ -31,6 +31,7 @@ const I18nTextsBlocks = {
   'callout.icon.check': { fr: 'Coche', en: 'Check mark' },
   'callout.icon.bulb': { fr: 'Ampoule', en: 'Light bulb' },
   'callout.icon.star': { fr: 'Étoile', en: 'Star' },
+  'callout.icon.arrow': { fr: 'Flèche vers la droite', en: 'Right arrow' },
   'callout.preview': { fr: 'Aperçu', en: 'Preview' },
   'callout.preview.sample': { fr: 'Votre texte apparaîtra ici.', en: 'Your text will appear here.' },
   'callout.remove': { fr: 'Retirer l’encadré', en: 'Remove callout' },

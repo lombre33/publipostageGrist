@@ -160,8 +160,8 @@ const I18nTextsFormat = {
   'charFormat.stroke.aria': { fr: 'Contour des lettres : un trait fin autour de chaque lettre', en: 'Letter outline: a thin line around each letter' },
   'charFormat.error.number': { fr: 'Saisissez un nombre, par exemple 1,5.', en: 'Enter a number, for example 1.5.' },
   'charFormat.error.range': { fr: 'L’espacement doit être compris entre {min} et {max} pt.', en: 'The spacing must be between {min} and {max} pt.' },
-  'bulletFormat.row': { fr: 'Puce…', en: 'Bullet…' },
-  'bulletFormat.aria': { fr: 'Puce : choisir le signe de la puce de la liste', en: 'Bullet: choose the bullet character of the list' },
+  'bulletFormat.row': { fr: 'Autres formes de puces…', en: 'More bullet shapes…' },
+  'bulletFormat.aria': { fr: 'Autres formes de puces : choisir le signe, la couleur et la taille de la puce', en: 'More bullet shapes: choose the character, color and size of the bullet' },
   'bulletFormat.title': { fr: 'Puce', en: 'Bullet' },
   'bulletFormat.char.label': { fr: 'Signe', en: 'Character' },
   'bulletFormat.char.aria': { fr: 'Signe de la puce : un seul caractère, vide pour le style de la liste', en: 'Bullet character: a single character, empty for the list style' },
@@ -178,7 +178,6 @@ const I18nTextsFormat = {
   'bulletFormat.size.label': { fr: 'Taille (pt)', en: 'Size (pt)' },
   'bulletFormat.size.aria': { fr: 'Taille de la puce en points, vide pour la taille du texte', en: 'Bullet size in points, empty for the text size' },
   'bulletFormat.same': { fr: 'Comme le texte', en: 'Like the text' },
-  'bulletFormat.notHere': { fr: 'Seulement dans une liste à puces', en: 'Only in a bulleted list' },
 
   // --- Listes ---
   'list.main.tip': { fr: 'Liste', en: 'List' },
