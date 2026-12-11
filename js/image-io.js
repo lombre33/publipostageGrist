@@ -238,33 +238,33 @@ const ImageIo = (function () {
   }
   // Pose les retouches sur le dessin du canvas, point par point : couleur à rendre transparente, puis gris / deux tons / noir et blanc, puis luminosité et contraste, puis l'opacité (dans l'ordre de Word).
   function paintEffects(g, width, height, fx) {
-    const data = g.getImageData(0, 0, width, height);
-    const px = data.data;
+    const imageData = g.getImageData(0, 0, width, height);
+    const px = imageData.data;
     const table = fx.lin ? new Uint8ClampedArray(256) : null;
     if (table) for (let i = 0; i < 256; i++) table[i] = Math.round((fx.lin[0] * (i / 255) + fx.lin[1]) * 255);
     const toGray = fx.gray || fx.duo || fx.bilevel !== undefined;
     for (let i = 0; i < px.length; i += 4) {
-      let r = px[i];
-      let gr = px[i + 1];
-      let b = px[i + 2];
-      if (fx.clear && Math.abs(r - fx.clear[0]) <= CLEAR_TOLERANCE && Math.abs(gr - fx.clear[1]) <= CLEAR_TOLERANCE && Math.abs(b - fx.clear[2]) <= CLEAR_TOLERANCE) { px[i + 3] = 0; continue; }
+      let red = px[i];
+      let green = px[i + 1];
+      let blue = px[i + 2];
+      if (fx.clear && Math.abs(red - fx.clear[0]) <= CLEAR_TOLERANCE && Math.abs(green - fx.clear[1]) <= CLEAR_TOLERANCE && Math.abs(blue - fx.clear[2]) <= CLEAR_TOLERANCE) { px[i + 3] = 0; continue; }
       if (toGray) {
-        const y = 0.299 * r + 0.587 * gr + 0.114 * b;
-        if (fx.bilevel !== undefined) { r = gr = b = y / 255 >= fx.bilevel ? 255 : 0; }
+        const y = 0.299 * red + 0.587 * green + 0.114 * blue;
+        if (fx.bilevel !== undefined) { red = green = blue = y / 255 >= fx.bilevel ? 255 : 0; }
         else if (fx.duo) {
           const t = y / 255;
-          r = fx.duo[0][0] + (fx.duo[1][0] - fx.duo[0][0]) * t;
-          gr = fx.duo[0][1] + (fx.duo[1][1] - fx.duo[0][1]) * t;
-          b = fx.duo[0][2] + (fx.duo[1][2] - fx.duo[0][2]) * t;
-        } else { r = gr = b = y; }
+          red = fx.duo[0][0] + (fx.duo[1][0] - fx.duo[0][0]) * t;
+          green = fx.duo[0][1] + (fx.duo[1][1] - fx.duo[0][1]) * t;
+          blue = fx.duo[0][2] + (fx.duo[1][2] - fx.duo[0][2]) * t;
+        } else { red = green = blue = y; }
       }
-      if (table) { r = table[Math.round(r)]; gr = table[Math.round(gr)]; b = table[Math.round(b)]; }
-      px[i] = r;
-      px[i + 1] = gr;
-      px[i + 2] = b;
+      if (table) { red = table[Math.round(red)]; green = table[Math.round(green)]; blue = table[Math.round(blue)]; }
+      px[i] = red;
+      px[i + 1] = green;
+      px[i + 2] = blue;
       if (fx.alpha !== undefined) px[i + 3] = Math.round(px[i + 3] * fx.alpha);
     }
-    g.putImageData(data, 0, 0);
+    g.putImageData(imageData, 0, 0);
   }
   // `source` : l'adresse (data:, blob:), le Blob ou l'image décodée à redessiner ; `spec` : { crop: { l, t, r, b } (parts de 0 à 1 ôtées de chaque bord), flipH, flipV (miroir), turn (degrés, sens
   // horaire, tout angle), ratio (largeur / hauteur voulue de la partie gardée, avant la rotation : l'image est alors étirée dans la dimension qui grandit, rien n'est perdu ; 0 : telle quelle),
