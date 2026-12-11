@@ -1,5 +1,5 @@
 // Le repère « 3/4 » du défilement (audit « confort d'usage » du 12/11, idée 12) : quand on fait défiler un long document, une petite pastille dit à quelle page on est, sur combien (« 3/4 », pas
-// le mot « page »), puis s'efface quand le défilement s'arrête. Elle se pose près de la pastille de zoom (coin bas droit, js/page-zoom.js) ; quand on tire la barre de défilement à la souris, elle
+// le mot « page »), puis s'efface quand le défilement s'arrête. Elle se pose près de la pastille de zoom (coin haut droit, js/page-zoom.js) ; quand on tire la barre de défilement à la souris, elle
 // suit le pointeur, là où l'œil est déjà. Édition et Lecture. Affichage seulement : rien n'est écrit dans le document, rien n'est gardé.
 // Les pages sont celles de l'aperçu A4 : une page de plus que de coutures (`.v2-page-seam-divider`, posées par js/header-footer-preview.js en Édition et js/reader-mode.js en Lecture). Sans aperçu
 // ou avec une seule page, il n'y a rien à dire : la pastille ne s'allume pas. La page est celle qui passe au milieu de la zone visible ; tout en bas, c'est la dernière.
@@ -49,16 +49,22 @@ const PageChip = (function () {
     chip.style.right = 'auto';
     chip.style.bottom = 'auto';
   }
-  // Au repos : juste au-dessus de la pastille de zoom, calée sur son bord droit.
+  // Au repos : juste sous la pastille de zoom (haut droit du document), calée sur son bord droit. Une pastille de zoom qui serait passée dans la moitié basse du cadre (jamais aujourd'hui) la verrait
+  // posée au-dessus, comme avant, pour ne pas sortir du cadre.
   function placeAtCorner() {
     const root = document.documentElement;
     const zoom = document.getElementById('pp-page-zoom');
     const rect = zoom ? zoom.getBoundingClientRect() : null;
     const found = rect && rect.width > 0;
     chip.style.left = 'auto';
-    chip.style.top = 'auto';
     chip.style.right = Math.max(0, Math.round(found ? root.clientWidth - rect.right : 8)) + 'px';
-    chip.style.bottom = Math.max(0, Math.round(found ? root.clientHeight - rect.top + CORNER_GAP : 32)) + 'px';
+    if (found && rect.top + rect.height / 2 > root.clientHeight / 2) {
+      chip.style.top = 'auto';
+      chip.style.bottom = Math.max(0, Math.round(root.clientHeight - rect.top + CORNER_GAP)) + 'px';
+    } else {
+      chip.style.bottom = 'auto';
+      chip.style.top = Math.max(0, Math.round(found ? rect.bottom + CORNER_GAP : 32)) + 'px';
+    }
   }
 
   function hide() {

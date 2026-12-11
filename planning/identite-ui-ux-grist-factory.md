@@ -1719,9 +1719,13 @@ va dans le même sens que la cohérence visuelle demandée par Antoine.
   sont celles d'un grand panneau ; les PDF sont identiques quelle que soit la taille du panneau.
 - Zoom de la page (demande d'Antoine du 04/10, « pouvoir zoomer dans l'éditeur à la fois en mode lecture et en mode édition » : un
   badge aux dimensions personnalisées apparaissait tout petit au milieu du gris) : la barre d'outils reste gelée, le zoom est une
-  **pastille collée au coin bas droit du document** (choix d'Antoine du 05/10 : la première, large et à 24 px du bord, couvrait la fin des
-  lignes ; « le coller au bas de la page, ne mettre que le pourcentage, le décaller au max à droite pour qu'il soit sur le fond autour
-  plutôt que sur la page »). **Au repos elle n'est que le pourcentage** (« 85 % », 24 px de haut, à 3 px du bord du document et de sa
+  **pastille collée au coin haut droit du document, sous la barre d'outils** (choix d'Antoine du 05/10 : la première, large et à 24 px du bord,
+  couvrait la fin des lignes ; « ne mettre que le pourcentage, le décaller au max à droite pour qu'il soit sur le fond autour plutôt que sur la
+  page ». **Depuis le 11/12 elle est en haut, plus en bas** : Grist pose ses messages de travail en cours (« Still working… », 240 à 320 px de large,
+  à 8 px du coin bas droit de la fenêtre, hors du cadre du widget, donc impossible à contourner d'ici) exactement là, et la recouvraient ; choix d'Antoine
+  du 11/12, option « Coin haut droit », contre le bas gauche et le bas centre). Elle se pose sous le bouton de sortie de la Lecture épurée, recule
+  de la languette du panneau du haut et de la profondeur que la barre de GFS mord quand celle-ci est en haut ou sur le bord droit ; la pastille du repère
+  « 3/4 » se range juste dessous. Au bas du document, rien ne la recouvre plus. **Au repos elle n'est que le pourcentage** (« 85 % », 24 px de haut, à 3 px du bord du document et de sa
   barre de défilement, qu'elle longe sans la recouvrir ; sous les barres flottantes, les menus et les fenêtres) ; **le survol et le
   clavier (Tab) ouvrent moins, plus et « Ajuster » à sa gauche**, le pourcentage ne bouge pas (un clic dessus rend toujours l'affichage
   d'origine) ; un écran tactile seul, sans survol, la garde ouverte. Rien n'est retiré : au repos ces trois commandes sont seulement

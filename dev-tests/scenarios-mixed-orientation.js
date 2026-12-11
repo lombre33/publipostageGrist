@@ -720,6 +720,72 @@ window.EditorTestSuites.mixedOrientation = (function () {
       },
     },
     {
+      id: 'mixed_repeated_header_image_aligned_right_follows_the_right_edge_of_a_wider_page',
+      description: 'Lecture, PDF et Word : une image « Sur toutes les pages » calée sur le bord droit (`data-page-anchor="right"`, une image d\'en-tête que Word aligne à droite) d\'un document dont la page 2 est paysage reste au bord droit de la page paysage (Lecture et PDF : même distance du bord droit qu\'en portrait ; Word : depuis la marge de droite, dans les deux en-têtes de section) ; une image centrée reste au milieu ; sans repère, elle garde sa distance au bord gauche (comme avant)',
+      async run(h) {
+        const problems = [];
+        await plainPage(h);
+        const marginsPt = PageLayout.getMarginsPt();
+        const contentPt = PORTRAIT_PT.width - marginsPt.left - marginsPt.right;
+        const imageOf = (anchor, leftPt) => '<p><img class="editor-image" src="' + PNG + '" alt="" style="width: 40px; height: 40px; position: absolute; left: 100px; top: 30px; z-index: 1;" data-layer="behind" data-repeat="true" data-page-index="0" data-page-left-pt="' + leftPt + '" data-page-top-pt="30"' + (anchor ? ' data-page-anchor="' + anchor + '"' : '') + '></p>';
+        const turn = '<div class="page-break-marker" contenteditable="false" data-page-orientation="landscape">Saut de page</div>';
+        const documentOf = image => start('portrait') + lines(2, 'Alpha') + image + turn + lines(2, 'Bravo');
+        const rightPt = contentPt - 30;
+        const html = documentOf(imageOf('right', rightPt));
+        // Le PDF : la copie de la page paysage, à la même distance du bord droit.
+        const painted = page => { const found = page.images.find(image => near(image.width, 30, 1)); return found ? found.x : null; };
+        const right = await pdfPages(h, html, NO_HF);
+        if (right.sizes !== 'PL') problems.push('PDF : sens des pages ' + right.sizes + ' au lieu de PL');
+        else {
+          const wantEdge = marginsPt.right + 30;
+          [0, 1].forEach(i => {
+            const x = painted(right.pages[i]);
+            if (x === null) problems.push('PDF : pas d\'image répétée sur la page ' + (i + 1));
+            else if (!near(right.pages[i].width - x, wantEdge, 1.5)) problems.push('PDF : page ' + (i + 1) + ', l\'image est à ' + (right.pages[i].width - x).toFixed(1) + ' pt du bord droit au lieu de ' + wantEdge.toFixed(1));
+          });
+          const plain = await pdfPages(h, documentOf(imageOf(null, rightPt)), NO_HF);
+          const kept = painted(plain.pages[1]);
+          if (kept === null || !near(kept, marginsPt.left + rightPt, 1.5)) problems.push('PDF sans repère : l\'image de la page paysage est à x = ' + kept + ' au lieu de ' + (marginsPt.left + rightPt).toFixed(1) + ' (son bord gauche d\'avant)');
+          const centred = await pdfPages(h, documentOf(imageOf('center', (contentPt - 30) / 2)), NO_HF);
+          [0, 1].forEach(i => {
+            const x = painted(centred.pages[i]);
+            if (x === null || !near(x + 15, centred.pages[i].width / 2 + (marginsPt.left - marginsPt.right) / 2, 1.5)) problems.push('PDF centré : page ' + (i + 1) + ', le milieu de l\'image est à ' + (x === null ? 'rien' : (x + 15).toFixed(1)) + ' pt');
+          });
+        }
+        // La Lecture : la copie peinte sur la feuille paysage.
+        const copyLeftPx = async markup => {
+          const { box, senses } = await readSheets(h, markup);
+          const copies = Array.from(box.querySelectorAll('.v2-page-layer-copy'));
+          return { senses, lefts: copies.map(img => parseFloat(img.style.left)), boxes: copies.map(img => parseFloat(img.parentElement.style.width)) };
+        };
+        const reader = await copyLeftPx(html);
+        const marginRightPx = marginsPt.right * 96 / 72;
+        if (reader.senses !== 'PL') problems.push('Lecture : sens des feuilles ' + reader.senses);
+        const landscapeLeft = reader.lefts.find((left, i) => reader.boxes[i] > 1000);
+        if (landscapeLeft === undefined) problems.push('Lecture : pas de copie sur la page paysage (' + JSON.stringify(reader) + ')');
+        else if (!near(landscapeLeft + 40, SHEET_PX.L - marginRightPx, 2)) problems.push('Lecture : la copie de la page paysage finit à ' + (landscapeLeft + 40).toFixed(1) + ' px au lieu de ' + (SHEET_PX.L - marginRightPx).toFixed(1) + ' (bord droit moins la marge)');
+        const keptReader = await copyLeftPx(documentOf(imageOf(null, rightPt)));
+        const keptLeft = keptReader.lefts.find((left, i) => keptReader.boxes[i] > 1000);
+        if (keptLeft === undefined || !near(keptLeft, marginsPt.left * 96 / 72 + rightPt * 96 / 72, 2)) problems.push('Lecture sans repère : la copie de la page paysage est à ' + keptLeft + ' px, son bord gauche d\'avant était ' + (marginsPt.left * 96 / 72 + rightPt * 96 / 72).toFixed(1));
+        h.setA4Preview(false);
+        // Le Word : l'image est ancrée depuis la marge de droite, dans l'en-tête de chaque section.
+        const parts = await h.exportDocxParts(html, null, PageLayout.getMarginsTwip());
+        const sections = wordSections(parts);
+        sections.forEach((section, i) => {
+          const header = section.headers.default && parts.part(section.headers.default);
+          const drawings = header ? h.docxDrawings(header).filter(d => d.kind === 'anchor') : [];
+          if (drawings.length !== 1) problems.push('Word : ' + drawings.length + ' ancre(s) dans l\'en-tête de la section ' + (i + 1) + ' au lieu d\'une');
+          else if (drawings[0].relativeFrom.h !== 'rightMargin' || !near(drawings[0].x, rightPt - contentPt, 1.2)) problems.push('Word : section ' + (i + 1) + ', ancre depuis « ' + drawings[0].relativeFrom.h + ' » à ' + drawings[0].x + ' pt au lieu de rightMargin à ' + (rightPt - contentPt).toFixed(1));
+        });
+        const plainParts = await h.exportDocxParts(documentOf(imageOf(null, rightPt)), null, PageLayout.getMarginsTwip());
+        const plainHeader = wordSections(plainParts).map(section => section.headers.default && plainParts.part(section.headers.default)).find(Boolean);
+        const plainAnchor = plainHeader ? h.docxDrawings(plainHeader).find(d => d.kind === 'anchor') : null;
+        if (!plainAnchor || plainAnchor.relativeFrom.h !== 'page') problems.push('Word sans repère : l\'ancre doit rester depuis la page (' + (plainAnchor ? plainAnchor.relativeFrom.h : 'aucune') + ')');
+        await plainPage(h);
+        return verdict(problems, { portrait: contentPt.toFixed(1), pdf: right.pages.map(page => page.images.map(image => Math.round(image.x) + ':' + Math.round(image.width))) });
+      },
+    },
+    {
       id: 'mixed_docx_nothing_changes_without_markers_and_nothing_leaks_between_exports',
       description: 'Word : un macro-modèle au sens imposé (des sauts de page de modèle SANS repère de sens) reste UNE section dans le sens des marges, portrait comme paysage, avec le saut de page de chaque modèle ; et après un export aux sens mêlés, un export ordinaire retrouve le sens de ses marges',
       async run(h) {

@@ -22,7 +22,7 @@ const SlideText = (function () {
   const PROPS = 'div.pp-slide-props';
   const BREAK_CLASS = 'page-break-marker';
   const LAYERED = 'img.editor-image[data-layer="front"], img.editor-image[data-layer="behind"]';
-  const LAYER_ATTRS = ['data-page-index', 'data-page-left-pt', 'data-page-top-pt', 'data-repeat'];
+  const LAYER_ATTRS = ['data-page-index', 'data-page-left-pt', 'data-page-top-pt', 'data-page-anchor', 'data-repeat'];
   const LAYER_STYLE = ['position', 'left', 'top', 'z-index'];
   // Deux cadres dont le haut est à moins de cette distance (en points) sont sur la même ligne : celui de gauche se lit d'abord.
   const SAME_ROW_PT = 12;

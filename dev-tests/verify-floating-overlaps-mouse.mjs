@@ -138,7 +138,7 @@ async function sweep(ctx, label, bar, combos = COMBOS) {
     for (const s of steps) { await drive[s](app); await sleep(250); }
     await sleep(150);
     const r = await probe(app);
-    if (r.covered.length || r.overlaps.length) { bad++; check(`${label} : ${name} - rien de recouvert`, false, { recouverts: r.covered, superposes: r.overlaps }); }
+    if (r.covered.length || r.overlaps.length) { bad++; check(`${label} : ${name} - rien de recouvert`, false, { recouverts: r.covered, superposes: r.overlaps, lieux: r.places }); }
   }
   check(`${label} : les ${combos.length} combinaisons (recherche, plan, volet Modifications, replié, bandeaux, Lecture) : aucun contrôle recouvert, aucune paire de meubles superposée${bar ? ', rien sous la barre de GFS' : ''}`, bad === 0, bad);
   await reset(app);

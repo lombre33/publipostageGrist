@@ -999,7 +999,7 @@ Dans Firefox, le widget hébergé par GFS, une présentation de trois diapositiv
 2. Passer la souris sur les miniatures, cliquer l'une d'elles : on arrive à sa diapositive, aucun clic ne tombe sur la barre.
 3. Déplacer la barre en haut, à droite, en bas : la bande reprend sa place d'origine et la page sa largeur ; la remettre à gauche : la gouttière revient.
 4. Barre à droite, « Importer » : le volet s'ouvre, la barre est dans une gouttière à droite du volet, rien du volet (titre, « Fermer », choix de la source, miniatures) n'est dessous ; la pastille du zoom est à gauche du volet. « Fermer » rend la place.
-5. Réduire le panneau à environ 460×300 avec la barre en bas : survoler la pastille du zoom (le pourcentage, coin bas droit) : « − », « + » et « Ajuster » s'ouvrent à sa gauche ; ni la pastille ouverte ni le ▶ ne passent sous la barre (ils sont montés d'une barre). Agrandir le panneau : ils redescendent.
+5. Réduire le panneau à environ 460×300 avec la barre en bas : survoler la pastille du zoom (le pourcentage, coin haut droit du document) : « − », « + » et « Ajuster » s'ouvrent à sa gauche ; le pourcentage au repos n'est pas sous la barre (en bas) et ne bouge pas. Barre à droite à 700×400 : la pastille recule d'une profondeur de barre vers la gauche, au repos comme ouverte. Déclencher une notification de Grist (« travail en cours ») : elle, en bas à droite, ne recouvre pas la pastille.
 6. Cliquer ▶ (ou F5, Maj+F5) : la barre de GFS disparaît pendant le diaporama. Échap, « Quitter » ou la fin du diaporama : elle revient, au même bord, et la bande n'a pas bougé.
 7. Page seule (adresse sans `gfs=`) ou GFS sans barre : aucun décalage.
 

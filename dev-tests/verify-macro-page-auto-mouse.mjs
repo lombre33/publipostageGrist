@@ -113,7 +113,7 @@ const measure = page => page.evaluate(() => {
 });
 
 // Le résumé du macro-modèle tel que la personne le voit : pour chaque modèle, son nom (et s'il est coupé), ses étiquettes (texte, place, couleurs, ce qui les recouvre), son stylo et son œil (ce qui les recouvre, et
-// s'ils passent sous la pastille de zoom, collée au coin bas droit du panneau) ; le défilement du panneau. Chaque modèle est amené au milieu de la vue avant d'être mesuré, comme le ferait la personne en défilant :
+// s'ils passent sous la pastille de zoom, collée au coin du panneau) ; le défilement du panneau. Chaque modèle est amené au milieu de la vue avant d'être mesuré, comme le ferait la personne en défilant :
 // le panneau défile quand la liste dépasse sa hauteur, et le dernier modèle s'arrête au bout du défilement.
 const summaryTags = page => page.evaluate(() => {
   const rect = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height }; };

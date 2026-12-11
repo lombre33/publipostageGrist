@@ -91,7 +91,9 @@ const layoutOf = (app, { outsideRows = false } = {}) => app.evaluate(([skip, row
   const out = {};
   const round = n => Math.round(n * 10) / 10;
   // La languette du plan du document (#v2-outline-tab, au bord gauche du texte) s'écarte de la zone par GfsBar.keepClear (js/document-outline.js) : comme les rangées de la barre d'outils, elle n'est pas « immobile ».
-  document.querySelectorAll('[id]').forEach((el) => { if (skip && (el.closest(rows) || el.id === 'v2-outline-tab')) return; const r = el.getBoundingClientRect(); out['#' + el.id] = [round(r.left), round(r.top), round(r.width), round(r.height)]; });
+  // La pastille du zoom (#pp-page-zoom et ses boutons, au coin haut droit du document) recule ou descend quand la zone tombe sur son coin (js/page-zoom.js:stepAside) : elle n'est jamais comparée ici,
+  // dev-tests/verify-slides-gfs-bar.mjs (section 4) mesure où elle va.
+  document.querySelectorAll('[id]').forEach((el) => { if ((skip && (el.closest(rows) || el.id === 'v2-outline-tab')) || /^pp-page-zoom/.test(el.id)) return; const r = el.getBoundingClientRect(); out['#' + el.id] = [round(r.left), round(r.top), round(r.width), round(r.height)]; });
   out.cadre = [window.innerWidth, window.innerHeight, document.documentElement.scrollWidth, document.documentElement.scrollHeight];
   return out;
 }, [outsideRows, TOOLBAR_ROWS]);

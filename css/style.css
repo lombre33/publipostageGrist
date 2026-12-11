@@ -480,6 +480,8 @@ input, select, textarea, button { font-family: var(--font-ui); }
    `.toc-resolved` posée par resolveTocMarkers), il est ré-affiché avec une mise en forme normale, intégrée au document comme un vrai bloc. */
 #reader-container .toc-marker { display: none; user-select: none; }
 #reader-container .toc-marker.toc-resolved { display: block; margin: 18px 0; padding: 0; border: none; color: inherit; font-size: 1em; user-select: text; }
+/* Un sommaire venu de Word (`data-toc-look="word"`) n'a pas de marge autour : l'espace entre ses lignes est celui des styles du fichier. */
+#reader-container .toc-marker.toc-resolved[data-toc-look="word"] { margin: 0; }
 /* Une ligne de sommaire est un lien (js/toc-links.js : l'éditeur, la Lecture) sans le bleu des liens du texte : elle garde la couleur de sa ligne, le pointeur dit qu'un
    clic mène au titre, le soulignement n'apparaît qu'au survol et au focus du clavier (la Lecture ; l'éditeur n'y met pas de tabulation, Tab y indente le texte).
    `.toc-marker a.toc-link` l'emporte sur `.tiptap a` (css/editor-v2.css), qui bleuit et souligne les liens du texte. */
