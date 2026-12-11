@@ -31,7 +31,7 @@ const DocxImport = (function () {
   const SAME_FAMILY = /^(?:calibri|carlito|arial(?! (?:black|narrow|rounded|unicode))|arimo|helvetica|times|tinos|georgia|gelasio|courier|cousine|roboto)/;
   const REPORT_KEYS = [
     'sections', 'columns', 'fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'images', 'floatingImages', 'imageEffects', 'textBoxes', 'shapes', 'charts', 'diagrams', 'equations',
-    'comments', 'trackedChanges', 'hidden', 'fields', 'toc', 'endnotes', 'nestedTables', 'borderStyles', 'pageBorders', 'links', 'mergeFields', 'symbols', 'watermark', 'textEffects',
+    'comments', 'trackedChanges', 'hidden', 'fields', 'toc', 'endnotes', 'nestedTables', 'borderStyles', 'pageBorders', 'pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders', 'links', 'mergeFields', 'symbols', 'watermark', 'textEffects',
   ];
 
   // --- Petits outils sur le XML (js/export-common.js:Ooxml, communs avec js/pptx-import.js) --------------------------------------------------------------------------------------------------
@@ -2484,6 +2484,24 @@ const DocxImport = (function () {
     if (first && numAttr(kid(first, 'cols'), 'num', 1) > 1 && !ctx.columnsDone.has(first)) count(ctx, 'columns');
     if (different) count(ctx, 'sections', different);
     sections.forEach((s) => { if (kid(s, 'pgBorders')) count(ctx, 'pageBorders'); });
+    // Les réglages de page que l'éditeur n'a pas, comptés (une fois par genre et par section qui les porte) pour que le compte rendu les dise : numérotation de page en lettres, romain ou qui recommence, en-têtes pairs et impairs,
+    // marges en miroir ou reliure, alignement vertical de la page, numéros de ligne, en-tête ou pied de page propre à une section.
+    sections.forEach((s, at) => {
+      const numbering = kid(s, 'pgNumType');
+      const fmt = numbering ? attr(numbering, 'fmt') : null;
+      if (numbering && ((fmt && fmt !== 'decimal') || (attr(numbering, 'start') !== null && (at > 0 || Number(attr(numbering, 'start')) !== 1)))) count(ctx, 'pageNumbering');
+      if (numAttr(kid(s, 'pgMar'), 'gutter', 0) > 0) count(ctx, 'bindingMargins');
+      const vAlign = attr(kid(s, 'vAlign'), 'val');
+      if (vAlign && vAlign !== 'top') count(ctx, 'verticalAlign');
+      if (kid(s, 'lnNumType')) count(ctx, 'lineNumbers');
+    });
+    if (settings && descendants(settings.documentElement, 'mirrorMargins')[0]) count(ctx, 'bindingMargins');
+    if (settings && descendants(settings.documentElement, 'evenAndOddHeaders')[0] && sections.some(s => kids(s, ['headerReference', 'footerReference']).some(ref => attr(ref, 'type') === 'even'))) count(ctx, 'evenOddHeaders');
+    {
+      const refsOf = s => kids(s, ['headerReference', 'footerReference']).map(ref => ref.localName + ':' + attr(ref, 'type') + ':' + (relAttr(ref, 'id') || '')).sort().join('|');
+      const own = sections.filter(s => kids(s, ['headerReference', 'footerReference']).length);
+      if (own.length > 1) { const base = refsOf(own[0]); const other = own.slice(1).filter(s => refsOf(s) !== base).length; if (other) count(ctx, 'sectionHeaders', other); }
+    }
     // Les en-têtes et pieds de page de la première section (ou du document, à défaut).
     const holder = sections.find(s => kids(s, ['headerReference', 'footerReference']).length) || first;
     const zones = { header: { default: '', first: '' }, footer: { default: '', first: '' } };

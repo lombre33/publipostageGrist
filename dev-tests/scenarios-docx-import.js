@@ -1091,6 +1091,43 @@
     return result(bad);
   });
 
+  // Les réglages de page que l'éditeur n'a pas (numérotation en romain ou qui recommence, en-têtes pairs et impairs, marges en miroir ou reliure, alignement vertical, numéros de ligne, en-tête propre à une section) se perdaient
+  // en silence (aucune ligne au compte rendu) : le banc d'inventaire (l06, l07, l13, l14, l16, l29) les a trouvés. Chacun est compté, dans l'ordre du compte rendu, avec son texte FR et EN.
+  add('docxImport_page_settings_the_editor_has_not_are_counted_in_the_report', 'pgNumType en romain, evenAndOddHeaders avec un en-tête pair, mirrorMargins, vAlign au centre, lnNumType, deux sections aux en-têtes différents : une ligne de compte rendu chacun, dans l\'ordre, avec ses textes FR et EN ; un document sans ces réglages n\'en compte aucun', async () => {
+    const { bad, expect } = checker();
+    const sect = (extra, refs = '<w:headerReference w:type="default" r:id="rIdH1"/>') => `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>${extra}</w:sectPr>`;
+    const headers = { 1: p('Premier'), 2: p('Second'), 3: p('Pair') };
+    const calm = await imported({ body: p('Corps'), sect: sect(''), headers });
+    expect('sans ces réglages : rien de compté', ['pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders'].every(key => !countOf(calm.report, key)), calm.report);
+    const starts = await imported({ body: p('Corps'), sect: sect('<w:pgNumType w:start="1"/>'), headers });
+    expect('une numérotation qui commence à 1 dans la première section : rien de perdu', !countOf(starts.report, 'pageNumbering'), starts.report);
+    const roman = await imported({ body: p('Corps'), sect: sect('<w:pgNumType w:fmt="lowerRoman" w:start="3"/>'), headers });
+    expect('romain, début à 3 : compté', countOf(roman.report, 'pageNumbering') === 1, roman.report);
+    const evenOdd = await imported({ body: p('Corps'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="even" r:id="rIdH3"/>'), headers, settings: '<w:evenAndOddHeaders/>' });
+    expect('en-têtes pairs et impairs : compté', countOf(evenOdd.report, 'evenOddHeaders') === 1, evenOdd.report);
+    const evenOff = await imported({ body: p('Corps'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="even" r:id="rIdH3"/>'), headers });
+    expect('un en-tête pair que Word n\'utilise pas (réglage absent) : rien de compté', !countOf(evenOff.report, 'evenOddHeaders'), evenOff.report);
+    const mirror = await imported({ body: p('Corps'), sect: sect(''), headers, settings: '<w:mirrorMargins/>' });
+    expect('marges en miroir : compté', countOf(mirror.report, 'bindingMargins') === 1, mirror.report);
+    const gutter = await imported({ body: p('Corps'), sect: sect('').replace('w:gutter="0"', 'w:gutter="567"'), headers });
+    expect('reliure de 1 cm : compté', countOf(gutter.report, 'bindingMargins') === 1, gutter.report);
+    const centred = await imported({ body: p('Corps'), sect: sect('<w:vAlign w:val="center"/>'), headers });
+    expect('page centrée verticalement : compté', countOf(centred.report, 'verticalAlign') === 1, centred.report);
+    const lines = await imported({ body: p('Corps'), sect: sect('<w:lnNumType w:countBy="1" w:restart="newPage"/>'), headers });
+    expect('numéros de ligne : compté', countOf(lines.report, 'lineNumbers') === 1, lines.report);
+    const two = await imported({ body: p('Un') + `<w:p><w:pPr>${sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>')}</w:pPr></w:p>` + p('Deux'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH2"/>'), headers });
+    expect('deux sections aux en-têtes différents : compté une fois', countOf(two.report, 'sectionHeaders') === 1, two.report);
+    const same = await imported({ body: p('Un') + `<w:p><w:pPr>${sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>')}</w:pPr></w:p>` + p('Deux'), sect: sect('', '<w:headerReference w:type="default" r:id="rIdH1"/>'), headers });
+    expect('deux sections au même en-tête : rien de compté', !countOf(same.report, 'sectionHeaders'), same.report);
+    const keys = ['pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders'];
+    expect('les six genres sont dans REPORT_KEYS, dans cet ordre, après les bordures de page', JSON.stringify(DocxImport.REPORT_KEYS.filter(key => keys.indexOf(key) >= 0)) === JSON.stringify(keys) && DocxImport.REPORT_KEYS.indexOf('pageBorders') < DocxImport.REPORT_KEYS.indexOf('pageNumbering'), DocxImport.REPORT_KEYS);
+    keys.forEach((key) => {
+      const one = I18n.t('docx.import.report.' + key, { n: 1 });
+      expect('texte FR de « ' + key + ' » écrit', one && one.indexOf('docx.import.report') < 0, one);
+    });
+    return result(bad);
+  });
+
   // Une image flottante AVEC habillage (carré, serré, traversant) contre le bord gauche ou droit de la colonne, au niveau de son paragraphe, restait posée dans le texte (comptée perdue) : le texte passait sous elle, en
   // dessous de son bas, la page se décalait (g04 du banc : 2 pages au lieu de 1). Elle flotte maintenant (`data-align`) et le texte l'entoure, comme dans Word.
   add('docxImport_a_wrapped_floating_image_at_the_column_edge_floats_and_the_text_goes_around_it', 'habillage carré, image alignée à droite (ou contre le bord droit) : `data-align="right"`, rien de compté ; dans l\'éditeur réel les lignes à côté d\'elle finissent avant elle et le texte reprend toute la largeur sous elle ; loin de son paragraphe (depuis la page) : posée dans le texte et comptée', async () => {

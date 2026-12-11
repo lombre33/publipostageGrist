@@ -86,6 +86,30 @@ function bodyWords(ref, geometry) {
   return withoutListMarkers(ref.words.filter((w) => { const top = geometry.top - 2; const bottom = sheet.h - geometry.bottom + 2; return norm(w.t) && w.y + w.h / 2 > top && w.y + w.h / 2 < bottom; }));
 }
 
+// Les mots des MARGES (en-tête, pied de page, numéro de page) : ceux que bodyWords écarte. Comparés page par page, par le texte, la place du mot le plus proche (un en-tête manquant, un numéro à gauche au lieu de droite).
+function zoneWords(ref, geometry) {
+  const body = new Set(bodyWords(ref, geometry));
+  return ref.words.filter(w => norm(w.t) && !body.has(w));
+}
+function compareZones(refZone, outZone) {
+  const pool = new Map();
+  outZone.forEach((w) => { const k = w.page + '|' + norm(w.t); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(w); });
+  let missing = 0;
+  const moves = [];
+  refZone.forEach((w) => {
+    const list = pool.get(w.page + '|' + norm(w.t));
+    if (!list || !list.length) { missing++; return; }
+    let best = 0;
+    list.forEach((o, at) => { if (Math.hypot(o.x - w.x, o.y - w.y) < Math.hypot(list[best].x - w.x, list[best].y - w.y)) best = at; });
+    const o = list.splice(best, 1)[0];
+    moves.push(Math.max(Math.abs(o.x - w.x), Math.abs(o.y - w.y)));
+  });
+  let extra = 0;
+  pool.forEach((list) => { extra += list.length; });
+  const sorted = moves.slice().sort((a, b) => a - b);
+  return { ref: refZone.length, missing, extra, moveMax: r1(sorted.length ? sorted[sorted.length - 1] : 0) };
+}
+
 // ---- La comparaison ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Appariement des mots par plus longue sous-suite commune (les textes sont presque toujours identiques).
 function align(a, b) {
@@ -342,6 +366,7 @@ async function importFile(file) {
   return report;
 }
 
+const zoneText = x => (x && x.zones && (x.zones.missing || x.zones.extra || x.zones.moveMax > 2) ? ` marges -${x.zones.missing}/+${x.zones.extra} déplacé ${x.zones.moveMax}` : '');
 const results = [];
 for (const m of models) {
   const docxFile = join(OUT, 'docx', m.id + '.docx');
@@ -352,6 +377,7 @@ for (const m of models) {
     if (!ref) throw new Error('LibreOffice n\'a pas rendu le fichier');
     const refBody = bodyWords(ref, geometry);
     refBody.forEach((w, i) => { w._i = i; });
+    const refZone = zoneWords(ref, geometry);
     entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
     await sleep(600);
     const ed = await readEditor();
@@ -366,7 +392,7 @@ for (const m of models) {
       writeFileSync(join(OUT, 'reexport', m.id + '.docx'), Buffer.from(await reexport(), 'base64'));
       render(join(OUT, 'reexport'), [m.id], join(OUT, 'reexport'));
       const again = wordsOfPdf(join(OUT, 'reexport', m.id + '.pdf'));
-      if (again) { const g2 = pageOfDocx(join(OUT, 'reexport', m.id + '.docx')); entry.export = compare(refBody, bodyWords(again, g2), ref.pages.length, again.pages.length, starts, textWidth); delete entry.export.refStarts; } else entry.export = { error: 'LibreOffice n\'a pas rendu le ré-export' };
+      if (again) { const g2 = pageOfDocx(join(OUT, 'reexport', m.id + '.docx')); entry.export = compare(refBody, bodyWords(again, g2), ref.pages.length, again.pages.length, starts, textWidth); delete entry.export.refStarts; entry.export.zones = compareZones(refZone, zoneWords(again, g2)); } else entry.export = { error: 'LibreOffice n\'a pas rendu le ré-export' };
     }
     if (!flag('no-pdf')) {
       try {
@@ -375,6 +401,7 @@ for (const m of models) {
         if (pdfWords && flag('debug')) writeFileSync(join(OUT, 'img', m.id + '-pdf-words.json'), JSON.stringify({ ref: refBody, ed: bodyWords(pdfWords, geometry) }));
         entry.pdf = pdfWords ? compare(refBody, bodyWords(pdfWords, geometry), ref.pages.length, pdfWords.pages.length, starts, textWidth) : { error: 'PDF illisible' };
         delete entry.pdf.refStarts;
+        if (pdfWords) entry.pdf.zones = compareZones(refZone, zoneWords(pdfWords, geometry));
       } catch (e) { entry.pdf = { error: String(e.message || e).slice(0, 160) }; }
     }
     if (flag('images')) {
@@ -383,10 +410,11 @@ for (const m of models) {
   } catch (e) { entry.error = String(e.message || e).slice(0, 200); }
   results.push(entry);
   const i = entry.import;
-  console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95} lignes réelles ${entry.pdf.real}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95} lignes réelles ${entry.export.real}` : '')}`);
+  console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95} lignes réelles ${entry.pdf.real}${zoneText(entry.pdf)}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95} lignes réelles ${entry.export.real}${zoneText(entry.export)}` : '')}`);
 }
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 1));
-const good = (x) => x && x.pagesRef === x.pagesEd && (x.cutMax === 0 || (x.real === 0 && x.ties > 0)) && x.real === 0 && x.dx.p95 <= TOL && x.dy.p95 <= TOL && x.lineDx.p95 <= TOL && x.textRatio >= 98;
+const zonesOk = x => !x.zones || (!x.zones.missing && !x.zones.extra && x.zones.moveMax <= TOL);
+const good = (x) => x && zonesOk(x) && x.pagesRef === x.pagesEd && (x.cutMax === 0 || (x.real === 0 && x.ties > 0)) && x.real === 0 && x.dx.p95 <= TOL && x.dy.p95 <= TOL && x.lineDx.p95 <= TOL && x.textRatio >= 98;
 const ok = r => !r.error && good(r.import);
 const pdfOk = r => !r.error && !!r.pdf && !r.pdf.error && good(r.pdf);
 const exportOk = r => !r.error && !!r.export && !r.export.error && good(r.export);
