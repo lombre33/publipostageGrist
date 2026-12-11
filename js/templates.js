@@ -1237,7 +1237,20 @@ const Templates = (function () {
 
   const isCurrent = id => id != null && sameId(currentTemplateId, id);
 
-  function setCurrentId(id) { currentTemplateId = id; currentIdSeq++; }
+  // Ce que fait celui qui veut savoir que le document de l'écran change (`fn(id)`, autant d'abonnés qu'on veut, appelés dans l'ordre d'inscription) : un autre document s'ouvre, un neuf reçoit sa ligne au premier geste, le document est quitté. js/frame-memory.js y
+  // garde le document que le cadre rouvrira s'il est rechargé (consigne GFS 128 : « garde son identifiant à chaque ouverture ») ; js/gfs-gestures.js y retire le bandeau « Montrer dans la liste » du document d'avant (consigne 129). Seul un vrai changement les appelle ; un abonné
+  // qui échoue ne change rien au document, ni pour les suivants.
+  const currentHooks = [];
+  function onCurrentChange(fn) { if (typeof fn === 'function') currentHooks.push(fn); }
+  function setCurrentId(id) {
+    const changed = currentTemplateId == null ? id != null : id == null || !sameId(currentTemplateId, id);
+    currentTemplateId = id;
+    currentIdSeq++;
+    if (!changed) return;
+    currentHooks.forEach((hook) => {
+      try { hook(id); } catch (e) { console.error('[Templates] un abonné au document courant a échoué', e); }
+    });
+  }
 
   // Ce qui suit la naissance d'un modèle : `fn(id)` est attendue (jamais plus d'un abonné, le dernier) juste après l'écriture de sa ligne, avant que save() rende la main. js/main.js y range le modèle dans le
   // dossier que GFS a donné à sa création (js/gfs-open.js) : la ligne de rangement part avec le premier enregistrement, la liste la montre dès qu'il est fini. Un abonné qui échoue ne fait pas échouer
@@ -1803,7 +1816,7 @@ const Templates = (function () {
   }
 
   return {
-    loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, createInBackground, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
+    loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCurrentChange, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, createInBackground, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
     isOpenableType, isKnownType, declareExtensionType, unavailableOf, unavailableText,
     getWriteSeq: writes.seq, isWriting: writes.isWriting, whenIdle: writes.whenIdle, lastWritten: writes.lastWritten,
     sameDateModif, proposalCount, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,

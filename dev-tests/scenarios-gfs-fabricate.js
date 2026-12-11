@@ -1,6 +1,8 @@
 // Suite "gfsFabricateCall" - ce que l'appel `fabriquer` de GFS (consigne GFS 123 ; js/gfs-fabricate.js) lit et décide AVANT de rendre quoi que ce soit, et la borne de lecture qui le sert (js/grist-api.js `restrictRows`) :
 //  - LA DEMANDE (`GfsFabricate.readCall`) : la forme que GFS donne { de, modele, format, table, lignes, periode?, nom? } est lue sans rien supposer - un champ de plus ne casse rien, les lignes sont des entiers d'au moins 1 (une fois chacun, dans
 //    l'ordre demandé), la période, le nom et les valeurs que l'app envoie (`valeurs`, indépendantes des colonnes) ne sont gardés que s'ils sont utilisables ; une forme hors règle est refusée par `GFS_ECHEC` et une phrase en clair, jamais une exception brute ;
+//  - UN FICHIER DANS LE FORMAT DU MODÈLE (consigne GFS 130, « Télécharger en ZIP » : `format` docx, xlsx, pptx ou eml) : la demande ne porte que le modèle (son numéro de ligne, en texte), jamais de `table` ni de `lignes` - le kit, s'il les rend, les rend vides -,
+//    et reste lue sans rien supposer : la période, le nom et les valeurs (en texte) comme pour un PNG ; les formats que l'app ne fait pas (odt, une autre casse) et une demande sans modèle sont refusés ; un PNG ou un PDF sans table l'est toujours ;
 //  - LA TABLE DE PAGE (`GfsFabricate.mainTableOf`) : celle dont une ligne fait un document - la table de la première bulle du texte qui n'est celle d'aucune boucle (Calendrier+ donne des événements pour un modèle dont la page est l'agenda), sinon la table
 //    qu'une boucle « par une liste de références » nomme pour sa page, sinon la table de l'appel ;
 //  - LA BORNE DE LECTURE (`GristAPI.restrictRows`) : le temps d'un rendu, une table n'a que les lignes demandées (la boucle du modèle ne parcourt pas tous les événements d'un agenda) ; deux bornes ouvertes se recoupent ; une table qu'aucune ne nomme se lit en
@@ -102,6 +104,46 @@
       const stripped = withValues.call ? Object.assign({}, withValues.call) : null;
       if (stripped) delete stripped.valeurs;
       if (!plain.call || !stripped || !same(plain.call, stripped)) bad.push('le reste de la demande change avec les valeurs : ' + JSON.stringify(stripped) + ' contre ' + JSON.stringify(plain.call));
+      return result(bad);
+    });
+
+  const fileAsk = extra => Object.assign({ de: { app: 'gfs' }, modele: '12', format: 'docx' }, extra);
+
+  add('fabricate_call_reads_a_file_format_without_table_or_lines',
+    'Un fichier dans le format du modèle (docx, xlsx, pptx, eml) se demande avec le seul modèle : ni `table` ni `lignes` (que le kit rend vides, ou qui manquent) ne comptent, la demande est lue avec `file` vrai, une table vide et aucune ligne ; la période, le nom et les valeurs sont gardés comme pour un PNG',
+    async () => {
+      const bad = [];
+      ['docx', 'xlsx', 'pptx', 'eml'].forEach((format) => {
+        const raw = attempt(fileAsk({ format }));
+        if (!raw.call || !same(raw.call, { modele: '12', table: '', format, lignes: [], file: true })) bad.push(format + ' tel que GFS le donne : ' + JSON.stringify(raw.call || raw.error && raw.error.message));
+        // Le kit (`normalizeFabrication`) rend une table vide et une liste vide : même demande.
+        const kit = attempt(fileAsk({ format, table: '', lignes: [] }));
+        if (!kit.call || !same(kit.call, raw.call)) bad.push(format + ' comme le kit le rend : ' + JSON.stringify(kit.call || kit.error && kit.error.message));
+        // Une table et des lignes de trop ne changent rien : elles ne servent pas.
+        const extra = attempt(fileAsk({ format, table: 'Calendrier_Events', lignes: [7, 9] }));
+        if (!extra.call || !same(extra.call, raw.call)) bad.push(format + ' avec une table et des lignes : ' + JSON.stringify(extra.call || extra.error && extra.error.message));
+      });
+      const named = attempt(fileAsk({ modele: '  12 ', nom: 'Mon fichier', periode: { du: '2026-10-01', au: '2026-10-31', libelle: 'Octobre 2026' }, valeurs: { lieu: 'Rennes', budget: '12000' } }));
+      const want = { modele: '12', table: '', format: 'docx', lignes: [], file: true, nom: 'Mon fichier', periode: { du: '2026-10-01', au: '2026-10-31', libelle: 'Octobre 2026' }, valeurs: { lieu: 'Rennes', budget: '12000' } };
+      if (!named.call || !same(named.call, want)) bad.push('nom, période et valeurs en texte : ' + JSON.stringify(named.call || named.error && named.error.message));
+      const png = attempt(askFor({}));
+      if (!png.call || 'file' in png.call) bad.push('un PNG n\'est pas un fichier dans le format du modèle : ' + JSON.stringify(png.call));
+      return result(bad);
+    });
+
+  add('fabricate_call_refuses_a_file_without_model_and_png_pdf_without_table',
+    'Un fichier dans le format du modèle sans modèle est refusé par GFS_ECHEC et une phrase en clair ; un format que l\'app ne fait pas (odt, une autre casse) aussi ; un PNG ou un PDF sans table ni lignes l\'est toujours (leur forme n\'a pas changé)',
+    async () => {
+      const bad = [];
+      [['sans modèle', fileAsk({ modele: undefined })], ['modèle vide', fileAsk({ modele: '  ' })], ['modèle qui n\'est pas un texte', fileAsk({ modele: 12 })], ['modèle de plus de 200 caractères', fileAsk({ modele: '1'.repeat(201) })],
+        ['odt', fileAsk({ format: 'odt' })], ['DOCX en majuscules', fileAsk({ format: 'DOCX' })], ['.docx avec le point', fileAsk({ format: '.docx' })], ['html', fileAsk({ format: 'html' })],
+        ['un PNG sans table', fileAsk({ format: 'png' })], ['un PDF sans table', fileAsk({ format: 'pdf', table: '', lignes: [] })], ['un PDF sans lignes', fileAsk({ format: 'pdf', table: 'Calendrier_Events' })]].forEach(([what, args]) => {
+        const got = attempt(args);
+        if (got.call) { bad.push(what + ' : acceptée'); return; }
+        const e = got.error;
+        if (!e || e.code !== 'GFS_ECHEC') bad.push(what + ' : code ' + (e && e.code));
+        else if (typeof e.message !== 'string' || e.message.length < 12 || e.message.length > 300 || /GFS_|undefined|\[object|\{\w+\}|fab\.err/.test(e.message)) bad.push(what + ' : phrase ' + JSON.stringify(e.message));
+      });
       return result(bad);
     });
 

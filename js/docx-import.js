@@ -1313,6 +1313,47 @@ const DocxImport = (function () {
   }
 
   // Un paragraphe de la table des matières de Word (styles « TM 1 » à « TM 9 », « En-tête TM », ou leurs noms d'origine « TOC 1 », « TOC Heading ») : l'éditeur refait son sommaire lui-même à partir des titres.
+  // La consigne du champ TOC du document (« TOC \o "1-1" \h \z \u »), que Word écrit en plusieurs morceaux `instrText` entre `begin` et `separate` : elle dit les niveaux de titres que le sommaire liste. Cherchée une
+  // fois dans le corps, avant les paragraphes de la table des matières (le premier, « Table des matières », n'en porte pas : la consigne est sur la première entrée).
+  function tocInstruction(ctx) {
+    if (ctx.tocInstr !== undefined) return ctx.tocInstr;
+    ctx.tocInstr = '';
+    const open = [];
+    const all = ctx.body.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      const name = el.localName;
+      if (name === 'fldChar') {
+        const type = attr(el, 'fldCharType');
+        if (type === 'begin') open.push({ instr: '', typed: false });
+        else if ((type === 'separate' || type === 'end') && open.length) {
+          const field = open[open.length - 1];
+          if (/^\s*TOC\b/i.test(field.instr)) { ctx.tocInstr = field.instr; return ctx.tocInstr; }
+          if (type === 'end') open.pop(); else field.typed = true;
+        }
+      } else if (name === 'instrText' && open.length && !open[open.length - 1].typed) {
+        open[open.length - 1].instr += el.textContent;
+      } else if (name === 'fldSimple' && /^\s*TOC\b/i.test(attr(el, 'instr') || '')) {
+        ctx.tocInstr = attr(el, 'instr');
+        return ctx.tocInstr;
+      }
+    }
+    return ctx.tocInstr;
+  }
+  // Les réglages du sommaire que dit sa consigne : `\o "1-3"` (les titres de niveau 1 à 3), `\t "Style,2"` (des styles ajoutés, avec leur niveau), `\n` (sans numéros de page). Rien d'écrit pour ce que l'éditeur
+  // fait déjà par défaut (tous les niveaux, avec les numéros) : le repère reste `<div class="toc-marker">`.
+  function tocAttrsOf(instr) {
+    if (!instr) return '';
+    const levels = [];
+    const range = /\\o\s+["\u201c\u201d]?\s*(\d)\s*-\s*(\d)/i.exec(instr);
+    if (range) levels.push(Number(range[1]), Number(range[2]));
+    const styles = /\\t\s+["\u201c\u201d]([^"\u201c\u201d]*)["\u201c\u201d]/i.exec(instr);
+    if (styles) styles[1].split(/[;,]/).forEach((part, k) => { if (k % 2 === 1 && /^\s*[1-9]\s*$/.test(part)) levels.push(Number(part)); });
+    const options = { pages: !/\\n(?![a-z])(?!\s+["\u201c\u201d]?\d)/i.test(instr) };
+    if (levels.length) { options.from = Math.min(...levels); options.to = Math.max(...levels); }
+    const attrs = TocOptions.domAttrs(options);
+    return Object.keys(attrs).map(key => ' ' + key + '="' + attrs[key] + '"').join('');
+  }
   const TOC_STYLE = /^(?:toc\s*\d|toc heading|table of contents|contents heading|tm\s*\d|en-t[eê]te de table des mati[eè]res|table des mati[eè]res|sommaire|titre de table des mati[eè]res)/i;
   const isTocParagraph = resolved => resolved.chain.some(style => TOC_STYLE.test(style.name) || /^TOC\d?$|^TOCHeading$/i.test(style.id));
 
@@ -1447,7 +1488,7 @@ const DocxImport = (function () {
     if (depth === 0 && part.body && isTocParagraph(resolved)) {
       const sectPr = kid(pPr, 'sectPr');
       if (sectPr) ctx.sections.push(sectPr);
-      return [{ raw: '<div class="toc-marker"></div>', toc: true }];
+      return [{ raw: '<div class="toc-marker"' + tocAttrsOf(tocInstruction(ctx)) + '></div>', toc: true }];
     }
     const level = headingLevel(resolved);
     // La marque du paragraphe : sa taille et sa police sont celles de la ligne que Word compte (une ligne vide a la hauteur de sa marque ; un texte plus petit que la marque tient dans la ligne de la marque) : le paragraphe de l'éditeur les prend
@@ -2029,6 +2070,29 @@ const DocxImport = (function () {
     };
   }
   const samePage = (a, b) => ['top', 'right', 'bottom', 'left'].every(k => Math.abs(a[k] - b[k]) < 0.6) && a.orientation === b.orientation && a.format === b.format;
+  // Le sens de la page ne compte pas : une page tournée est reprise (turnedPages), seuls les marges et le format d'une autre section se perdent.
+  const sameSheet = (a, b) => samePage(Object.assign({}, a, { orientation: b.orientation }), b);
+  // Les sections qui tournent la page (une page 2 en paysage) : le saut de page qui ouvre la section porte son sens (`data-page-orientation`, js/page-sections.js), l'éditeur, la Lecture, le PDF et le Word le lisent ;
+  // le sens de la première section est celui des marges du document (`pageOf`). Un saut de page qui finissait la section d'avant (paragraphe de fin de section) devient ce saut tourné ; une section continue, que Word
+  // ouvre aussi sur une page neuve quand elle tourne la page, en reçoit un.
+  function turnedPages(items) {
+    const senses = new Map();
+    const senseOf = (sect) => { if (!senses.has(sect)) senses.set(sect, pageOf(sect).orientation); return senses.get(sect); };
+    const PLAIN = '<div class="page-break-marker"></div>';
+    const out = [];
+    let sect = null;
+    items.forEach((item) => {
+      if (item.sect && sect && item.sect !== sect && senseOf(item.sect) !== senseOf(sect)) {
+        const marker = '<div class="page-break-marker"' + PageSections.attrsFor(senseOf(item.sect)) + '></div>';
+        const last = out[out.length - 1];
+        if (last && last.raw === PLAIN) out[out.length - 1] = Object.assign({}, last, { raw: marker });
+        else out.push({ raw: marker, sect: item.sect });
+      }
+      if (item.sect) sect = item.sect;
+      out.push(item);
+    });
+    return out;
+  }
 
   // Le texte brut d'une note de bas de page (l'éditeur la garde en texte, sur une ligne).
   function plainNote(note) {
@@ -2107,7 +2171,7 @@ const DocxImport = (function () {
     ctx.body = body;
     ctx.firstSect = descendants(body, 'sectPr')[0] || null;
     const part = { path: mainPath, rels: docRels, images: await loadImages(ctx, docRels), body: true };
-    const items = blocksOf(ctx, part, body, [], 0);
+    const items = turnedPages(blocksOf(ctx, part, body, [], 0));
     ctx.openComments.clear();
     countLostRevisions(ctx, body);
     const finalSect = kid(body, 'sectPr');
@@ -2121,7 +2185,7 @@ const DocxImport = (function () {
     // Word ne crène le texte que si son style le demande (`w:kern`, le plus petit corps crénelé, en demi-points) : sans lui, les lettres gardent leur chasse brute, et le texte est de 0,3 à 0,5 % plus large que celui du navigateur, qui crène toujours.
     if (page && page.wordLayout) page.wordLayout.kerning = kerningOf(ctx);
     let different = 0;
-    sections.slice(1).forEach((s) => { if (!samePage(pageOf(s), page)) different += 1; if (numAttr(kid(s, 'cols'), 'num', 1) > 1 && !ctx.columnsDone.has(s)) count(ctx, 'columns'); });
+    sections.slice(1).forEach((s) => { if (!sameSheet(pageOf(s), page)) different += 1; if (numAttr(kid(s, 'cols'), 'num', 1) > 1 && !ctx.columnsDone.has(s)) count(ctx, 'columns'); });
     if (first && numAttr(kid(first, 'cols'), 'num', 1) > 1 && !ctx.columnsDone.has(first)) count(ctx, 'columns');
     if (different) count(ctx, 'sections', different);
     sections.forEach((s) => { if (kid(s, 'pgBorders')) count(ctx, 'pageBorders'); });

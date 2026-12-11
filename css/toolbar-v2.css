@@ -406,6 +406,12 @@ html[data-gfs-bar="top"] #v2-title-cluster { max-width: max(88px, calc(var(--gfs
 .pp-pdf-reading-bar .pp-pdf-reading-bar-go[aria-disabled="true"]:hover { background: var(--surface); }
 .pp-pdf-reading-bar .pp-pdf-reading-bar-go:disabled { opacity: .6; cursor: progress; }
 body.pp-clean-reading #pdf-reading-bar { display: none; }
+/* Bandeau « Le document n'est pas rangé » (#gfs-folder-bar, index.html ; js/gfs-gestures.js ; consigne GFS 129) : le même que celui du PDF (phrase sur deux lignes au plus, bouton du geste grisé seul ou en attente de la fenêtre de GFS). */
+.pp-gfs-folder-bar .macro-return-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.pp-gfs-folder-bar .pp-gfs-folder-bar-go[aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-gfs-folder-bar .pp-gfs-folder-bar-go[aria-disabled="true"]:hover { background: var(--surface); }
+.pp-gfs-folder-bar .pp-gfs-folder-bar-go:disabled { opacity: .6; cursor: progress; }
+body.pp-clean-reading #gfs-folder-bar { display: none; }
 #btn-edit-macro { font-family: var(--font-ui); font-weight: 600; font-size: 13px; height: 32px; padding: 0 16px; border-radius: var(--radius-btn, var(--radius-sm)); border: 1px solid var(--fill-line, var(--accent-solid)); background: var(--fill, var(--accent-solid)) border-box; color: var(--on-accent); cursor: pointer; }
 #btn-edit-macro:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; border-color: var(--fill-line, var(--accent-solid-hover)); }
 
@@ -502,6 +508,16 @@ body.pp-clean-reading #pdf-reading-bar { display: none; }
 .settings-radio-row-wrap { flex-wrap: wrap; gap: 6px 16px; }
 .settings-radio-row-wrap label { white-space: nowrap; }
 .settings-language-gfs-note { margin: 12px 0 0; }
+/* Le bouton qui suit une phrase de Réglages renvoyant chez GFS (js/gfs-gestures.js ; consigne GFS 129) : « Ouvrir les réglages de GFS », sa phrase d'échec à côté. Grisé seul (aria-disabled) ou pendant que la fenêtre de GFS est ouverte (disabled). */
+.settings-gfs-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
+.settings-gfs-line[hidden] { display: none; }
+.settings-gfs-open { font-family: var(--font-ui); font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); cursor: pointer; }
+.settings-gfs-open:hover { background: var(--surface-sunken); }
+.settings-gfs-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-gfs-open[aria-disabled="true"] { opacity: .45; cursor: default; }
+.settings-gfs-open[aria-disabled="true"]:hover { background: var(--surface); }
+.settings-gfs-open:disabled { opacity: .6; cursor: progress; }
+.settings-gfs-state { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 /* Onglet Marges : les préréglages sont le commutateur de css/shortcuts.css (.settings-switch, sa marge du bas comprise) ; au milieu des quatre champs, la chaîne qui les lie (.settings-margins-link, son aspect est dans
    css/variable-actions.css). Trois colonnes : Haut et Bas à gauche, Droite et Gauche à droite (l'ordre du document), la chaîne au centre, sur les deux rangées. Une personne en lecture seule ne change aucune marge (js/main.js) :
    les cinq boutons sont grisés comme les autres verrous des droits, jamais retirés. */

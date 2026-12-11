@@ -2050,11 +2050,82 @@
     const last = '<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/><w:cols w:num="2" w:space="708"/><w:pgBorders><w:top w:val="single" w:sz="4"/></w:pgBorders></w:sectPr>';
     const body = p('Section un') + `<w:p><w:pPr>${first}</w:pPr>${r('Fin de la section un')}</w:p>` + p('Section deux');
     const out = await imported({ body, sect: last });
-    expect('un saut de page sépare les sections', /Fin de la section un<\/span><\/p><div class="page-break-marker"><\/div>.*Section deux/.test(out.html.replace(/\n/g, '')), out.html);
+    // La deuxième section est en paysage : le saut de page qui l'ouvre le dit (js/page-sections.js), l'éditeur, la Lecture, le PDF et le Word tournent la page.
+    expect('un saut de page tourné en paysage sépare les sections', /Fin de la section un<\/span><\/p><div class="page-break-marker" data-page-orientation="landscape"><\/div>.*Section deux/.test(out.html.replace(/\n/g, '')), out.html);
     // Les deux colonnes de la dernière section sont celles de l'éditeur (une zone « 2 colonnes » : le paragraphe reste dans la colonne de gauche, l'intervalle est celui de Word : 708 twips = 47,2 px).
     expect('la section à deux colonnes devient une zone 2 colonnes, son texte dans la colonne de gauche', /two-columns-zone[^>]*data-zone-gap="47\.2"><div class="two-columns-column"><p[^>]*>.*Section deux.*<\/p><\/div><div class="two-columns-column"><p><\/p><\/div>/.test(out.html.replace(/\n/g, '')), out.html);
     expect('la page est celle de la première section (A4 portrait) : la dernière, en paysage, est annoncée', out.page && out.page.orientation === 'portrait' && out.page.format === 'A4', out.page);
     expect('la deuxième section est comptée, avec sa bordure : ses colonnes sont reprises (rien de compté)', countOf(out.report, 'sections') === 1 && countOf(out.report, 'columns') === 0 && countOf(out.report, 'pageBorders') === 1, out.report);
+    return result(bad);
+  });
+
+  // Une page 2 en paysage (demande du 11/12, le compte rendu du comité) : le saut de page qui ouvre la section porte son sens, l'éditeur le garde (page tournée dans l'aperçu des pages), et la section qui revient au portrait le dit aussi.
+  add('docxImport_a_landscape_section_turns_its_pages_and_the_next_one_turns_them_back', 'une section en paysage au milieu du document : le saut de page qui l\'ouvre porte `data-page-orientation="landscape"`, celui de la section suivante `portrait` ; la première section donne le sens des marges ; une section continue qui tourne la page reçoit son saut ; deux sections de même sens ne posent rien de plus ; le sens seul n\'est pas compté comme une mise en page perdue', async () => {
+    const { bad, expect } = checker();
+    const portrait = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417"/></w:sectPr>';
+    const landscape = (type) => '<w:sectPr>' + (type ? '<w:type w:val="' + type + '"/>' : '') + '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417"/></w:sectPr>';
+    const ends = (sect, text) => `<w:p><w:pPr>${sect}</w:pPr>${r(text)}</w:p>`;
+    const body = p('Page un') + ends(portrait, 'Fin un') + p('Page deux') + ends(landscape(), 'Fin deux') + p('Page trois');
+    const out = await imported({ body, sect: portrait });
+    const flat = out.html.replace(/\n/g, '');
+    expect('la première section (portrait) donne le sens des marges', out.page && out.page.orientation === 'portrait', out.page);
+    expect('le saut qui ouvre la page 2 la tourne en paysage (le paragraphe de fin de section n\'ajoute pas un second saut)', /Fin un<\/span><\/p><div class="page-break-marker" data-page-orientation="portrait"><\/div>/.test(flat) === false && (flat.match(/class="page-break-marker"/g) || []).length === 2, flat);
+    expect('Page deux suit un saut paysage', /<div class="page-break-marker" data-page-orientation="landscape"><\/div>(?:(?!page-break-marker).)*Page deux/.test(flat), flat);
+    expect('Page trois suit un saut qui remet le portrait', /<div class="page-break-marker" data-page-orientation="portrait"><\/div>(?:(?!page-break-marker).)*Page trois/.test(flat), flat);
+    expect('le sens seul n\'est pas une mise en page perdue (mêmes marges)', !countOf(out.report, 'sections'), out.report);
+    // L'éditeur garde les deux sens (le saut de page de l'éditeur les porte), aller-retour compris.
+    const kept = await inEditor(out.html);
+    expect('l\'éditeur garde les deux sauts tournés', /data-page-orientation="landscape"/.test(kept) && /data-page-orientation="portrait"/.test(kept), kept.slice(0, 600));
+    const again = await inEditor(kept);
+    expect('recharger le document ne change rien', again === kept, again.slice(0, 300));
+    // Une section « continue » qui tourne la page : Word ouvre quand même une page neuve, le saut manque dans le fichier.
+    const continuous = await imported({ body: p('Avant') + ends(portrait, 'Fin avant') + p('Après'), sect: landscape('continuous') });
+    expect('une section continue en paysage reçoit son saut tourné', /<div class="page-break-marker" data-page-orientation="landscape"><\/div>(?:(?!page-break-marker).)*Après/.test(continuous.html.replace(/\n/g, '')), continuous.html);
+    // Deux sections de même sens : un saut de page ordinaire, sans sens.
+    const same = await imported({ body: p('Un') + ends(portrait, 'Fin') + p('Deux'), sect: portrait });
+    expect('deux sections portrait : un saut de page ordinaire', !/data-page-orientation/.test(same.html), same.html);
+    // Un document qui commence en paysage : le sens des marges, pas de saut tourné à poser avant la première page.
+    const firstLandscape = await imported({ body: p('Seule'), sect: landscape() });
+    expect('un document tout en paysage : sens des marges paysage, aucun saut tourné', firstLandscape.page.orientation === 'landscape' && !/data-page-orientation/.test(firstLandscape.html), [firstLandscape.page, firstLandscape.html]);
+    return result(bad);
+  });
+
+  // Le sommaire de Word liste les niveaux que son champ dit (`TOC \o "1-1"` : les titres 1) ; l'éditeur listait tous les niveaux et le sommaire s'allongeait d'une page (demande du 11/12).
+  add('docxImport_the_table_of_contents_keeps_the_levels_and_the_page_numbers_its_field_asks_for', 'le champ `TOC \\o "1-1"` limite le repère de sommaire au niveau 1 (`data-toc-to`), `\\o "2-3"` à 2-3, `\\n` retire les numéros de page, `\\t` ajoute le niveau de ses styles, une consigne coupée en plusieurs morceaux se lit entière, `\\o "1-3"` reste 1-3, sans réglage rien d\'écrit ; le sommaire de l\'éditeur ne liste plus les titres des autres niveaux', async () => {
+    const { bad, expect } = checker();
+    const tocStyles = ['TOCHeading', 'TOC1'].map(id => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id === 'TOCHeading' ? 'TOC Heading' : 'toc 1'}"/><w:basedOn w:val="Normal"/></w:style>`).join('');
+    // `pieces` : la consigne telle que Word l'écrit, en plusieurs `instrText` ; `simple` : un champ simple (`fldSimple`).
+    const toc = (pieces, simple) => (simple
+      ? `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:fldSimple w:instr="${simple.replace(/"/g, '&quot;')}">${r('Introduction')}</w:fldSimple></w:p>`
+      : p('Sommaire', pStyle('TOCHeading')) + `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r>${pieces.map(t => `<w:r><w:instrText xml:space="preserve">${t}</w:instrText></w:r>`).join('')}<w:r><w:fldChar w:fldCharType="separate"/></w:r>${r('Introduction')}<w:r><w:tab/></w:r>${r('1')}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`);
+    const titles = p('Introduction', pStyle('Heading1')) + p('Contexte', pStyle('Heading2')) + p('Détail', pStyle('Heading3')) + p('Conclusion', pStyle('Heading1'));
+    const markerOf = async (pieces, simple) => {
+      const out = await imported({ body: toc(pieces, simple) + titles, styles: STYLES({ extra: tocStyles }) });
+      const tag = /<div class="toc-marker"[^>]*>/.exec(out.html);
+      return { tag: tag ? tag[0] : '', html: out.html };
+    };
+    const only1 = await markerOf([' TOC \\o "1-1" \\h \\z \\u ']);
+    expect('\\o "1-1" : jusqu\'au niveau 1', /data-toc-to="1"/.test(only1.tag) && !/data-toc-from/.test(only1.tag) && !/data-toc-pages/.test(only1.tag), only1.tag);
+    const split = await markerOf([' TOC ', '\\o "1-', '2" ', '\\h \\z']);
+    expect('une consigne en morceaux se lit entière : 1-2', /data-toc-to="2"/.test(split.tag), split.tag);
+    const range = await markerOf([' TOC \\o "2-3" \\h ']);
+    expect('\\o "2-3" : niveaux 2 à 3', /data-toc-from="2"/.test(range.tag) && /data-toc-to="3"/.test(range.tag), range.tag);
+    const word = await markerOf([' TOC \\o "1-3" \\h \\z \\u ']);
+    expect('\\o "1-3" (la valeur de Word) : niveaux 1 à 3, pas tous', /data-toc-to="3"/.test(word.tag), word.tag);
+    const noPages = await markerOf([' TOC \\o "1-6" \\n \\h ']);
+    expect('\\n : sans numéros de page, tous les niveaux', /data-toc-pages="false"/.test(noPages.tag) && !/data-toc-to/.test(noPages.tag), noPages.tag);
+    const styles = await markerOf([' TOC \\o "1-1" \\t "Titre 2,2,Titre 3,3" ']);
+    expect('\\t ajoute le niveau de ses styles : 1 à 3', /data-toc-to="3"/.test(styles.tag), styles.tag);
+    const simple = await markerOf(null, ' TOC \\o "1-1" \\h ');
+    expect('un champ simple (fldSimple) se lit de même', /data-toc-to="1"/.test(simple.tag), simple.tag);
+    const plain = await markerOf([' TOC ']);
+    expect('un TOC sans réglage : le repère reste nu (tous les niveaux, avec les numéros)', plain.tag === '<div class="toc-marker">', plain.tag);
+    // Dans l'éditeur : le sommaire ne liste que les titres de niveau 1, et le réglage survit à l'enregistrement.
+    const kept = await inEditor(only1.html);
+    const marker = document.querySelector('#editor-container .tiptap .toc-marker');
+    const listed = marker ? marker.textContent : '';
+    expect('le HTML de l\'éditeur garde le réglage', /data-toc-to="1"/.test(kept), kept.slice(0, 300));
+    expect('le sommaire de l\'éditeur liste les titres 1 et pas les autres', /Introduction/.test(listed) && /Conclusion/.test(listed) && !/Contexte/.test(listed) && !/Détail/.test(listed), listed.slice(0, 300));
     return result(bad);
   });
 

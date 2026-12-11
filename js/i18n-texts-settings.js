@@ -478,6 +478,8 @@ const I18nTextsSettings = {
   'settings.language.en': { fr: 'English', en: 'English' },
   // Hébergée par GFS, la langue est celle de GFS : les deux cases sont grisées avec cette raison (consigne 019, textes de GFS).
   'settings.language.gfsNote': { fr: 'La langue se choisit dans {nom.suite} (bouton Réglages de l’explorateur, ligne Langue).', en: 'The language is chosen in {nom.suite} (Settings button in the explorer, Language row).' },
+  // Le bouton qui suit les deux phrases « se choisit dans GFS » (Langue, Thème : js/gfs-gestures.js, consigne GFS 129) : la fenêtre « Langue » ou « Thème » de GFS s'ouvre par-dessus l'app.
+  'settings.gfsOpen': { fr: 'Ouvrir les réglages de {nom.gfs}', en: 'Open the {nom.gfs} settings' },
   // Réglages > Langue > Format des dates et des nombres du document (js/format-locale.js) : le format régional dans lequel le DOCUMENT écrit ses dates et ses nombres, le même pour tout le monde.
   'settings.formatLocale.title': { fr: 'Format des dates et des nombres du document', en: 'Date and number format of the document' },
   'settings.formatLocale.intro': {

@@ -15,6 +15,8 @@
 //     un marqueur illisible ou mal formé ; un document qui n'a pas de ligne (un « Nouveau » que personne n'a touché : rien à perdre, rien à rouvrir, l'ancien marqueur est retiré).
 //  2 bis. LA « TABLE DE TRAVAIL » DE GFS rejoue l'ouverture du PREMIER fichier (c.opening jamais effacé) : le marqueur garde ce fichier (`o`) ; la même ouverture, un marqueur qui dit un autre document et a moins de cinq
 //     minutes : le document de l'écran passe devant ; un autre fichier, un marqueur plus vieux, sans `o` ou d'un autre document de Grist, un « Nouveau » : l'ordre de GFS.
+//  2 ter. GFS DIT LUI-MÊME QU'IL REFAIT LE CADRE (consigne 128, `ouverture.rechargement` du manifeste) : la raison `rechargement` rouvre le document du marqueur quel que soit son âge (trois heures, vingt heures), et le marqueur
+//     se met à jour à CHAQUE ouverture (un autre document ouvert sans quitter le cadre) ; sans marqueur, avec celui d'un autre document de Grist ou illisible : l'ordre habituel ; avec un fichier désigné : c'est lui.
 //  3. UN GFS SANS ESPACE pour l'app : rien n'est écrit, rien n'est rouvert.
 //  4. L'ENREGISTREMENT AUTOMATIQUE COUPÉ pour ce document, en français clair puis en anglais sombre : le document revient, tenu coupé derrière la fenêtre « Enregistrement automatique coupé », rien n'est écrit par-dessus.
 // Lancé par run-headless.mjs (groupe Node "frameReload", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-frame-reload.mjs
@@ -33,6 +35,8 @@ const SEEN = { pp_news_seen: '1.0' };   // la fenêtre des nouveautés déjà vu
 const READY = /prêt|ready|ouvert|opened|non enregistré|not saved|enregistré|saved/i;
 const WHAT = id => ({ fichier: { id: String(id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' });
 const NEW_DOCUMENT = { fichier: null, type: 'document', dossier: '', raison: 'nouveau' };
+// GFS dit lui-même qu'il refait le cadre (contrats 5.2 point 3, consigne 128) : le manifeste de l'app déclare `ouverture.rechargement`.
+const RELOADED = { fichier: null, type: null, dossier: '', raison: 'rechargement' };
 const MIN = 60 * 1000;
 const FRAME_WIDTH = 520;                 // le cadre laisse à droite un bout de la page de GFS, où la personne clique pour aller choisir une table ou une ligne
 const T = {
@@ -64,6 +68,7 @@ const centerOf = (app, selector) => app.evaluate((sel) => { const r = document.q
 // Ce que GFS a gardé pour l'app sous `pp_frame_open`, posé à la main : le document `i`, vieux de `age` millisecondes, « partie » (a: 1) ou pas (a: 0) ; sous la clé de ce document de Grist, ou une autre.
 const setMarker = (i, age, a, key = DOC_KEY, o = null) => p => p.evaluate(([k, d, id, ago, away, first]) => { const entry = { i: id, t: Date.now() - ago, a: away }; if (first != null) entry.o = first; window.__gfsStub.stockage[k] = JSON.stringify({ [d]: entry }); }, [KEY, key, i, age, a, o]);
 const setRaw = text => p => p.evaluate(([k, raw]) => { window.__gfsStub.stockage[k] = raw; }, [KEY, text]);
+const noMarker = p => p.evaluate((k) => { delete window.__gfsStub.stockage[k]; }, KEY);
 
 // La personne quitte le cadre pour la page de GFS (l'outil de sélection d'une table ou d'une ligne) : un vrai clic à droite du cadre, que le navigateur compte comme la perte du clavier du cadre (`blur`).
 async function leaveFrame(page) { await page.mouse.click(FRAME_WIDTH + 90, 200); await sleep(450); }
@@ -272,6 +277,51 @@ console.log('\n2 bis) La « Table de travail » de GFS rejoue l\u2019ouverture d
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n2 ter) GFS dit lui-même qu\u2019il refait le cadre (raison `rechargement`, consigne 128) : le document gardé revient, quel que soit son âge');
+{
+  const { page, app } = await openGfs();
+  check('départ : « Départ B » ouvert par GFS', (await shown(app)).current === '2', await shown(app));
+
+  // a) un autre document ouvert dans l'app SANS que la personne quitte le cadre : le marqueur le dit aussitôt (« à chaque ouverture »), il n'attend ni la perte ni le retour du clavier.
+  await backInFrame(page, app);
+  const before = await entryOf(page);
+  await app.evaluate(() => { const s = document.getElementById('template-select'); s.value = '3'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(900);
+  const noted = await entryOf(page);
+  check('la personne ouvre « Départ C » dans l\u2019app sans quitter le cadre : le marqueur dit « Départ C » (ligne 3) tout de suite, de retour (a: 0)', !!noted && noted.i === '3' && noted.a === 0 && !!before && before.i === '2', { before, noted });
+
+  // b) GFS refait le cadre et le dit : le document du marqueur revient, même vieux de trois heures (la personne était dans l'interface de GFS) ; sans la raison, le même marqueur ne rouvre rien (vingt minutes au plus).
+  await hostReloadsFrame(page, app, { ouverture: RELOADED });
+  const reopened = await shown(app);
+  check('GFS refait le cadre avec la raison `rechargement` : le dernier document de l\u2019écran (« Départ C »), pas celui que GFS avait désigné au départ', reopened.current === '3' && reopened.name === 'Départ C' && /Contenu C/.test(reopened.text), reopened);
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: setMarker('2', 3 * 60 * MIN, 1) });
+  check('marqueur « partie » écrit il y a trois heures : « Départ B » revient quand même (GFS dit que c\u2019est un rechargement)', (await shown(app)).current === '2', await shown(app));
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: setMarker('3', 20 * 60 * 60 * 1000, 0) });
+  check('même un marqueur « de retour » vieux de vingt heures : « Départ C » revient', (await shown(app)).current === '3', await shown(app));
+  await hostReloadsFrame(page, app, { between: setMarker('2', 3 * 60 * MIN, 1) });
+  check('la même chose SANS la raison (le cadre refait sans rien qui le dise) : le marqueur trop vieux ne rouvre rien, l\u2019ordre habituel (le ★)', (await shown(app)).current === '1', await shown(app));
+
+  // c) ce qui ne rouvre rien malgré la raison : un marqueur d'un AUTRE document de Grist, pas de marqueur du tout, un document sans ligne.
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: setMarker('2', 1000, 1, 'autre.exemple/zzzzzzzz') });
+  check('`rechargement` et un marqueur d\u2019un autre document de Grist : rien n\u2019est rouvert, l\u2019ordre habituel (le ★)', (await shown(app)).current === '1', await shown(app));
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: noMarker });
+  check('`rechargement` sans aucun marqueur : l\u2019ordre habituel (le ★), jamais un document vide', (await shown(app)).current === '1', await shown(app));
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: setRaw('{pas du json') });
+  check('`rechargement` et un marqueur illisible : l\u2019ordre habituel (le ★)', (await shown(app)).current === '1', await shown(app));
+
+  // d) GFS désigne pourtant un fichier avec la raison (un `affiche` futur) : c'est lui qui s'ouvre, le marqueur ne passe pas devant.
+  await hostReloadsFrame(page, app, { ouverture: { fichier: { id: '3', type: 'modele' }, type: '', dossier: '', raison: 'rechargement' }, between: setMarker('2', 1000, 0) });
+  check('`rechargement` avec un fichier désigné (« Départ C ») : c\u2019est lui qui s\u2019ouvre, pas le document gardé', (await shown(app)).current === '3', await shown(app));
+
+  // e) le marqueur n'est pas retiré par la lecture : un second rechargement de suite rouvre aussi le même document.
+  await hostReloadsFrame(page, app, { ouverture: RELOADED, between: setMarker('2', 1000, 1) });
+  check('`rechargement` : « Départ B » revient', (await shown(app)).current === '2', await shown(app));
+  await hostReloadsFrame(page, app, { ouverture: RELOADED });
+  check('un second `rechargement` de suite rouvre le même document', (await shown(app)).current === '2', await shown(app));
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 console.log('\n3) Un GFS sans espace pour l’app (d’avant la consigne 024) : rien n’est écrit, rien n’est rouvert, rien ne casse');
 {
   const { page, app } = await openGfs({ stockage: null });
@@ -282,6 +332,8 @@ console.log('\n3) Un GFS sans espace pour l’app (d’avant la consigne 024) : 
   const back = await shown(app);
   check('le cadre rechargé suit l’ordre habituel (le ★) : sans espace, le cadre isolé n’a nulle part où garder le document', back.current === '1', back);
   check('aucun appel `stockage.ecrire` : GFS ne le connaît pas', (await allWrites(page)) === 0, await allWrites(page));
+  await hostReloadsFrame(page, app, { ouverture: RELOADED });
+  check('la raison `rechargement` n\u2019y change rien : sans espace chez GFS il n\u2019y a rien à rouvrir, l\u2019ordre habituel (le ★)', (await shown(app)).current === '1', await shown(app));
   await page.context().close();
 }
 

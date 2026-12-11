@@ -3,9 +3,9 @@
 // 700x400. Un GFS simulé (dev-tests/gfs-stub.js, adresse `?gfs=0`) envoie `fermer { raison }` à l'app active, ou `ouvrir` pour un autre de ses fichiers ; ce script lit ce que la personne voit (la fenêtre « Enregistrer / Ne pas
 // enregistrer / Annuler », le texte, le modèle ouvert), ce que le faux Grist a reçu (le contenu écrit, le nombre d'écritures) et ce que GFS reçoit en réponse.
 //  LE FIL (gfs-link.js seul, sans le reste de l'app) : un `fermer` reçu avant l'abonné l'attend et lui est donné à l'inscription ; `{ ferme: true }` seulement quand l'abonné rend vrai (rien d'autre : ni un texte, ni 1, ni rien) ;
-//   une erreur de l'abonné est une erreur pour GFS (`GFS_ECHEC`), jamais un `oui` ; la raison est l'un des six mots du contrat (`app`, `explorateur`, `nouveau`, `importer`, `lire`, `lien`), sinon vide ; sans `id` entier, aucune
+//   une erreur de l'abonné est une erreur pour GFS (`GFS_ECHEC`), jamais un `oui` ; la raison est l'un des sept mots du contrat (`app`, `explorateur`, `nouveau`, `importer`, `lire`, `lien`, `rechargement` : GFS refait le cadre, consigne 128), sinon vide ; sans `id` entier, aucune
 //   réponse ; tout autre appel reçoit `GFS_INCONNU`.
-//  RIEN N'ATTEND : `{ ferme: true }` aussitôt, pour chacune des six raisons et pour une raison inconnue, sans fenêtre ni écriture.
+//  RIEN N'ATTEND : `{ ferme: true }` aussitôt, pour chacune des sept raisons et pour une raison inconnue, sans fenêtre ni écriture.
 //  ENREGISTREMENT AUTOMATIQUE ALLUMÉ : ce qui a été tapé est enregistré AVANT la réponse (Grist lent : la réponse attend la fin de l'écriture, et le contenu écrit est déjà là quand elle arrive), sans aucune question, en une seule écriture ;
 //   un passage de l'enregistrement automatique déjà parti finit d'écrire d'abord (une seule écriture en tout) ; l'appel `ouvrir` d'un autre modèle ou d'un modèle vierge fait de même (`{ ouvert: true }`, sans question).
 //  CE QUE L'APP NE PEUT PAS DÉCIDER SEULE : la question « Enregistrer / Ne pas enregistrer / Annuler » se pose et GFS n'a pas de réponse tant que la personne n'a pas choisi - enregistrement automatique coupé, modèle modifié
@@ -21,7 +21,7 @@ const t = await start({ name: 'verify-gfs-close', port: Number(process.env.GFS_C
 const { check } = t;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const REASONS = ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien'];
+const REASONS = ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien', 'rechargement'];
 const TABLE = 'Publipostage_Modeles';
 const WHAT = (id, extra) => Object.assign({ fichier: { id: String(id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' }, extra || {});
 const NEW = (type, extra) => Object.assign({ fichier: null, type, dossier: '', raison: 'nouveau' }, extra || {});
@@ -112,7 +112,7 @@ console.log('\n== Le fil : gfs-link.js seul, sans le reste de l’app (l’appel
     next(() => Promise.reject(new Error('boum'))); out.rejete = await window.__gfsStub.fermer('app');
     const seen = [];
     next((reason) => { seen.push(reason); return true; });
-    for (const reason of ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien', 'autre', '', 7, null]) await window.__gfsStub.fermer(reason);
+    for (const reason of ['app', 'explorateur', 'nouveau', 'importer', 'lire', 'lien', 'rechargement', 'autre', '', 7, null]) await window.__gfsStub.fermer(reason);
     out.reasons = seen.slice();
     out.noArgs = await window.__gfsStub.call('fermer', undefined);
     out.inconnu = await window.__gfsStub.call('fermerPlus', { raison: 'app' });
@@ -125,7 +125,7 @@ console.log('\n== Le fil : gfs-link.js seul, sans le reste de l’app (l’appel
   check('un abonné qui rend faux : `{ ferme: false }`', results.faux.type === 'reponse' && results.faux.data.ferme === false, results.faux);
   check('un abonné qui ne rend rien, 1, un texte ou un objet : `{ ferme: false }` (seul `true` est un `oui`)', ['rien', 'un', 'texte', 'objet'].every(k => results[k].type === 'reponse' && results[k].data.ferme === false), results);
   check('un abonné qui lève une erreur, ou dont la promesse est rejetée : une erreur pour GFS (`GFS_ECHEC`), jamais un `oui`', ['leve', 'rejete'].every(k => results[k].type === 'erreur' && results[k].code === 'GFS_ECHEC' && !results[k].data), results);
-  check('la raison est l’un des six mots du contrat, sinon vide', results.reasons.join(',') === 'app,explorateur,nouveau,importer,lire,lien,,,,', results.reasons);
+  check('la raison est l’un des sept mots du contrat, sinon vide', results.reasons.join(',') === 'app,explorateur,nouveau,importer,lire,lien,rechargement,,,,', results.reasons);
   check('un `fermer` sans argument est répondu comme les autres', results.noArgs.type === 'reponse' && results.noArgs.data.ferme === true, results.noArgs);
   check('tout autre nom d’appel reçoit toujours `GFS_INCONNU`', results.inconnu.type === 'erreur' && results.inconnu.code === 'GFS_INCONNU', results.inconnu);
   check('sans `id` entier, aucune réponse', results.withoutId === 0, results.withoutId);

@@ -16,8 +16,14 @@
 //  G. les valeurs que l'app envoie en dehors des colonnes (`periode` et `valeurs`, demande du porteur du 04/12) : le modèle du mois, servi avec trois puces « Valeur d'une app » (`periode`, `lieu`, `Budget`), écrit la valeur envoyée
 //     sous leur nom (la casse du nom ne compte pas), le texte sans l'app quand l'app n'en envoie pas, rien quand elle n'en a pas non plus ; ce que `valeurs` dit gagne sur la période ; une valeur qui ressemble à du HTML s'écrit
 //     comme du texte ; rien ne reste d'un appel à l'autre ; le PNG se fabrique de même ; la copie rangée dans le document porte les puces (un second appel par son numéro les retrouve) et rien n'est écrit chez Calendrier+.
+//  H. un modèle ENREGISTRÉ dans son format, sans table ni ligne (consigne GFS 130, « Télécharger en ZIP » de l'explorateur de GFS ; l'appel tel que GFS le donne : { de: { app: 'gfs' }, modele: '<numéro>', format, nom? }, ni `table` ni `lignes`) : le Word d'un document,
+//     l'Excel d'une grille, le PowerPoint d'une présentation (l'extension « diapositives » allumée), le .eml d'un email - de vrais fichiers, que la vérification de GFS accepterait (1 octet à 50 Mo, `PK\x03\x04`, un en-tête de courrier) -, leur texte lu dans l'archive ;
+//     les valeurs que l'app envoie en texte y entrent ; un document ou un email dont un champ lit une ligne de Grist sort aussi, le champ VIDE (le choix du porteur, 11/12 : « Champs vides », comme « Exporter » sans ligne choisie) ;
+//     AUCUNE fenêtre (le rappel des images sans texte alternatif allumé non plus), aucun focus, aucune table ni ligne écrite ; deux appels ensemble sont servis l'un après l'autre ; les refus ont leur code et leur phrase :
+//     un macro-modèle, un format qui n'est pas celui du modèle, un numéro inconnu ou un nom de catalogue (GFS_INTROUVABLE) ; sans le droit « Export » GFS_ACCES (en anglais aussi) ;
+//     une présentation sans l'extension « diapositives » est dite fermée, comme pour un PNG.
 // Lancé par run-headless.mjs (groupe Node « gfsFabricate », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-fabricate.mjs
-// GFS_FABRICATE_PORT : le port du petit serveur (9812 par défaut) ; GFS_FABRICATE_ONLY=A : ne joue que le scénario dont le libellé commence par cette lettre ; GFS_FABRICATE_SHOTS=<dossier> garde les fichiers rendus (à regarder à l'œil) ; GFS_FABRICATE_DEBUG=1 écrit chaque erreur rendue et sa phrase.
+// GFS_FABRICATE_PORT : le port du petit serveur (9812 par défaut) ; GFS_FABRICATE_ONLY=A : ne joue que les scénarios dont le libellé commence par cette lettre (H : H, H2, H3, H4...) ; GFS_FABRICATE_SHOTS=<dossier> garde les fichiers rendus (à regarder à l'œil) ; GFS_FABRICATE_DEBUG=1 écrit chaque erreur rendue et sa phrase.
 //   Il faut : Chromium (Playwright), ImageMagick (convert), poppler (pdfinfo, pdftotext).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -104,7 +110,7 @@ const seedOf = ({ skip = [], hostMode = '', noWidgetTables = false } = {}) => `
 // ---- La page parente joue GFS, l'app est dans le cadre caché ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Parente : le cadre caché dès sa naissance, `__fabCall(tag, args)` envoie l'appel `fabriquer` et garde la réponse décrite (le fichier lu en base64 : Playwright ne rend pas un File) ; les appels du plan partent 150 ms après le contexte, comme GFS.
 // Cadre : le démarrage fini, les focus reçus, les fenêtres de l'app ouvertes (aucune ne doit l'être), les alert/confirm.
-const initFor = ({ plan = [] }) => `
+const initFor = ({ plan = [], altReminder = false }) => `
   (function () {
     if (window.parent === window) {
       window.__fab = { pending: {}, done: {} };
@@ -148,6 +154,8 @@ const initFor = ({ plan = [] }) => `
       window.confirm = (message) => { window.__nu.natives.push('confirm : ' + message); return false; };
       window.prompt = (message) => { window.__nu.natives.push('prompt : ' + message); return null; };
       window.addEventListener('message', (event) => { const d = event.data; if (d && d.type === 'appel' && d.nom === 'fabriquer' && window.__nu.callAt === null) window.__nu.callAt = Math.round(performance.now()); }, true);
+      // Le réglage « Accessibilité » allumé (js/alt-reminder.js) : un export qui trouve une image sans texte alternatif poserait sa question - personne ne la verrait dans le cadre caché.
+      if (${altReminder}) document.addEventListener('DOMContentLoaded', () => { const read = PersonStore.get; PersonStore.get = function (key) { return key === 'pp_alt_reminder' ? 'on' : read.apply(this, arguments); }; window.__nu.altOn = true; });
       const watchOpen = setInterval(() => { if (typeof GfsOpen !== 'undefined') { window.__nu.openAt = Math.round(performance.now()); clearInterval(watchOpen); } }, 5);
       document.addEventListener('DOMContentLoaded', () => {
         // Une fenêtre de l'app (.pp-modal) ouverte, à n'importe quel instant ; la question « Créer les tables du widget ? » en est une.
@@ -167,14 +175,14 @@ const initFor = ({ plan = [] }) => `
 
 // L'app dans le cadre isolé et caché. `plan` : les appels que la page parente envoie d'elle-même ({ tag, args, after, ms }) ; `seed` : le document ; `stub` : ce que GFS rend au contexte.
 // `slow` : { script, ms } - le fichier de l'app que le réseau retient (la page parente le sert après `ms`). `routes(page)` : d'autres adresses servies par l'essai (un modèle du catalogue modifié).
-async function openHidden({ plan = [], seed = seedOf(), lang = 'fr', slow = null, routes = null }) {
+async function openHidden({ plan = [], seed = seedOf(), lang = 'fr', slow = null, routes = null, extensions = null, altReminder = false }) {
   const consoleLines = [];
   const before = async (page) => {
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleLines.push(m.type() + ' : ' + m.text()); });
     if (slow) await page.route(slow.script, async (route) => { await sleep(slow.ms); await route.continue(); });
     if (routes) await routes(page);
   };
-  const o = await t.openPage({ framed: true, hosted: true, ready: false, stub: { role: { proprietaire: true, responsableDe: [] }, ouverture: null }, seed, init: initFor({ plan }), lang, before });
+  const o = await t.openPage({ framed: true, hosted: true, ready: false, stub: Object.assign({ role: { proprietaire: true, responsableDe: [] }, ouverture: null }, extensions ? { extensions } : {}, lang === 'en' ? { langue: 'en' } : {}), seed, init: initFor({ plan, altReminder }), lang, before });
   return Object.assign(o, { consoleLines });
 }
 const appState = app => app.evaluate(() => ({ started: window.__nu.started, focus: window.__nu.focus.slice(), seen: window.__nu.seen, natives: window.__nu.natives.slice(), questions: window.__nu.questions, callAt: window.__nu.callAt, openAt: window.__nu.openAt }));
@@ -198,6 +206,8 @@ const calendrierWrites = log => log.filter(entry => /^[A-Za-z]+:Calendrier_/.tes
 // Ce que tout démarrage écrit dans le document (rien à voir avec la fabrication) : la sonde de l'adresse e-mail.
 const STARTUP = /^(AddRecord:Publipostage_UserProbe|RemoveRecord:Publipostage_UserProbe)$/;
 const otherWrites = log => log.filter(entry => !STARTUP.test(entry));
+// Ce qu'une fabrication ne doit JAMAIS faire dans le document : créer, renommer ou retirer une table, ajouter, changer ou retirer une ligne (hors la sonde du démarrage). Les colonnes d'aide que l'app pose d'elle-même à son démarrage sur une table de modèles incomplète n'en sont pas.
+const dataWrites = log => log.filter(entry => /^(AddTable|RenameTable|RemoveTable|AddRecord|BulkAddRecord|UpdateRecord|BulkUpdateRecord|RemoveRecord|BulkRemoveRecord):/.test(entry) && !STARTUP.test(entry));
 
 // La réponse d'un appel (la page parente la garde) ; `ms` : combien attendre.
 async function replyOf(page, tag, ms = 120000) {
@@ -233,7 +243,7 @@ const looksLikeSentence = message => typeof message === 'string' && message.leng
 const isFrench = message => /[éèàêîô]| (le|la|les|du|des|de|un|une|pas|est|ne|ce|cette) /i.test(message);
 
 async function scenario(label, work) {
-  if (ONLY && !label.startsWith(ONLY + '.')) return;
+  if (ONLY && !label.startsWith(ONLY)) return;
   console.log('\n# ' + label);
   try { await work(); } catch (e) { check(label + ' : aucune exception', false, String(e && e.stack || e).slice(0, 700)); }
 }
@@ -417,6 +427,11 @@ await scenario('G. les valeurs envoyées par l\'app (`periode`, `valeurs`) entre
   check('la puce `Budget` écrit `valeurs.budget` (un nombre, 12000) : la casse du nom ne compte pas', sentText.includes('Budget : 12000 euros.'), sentText.slice(0, 400));
   check('les trois événements demandés sont toujours là (les puces ne changent pas le reste du modèle)', ASKED_TITLES.every(title => sentText.includes(title)), ASKED_TITLES.filter(title => !sentText.includes(title)));
 
+  // Le kit 0.49.0 donne les valeurs de `fabriquer` en TEXTE seulement (consigne GFS 129, point 4 : « 12000 » et non 12000) : le même rendu qu'avec un nombre.
+  const texts = await call(page, 'texts', monthCall({ format: 'pdf', valeurs: { lieu: 'Rennes', budget: '12000' } }));
+  const textsText = texts.file ? flat(saved(texts, 'valeurs-en-texte.pdf')) : '';
+  check('des valeurs en texte seulement (« 12000 » comme le kit les donne) : le même rendu, « Lieu : Rennes. » et « Budget : 12000 euros. »', texts.type === 'reponse' && textsText.includes('Lieu : Rennes.') && textsText.includes('Budget : 12000 euros.') && !textsText.includes('Sur place'), textsText.slice(0, 400));
+
   // Rien ne reste d'un appel à l'autre : sans période ni valeurs, chaque puce écrit son texte sans l'app (et rien quand elle n'en a pas).
   const bare = await call(page, 'bare', monthCall({ format: 'pdf', periode: undefined }));
   const bareText = bare.file ? flat(saved(bare, 'valeurs-aucune.pdf')) : '';
@@ -450,5 +465,181 @@ await scenario('G. les valeurs envoyées par l\'app (`periode`, `valeurs`) entre
   check('rien d\'anormal dans la console de la page', consoleLines.every(line => !/\[GfsFabricate\]|\[GfsLink\]|AppValues/.test(line)), consoleLines.filter(line => /\[GfsFabricate\]|\[GfsLink\]|AppValues/.test(line)));
   await context.close();
 });
+
+// --- H. un modèle enregistré dans son format, sans table ni ligne (consigne 130) --------------------------------------------------------------------------------------------------------------------------------------------------
+// Les modèles de l'essai sont des lignes de la table des documents, comme ceux d'une personne : GFS ne désigne le modèle que par le numéro de sa ligne. L'appel est celui que GFS donne (`de`, `modele`, `format`, `nom?`) : ni `table` ni `lignes`.
+const chipH = (name, fallback) => '<span class="smart-chip" contenteditable="false" data-chip-kind="appValue" data-chip-app="' + name + '"' + (fallback ? ' data-chip-fallback="' + fallback + '"' : '') + '>' + name + '</span>';
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const cell = (width, text) => '<td colwidth="' + width + '"><p>' + text + '</p></td>';
+const GRID_H = '<table style="width: 300px;"><colgroup><col style="width: 150px;"><col style="width: 150px;"></colgroup><tbody>'
+  + '<tr data-row-height="30" style="height: 30px">' + cell(150, 'Poste') + cell(150, 'Montant') + '</tr>'
+  + '<tr data-row-height="30" style="height: 30px">' + cell(150, 'Salle') + cell(150, '1200') + '</tr></tbody></table>';
+const PROPS_H = '<div class="pp-slide-props" contenteditable="false" aria-hidden="true" style="display:block;height:0;margin:0;padding:0;border:0"></div>';
+const BREAK_H = '<div class="page-break-marker" contenteditable="false">Saut de page</div>';
+const DECK_H = PROPS_H + '<h1>Bilan du trimestre</h1><p>Un mot sur les résultats.</p>' + BREAK_H + '<h2>Suite des travaux</h2><p>Prochaine étape.</p>';
+const rowBadge = '<span class="var-badge" data-table="Calendrier_Events" data-column="Title" data-key="Calendrier_Events.Title"></span>';
+const STORED = [
+  { id: 11, name: 'Compte rendu', type: 'document', html: '<h1>Compte rendu</h1><p>Rien qui lise une ligne.</p><p>Lieu : ' + chipH('lieu', 'Sur place') + '.</p>' },
+  { id: 12, name: 'Budget en grille', type: 'grille', html: GRID_H },
+  { id: 13, name: 'Bilan en diapositives', type: 'presentation', html: DECK_H },
+  { id: 14, name: 'Invitation à la réunion', type: 'email', html: '<p>Bonjour à toutes et à tous, la réunion est le 12.</p>', to: 'equipe@exemple.fr', subject: 'Réunion du 12' },
+  { id: 15, name: 'Lettre à une ligne', type: 'document', html: '<p>Bonjour ' + rowBadge + '.</p>' },
+  { id: 16, name: 'Invitation personnelle', type: 'email', html: '<p>Bonjour.</p>', to: 'equipe@exemple.fr', subject: 'Pour #Calendrier_Events.Title' },
+  { id: 17, name: 'Dossier assemblé', type: 'macro', html: JSON.stringify({ slots: [{ type: 'fixed', modeleId: 11 }] }) },
+  { id: 18, name: 'Image sans texte', type: 'document', html: '<p>Une image sans texte alternatif :</p><p><img class="editor-image" src="' + PNG_1PX + '" style="width: 40px; height: 40px"></p>' },
+];
+const storedSeed = `
+  (function () {
+    const t = stub.state.rows[stub.names.models];
+    ['TemplateType', 'To', 'Cc', 'Bcc', 'Subject', 'Attachments'].forEach((column) => { if (!t[column]) t[column] = t.id.map(() => ''); });
+    ${JSON.stringify(STORED)}.forEach((m) => {
+      t.id.push(m.id); t.Name.push(m.name); t.Content.push(m.html); t.PdfFileName.push(''); t.HeaderFooter.push(''); t.ModifiedAt.push(1790000000); t.Margins.push(''); t.IsDefault.push(false);
+      t.TemplateType.push(m.type); t.To.push(m.to || ''); t.Cc.push(''); t.Bcc.push(''); t.Subject.push(m.subject || ''); t.Attachments.push('');
+    });
+    stub.state.nextRowId[stub.names.models] = 40;
+  })();
+`;
+const fileCall = (modele, format, extra = {}) => Object.assign({ de: { app: 'gfs' }, modele: String(modele), format }, extra);
+// Ce que la vérification de GFS fait d'un fichier fabriqué (prototype/js/broker/fabrication-file.js `checkFile`) : d'un octet à 50 Mo ; un fichier d'archive (Word, Excel, PowerPoint) commence par `PK\x03\x04`, un courrier par un en-tête (`Nom:`).
+function gfsAccepts(reply, format) {
+  if (!reply.file) return false;
+  const bytes = Buffer.from(reply.file.base64, 'base64');
+  if (bytes.length < 1 || bytes.length > 50 * 1024 * 1024) return false;
+  if (format === 'eml') return /^[\x21-\x39\x3b-\x7e]+:/.test(bytes.subarray(0, 78).toString('latin1'));
+  return bytes.subarray(0, 4).toString('hex') === '504b0304';
+}
+// Un fichier de l'archive d'un document Office, en texte (`unzip -p`).
+const entryOf = (file, entry) => run('unzip', ['-p', file, entry]);
+const MIME_FILE = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', eml: 'message/rfc822' };
+
+await scenario('H. un modèle enregistré dans son format, sans table ni ligne : Word, Excel, PowerPoint et .eml', async () => {
+  const seed = seedOf({ hostMode: 'accept' }) + storedSeed;
+  const { page, app, context, consoleLines } = await openHidden({
+    plan: [{ tag: 'docx', args: fileCall(11, 'docx', { valeurs: { lieu: 'Rennes', budget: '12000' } }) }, { tag: 'xlsx', args: fileCall(12, 'xlsx') }],
+    seed, extensions: ['graphique', 'diapositives'], altReminder: true,
+  });
+  const docx = await replyOf(page, 'docx');
+  const xlsx = await replyOf(page, 'xlsx');
+  if (docx.type !== 'reponse') console.log('   console :', consoleLines.slice(0, 8).map(line => line.slice(0, 500)));
+  check('le Word d\'un document : un fichier (pas une erreur), sans que l\'appel porte ni table ni lignes', docx.type === 'reponse' && !!docx.file, docx);
+  check('la réponse vient bien avant le délai de GFS (120 s pour fabriquer, 90 s pour démarrer)', docx.after > 0 && docx.after < 90000, docx.after);
+  check('c\'est un `File` Word (type OOXML) que la vérification de GFS accepte : d\'un octet à 50 Mo, signature d\'archive `PK`', !!docx.file && docx.file.isFile === true && docx.file.type === MIME_FILE.docx && gfsAccepts(docx, 'docx'), docx.file && { type: docx.file.type, size: docx.file.size });
+  const docxPath = docx.file ? saved(docx, 'document.docx') : '';
+  const wordText = docxPath ? entryOf(docxPath, 'word/document.xml') : '';
+  check('le fichier est bien un Word : son archive porte `word/document.xml`, qui dit le texte du document', wordText.includes('Compte rendu') && wordText.includes('Rien qui lise une ligne'), wordText.slice(0, 200));
+  check('la valeur que l\'app envoie en texte (`valeurs.lieu` : « Rennes ») entre par la puce, pas son texte sans l\'app', wordText.includes('Rennes') && !wordText.includes('Sur place'), wordText.slice(0, 300));
+  check('la réponse nomme le modèle pour l\'app qui demande : `{ app: "publipostage", id: "11", type: "document" }`', !!docx.modele && docx.modele.app === 'publipostage' && docx.modele.id === '11' && docx.modele.type === 'document', docx.modele);
+  check('le nom du fichier est celui du modèle, avec sa terminaison', !!docx.file && /\.docx$/.test(docx.file.name), docx.file && docx.file.name);
+  check('le second appel, arrivé en même temps, est servi à son tour : l\'Excel d\'une grille, un fichier d\'archive', xlsx.type === 'reponse' && !!xlsx.file && xlsx.file.type === MIME_FILE.xlsx && gfsAccepts(xlsx, 'xlsx'), xlsx);
+  const xlsxPath = xlsx.file ? saved(xlsx, 'grille.xlsx') : '';
+  const sheetText = xlsxPath ? entryOf(xlsxPath, 'xl/sharedStrings.xml') + entryOf(xlsxPath, 'xl/worksheets/sheet1.xml') : '';
+  check('l\'Excel porte les cases de la grille (Poste, Salle, 1200) dans son classeur', ['Poste', 'Salle', '1200'].every(word => sheetText.includes(word)), sheetText.slice(0, 300));
+  check('le modèle de l\'Excel est nommé : une grille, son numéro', !!xlsx.modele && xlsx.modele.id === '12' && xlsx.modele.type === 'grille' && !!xlsx.file && /\.xlsx$/.test(xlsx.file.name), xlsx.modele);
+
+  // Les valeurs d'un appel ne restent pas : le même document sans valeur écrit le texte sans l'app. Le kit rend `table` et `lignes` vides : même chose.
+  const plain = await call(page, 'plain', fileCall(11, 'docx', { table: '', lignes: [] }));
+  const plainText = plain.file ? entryOf(saved(plain, 'document-sans-valeur.docx'), 'word/document.xml') : '';
+  check('l\'appel suivant, `table` et `lignes` vides comme le kit les rend, sans valeur : « Sur place », rien de « Rennes »', plain.type === 'reponse' && plainText.includes('Sur place') && !plainText.includes('Rennes'), plain.type === 'reponse' ? plainText.slice(0, 200) : plain);
+
+  const pptx = await call(page, 'pptx', fileCall(13, 'pptx'));
+  check('le PowerPoint d\'une présentation (l\'extension « diapositives » allumée) : un fichier d\'archive de son type', pptx.type === 'reponse' && !!pptx.file && pptx.file.type === MIME_FILE.pptx && gfsAccepts(pptx, 'pptx'), pptx);
+  const pptxPath = pptx.file ? saved(pptx, 'bilan.pptx') : '';
+  const slidesText = pptxPath ? entryOf(pptxPath, 'ppt/slides/slide1.xml') + entryOf(pptxPath, 'ppt/slides/slide2.xml') : '';
+  check('le PowerPoint a ses deux diapositives (« Bilan du trimestre » puis « Suite des travaux »)', slidesText.includes('Bilan du trimestre') && slidesText.includes('Suite des travaux'), slidesText.slice(0, 300));
+  check('la présentation est nommée comme telle', !!pptx.modele && pptx.modele.id === '13' && pptx.modele.type === 'presentation', pptx.modele);
+
+  const eml = await call(page, 'eml', fileCall(14, 'eml', { nom: 'Courrier du 12' }));
+  check('le .eml d\'un email : un fichier de type `message/rfc822` que la vérification de GFS accepte (il commence par un en-tête)', eml.type === 'reponse' && !!eml.file && eml.file.type === MIME_FILE.eml && gfsAccepts(eml, 'eml'), eml.type === 'reponse' ? { type: eml.file.type, head: Buffer.from(eml.file.base64, 'base64').subarray(0, 40).toString('latin1') } : eml);
+  const emlText = eml.file ? Buffer.from(eml.file.base64, 'base64').toString('utf8') : '';
+  check('le courrier porte son destinataire et son objet, et le texte du modèle', /^To: .*equipe@exemple\.fr/m.test(emlText) && /^Subject:/m.test(emlText) && /Bonjour/.test(emlText), emlText.slice(0, 400));
+  check('`nom` donné par l\'app qui demande : la réponse n\'en propose pas', eml.type === 'reponse' && eml.keys.indexOf('nom') === -1, eml.keys);
+  check('le courrier est nommé : un email, son numéro', !!eml.modele && eml.modele.id === '14' && eml.modele.type === 'email' && !!eml.file && /\.eml$/.test(eml.file.name), eml.modele);
+
+  // Le rappel des images sans texte alternatif (Réglages > Thème > Accessibilité) est allumé dans cette page : l'export d'un document qui en a une ne pose AUCUNE question dans le cadre caché, la réponse est donnée d'avance.
+  const picture = await call(page, 'picture', fileCall(18, 'docx'), 60000);
+  const pictureWord = picture.file ? entryOf(saved(picture, 'image-sans-texte.docx'), 'word/document.xml') : '';
+  check('le réglage « Accessibilité » est allumé dans le cadre (l\'essai tient son pari)', (await app.evaluate(() => window.__nu.altOn === true && AltReminder.isOn() === true)) === true, await app.evaluate(() => ({ altOn: window.__nu.altOn, isOn: AltReminder.isOn() })));
+  check('un document qui a une image sans texte alternatif : le fichier se fabrique, sans question (aucune fenêtre ne s\'est ouverte)', picture.type === 'reponse' && !!picture.file && pictureWord.includes('Une image sans texte alternatif'), picture);
+
+  // Un modèle dont un champ lit une ligne de Grist (le choix du porteur, 11/12, « Champs vides ») : le fichier sort, le champ VIDE, comme « Exporter » sans ligne choisie ; aucune ligne n'est donnée, aucune table n'est écrite.
+  const rowDoc = await call(page, 'rowdoc', fileCall(15, 'docx'), 60000);
+  const rowWord = rowDoc.file ? entryOf(saved(rowDoc, 'lettre-a-une-ligne.docx'), 'word/document.xml') : '';
+  check('un document dont un champ lit une ligne de Grist (une bulle de variable) : le Word sort quand même, son texte écrit, le champ VIDE (ni le nom de la table, ni celui de la colonne)', rowDoc.type === 'reponse' && gfsAccepts(rowDoc, 'docx') && rowWord.includes('Bonjour') && !/Calendrier_Events|Title/.test(rowWord), rowDoc.type === 'reponse' ? rowWord.slice(0, 300) : rowDoc);
+  check('ce Word est nommé comme les autres : le modèle 15, un document', rowDoc.type === 'reponse' && !!rowDoc.modele && rowDoc.modele.id === '15' && rowDoc.modele.type === 'document' && /\.docx$/.test(rowDoc.file.name), rowDoc.modele);
+  const rowMail = await call(page, 'rowmail', fileCall(16, 'eml'), 60000);
+  const rowMailText = rowMail.file ? Buffer.from(rowMail.file.base64, 'base64').toString('utf8') : '';
+  if (rowMail.file) saved(rowMail, 'invitation-personnelle.eml');
+  check('un email dont l\'objet porte une variable (`#Table.Colonne`) : le .eml sort, que la vérification de GFS accepte ; le destinataire et le texte restent, la variable est VIDE (ni la table ni la colonne dans l\'objet)', rowMail.type === 'reponse' && gfsAccepts(rowMail, 'eml') && /^To: .*equipe@exemple\.fr/m.test(rowMailText) && /^Subject:/m.test(rowMailText) && /Bonjour/.test(rowMailText) && !/Calendrier_Events|Title/.test(rowMailText), rowMail.type === 'reponse' ? rowMailText.slice(0, 500) : rowMail);
+
+  const state = await appState(app);
+  check('AUCUNE fenêtre de l\'app, ni boîte du navigateur, à aucun instant (la page est cachée : personne ne la verrait)', state.seen === 0 && state.questions === 0 && state.natives.length === 0, state);
+  check('le cadre n\'a reçu aucun focus (GFS ne le montre pas)', state.focus.length === 0, state.focus);
+  const log = await actionLog(app);
+  check('rien n\'est écrit dans le document : aucune table créée, aucune ligne de modèle ni de liaison, rien chez Calendrier+', dataWrites(log).length === 0 && same(calendrierWrites(log), []), dataWrites(log));
+  check('la fenêtre de GFS pour les tables ne s\'est pas ouverte (aucune table à créer)', same(await hostWindows(app), []), await hostWindows(app));
+  check('les huit modèles de l\'essai sont toujours seuls dans la table des documents (aucune copie rangée)', (await documentRows(app)).length === STORED.length, await documentRows(app));
+  check('rien d\'anormal dans la console de la page (ni erreur, ni avertissement de [GfsFabricate] ou [GfsLink])', consoleLines.every(line => !/\[GfsFabricate\]|\[GfsLink\]/.test(line)), consoleLines.filter(line => /\[GfsFabricate\]|\[GfsLink\]/.test(line)));
+  await context.close();
+});
+
+await scenario('H2. un modèle qui ne se fabrique pas dans ce format : le code que GFS lit et une phrase en clair', async () => {
+  const { page, app, context, consoleLines } = await openHidden({ plan: [{ tag: 'macro', args: fileCall(17, 'docx') }], seed: seedOf({ hostMode: 'accept' }) + storedSeed, extensions: ['graphique', 'diapositives'] });
+  const macro = await replyOf(page, 'macro');
+  check('un macro-modèle : GFS_ECHEC, la phrase dit que c\'est un macro-modèle', macro.type === 'erreur' && macro.code === 'GFS_ECHEC' && looksLikeSentence(macro.message) && /macro-modèle/.test(macro.message) && macro.message.includes('Dossier assemblé'), macro);
+  const wrongFormats = [['une grille en Word', 12, 'docx', '.xlsx'], ['un document en Excel', 11, 'xlsx', '.docx'], ['un email en PowerPoint', 14, 'pptx', '.eml'], ['une présentation en .eml', 13, 'eml', '.pptx']];
+  for (const [what, id, format, expected] of wrongFormats) {
+    const reply = await call(page, 'wrong-' + what, fileCall(id, format));
+    check(`${what} : GFS_ECHEC, la phrase nomme le format demandé (.${format}) et celui du modèle (${expected})`, reply.type === 'erreur' && reply.code === 'GFS_ECHEC' && looksLikeSentence(reply.message) && reply.message.includes('.' + format) && reply.message.includes(expected), reply);
+  }
+  const unknown = await call(page, 'unknown', fileCall(99999, 'docx'));
+  check('un numéro qui n\'est pas dans la table des documents : GFS_INTROUVABLE, une phrase qui le nomme', unknown.type === 'erreur' && unknown.code === 'GFS_INTROUVABLE' && looksLikeSentence(unknown.message) && unknown.message.includes('99999'), unknown);
+  const catalogue = await call(page, 'catalogue', fileCall('agenda-linkedin-mois', 'docx'));
+  check('le nom d\'un modèle du catalogue n\'est pas un numéro : GFS_INTROUVABLE, rien n\'est rangé dans le document (le Word ne se fabrique que d\'un modèle déjà enregistré)', catalogue.type === 'erreur' && catalogue.code === 'GFS_INTROUVABLE' && looksLikeSentence(catalogue.message) && (await documentRows(app)).length === STORED.length, { catalogue, models: (await documentRows(app)).length });
+  const odt = await call(page, 'odt', fileCall(11, 'odt'));
+  check('un format que l\'app ne fait pas (odt) : GFS_ECHEC et une phrase en clair', odt.type === 'erreur' && odt.code === 'GFS_ECHEC' && looksLikeSentence(odt.message), odt);
+  const pdfNoTable = await call(page, 'pdf-no-table', fileCall(11, 'pdf'));
+  check('un PDF sans table ni lignes est toujours refusé (la forme de l\'appel PDF n\'a pas changé)', pdfNoTable.type === 'erreur' && pdfNoTable.code === 'GFS_ECHEC' && looksLikeSentence(pdfNoTable.message), pdfNoTable);
+  // Après tous ces refus, un fichier se fabrique encore : rien n'est resté bloqué (le verrou des exports est rendu).
+  const after = await call(page, 'after', fileCall(11, 'docx'));
+  check('après tous ces refus, le Word d\'un document se fabrique encore (le verrou des exports est rendu à chaque fois)', after.type === 'reponse' && gfsAccepts(after, 'docx'), after);
+  const state = await appState(app);
+  check('aucune fenêtre, aucun focus, aucune boîte du navigateur pendant tous ces appels', state.seen === 0 && state.focus.length === 0 && state.natives.length === 0, state);
+  const log = await actionLog(app);
+  check('rien n\'est écrit ni créé par tous ces refus', dataWrites(log).length === 0, dataWrites(log));
+  check('aucune erreur dans la console de la page : un refus n\'y laisse qu\'un avertissement de [GfsLink], rien de [GfsFabricate]', consoleLines.every(line => !/^error : |\[GfsFabricate\]/.test(line)), consoleLines.filter(line => /^error : |\[GfsFabricate\]/.test(line)));
+  await context.close();
+});
+
+// Une présentation sans l'extension « diapositives » : GFS ne l'a pas allumée, le document est dit fermé (comme pour un PNG ou un PDF), la phrase dit pourquoi.
+await scenario('H3. présentation sans l\'extension « diapositives » : GFS_ECHEC et la raison', async () => {
+  const { page, context } = await openHidden({ plan: [{ tag: 'pptx', args: fileCall(13, 'pptx') }], seed: seedOf({ hostMode: 'accept' }) + storedSeed });
+  const closed = await replyOf(page, 'pptx');
+  check('sans l\'extension « diapositives », la présentation ne se fabrique pas : GFS_ECHEC, la phrase nomme le modèle et dit pourquoi', closed.type === 'erreur' && closed.code === 'GFS_ECHEC' && looksLikeSentence(closed.message) && closed.message.includes('Bilan en diapositives') && /diapositives|Slides/i.test(closed.message), closed);
+  const docx = await call(page, 'docx', fileCall(11, 'docx'));
+  check('un document, lui, se fabrique : l\'extension ne concerne que la présentation', docx.type === 'reponse' && gfsAccepts(docx, 'docx'), docx);
+  await context.close();
+});
+
+// Sans le droit « Export » (Réglages > Accès : la table des droits dit non à cette personne) : rien n'est fabriqué, GFS_ACCES et une phrase qui le dit - dans la langue de la page.
+const rightsSeed = `
+  stub.setVariables('Droits', { Email: 'Text', Export: 'Bool' });
+  stub.setRows('Droits', [{ id: 1, Email: 'lecteur@exemple.fr', Export: false }]);
+  stub.setUserEmail('lecteur@exemple.fr');
+  stub.state.options = { droitsAcces: { table: 'Droits', emailColumn: 'Email', exportColumn: 'Export' } };
+`;
+for (const [lang, sentence] of [['fr', /export n’est pas autorisé pour vous/i], ['en', /Export is not allowed for you/]]) {
+  await scenario('H4' + (lang === 'fr' ? '' : 'b') + '. sans le droit « Export » (' + lang + ') : GFS_ACCES et une phrase qui le dit', async () => {
+    const { page, app, context } = await openHidden({ plan: [{ tag: 'docx', args: fileCall(11, 'docx') }], seed: seedOf({ hostMode: 'accept' }) + storedSeed + rightsSeed, lang });
+    const denied = await replyOf(page, 'docx');
+    check('la personne n\'a pas le droit d\'exporter : GFS_ACCES, une phrase en clair dans la langue de la page, aucun fichier', denied.type === 'erreur' && denied.code === 'GFS_ACCES' && looksLikeSentence(denied.message) && sentence.test(denied.message) && !denied.file, denied);
+    for (const [tag, id, format] of [['xlsx', 12, 'xlsx'], ['eml', 14, 'eml']]) {
+      const other = await call(page, tag, fileCall(id, format));
+      check(`le ${format} est refusé de même : GFS_ACCES`, other.type === 'erreur' && other.code === 'GFS_ACCES' && looksLikeSentence(other.message), other);
+    }
+    const state = await appState(app);
+    check('aucune fenêtre, aucun focus, aucune boîte du navigateur', state.seen === 0 && state.focus.length === 0 && state.natives.length === 0, state);
+    await context.close();
+  });
+}
 
 await t.finish();

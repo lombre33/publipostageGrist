@@ -8,8 +8,8 @@
 //    l'ouverture ; `checked` n'est vrai que si la personne a coché la case ET confirmé : « Annuler » et Échap n'en retiennent rien. `helpLabel` et `onHelp` (facultatifs, ensemble) : un lien sous le message qui ouvre une aide par-dessus la fenêtre,
 //    sans la fermer - la question reste posée derrière l'aide)
 //  Dialogs.choose({ title, message, choices, cancelLabel? }) -> Promise<string | null> (`value` du choix cliqué ; null : annulé, Échap compris)
-//    choices : [{ value, label, primary? }] dans l'ordre d'affichage, à droite de « Annuler » (qui reste le premier bouton) ; le focus arrive sur le
-//    choix `primary`, à défaut sur « Annuler ».
+//    choices : [{ value, label, primary?, unavailable? }] dans l'ordre d'affichage, à droite de « Annuler » (qui reste le premier bouton) ; le focus arrive sur le
+//    choix `primary`, à défaut sur « Annuler ». `unavailable` : la raison (un texte) d'un choix qui ne peut pas se faire ici : le bouton est grisé (`aria-disabled`, jamais retiré), la raison est son `title`, son clic ne choisit rien et le focus ne lui arrive jamais.
 //  Dialogs.notice({ title, message, closeLabel? }) -> Promise<void> (une information, un seul bouton qui ferme ; Échap aussi ; le focus arrive sur lui)
 // Ne s'appelle qu'avec `await` : la fenêtre n'arrête pas le script comme la boîte du navigateur. Une seule fenêtre, réutilisée : une demande qui
 // arrive pendant qu'une autre est ouverte annule la première (résolue comme un clic sur Annuler). Aucun texte ici sauf « Annuler », « Valider » et « Fermer » par
@@ -94,12 +94,12 @@ const Dialogs = (function () {
   function addChoices(choices, finish) {
     let first = refs.cancel;
     choices.forEach(choice => {
-      const button = el('button', choice.primary ? 'var-modal-primary' : '', choice.label);
+      const button = el('button', choice.primary && !choice.unavailable ? 'var-modal-primary' : '', choice.label);
       button.type = 'button';
-      button.onclick = () => finish(choice.value);
+      if (choice.unavailable) { button.setAttribute('aria-disabled', 'true'); button.title = choice.unavailable; } else button.onclick = () => finish(choice.value);
       win.actions.append(button);
       refs.choices.push(button);
-      if (choice.primary) first = button;
+      if (choice.primary && !choice.unavailable) first = button;
     });
     return first;
   }

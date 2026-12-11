@@ -1294,21 +1294,38 @@ const MainExport = (function () {
       setExportDoneStatus(said.text ? (delivery.downloaded ? said.text + ' ' + usual : said.text) : usual, [said.note, note].filter(Boolean).join(' '));
     }
 
-    // Un modèle ENREGISTRÉ rendu sans être ouvert, pour une autre app (consigne GFS 123, l'appel `fabriquer` : js/gfs-fabricate.js) : le PNG ou le PDF de ses lignes, par les moteurs des exports, jamais téléchargé, rangé dans GFS ni daté.
+    // Un modèle ENREGISTRÉ rendu sans être ouvert, pour une autre app (consigne GFS 123, l'appel `fabriquer` : js/gfs-fabricate.js) : le PNG ou le PDF de ses lignes - ou, `format` 'docx', 'xlsx', 'pptx' ou 'eml' (consigne 130), le fichier du modèle seul, sans ligne : renderStoredFile -, par les moteurs des exports, jamais téléchargé, rangé dans GFS ni daté.
     // `job` : { tpl, format, tableId, rows } - `tpl` est le modèle tel que Templates.byId le rend (typeModele, contenu, headerFooter, marginsMm, nomFichierPDF, nom ; la galerie en construit un de même pour la copie qu'elle fait), `format` 'png' ou 'pdf', `tableId` la
     // table des lignes qui font le document, `rows` ces lignes brutes, un document chacune. Rend { blob, documents, pages?, filename } (`filename` : le nom du fichier que le modèle donne à la ligne, sans terminaison ; vide pour un PDF réuni de plusieurs lignes) : le PDF de plusieurs lignes est réuni, chaque ligne sur une nouvelle page (le PDF unique du lot) ; une image ne porte qu'une page, donc plusieurs
     // lignes ou un document de plusieurs pages lèvent une erreur dont `fabrication` dit la cause ('manyDocuments', 'manyPages' avec `pages`), comme un macro-modèle ('unsupported') ou un verrou déjà pris ('busy'). Rien ne s'ouvre ni ne s'écrit à l'écran : pas de fenêtre « Polices
     // du document » (une police que le PDF ne sait pas écrire prend la police de repli), pas de coin d'état ; le verrou des exports est tenu tout du long, l'enregistrement automatique n'écrit pas la page pendant que celle du modèle rendu est posée.
     const fabricationError = (cause, extra) => Object.assign(new Error('fabrication : ' + cause), { fabrication: cause }, extra);
+
+    // Le modèle dans son format - Word, Excel, PowerPoint, .eml -, SANS ligne ni table (consigne GFS 130 : « Télécharger en ZIP » dans l'explorateur de GFS) : l'export de l'écran quand aucune ligne n'est choisie, par les moteurs des lots (BATCH_EXPORTS), sans
+    // fenêtre. Un modèle dont des champs lisent une ligne de Grist sort aussi, ses champs VIDES : comme « Exporter » sans ligne choisie et comme la Lecture (le choix du porteur, 11/12, sur la carte « Dans « Télécharger en ZIP », que faire d'un document
+    // qui a des champs liés à une ligne ? » : « Champs vides », et non le laisser hors du ZIP avec une phrase). Rien ne lit la table : `row` est nul.
+    const STORED_FILES = { docx: 'docxZip', xlsx: 'xlsxZip', pptx: 'pptxZip', eml: 'emlZip' };
+    async function renderStoredFile(tpl, cfg, tableId) {
+      await ExportEngines.ensure(cfg.engines);
+      await cfg.loadLibs();
+      const source = templateSource(tpl, cfg);
+      const made = await cfg.renderRow(source.html, tableId, null, source.filenameTemplate, source.headerFooterData, source.margins, source.pageOptions, source.typeModele, undefined, undefined, source.email);
+      return { blob: made.blob, documents: 1, filename: made.filename || '' };
+    }
+
     async function renderStored(job) {
       const { tpl, format, tableId, rows } = job;
       if (!tpl || tpl.typeModele === 'macro') throw fabricationError('unsupported', { type: tpl && tpl.typeModele });
-      if (!rows.length) throw fabricationError('noRows');
+      const file = STORED_FILES[format] ? BATCH_EXPORTS[STORED_FILES[format]] : null;
+      if (!file && !rows.length) throw fabricationError('noRows');
       if (format === 'png' && rows.length > 1) throw fabricationError('manyDocuments', { documents: rows.length });
       if (exportOperationInProgress) throw fabricationError('busy');
       exportOperationInProgress = true;
       ExportCommon.resetUnreadImages();
+      // Un fichier que personne ne regarde : la question des images sans texte alternatif (js/alt-reminder.js) n'est pas posée, la réponse « exporter quand même » est donnée d'avance.
+      if (file) AltReminder.beginRun(true);
       try {
+        if (file) return await renderStoredFile(tpl, file, tableId || '');
         const several = rows.length > 1;
         await ExportEngines.ensure(format === 'png' ? ['domRaster', 'png'] : (several ? ['pdf', 'merge'] : ['pdf']));
         if (format === 'pdf') { await PdfExport.ensurePdfLibsLoaded(); if (several) await PdfMerge.ensureLibLoaded(); }
@@ -1329,6 +1346,7 @@ const MainExport = (function () {
         }
         return { blob: joined ? await joined.toBlob() : single.blob, documents: rows.length, filename: single ? single.filename || '' : '' };
       } finally {
+        if (file) AltReminder.endRun();
         exportOperationInProgress = false;
         if (typeof PdfFontPlan !== 'undefined') PdfFontPlan.reset();
       }
