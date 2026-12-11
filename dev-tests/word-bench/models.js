@@ -506,6 +506,27 @@
   });
 
   // ============================================================================================================================================================================================
+  // M. OÙ commence le corps de chaque page (11/12, Antoine : « une superposition en début de 3ème page » : le titre bleu posé sur le logo d'en-tête). Le banc ne comparait que depuis la PREMIÈRE LIGNE de chaque
+  // page ; il compare maintenant où elle commence sur la feuille (`haut` : écart éditeur - référence, page par page). Trois sections (portrait, paysage, portrait) sous un en-tête à deux images : ancrées sans
+  // habillage, haut et bas, habillage carré, en ligne ; le corps de la section 3 s'ouvre sur un titre bleu, comme le compte rendu.
+  // ============================================================================================================================================================================================
+  const topDoc = (seed, headerOf, { top = 1417, header = 708, extraRefs = '' } = {}) => {
+    const B = brick(); const rand = rngOf(seed);
+    const portrait = SECT({ top, header, refs: refs(true, false) });
+    const land = SECT({ top, header, landscape: true, refs: refs(true, false) });
+    const rows = Array.from({ length: 4 }, (_, i) => B.tr(['Décision', 'Porteur', 'Échéance'].map((h, c) => B.tc(B.para(i === 0 ? h : sentence(rand, 3, 8), '<w:jc w:val="left"/>', i === 0 ? '<w:b/>' : ''), `<w:tcW w:w="${[8000, 3000, 2600][c]}" w:type="dxa"/>`))));
+    const wide = B.tbl(rows, { grid: [8000, 3000, 2600], tblPr: '<w:tblW w:w="13600" w:type="dxa"/><w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('') + '</w:tblBorders>' });
+    const body = B.para('Comité Innovation #47', '<w:pStyle w:val="Title"/><w:spacing w:before="480" w:after="240"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>') + speech(B, rand, 3) + `<w:p><w:pPr>${portrait}</w:pPr></w:p>`
+      + B.para('Relevé des décisions', '<w:pStyle w:val="TitreBleu"/>') + wide + `<w:p><w:pPr>${land}</w:pPr></w:p>`
+      + B.para('Mi-Parcours InnovationS : validation de la demande de prolongation InnovationS, retours sur le questionnaire', '<w:pStyle w:val="TitreBleu"/>') + speech(B, rand, 16);
+    return { body, styles: TIMES(TITLE_STYLE), media: KMEDIA(B), headers: { 1: headerOf(B) }, headerRels: KRELS, sect: portrait };
+  };
+  add('m01-debut-de-page-images-sans-habillage', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées SANS habillage (marge haute 2 cm) : où commence le corps de chaque page', () => topDoc(131, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 6, fromV: 'page', y: 20, id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, id: 2 })), { top: 1134 }));
+  add('m02-debut-de-page-images-haut-et-bas', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées à habillage « haut et bas » (marge haute 2 cm) : le corps descend sous les images, à chaque page', () => topDoc(132, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 6, fromV: 'page', y: 20, wrap: 'wrapTopAndBottom', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, wrap: 'wrapTopAndBottom', id: 2 })), { top: 1134 }));
+  add('m03-debut-de-page-images-en-ligne', 'reconstitution', 'Trois sections sous un en-tête à deux images EN LIGNE séparées par une tabulation (marge haute 2 cm) : l\'en-tête repousse le corps à chaque page', () => topDoc(133, B => B.p(B.F.drawing({ rid: 'rIdLogo', w: 195, h: 60 }) + B.tab + B.F.drawing({ rid: 'rIdCr', w: 130, h: 24 }), '<w:tabs><w:tab w:val="clear" w:pos="4513"/><w:tab w:val="clear" w:pos="9026"/><w:tab w:val="right" w:pos="9072"/></w:tabs>'), { top: 1134 }));
+  add('m04-debut-de-page-images-habillage-carre', 'reconstitution', 'Trois sections sous un en-tête à deux images ancrées à habillage carré (marge haute 2 cm) : le texte du corps les contourne', () => topDoc(134, B => B.p(anchored(B, { rid: 'rIdLogo', w: 195, h: 60, fromH: 'margin', x: 0, fromV: 'page', y: 20, wrap: 'wrapSquare', id: 1 }) + anchored(B, { rid: 'rIdCr', w: 130, h: 24, fromH: 'margin', alignH: 'right', fromV: 'page', y: 36, wrap: 'wrapSquare', id: 2 })), { top: 1134 }));
+
+  // ============================================================================================================================================================================================
   // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
   // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges
   // différentes, caractères mis en forme, caractères spéciaux, espacement contextuel, listes à redémarrage, marges en miroir, centrage vertical de la page, bordures de page, numéros de ligne, titres numérotés,

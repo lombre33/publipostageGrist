@@ -174,7 +174,7 @@ function splitLeaders(words) {
     });
   });
 }
-function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth) {
+function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth, edTops) {
   refWords = splitLeaders(refWords);
   edWords = splitLeaders(edWords);
   let a = refWords.map(w => norm(w.t));
@@ -196,6 +196,14 @@ function compare(refWords, edWords, pagesRef, pagesEd, refStarts, textWidth) {
   const refFirstRow = {}, edFirstRow = {};
   Object.keys(refPages).forEach((p) => { refFirstRow[p] = firstLineY(refPages[p]); });
   Object.keys(edPages).forEach((p) => { edFirstRow[p] = firstLineY(edPages[p]); });
+  // OÙ la première ligne de chaque page commence, depuis le haut de la FEUILLE (marge haute, en-tête qui repousse le corps, espace avant) : l'écart éditeur - référence, page par page. `dy` plus bas ne compare que depuis la première
+  // ligne de chaque page : il ne voyait pas un corps qui démarre trop haut ou trop bas (le titre bleu d'Antoine, page 3, posé sur le logo de l'en-tête). `edTops` : le haut de chaque feuille de l'éditeur ; absent (PDF, ré-export), 0.
+  out.topDeltas = [];
+  for (let p = 1; p <= Math.min(pagesRef, pagesEd); p++) {
+    if (!(p in refFirstRow) || !(p in edFirstRow)) { out.topDeltas.push(null); continue; }
+    out.topDeltas.push(r1((edFirstRow[p] - ((edTops && edTops[p - 1]) || 0)) - refFirstRow[p]));
+  }
+  out.topMax = Math.max(0, ...out.topDeltas.filter(v => v !== null).map(Math.abs));
   // Les coupures : pour chaque page k > 1, le rang (dans le texte apparié) du premier mot de la page, côté référence et côté éditeur.
   const cut = {}, cutEd = {};
   pairs.forEach(([i, j], k) => { const pr = refWords[i].page, pe = edWords[j].page; if (!(pr in cut)) cut[pr] = k; if (!(pe in cutEd)) cutEd[pe] = k; });
@@ -335,7 +343,10 @@ const readEditor = () => page.evaluate(() => {
     words.splice(at, 0, ...copyWords);
   }
   const cs = getComputedStyle(tip);
-  return { words, pages: dividers.length + 1, dividers, tiptapWidth: sheet.width, box: { padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), font: cs.fontFamily, size: cs.fontSize, kerning: cs.fontKerning, rendering: cs.textRendering, ligatures: cs.fontVariantLigatures, spacing: cs.letterSpacing } };
+  // Le haut de chaque feuille : le bas de la coupure (l'intervalle entre deux feuilles) qui l'ouvre ; la première feuille commence au haut de `.v2-page-sheet` (au-dessus de `.tiptap` quand l'en-tête de la première page repousse le corps).
+  const sheetEl = document.querySelector('.v2-page-sheet');
+  const pageTops = [sheetEl ? sheetEl.getBoundingClientRect().top - sheet.top : 0].concat(Array.from(document.querySelectorAll('.v2-page-seam-divider')).map(e => e.getBoundingClientRect().bottom - sheet.top).sort((a, b) => a - b));
+  return { words, pages: dividers.length + 1, dividers, pageTops, tiptapWidth: sheet.width, box: { padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), font: cs.fontFamily, size: cs.fontSize, kerning: cs.fontKerning, rendering: cs.textRendering, ligatures: cs.fontVariantLigatures, spacing: cs.letterSpacing } };
 });
 // Le ré-export du document ouvert, en base64.
 const reexport = () => page.evaluate(async () => {
@@ -379,6 +390,8 @@ async function importFile(file) {
   return report;
 }
 
+// Les pages dont la première ligne commence plus de 4 px au-dessus ou au-dessous de celle de la référence (`topDeltas`) : « page:écart ».
+const topText = x => { const list = ((x && x.topDeltas) || []).map((d, k) => (d !== null && Math.abs(d) > 4 ? (k + 1) + ':' + d : null)).filter(Boolean); return list.length ? ' haut ' + JSON.stringify(list) : ''; };
 const zoneText = x => (x && x.zones && (x.zones.missing || x.zones.extra || x.zones.moveMax > 2) ? ` marges -${x.zones.missing}/+${x.zones.extra} déplacé ${x.zones.moveMax}` : '');
 const results = [];
 for (const m of models) {
@@ -393,16 +406,39 @@ for (const m of models) {
     const refZone = zoneWords(ref, geometry);
     entry.report = (await importFile(docxFile)).replace(/\s+/g, ' ').slice(0, 300);
     await sleep(600);
-    const ed = await readEditor();
+    // L'éditeur se repagine quand une image d'en-tête finit de se charger : on relit jusqu'à ce que la mise en page ne bouge plus (deux lectures semblables à 0,5 px), au plus quelques secondes.
+    let ed = await readEditor();
+    for (let k = 0; k < 8; k++) {
+      await sleep(500);
+      const again = await readEditor();
+      const last = list => list.length ? list[list.length - 1].y : 0;
+      const first = list => list.length ? list[0].y : 0;
+      const same = again.pages === ed.pages && again.words.length === ed.words.length && Math.abs(first(again.words) - first(ed.words)) < 0.5 && Math.abs(last(again.words) - last(ed.words)) < 0.5 && again.pageTops.every((t, i) => Math.abs(t - ed.pageTops[i]) < 0.5);
+      ed = again;
+      if (same) break;
+    }
     // Une sonde : WORD_BENCH_PROBE='<expression JS>' est évaluée dans la page après l'import de chaque modèle et son résultat est écrit dans la sortie (pour voir un style calculé, une structure).
     if (process.env.WORD_BENCH_PROBE) console.log('SONDE', m.id, JSON.stringify(await page.evaluate(process.env.WORD_BENCH_PROBE)));
+    // Une vue : WORD_BENCH_SHOT='<y en pixels depuis le haut du texte de l'éditeur>' fait défiler l'éditeur à cette hauteur et garde la fenêtre (img/<id>-vue.png), pour VOIR un endroit précis (le haut d'une page).
+    if (process.env.WORD_BENCH_SHOT) {
+      await page.evaluate((y) => {
+        const ed = document.querySelector('.ProseMirror');
+        let el = ed;
+        while (el && !(el.scrollHeight > el.clientHeight + 5 && getComputedStyle(el).overflowY !== 'visible')) el = el.parentElement;
+        const scroller = el || document.scrollingElement;
+        scroller.scrollTop = ed.getBoundingClientRect().top + scroller.scrollTop - (el ? el.getBoundingClientRect().top : 0) + y;
+      }, Number(process.env.WORD_BENCH_SHOT));
+      await sleep(400);
+      mkdirSync(join(OUT, 'img'), { recursive: true });
+      await page.screenshot({ path: join(OUT, 'img', m.id + '-vue.png') });
+    }
     // Même tri des deux côtés : le numéro d'un titre numéroté est du texte dans l'éditeur (compteur lisible), un signe de liste ne l'est pas.
     ed.words = withoutListMarkers(ed.words);
     const textWidth = geometry.w - geometry.left - geometry.right;
-    entry.import = compare(refBody, ed.words, ref.pages.length, ed.pages, null, textWidth);
+    entry.import = compare(refBody, ed.words, ref.pages.length, ed.pages, null, textWidth, ed.pageTops);
     const starts = entry.import.refStarts; delete entry.import.refStarts;
     if (flag('debug')) writeFileSync(join(OUT, 'img', m.id + '-words.json'), JSON.stringify({ ref: refBody, ed: ed.words }));
-    if (flag('debug')) entry.sample = { ref: refBody.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), ed: ed.words.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), width: ed.tiptapWidth, box: ed.box, dividers: ed.dividers };
+    if (flag('debug')) entry.sample = { pageTops: ed.pageTops, ref: refBody.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), ed: ed.words.slice(0, 8).map(w => [w.t, r1(w.x), r1(w.y), w.page]), width: ed.tiptapWidth, box: ed.box, dividers: ed.dividers };
     if (!flag('no-export')) {
       writeFileSync(join(OUT, 'reexport', m.id + '.docx'), Buffer.from(await reexport(), 'base64'));
       render(join(OUT, 'reexport'), [m.id], join(OUT, 'reexport'));
@@ -426,7 +462,7 @@ for (const m of models) {
   results.push(entry);
   const i = entry.import;
   if (!entry.error && (!i || i.error || !i.dx)) entry.error = 'import : ' + JSON.stringify(i).slice(0, 160);
-  console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95} lignes réelles ${entry.pdf.real}${zoneText(entry.pdf)}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95} lignes réelles ${entry.export.real}${zoneText(entry.export)}` : '')}`);
+  console.log(`${m.id.padEnd(34)} ${entry.error ? 'ERREUR ' + entry.error : `pages ${i.pagesRef}/${i.pagesEd}  texte ${i.textRatio}%  coupures ${JSON.stringify(i.cutDeltas)}  dx ${i.dx.p95}  dy ${i.dy.p95}  haut ${JSON.stringify((i.topDeltas || []).map((d, k) => (d !== null && Math.abs(d) > 4 ? (k + 1) + ':' + d : null)).filter(Boolean))}  ligne-x ${i.lineDx.p95}  lignes ${i.lineParas}/${i.paragraphs} (égalités ${i.ties}, réelles ${i.real})` + (entry.pdf && !entry.pdf.error ? `  | pdf pages ${entry.pdf.pagesEd} coupures ${JSON.stringify(entry.pdf.cutDeltas)} dy ${entry.pdf.dy.p95}${topText(entry.pdf)} lignes réelles ${entry.pdf.real}${zoneText(entry.pdf)}` : '') + (entry.export ? `  | export pages ${entry.export.pagesEd} coupures ${JSON.stringify(entry.export.cutDeltas)} dy ${entry.export.dy && entry.export.dy.p95}${topText(entry.export)} lignes réelles ${entry.export.real}${zoneText(entry.export)}` : '')}`);
 }
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 1));
 const zonesOk = x => !x.zones || (!x.zones.missing && !x.zones.extra && x.zones.moveMax <= TOL);
