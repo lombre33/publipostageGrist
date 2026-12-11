@@ -204,6 +204,156 @@
     },
   });
 
+  // --- Module : RowCut (pur, sans page) : une ligne de tableau qui se coupe entre deux lignes de texte, comme Word (js/row-cut.js) ---
+  // Des mesures à la main : une case de `lines` lignes de 20 px, son texte commence à 4 px du haut de la ligne et son remplissage du bas est de 4 px.
+  const rowCell = (lines, options) => {
+    const opts = options || {};
+    const top = opts.contentTop != null ? opts.contentTop : 4;
+    return {
+      lines: Array.from({ length: lines }, (_, i) => ({ top: top + i * 20, bottom: top + (i + 1) * 20, trail: opts.trail || 0, anchor: null })),
+      paragraphs: opts.paragraphs || [{ from: 0, to: lines, keepLines: false, widows: true }],
+      contentTop: top,
+      padBottom: opts.padBottom != null ? opts.padBottom : 4,
+    };
+  };
+  const rowMeasured = (...cells) => ({ height: 0, cells });
+
+  cases.push({
+    id: 'row_cut_plan_cells_keep_their_lines_that_fit_and_pass_the_rest_to_the_next_page',
+    description: 'RowCut.plan : une ligne dont le texte tient reste entière ; sinon chaque case garde ses lignes qui tiennent (le remplissage du bas compris), la case courte finit sur la première page, la longue continue en haut des suivantes',
+    run: async () => {
+      const fits = RowCut.plan(rowMeasured(rowCell(10)), 300, 300, 0, {});
+      const cut = RowCut.plan(rowMeasured(rowCell(40), rowCell(5)), 200, 300, 0, {});
+      const cutFirst = cut.cuts && cut.cuts[0];
+      const pass = fits.fits === true
+        && !!cut.cuts && cut.cuts.length === 3
+        // 9 lignes de 20 px et 4 px de remplissage haut et bas : 188 px ≤ 200 px ; la 10e (208 px) ne tient plus.
+        && cutFirst.cells[0] === 9 && cutFirst.cells[1] === null && cutFirst.bottom === 188
+        && cut.cuts[1].cells[0] === 23 && cut.cuts[2].cells[0] === 37
+        // La dernière page garde les 3 lignes qui restent : 4 + 60 + 4 px.
+        && cut.consumedAfter === 68;
+      return { pass, notes: JSON.stringify({ fits, cut }) };
+    },
+  });
+
+  cases.push({
+    id: 'row_cut_plan_moves_the_whole_row_when_no_cell_can_keep_a_line',
+    description: 'RowCut.plan : rien ne tient dans la place restante (même pas une ligne de texte avec le remplissage de sa case) : la ligne entière ouvre la page suivante ; en haut de page elle se coupe quand même',
+    run: async () => {
+      const whole = RowCut.plan(rowMeasured(rowCell(40), rowCell(5)), 20, 300, 0, {});
+      const atTop = RowCut.plan(rowMeasured(rowCell(40), rowCell(5)), 300, 300, 0, {});
+      const pass = whole.whole === true && !!atTop.cuts && atTop.cuts[0].cells[0] > 0;
+      return { pass, notes: JSON.stringify({ whole, atTop }) };
+    },
+  });
+
+  cases.push({
+    id: 'row_cut_plan_widows_and_orphans_inside_a_cell',
+    description: 'RowCut.plan : dans une case, au moins 2 lignes d\'un paragraphe en bas de la page où il commence et 2 en haut de celle où il finit (comme Word) ; « conserver les lignes » ne coupe pas un paragraphe ; sans contrôle, une ligne suffit',
+    run: async () => {
+      // Une case de deux paragraphes : 4 lignes (0 à 3) puis 6 lignes (4 à 9). Neuf lignes tiennent (4 + 180 + 4 = 188 ≤ 190).
+      const twoParas = (rules) => rowCell(10, { paragraphs: [{ from: 0, to: 4, keepLines: false, widows: true }, Object.assign({ from: 4, to: 10, keepLines: false, widows: true }, rules || {})] });
+      // 9 lignes tiennent : il en resterait 1 sur la page suivante (veuve) : la page en garde 8.
+      const widow = RowCut.plan(rowMeasured(twoParas()), 190, 400, 0, {});
+      // 5 lignes tiennent (4 + 100 + 4 = 108 ≤ 110) : une seule ligne du 2e paragraphe en bas de la page (orpheline) : il passe en entier.
+      const orphan = RowCut.plan(rowMeasured(twoParas()), 110, 400, 0, {});
+      // « Conserver les lignes » : le 2e paragraphe ne se coupe pas, il passe en entier.
+      const keep = RowCut.plan(rowMeasured(twoParas({ keepLines: true })), 190, 400, 0, {});
+      // Sans contrôle des veuves et des orphelines : 9 lignes sur la page, une seule sur la suivante.
+      const free = RowCut.plan(rowMeasured(twoParas({ widows: false })), 190, 400, 0, {});
+      const pass = widow.cuts[0].cells[0] === 8
+        && orphan.cuts[0].cells[0] === 4
+        && keep.cuts[0].cells[0] === 4
+        && free.cuts[0].cells[0] === 9;
+      return { pass, notes: JSON.stringify({ widow: widow.cuts, orphan: orphan.cuts, keep: keep.cuts, free: free.cuts }) };
+    },
+  });
+
+  cases.push({
+    id: 'row_cut_plan_title_rows_and_following_pages_room',
+    description: 'RowCut.plan : les pages où la ligne continue ont la place `nextRoom` (la page moins les lignes de titres reprises) et le dernier morceau porte les lignes de titres en plus',
+    run: async () => {
+      // 40 lignes ; 188 px sur la première page (9 lignes) ; les pages suivantes ont 150 px : 7 lignes (4 + 140 + 4 = 148).
+      const withTitles = RowCut.plan(rowMeasured(rowCell(40)), 200, 200, 0, { nextRoom: 150, titlePx: 50 });
+      const cells = withTitles.cuts.map(cut => cut.cells[0]);
+      const last = withTitles.consumedAfter;
+      // 9 puis 7 par page : 9, 16, 23, 30, 37 ; reste 3 lignes (4 + 60 + 4 = 68) + 50 px de titres.
+      const pass = cells.join() === '9,16,23,30,37' && last === 118;
+      return { pass, notes: JSON.stringify({ cells, last }) };
+    },
+  });
+
+  cases.push({
+    id: 'row_cut_plan_the_slack_of_the_page',
+    description: 'RowCut.plan : la tolérance de la page (PAGE_FIT_SLACK_PX) compte comme pour un paragraphe : une ligne qui dépasse de moins ne fait pas passer le texte',
+    run: async () => {
+      // Dix lignes : 4 + 200 + 4 = 208 px. Dans 207 px (tolérance 0), la 10e ligne passe ; avec 2 px de tolérance, elle reste et la ligne tient en entier.
+      const strict = RowCut.plan(rowMeasured(rowCell(10, { paragraphs: [{ from: 0, to: 10, keepLines: false, widows: false }] })), 207, 400, 0, {});
+      const loose = RowCut.plan(rowMeasured(rowCell(10, { paragraphs: [{ from: 0, to: 10, keepLines: false, widows: false }] })), 207, 400, -2, {});
+      const pass = !!strict.cuts && strict.cuts[0].cells[0] === 9 && loose.fits === true;
+      return { pass, notes: JSON.stringify({ strict, loose }) };
+    },
+  });
+
+  // Un tableau de lignes de `heights` px dont chaque ligne `splitRows` se coupe : le plan de coupure de chacune vient de mesures à la main (une case de `lines` lignes de 20 px).
+  const planOfRows = (consumedBefore, heights, capacity, cuttableLines, options) => {
+    const opts = options || {};
+    const splits = heights.map((height, i) => (cuttableLines[i] ? (room, fullRoom, nextRoom, titlePx) => RowCut.plan(rowMeasured(rowCell(cuttableLines[i])), room, fullRoom, 0, { nextRoom, titlePx }) : null));
+    return TablePageCut.plan(consumedBefore, heights, capacity, undefined, undefined, 0, null, opts.titleUnits || 0, opts.titlePx || 0, splits, opts.lead || 0);
+  };
+
+  cases.push({
+    id: 'table_page_cut_plan_splits_a_row_that_does_not_fit_between_two_lines_of_text',
+    description: 'plan() avec des lignes qui se coupent : la ligne qui ne tient pas dans la place restante se coupe entre deux lignes de texte au lieu de passer en entier (les lignes d\'avant restent), le changement de page est un événement « split » à son rang',
+    run: async () => {
+      // Page de 300 px : une ligne de 100 px, puis une de 408 px (20 lignes de texte) ; il reste 200 px : la ligne se coupe (9 lignes sur la première page).
+      const r = planOfRows(0, [100, 408], 300, [0, 20]);
+      const split = r.events.find(event => event.type === 'split');
+      const pass = r.cuts.length === 0 && !r.blockBreakBefore && r.events.length === 1 && !!split && split.rank === 1 && split.rowIndex === 1
+        && split.cuts.length >= 1 && split.cuts[0].cells[0] === 9;
+      return { pass, notes: JSON.stringify(r) };
+    },
+  });
+
+  cases.push({
+    id: 'table_page_cut_plan_a_row_with_no_room_for_a_line_still_moves_whole',
+    description: 'plan() : une ligne qui se coupe mais dont aucune case ne peut garder une ligne dans la place restante passe en entier à la page suivante, comme une autre ; elle ne se coupe que si elle est plus haute que la page',
+    run: async () => {
+      // Il reste 10 px : aucune ligne de texte ne tient. La ligne de 108 px (5 lignes) passe en entier ; elle tient dans la page suivante.
+      const moved = planOfRows(0, [290, 108], 300, [0, 5]);
+      const pass = JSON.stringify(moved.cuts) === '[1]' && moved.events.length === 1 && moved.events[0].type === 'row' && moved.consumedAfter === 108;
+      return { pass, notes: JSON.stringify(moved) };
+    },
+  });
+
+  cases.push({
+    id: 'table_page_cut_plan_a_row_taller_than_a_page_splits_on_its_pages',
+    description: 'plan() : une ligne qui se coupe et dépasse une page entière se coupe en haut de page, à chaque page, et le reste de la dernière page est rendu pour le bloc suivant ; sans coupe elle déborde comme avant',
+    run: async () => {
+      // Une seule ligne de 40 lignes de texte (808 px) sur des pages de 300 px : en haut de la première page, 14 lignes tiennent.
+      const tall = planOfRows(0, [808], 300, [40]);
+      const splitEvent = tall.events[0];
+      const legacy = TablePageCut.plan(0, [808], 300);
+      const pass = tall.events.length === 1 && splitEvent.type === 'split' && splitEvent.cuts.length >= 2 && splitEvent.cuts[0].cells[0] === 14
+        && legacy.events.length === 0 && legacy.consumedAfter === 808;
+      return { pass, notes: JSON.stringify({ tall, legacy }) };
+    },
+  });
+
+  cases.push({
+    id: 'table_page_cut_plan_split_row_after_a_moved_row_and_title_rows',
+    description: 'plan() : les événements suivent l\'ordre des pages : une ligne entière qui passe, puis une ligne qui se coupe sous les lignes de titres reprises (leur hauteur compte dans la place des pages suivantes)',
+    run: async () => {
+      // Titres de 40 px (un groupe), puis une ligne de 150 px, puis une ligne de 20 lignes de texte (408 px). Page de 300 px.
+      const r = planOfRows(0, [40, 150, 408], 300, [0, 0, 20], { titleUnits: 1, titlePx: 40 });
+      const kinds = r.events.map(event => event.type + ':' + event.rank);
+      const split = r.events.find(event => event.type === 'split');
+      // La ligne coupée commence à 190 px : il reste 110 px, 5 lignes (4 + 100 + 4 = 108). La page suivante : 300 - 40 = 260 px, 12 lignes.
+      const pass = kinds.join() === 'split:2' && split.cuts[0].cells[0] === 5 && split.cuts[1].cells[0] === 17;
+      return { pass, notes: JSON.stringify(r) };
+    },
+  });
+
   cases.push({
     id: 'table_page_cut_rows_that_fit_guard',
     description: 'rowsFit() : une ligne qui dépasse 90 % de la page sort de la règle (pdfmake, avec dontBreakRows, la ferait disparaître du PDF) ; 90 % tout juste, non',

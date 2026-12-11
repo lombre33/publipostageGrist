@@ -193,19 +193,19 @@
     const B = brick(); const w = [3024, 3024, 3024];
     const head = B.tr(w.map((x, j) => B.tc(B.para(`Colonne ${j + 1}`, '', '<w:b/>'), `<w:tcW w:w="${x}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>`)), '<w:tblHeader/>');
     const table = (rand) => B.tbl([head, B.tr(tallCells(B, rand, w, ['', '', 'FFF2CC'])), B.tr(w.map(x => B.tc(B.para('Fin de ligne'), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
-    return { body: splitSweep(B, 471, [14, 16, 18, 20, 22, 24, 26], table), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 471, [14, 16, 18, 20, 22, 24, 26], table), styles: styles({ font: 'Calibri', after: 120, widow: false }), sect: SECT() };
   });
   add('c08-ligne-de-deux-pages', 'tableau', 'Une seule ligne de tableau sans bordure haute de plus d’une page : coupée en deux fois, de page en page', () => {
     const B = brick(); const w = [4536, 4536];
     const table = (rand) => B.tbl([B.tr([B.tc(Array.from({ length: 12 }, () => B.para(paragraphText(rand, 3))).join(''), `<w:tcW w:w="4536" w:type="dxa"/>`), B.tc(Array.from({ length: 5 }, () => B.para(paragraphText(rand, 4))).join(''), `<w:tcW w:w="4536" w:type="dxa"/>`)])], { grid: w, tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${B.noBorders}` });
-    return { body: splitSweep(B, 481, [3, 9, 15], table), styles: styles({ after: 120 }), sect: SECT() };
+    return { body: splitSweep(B, 481, [3, 9, 15], table), styles: styles({ after: 120, widow: false }), sect: SECT() };
   });
   add('c09-ligne-ne-pas-couper', 'tableau', 'Ligne de tableau « ne pas couper » (cantSplit) : elle passe entière à la page suivante, ses voisines se coupent', () => {
     const B = brick(); const w = [3024, 3024, 3024];
     const table = (rand, i) => B.tbl([B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), '<w:cantSplit/>'), B.tr(tallCells(B, rand, w, ['', '', ''], [[2, 2], [3], [1]]), i % 2 ? '<w:cantSplit/>' : ''), B.tr(tallCells(B, rand, w, ['', '', ''], [[2], [2], [2]]))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
     return { body: splitSweep(B, 491, [14, 17, 20, 23, 26, 29], table), styles: styles({ font: 'Calibri', after: 120 }), sect: SECT() };
   });
-  add('c10-ligne-veuves-et-orphelines', 'tableau', 'Cellules de courts paragraphes (2 à 4 lignes) coupées entre deux pages : veuves et orphelines contrôlées dans la cellule', () => {
+  add('c10-ligne-veuves-et-orphelines', 'tableau', 'Cellules de courts paragraphes (2 à 4 lignes) coupées entre deux pages : veuves et orphelines contrôlées dans la cellule (ARTEFACT LibreOffice : il ne les contrôle pas dans une cellule, sa référence est celle de c11 ; Word, lui, les contrôle : règle « w:widowControl » de la norme sans exception de tableau)', () => {
     const B = brick(); const w = [3024, 3024, 3024];
     const table = (rand) => B.tbl([B.tr(w.map((x, j) => B.tc(Array.from({ length: 7 - j * 2 }, () => B.para(sentence(rand, 8 + j * 4, 14 + j * 6))).join(''), `<w:tcW w:w="${x}" w:type="dxa"/>`)))], { grid: w, style: 'TableGrid', tblPr: '<w:tblW w:w="9072" w:type="dxa"/>' });
     return { body: splitSweep(B, 501, [20, 21, 22, 23, 24, 25, 26, 27], table), styles: styles({ font: 'Calibri', after: 80 }), sect: SECT() };
@@ -219,7 +219,7 @@
     const B = brick(); const w = [3024, 3024, 3024];
     const pad = '<w:tblCellMar><w:top w:w="170" w:type="dxa"/><w:left w:w="170" w:type="dxa"/><w:bottom w:w="170" w:type="dxa"/><w:right w:w="170" w:type="dxa"/></w:tblCellMar>';
     const table = (rand) => B.tbl([B.tr(tallCells(B, rand, w, ['DEEAF6', '', 'E2EFD9'], [[2, 2], [4], [1, 2]])), B.tr(tallCells(B, rand, w, ['', '', ''], [[1], [1], [1]]))], { grid: w, style: 'TableGrid', tblPr: `<w:tblW w:w="9072" w:type="dxa"/>${pad}` });
-    return { body: splitSweep(B, 511, [16, 19, 22, 25], table), styles: styles({ after: 100 }), sect: SECT() };
+    return { body: splitSweep(B, 511, [16, 19, 22, 25], table), styles: styles({ after: 100, widow: false }), sect: SECT() };
   });
 
   // ============================================================================================================================================================================================

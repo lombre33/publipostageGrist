@@ -145,14 +145,14 @@ const r1 = v => Math.round(v * 10) / 10;
 // (null : on les lit dans `edWords[].first`) ; `textWidth` : la largeur de ligne en px (pour reconnaître une coupure « à égalité »).
 // Les retours à la ligne se jouent parfois à moins d'un demi-pixel (LibreOffice et Chromium n'ont pas exactement les mêmes largeurs de mots) : un paragraphe dont une ligne tient à 3 px près de la marge est dit « à égalité »
 // (`ties`), ses lignes en plus ou en moins ne comptent pas comme un défaut de mise en page ; tout le reste est un écart réel.
-// L'ordre de lecture : par page, par ligne (même hauteur à une demi-hauteur de mot près), puis de gauche à droite. `pdftotext` range les mots d'une ligne à colonnes (crans de tabulation, tableaux) colonne par colonne :
+// L'ordre de lecture : par page, par ligne (même hauteur à 0,45 hauteur de mot près : à une demi-hauteur, deux colonnes dont les lignes sont décalées d'exactement une demi-hauteur se groupaient d'un côté et pas de l'autre, la référence ayant des mots à 16,4 px et l'éditeur à 16), puis de gauche à droite. `pdftotext` range les mots d'une ligne à colonnes (crans de tabulation, tableaux) colonne par colonne :
 // la même page lue par le DOM, ligne par ligne, ne s'apparie plus mot à mot alors que le texte est le même.
 function readingOrder(words) {
   const byY = words.slice().sort((p, q) => p.page - q.page || (p.y + p.h / 2) - (q.y + q.h / 2));
   const lines = [];
   byY.forEach((w) => {
     const line = lines[lines.length - 1];
-    if (line && line.page === w.page && Math.abs(line.y - (w.y + w.h / 2)) < Math.min(line.h, w.h) / 2) line.words.push(w);
+    if (line && line.page === w.page && Math.abs(line.y - (w.y + w.h / 2)) < Math.min(line.h, w.h) * 0.45) line.words.push(w);
     else lines.push({ page: w.page, y: w.y + w.h / 2, h: w.h, words: [w] });
   });
   return lines.flatMap(line => line.words.sort((p, q) => p.x - q.x));
@@ -303,7 +303,7 @@ const readEditor = () => page.evaluate(() => {
   let node, lastBlock = null;
   while ((node = walker.nextNode())) {
     const parent = node.parentElement;
-    if (!parent || parent.closest('.v2-page-band, [class*="seam"], .v2-hf-zone, .page-number-badge, [data-pp-ignore]')) continue;
+    if (!parent || parent.closest('.v2-page-band, [class*="seam"], .v2-hf-zone, .page-number-badge, .page-break-marker, [data-pp-ignore]')) continue;
     const text = node.nodeValue;
     for (const m of text.matchAll(/\S+/g)) {
       const range = document.createRange();
@@ -342,6 +342,9 @@ const readEditor = () => page.evaluate(() => {
     if (at < 0) at = words.length;
     words.splice(at, 0, ...copyWords);
   }
+  // L'ordre du DOM est celui du texte : une ligne de tableau coupée entre deux pages y est lue case par case, toutes pages comprises, alors que la référence (pdftotext) lit page par page. Un tri stable par page ne change rien
+  // à un texte qui coule (déjà page par page) et met les mots d'une ligne coupée dans l'ordre de la référence.
+  words.sort((p, q) => p.page - q.page);
   const cs = getComputedStyle(tip);
   // Le haut de chaque feuille : le bas de la coupure (l'intervalle entre deux feuilles) qui l'ouvre ; la première feuille commence au haut de `.v2-page-sheet` (au-dessus de `.tiptap` quand l'en-tête de la première page repousse le corps).
   const sheetEl = document.querySelector('.v2-page-sheet');

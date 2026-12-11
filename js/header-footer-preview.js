@@ -607,11 +607,25 @@ const HeaderFooterPreview = (function () {
       const unit = keptRunPx(run);
       if (unit > pageContentHeightPx - PageLayout.PAGE_FIT_SLACK_PX - consumed && KeepWithNext.fits(unit, pageContentHeightPx)) { cutAfterLast(); consumed = 0; }
     };
+    // Une ligne de tableau coupée entre deux lignes de texte (js/row-cut.js) : une coupure par page que la ligne quitte, qui porte `rowCut` (RowCut.fragmentsOf : le rang de la ligne, celui du morceau, pour chaque
+    // case qui continue la ligne de texte qui ouvre la page suivante et `pos`, la position dans le texte où son espaceur se pose, comme celle d'une coupure à la ligne ; `finishing`, les cases qui finissent ici).
+    const rowCutsOf = (event, measured) => RowCut.fragmentsOf(event.rowIndex, event.cuts, measured).map((fragment) => {
+      fragment.cells.forEach((entry) => {
+        const { anchor } = entry;
+        delete entry.anchor;
+        entry.pos = null;
+        try { entry.pos = editor.view.posAtDOM(anchor.node, anchor.offset); } catch (e) { entry.pos = null; }
+      });
+      return fragment;
+    });
     const placeCutTable = (block, cuttable) => {
       const { child, index, captions } = block;
-      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx);
+      const tablePlan = TablePageCut.plan(consumed, cuttable.segs, pageContentHeightPx, cuttable.starts, cuttable.forced, leadGap(child), null, cuttable.titleUnits, cuttable.titlePx, cuttable.splits, cuttable.lead);
       if (tablePlan.blockBreakBefore) cutAfterLast();
-      tablePlan.cuts.forEach((rowIndex, k) => breaks.push({ afterEl: child, rowIndex, forced: tablePlan.forcedCuts[k], remainingPx: 0 }));
+      tablePlan.events.forEach((event) => {
+        if (event.type === 'row') breaks.push({ afterEl: child, rowIndex: event.rowIndex, forced: event.forced, remainingPx: 0 });
+        else rowCutsOf(event, cuttable.rowMeasures[event.rank]()).forEach(rowCut => breaks.push({ afterEl: child, rowCut, forced: false, remainingPx: 0 }));
+      });
       consumed = tablePlan.consumedAfter;
       lastBlock = child;
       if (cuttable.keepsTail) { counted = index + 1 + captions.length; lastBlock = captions[captions.length - 1]; }
@@ -791,7 +805,7 @@ const HeaderFooterPreview = (function () {
   function onPaginated(fn) { paginatedListeners.add(fn); return () => paginatedListeners.delete(fn); }
   // Les coupures de la dernière pagination, dans l'ordre : { afterEl, forced, inner } (`afterEl`, l'enfant de `.tiptap` après lequel la page change ; `forced`, vrai pour un saut de page ; `inner`, vrai pour une
   // coupure qui tombe dans un bloc, entre deux lignes d'un tableau ou entre deux blocs d'une colonne de zone : elle n'est pas entre deux blocs de `.tiptap`, aucun saut de page ne peut s'y poser).
-  function pageBreaks() { return lastBreaks.map(b => ({ afterEl: b.afterEl, forced: !!b.forced, inner: b.rowIndex != null || b.itemIndex != null || !!b.lineCut || !!b.zone })); }
+  function pageBreaks() { return lastBreaks.map(b => ({ afterEl: b.afterEl, forced: !!b.forced, inner: b.rowIndex != null || b.itemIndex != null || !!b.lineCut || !!b.rowCut || !!b.zone })); }
   // La page (rang depuis 0) de la dernière pagination où tombe `el`, un élément de l'éditeur. Null sans pagination (Aperçu éteint, en-tête ou pied en cours d'écriture, Lecture), quand elle n'est plus
   // celle du document (le bloc d'une coupure n'y est plus) et quand `el` est dans une zone à deux colonnes que la coupure traverse : sa page dépend de la colonne et du bloc. Un élément d'un tableau coupé
   // entre deux lignes est de la page de sa ligne, comme pageStartFromBreaks.
@@ -817,7 +831,7 @@ const HeaderFooterPreview = (function () {
         const afterIdx = afterRanks[k];
         if (afterIdx < 0) return null;
         if (brk.zone && elIdx === afterIdx) return null;
-        if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankOf(brk.afterEl, el) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el))) pageIndex++; else break;
+        if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankOf(brk.afterEl, el) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el)) || (brk.rowCut && elIdx === afterIdx && followsRowCut(brk, el))) pageIndex++; else break;
       }
       return pageIndex;
     };
@@ -936,9 +950,22 @@ const HeaderFooterPreview = (function () {
   // Les espaceurs que portent les coupures à la ligne de la pagination qui vient d'être calculée : leurs positions entrent dans l'éditeur (une décoration, js/word-layout.js) quand elles ne sont pas déjà
   // celles d'avant. Rien à faire hors d'un document « comme Word » qui n'en portait pas.
   function syncLineCuts(breaks) {
-    const positions = breaks.filter(brk => brk.lineCut && brk.lineCut.pos != null).map(brk => brk.lineCut.pos);
+    const positions = spacerEntriesOf(breaks).map(entry => entry.pos);
     if (!positions.length && !WordLayout.lineCutPositions(editor).length) return;
     WordLayout.setLineCuts(editor, positions);
+  }
+  // Les espaceurs que portent les coupures (celui d'une coupure à la ligne, ceux des cases d'une ligne de tableau qu'on coupe : `rowCut.cells`), dans l'ordre du texte ; chacun reçoit son `rank`, celui de son
+  // espaceur dans le DOM (LineCut.spacersIn). Deux espaceurs à la même position (une case qui n'a rien gardé sur une page) se suivent dans l'ordre des coupures.
+  function spacerEntriesOf(breaks) {
+    const entries = [];
+    breaks.forEach((brk) => {
+      if (brk.lineCut && brk.lineCut.pos != null) entries.push(brk.lineCut);
+      if (brk.rowCut) brk.rowCut.cells.forEach((entry) => { if (entry.pos != null) entries.push(entry); });
+    });
+    entries.forEach((entry, order) => { entry.order = order; });
+    const ordered = entries.slice().sort((first, second) => first.pos - second.pos || first.order - second.order);
+    ordered.forEach((entry, rank) => { entry.rank = rank; });
+    return ordered;
   }
   // Les règles de la pagination en cours (EditorCore.createStepSheets) : retirées avec la feuille des marges, au cas où un calcul s'interromprait en
   // route.
@@ -1387,6 +1414,19 @@ const HeaderFooterPreview = (function () {
     if (brk.lineCut.pos == null) return false;
     try { return editor.view.posAtDOM(el, 0) >= brk.lineCut.pos; } catch (e) { return false; }
   }
+  // Un élément d'une ligne de tableau coupée entre deux lignes de texte (brk.rowCut) est sur la page d'après quand sa ligne vient après celle qu'on coupe, ou quand il est dans une case qui continue sur la page d'après
+  // et vient après la position de son espaceur ; une case qui finit sur la page qui finit n'a rien sur la suivante.
+  function followsRowCut(brk, el) {
+    const rank = rowRankOf(brk.afterEl, el);
+    if (rank !== brk.rowCut.rowIndex) return rank > brk.rowCut.rowIndex;
+    const row = (TablePageCut.rowsOf(brk.afterEl.querySelector(':scope > table')) || [])[rank];
+    let cell = el.closest('td, th');
+    while (cell && cell.parentElement !== row) cell = cell.parentElement && cell.parentElement.closest('td, th');
+    if (!row || !cell) return false;
+    const entry = brk.rowCut.cells.find(item => item.cell === Array.from(row.children).indexOf(cell));
+    if (!entry || entry.pos == null) return false;
+    try { return editor.view.posAtDOM(el, 0) >= entry.pos; } catch (e) { return false; }
+  }
   function itemRankOf(list, el) {
     const items = TablePageCut.listItemsOf(list);
     let item = el.closest('li');
@@ -1404,7 +1444,7 @@ const HeaderFooterPreview = (function () {
     let lastBreak = null;
     for (const brk of breaks) {
       const afterIdx = children.indexOf(brk.afterEl);
-      if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankIn(brk.afterEl) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el))) { pageIndex++; lastBreak = brk; } else break;
+      if (elIdx > afterIdx || (brk.rowIndex != null && elIdx === afterIdx && rowRankIn(brk.afterEl) >= brk.rowIndex) || (brk.itemIndex != null && elIdx === afterIdx && itemRankOf(brk.afterEl, el) >= brk.itemIndex) || (brk.lineCut && elIdx === afterIdx && followsLineCut(brk, el)) || (brk.rowCut && elIdx === afterIdx && followsRowCut(brk, el))) { pageIndex++; lastBreak = brk; } else break;
     }
     let pageStartTop = firstPageTop;
     if (lastBreak && lastBreak.rowIndex != null) {
@@ -1414,7 +1454,8 @@ const HeaderFooterPreview = (function () {
       if (row) pageStartTop = row.getBoundingClientRect().top + (appliedRowPad.get(row) || 0) * zoom;
     } else if (lastBreak && lastBreak.lineCut) {
       // La page commence sous l'espaceur de la coupure : la ligne qui l'ouvre est à son bas.
-      const spacer = LineCut.spacersIn(tiptapEl)[breaks.filter(b => b.lineCut && b.lineCut.pos != null).indexOf(lastBreak)];
+      spacerEntriesOf(breaks);
+      const spacer = LineCut.spacersIn(tiptapEl)[lastBreak.lineCut.rank];
       pageStartTop = spacer && spacer.style.display === 'block' ? spacer.getBoundingClientRect().bottom : lastBreak.afterEl.getBoundingClientRect().bottom;
     } else if (lastBreak && lastBreak.itemIndex != null) {
       // La page commence à l'élément qui l'ouvre : son haut, la marge que la règle de coupure lui a ajoutée comprise (la couture est au-dessus d'elle, sous la marge).
@@ -1896,6 +1937,87 @@ const HeaderFooterPreview = (function () {
     });
     return rules;
   }
+  // --- LA LIGNE DE TABLEAU COUPÉE ENTRE DEUX LIGNES DE TEXTE (brk.rowCut, js/row-cut.js) ---
+  // Les cases d'une ligne (ses <td> et <th>, dans l'ordre).
+  const cellsOfRow = row => Array.from(row.children).filter(child => /^(TD|TH)$/.test(child.tagName));
+  // Ce qu'une case garde sous son texte : son remplissage du bas et la moitié de son trait (le trait est à cheval sur le bord des cases quand les traits sont fusionnés).
+  const cellPadBottomPx = (style) => (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) / 2;
+  // Les espaceurs des cases de la ligne qu'on coupe, montrés à hauteur nulle, et le bas du texte de la page qui finit (pixels écran) : le plus bas de la fin de chaque ligne de texte que les cases qui continuent y
+  // gardent (le haut de leur espaceur) et du bas du texte de celles qui y finissent, chacun avec le remplissage du bas de sa case. Null quand la ligne n'est plus celle de la coupure.
+  function openRowCutSeam(pass, brk) {
+    const { zoom } = pass;
+    if (!pass.lineSpacers) pass.lineSpacers = LineCut.spacersIn(pass.tiptapEl);
+    const table = brk.afterEl.querySelector(':scope > table');
+    const rows = table ? (TablePageCut.rowsOf(table) || []) : [];
+    const row = rows[brk.rowCut.rowIndex];
+    if (!row) return null;
+    const cells = cellsOfRow(row);
+    const rowTop = row.getBoundingClientRect().top;
+    const spacers = [];
+    let bottomScreen = -Infinity;
+    brk.rowCut.cells.forEach((entry) => {
+      const el = pass.lineSpacers[entry.rank];
+      const cell = cells[entry.cell];
+      if (!el || !cell) return;
+      el.style.display = 'block';
+      el.style.height = '0px';
+      const topScreen = el.getBoundingClientRect().top;
+      const first = cell.firstElementChild;
+      spacers.push({ el, topScreen, contentTop: first ? (first.getBoundingClientRect().top - rowTop) / zoom : 0 });
+      bottomScreen = Math.max(bottomScreen, topScreen + cellPadBottomPx(getComputedStyle(cell)) * zoom);
+    });
+    brk.rowCut.finishing.forEach((index) => {
+      const cell = cells[index];
+      const last = cell && cell.lastElementChild;
+      if (!last) return;
+      bottomScreen = Math.max(bottomScreen, last.getBoundingClientRect().bottom + (cellPadBottomPx(getComputedStyle(cell)) - LineCut.trailingEndPx(last)) * zoom);
+    });
+    return bottomScreen > -Infinity ? { row, rows, table, cells, spacers, bottomScreen } : null;
+  }
+  // Les traits que la coupure dessine : la ligne est rognée sur la couture (les bords de ses cases n'y passent pas), le trait du bas de chaque case qui finit la page se pose donc là où son texte finit, et celui
+  // du haut des cases se redessine en bas de la bande, sauf sous des lignes de titres reprises (leur copie le porte). Un trait par case, de sa couleur et de son épaisseur : une case sans trait n'en reçoit pas.
+  function addRowCutCaps(seam, cells, pageSheet, zoom, closingTopPx, openingTopPx) {
+    const sheetLeft = pageSheet.getBoundingClientRect().left;
+    cells.forEach((cell) => {
+      const style = getComputedStyle(cell);
+      const rect = cell.getBoundingClientRect();
+      const side = (edge, topPx) => {
+        const width = parseFloat(style['border' + edge + 'Width']) || 0;
+        if (!(width > 0) || style['border' + edge + 'Style'] === 'none' || style['border' + edge + 'Style'] === 'hidden') return;
+        const cap = document.createElement('div');
+        cap.className = 'v2-page-seam-cap v2-page-seam-cell-cap';
+        cap.style.left = ((rect.left - sheetLeft) / zoom) + 'px';
+        cap.style.width = (rect.width / zoom) + 'px';
+        cap.style.height = width + 'px';
+        cap.style.top = (topPx(width)) + 'px';
+        cap.style.bottom = 'auto';
+        cap.style.background = style['border' + edge + 'Color'];
+        seam.appendChild(cap);
+      };
+      if (closingTopPx) side('Bottom', closingTopPx);
+      if (openingTopPx) side('Top', openingTopPx);
+    });
+  }
+  // Pose la coupure d'une ligne de tableau entre deux lignes de texte : chaque espaceur descend le texte qui le suit sous la couture (au haut de la page suivante, sous les lignes de titres reprises, avec le remplissage du haut
+  // de sa case), la ligne est rognée entre le bas de ce qu'elle porte sur la page qui finit et le haut de ce qu'elle porte sur la suivante (clipRule), et les traits de ses cases se redessinent des deux côtés.
+  function placeRowCutSeam(pass, brk, rowSeam, place) {
+    const { zoom, tiptapRect, tableStrips, pageSheet, tiptapChildren } = pass;
+    const { seam, seamHeight, remaining, afterBottomScreen, afterBottomRel } = place;
+    const nextBodyTopRel = afterBottomRel + remaining + seamHeight;
+    const titleRows = TablePageCut.titleRowsOf(rowSeam.rows, brk.rowCut.rowIndex);
+    const titlePx = titleRows ? TablePageCut.titleHeightPx(titleRows, zoom) : 0;
+    rowSeam.spacers.forEach((spacer) => {
+      const topRel = (spacer.topScreen - tiptapRect.top) / zoom;
+      spacer.el.style.height = Math.max(0, nextBodyTopRel + titlePx + spacer.contentTop - topRel) + 'px';
+    });
+    const nthChild = tiptapChildren.indexOf(brk.afterEl) + 1;
+    const wrapperTop = brk.afterEl.getBoundingClientRect().top;
+    const stripTop = (afterBottomScreen - wrapperTop) / zoom;
+    if (!tableStrips.has(nthChild)) tableStrips.set(nthChild, []);
+    tableStrips.get(nthChild).push({ top: stripTop, bottom: nextBodyTopRel + titlePx - (wrapperTop - tiptapRect.top) / zoom });
+    addRowCutCaps(seam, rowSeam.cells, pageSheet, zoom, width => -remaining - width, titleRows ? null : width => seamHeight - width);
+    if (titleRows) addTitleCopy(seam, rowSeam.table, titleRows, pageSheet, zoom, seamHeight);
+  }
   // Pose la couture qui sépare la page `i + 1` de la suivante : sa bande, la réserve sous le dernier bloc de la page qui finit, la page qui
   // commence. `pass` porte les mesures de la pagination et son état courant (haut du corps de page, règles de marge, rognages, pages).
   function placePaginationSeam(pass, brk, i) {
@@ -1929,9 +2051,12 @@ const HeaderFooterPreview = (function () {
     let lineSpacer = null;
     if (brk.lineCut && brk.lineCut.pos != null) {
       if (!pass.lineSpacers) pass.lineSpacers = LineCut.spacersIn(pass.tiptapEl);
-      lineSpacer = pass.lineSpacers[pass.lineRank++] || null;
+      lineSpacer = pass.lineSpacers[brk.lineCut.rank] || null;
       if (lineSpacer) { lineSpacer.style.display = 'block'; lineSpacer.style.height = '0px'; }
     }
+    // Coupure dans une ligne de tableau, entre deux lignes de texte (brk.rowCut, js/row-cut.js) : les espaceurs des cases qui continuent, montrés sans hauteur d'abord ; le bas de la page qui finit est le plus bas
+    // de leur texte et de celui des cases qui y finissent.
+    const rowSeam = brk.rowCut ? openRowCutSeam(pass, brk) : null;
     // Coupure dans une zone à deux colonnes (brk.zone, js/zone-page-cut.js) : le bas de la page qui finit est le plus bas des derniers blocs que les deux
     // colonnes y gardent, et c'est le bloc qui ouvre la page suivante, dans chaque colonne qui continue, qui descend sous la couture.
     const zoneCut = brk.zone ? ZonePageCut.place(brk.zone, brk.afterEl.querySelector(':scope > .two-columns-zone'), brk.zone.blocks, {
@@ -1939,7 +2064,7 @@ const HeaderFooterPreview = (function () {
     }) : null;
     // Bas du contenu de la page qui finit, lu après les réserves déjà posées : la coupure suivante doit voir leur effet avant de mesurer sa propre
     // position.
-    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (lineSpacer ? lineSpacer.getBoundingClientRect().top : (itemAbove && !rowAbove ? TablePageCut.itemBottom(itemAbove) : (rowAbove || brk.afterEl).getBoundingClientRect().bottom));
+    const afterBottomScreen = zoneCut ? zoneCut.afterBottomScreen : (rowSeam ? rowSeam.bottomScreen : lineSpacer ? lineSpacer.getBoundingClientRect().top : (itemAbove && !rowAbove ? TablePageCut.itemBottom(itemAbove) : (rowAbove || brk.afterEl).getBoundingClientRect().bottom));
     const afterBottomRel = (afterBottomScreen - tiptapRect.top) / zoom;
     const remaining = Math.max(PageLayout.isWordLayout() ? -LineCut.MAX_OVERSHOOT_PX : 0, pageContentHeightPx - (afterBottomRel - pass.bodyTopRel));
     if (brk.anchor) pass.anchorShifts.push(anchorShiftOf(pass, brk.anchor, brk.afterEl, pageContentHeightPx));
@@ -1947,6 +2072,8 @@ const HeaderFooterPreview = (function () {
       zoneCut.rules.forEach(rule => { marginRules.push(rule); paginationSteps.add(rule); });
       if (!pass.zoneStrips.has(nthChild)) pass.zoneStrips.set(nthChild, []);
       pass.zoneStrips.get(nthChild).push(zoneCut.strip);
+    } else if (rowSeam) {
+      placeRowCutSeam(pass, brk, rowSeam, { seam, seamHeight, remaining, afterBottomScreen, afterBottomRel });
     } else if (rowOpening) {
       // La ligne qui ouvre la page descend de la réserve de la page qui finit, puis de la couture (rembourrage haut de ses cases, jamais un style
       // sur le nœud) ; le reste du tableau la suit. Ce rembourrage est peint par les cases (fond, traits verticaux) : le tableau est rogné sur
@@ -2008,7 +2135,7 @@ const HeaderFooterPreview = (function () {
   // une) sont dans le document : la lecture les voit.
   function placeSimpleSeamsAtOnce(pass, breaks, start) {
     let count = 0;
-    while (start + count < breaks.length && breaks[start + count].rowIndex == null && breaks[start + count].itemIndex == null && !breaks[start + count].lineCut && !breaks[start + count].zone && !breaks[start + count].anchor) count++;
+    while (start + count < breaks.length && breaks[start + count].rowIndex == null && breaks[start + count].itemIndex == null && !breaks[start + count].lineCut && !breaks[start + count].rowCut && !breaks[start + count].zone && !breaks[start + count].anchor) count++;
     if (count < 2) return 0;
     const { geometry, totalPages, mPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapChildren, marginRules, pages } = pass;
     const { enabled, differentFirstPage, headerForPage, footerForPage } = geometry;
@@ -2099,7 +2226,7 @@ const HeaderFooterPreview = (function () {
     // Une bande par frontière entre 2 pages (repère "— Page N —" par défaut sans en-tête/pied) ; espace réservé via `:nth-child` externe, pas un
     // style inline sur `afterEl` (même piège que paginationMarginStyleEl).
     const pass = {
-      geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapEl, tiptapChildren: Array.from(tiptapEl.children), lineSpacers: null, lineRank: 0,
+      geometry, totalPages, mPx, footAreaPx, headAreaPx, sheetLeft, sheetWidth, zoom, tiptapRect, toLayoutY, tiptapEl, tiptapChildren: Array.from(tiptapEl.children), lineSpacers: null,
       tableStrips: new Map(), zoneStrips: new Map(), marginRules, pages, pageSheet, bodyTopRel: tiptapPaddingTop, reserves: [], sections, anchorShifts: [],
       // Ce qui change d'une page à l'autre quand certaines sont tournées : la place du corps de la page `k` et la boîte (écart, largeur) de son bas et de son haut dans la feuille.
       capacityOfPage: k => (sections ? geometry.capacityOf(sections.senses[k], k === 0) : (k === 0 ? geometry.firstPageContentHeightPx : geometry.pageContentHeightPx)),
