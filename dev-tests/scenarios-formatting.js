@@ -220,6 +220,56 @@
     },
   });
 
+  // « Est-ce que la valeur est bien affichée pour n'importe quelle position du curseur ? » (Antoine, 14/12) : le curseur posé à CHAQUE position de texte d'un document qui mêle titres, corps, mots de
+  // tailles marquées (au début, au milieu, à la fin d'un bloc), marque de paragraphe d'un fichier Word, paragraphes vides, retours à la ligne, listes, citation, bloc de code, case de tableau. La
+  // puce est comparée au DOM : la taille dessinée de part et d'autre du curseur (le caractère d'avant, celui d'après) ou celle du bloc quand il est vide.
+  cases.push({
+    id: 'fmt_size_chip_matches_the_dom_at_every_caret_position',
+    description: 'Le curseur posé à chaque position de texte d\'un document varié (titres 1 à 6, mots de taille marquée au début, au milieu et à la fin d\'un bloc, marque de paragraphe de Word, blocs vides, retour à la ligne, liste, citation, code, case de tableau) : la puce de taille dit la taille que le DOM dessine à cet endroit, sans exception',
+    run: async (h) => {
+      await h.resetEditor();
+      Editor.setHTML([
+        '<h1>Titre un</h1><h2>Titre deux</h2><h3>Trois</h3><h4>Quatre</h4><h5>Cinq</h5><h6>Six</h6><h1></h1><p></p>',
+        '<p>Corps simple avec <strong>gras</strong> et <em>italique</em> fin</p>',
+        '<p>Un <span style="font-size: 18pt">gros mot</span> puis <span style="font-size: 8pt">petit</span></p>',
+        '<p><span style="font-size: 14pt">Début marqué</span> et fin non marquée</p><p>Début non marqué et <span style="font-size: 14pt">fin marquée</span></p>',
+        '<h2>Titre avec <span style="font-size: 11pt">mot réduit</span> fin</h2>',
+        '<p style="font-size: 12pt; font-family: Arial" data-mark-size="12" data-mark-font="Arial">Paragraphe Word douze</p>',
+        '<h1 style="font-size: 16pt; font-family: Calibri" data-mark-size="16" data-mark-font="Calibri"><span style="font-family: Calibri">Titre Word seize</span></h1>',
+        '<p style="font-size: 9pt" data-mark-size="9"></p><p>Ligne un<br>Ligne deux après saut</p><h3>Titre<br>sur deux lignes</h3>',
+        '<ul><li><p>Puce un</p><ul><li><p>Sous puce</p></li></ul></li></ul><blockquote><p>Citation</p></blockquote><pre><code>code ligne 1\ncode ligne 2</code></pre>',
+        '<table><tr><td><p>Cellule a</p></td><td><p>Cellule b</p><h2>Titre en cellule</h2></td></tr></table><p>Fin du document</p>',
+      ].join(''));
+      await h.sleep(500);
+      const ed = EditorCore.getEditor();
+      const bad = [];
+      let positions = 0;
+      const drawnAt = (el) => Math.round(parseFloat(getComputedStyle(el).fontSize) * 72 / 96 * 100) / 100;
+      const elOf = node => (node && node.nodeType === 3 ? node.parentElement : node);
+      for (let pos = 0; pos <= ed.state.doc.content.size; pos++) {
+        const $pos = ed.state.doc.resolve(pos);
+        if (!$pos.parent.inlineContent) continue;
+        ed.commands.setTextSelection(pos);
+        MainToolbar.syncToolbarState();
+        await h.sleep(4);
+        const chip = parseFloat(sizeChip());
+        const candidates = new Set();
+        for (const side of [-1, 1]) {
+          const found = ed.view.domAtPos(pos, side);
+          let el = elOf(found.node);
+          if (found.node.nodeType === 1 && found.node.childNodes[found.offset]) el = elOf(found.node.childNodes[side < 0 ? Math.max(0, found.offset - 1) : found.offset]) || el;
+          if (el) candidates.add(drawnAt(el));
+        }
+        const block = ed.view.nodeDOM($pos.before());
+        if (block && block.nodeType === 1) candidates.add(drawnAt(block));
+        positions++;
+        if (![...candidates].some(size => Math.abs(size - chip) < 0.1)) bad.push($pos.parent.type.name + ($pos.parent.attrs.level || '') + ' « ' + $pos.parent.textContent.slice(0, 20) + ' » pos ' + pos + ' : la puce dit ' + sizeChip() + ', le DOM dessine ' + [...candidates].join(' ou ') + 'pt');
+      }
+      if (positions < 300) bad.push('l\'essai ne couvre plus assez de positions : ' + positions);
+      return { pass: !bad.length, notes: bad.length ? bad.length + ' écart(s) sur ' + positions + ' positions : ' + bad.slice(0, 8).join(' | ') : 'ok : ' + positions + ' positions' };
+    },
+  });
+
   cases.push({
     id: 'fmt_size_steppers_move_one_notch_from_a_size_off_the_list',
     description: '« + » et « - » de la puce de taille passent au cran voisin de la taille lue, qu\'elle soit dans la liste ou non (13 pt d\'un Titre 5, 11,5 pt d\'un fichier Word) - plus jamais à 8 pt ou à 72 pt, les bouts de la liste -, et ne bougent plus au bout de la liste',
