@@ -283,7 +283,7 @@
     });
 
   add('hs_the_toolbar_shows_the_font_and_the_size_of_the_style_in_a_styled_title',
-    'Le curseur dans un titre sans marque dont le niveau a un style : la puce de police dit Georgia et la puce de taille 18pt (et non 10.5pt) ; hors d\'un titre à style, rien ne change',
+    'Le curseur dans un titre sans marque dont le niveau a un style : la puce de police dit Georgia et la puce de taille 18pt (et non 10.5pt) ; un titre d\'un niveau sans style garde la taille de son niveau (20pt pour un titre 2) et Roboto',
     async (h) => {
       await h.resetEditor();
       await styledByHand();
@@ -299,7 +299,8 @@
       await caretIn('Sous');
       MainToolbar.syncToolbarState();
       await sleep(60);
-      if (byId('v2-size-chip-val').textContent !== '10.5pt' || byId('v2-font-chip-val').textContent !== 'Roboto') bad.push('titre 2 sans style : ' + byId('v2-font-chip-val').textContent + ' / ' + byId('v2-size-chip-val').textContent);
+      // Un « Titre 2 » sans style ni marque est à la taille de son niveau, 20 pt (`.tiptap h2`) : la puce dit ce que l'éditeur dessine, plus les 10,5 pt du corps (retour du 14/12, `fmt_size_chip_follows_the_block_under_the_caret`).
+      if (byId('v2-size-chip-val').textContent !== '20pt' || byId('v2-font-chip-val').textContent !== 'Roboto') bad.push('titre 2 sans style : ' + byId('v2-font-chip-val').textContent + ' / ' + byId('v2-size-chip-val').textContent);
       return result(bad);
     });
 

@@ -146,6 +146,117 @@
     },
   });
 
+  // La puce de taille (et celle de police) de la barre dit, sous le curseur, ce que l'éditeur dessine - retour du 14/12 : « la taille de police ne change pas en fonction du curseur » (10,5 pt sous un titre de
+  // 24 pt, sous un bloc de code de 9,5 pt, sous un paragraphe de fichier Word dont la marque est à 12 pt). Le DOM de l'éditeur est la mesure : la puce lui est comparée, bloc par bloc.
+  const sizeChip = () => document.getElementById('v2-size-chip-val').textContent;
+  const fontChip = () => document.getElementById('v2-font-chip-val').textContent;
+  // Pose le curseur dans le texte `needle` du document ; rend la taille que le DOM dessine là, en points.
+  async function caretInText(needle, offset = 1) {
+    const ed = EditorCore.getEditor();
+    let at = -1;
+    ed.state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text.includes(needle)) at = pos + node.text.indexOf(needle) + offset; });
+    if (at < 0) throw new Error('texte introuvable : ' + needle);
+    ed.commands.setTextSelection(at);
+    MainToolbar.syncToolbarState();
+    await new Promise(r => setTimeout(r, 60));
+    const node = ed.view.domAtPos(at).node;
+    return parseFloat(getComputedStyle(node.nodeType === 3 ? node.parentElement : node).fontSize) * 72 / 96;
+  }
+
+  cases.push({
+    id: 'fmt_size_chip_follows_the_block_under_the_caret',
+    description: 'Sans marque de taille, la puce de taille dit celle du bloc où est le curseur, comme le DOM la dessine : 24, 20, 16, 14, 13 et 12 pt pour les titres 1 à 6, 9,5 pt dans un bloc de code, 10,5 pt dans un paragraphe, une citation, une case de tableau, un point de liste ; elle change quand le curseur change de bloc',
+    run: async (h) => {
+      await h.resetEditor();
+      Editor.setHTML('<h1>Un</h1><h2>Deux</h2><h3>Trois</h3><h4>Quatre</h4><h5>Cinq</h5><h6>Six</h6><p>Corps</p><blockquote><p>Citée</p></blockquote><pre><code>code</code></pre>'
+        + '<table><tr><td><p>Cellule</p></td></tr></table><ul><li><p>Point</p></li></ul>');
+      await h.sleep(300);
+      const wanted = [['Un', 24], ['Deux', 20], ['Trois', 16], ['Quatre', 14], ['Cinq', 13], ['Six', 12], ['Corps', 10.5], ['Citée', 10.5], ['code', 9.5], ['Cellule', 10.5], ['Point', 10.5]];
+      const bad = [];
+      const seen = [];
+      for (const [needle, pt] of wanted) {
+        const drawn = await caretInText(needle);
+        const shown = parseFloat(sizeChip());
+        seen.push(sizeChip());
+        if (Math.abs(shown - pt) > 0.01) bad.push('« ' + needle + ' » : la puce dit ' + sizeChip() + ', attendu ' + pt + 'pt');
+        if (Math.abs(shown - drawn) > 0.1) bad.push('« ' + needle + ' » : la puce dit ' + sizeChip() + ', le DOM dessine ' + drawn.toFixed(2) + 'pt');
+      }
+      if (new Set(seen).size < 5) bad.push('la puce ne change pas d\'un bloc à l\'autre : ' + seen.join(' '));
+      // Un modèle email écrit du texte brut : un titre y est à la taille du texte (css/email-plain-text.css), et la puce le dit comme le DOM.
+      EmailPlainText.setActive(true);
+      try {
+        const drawn = await caretInText('Un');
+        if (sizeChip() !== '10.5pt' || Math.abs(drawn - 10.5) > 0.1) bad.push('modèle email : la puce dit ' + sizeChip() + ', le DOM dessine ' + drawn.toFixed(2) + 'pt (attendu 10.5pt)');
+      } finally {
+        EmailPlainText.setActive(false);
+      }
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fmt_size_chip_follows_the_paragraph_mark_of_a_word_import_and_a_mark_wins',
+    description: 'Un paragraphe ou un titre qui porte la marque de paragraphe d\'un fichier Word (data-mark-size, data-mark-font) : la puce de taille dit cette taille et celle de police cette police, au lieu de 10,5 pt et de Roboto ; une marque de texte posée sur un mot l\'emporte ; un titre sans marque garde la taille de son niveau',
+    run: async (h) => {
+      await h.resetEditor();
+      Editor.setHTML('<p style="font-size: 12pt; font-family: Arial" data-mark-size="12" data-mark-font="Arial">Arial douze</p>'
+        + '<h2 style="font-size: 17pt; font-family: Calibri" data-mark-size="17" data-mark-font="Calibri">Titre dix-sept</h2>'
+        + '<h2>Titre simple</h2><p>Corps <span style="font-size: 14pt; font-family: Georgia">marqué</span> fin</p>');
+      await h.sleep(300);
+      const bad = [];
+      const expect = async (needle, offset, size, font) => {
+        const drawn = await caretInText(needle, offset);
+        if (sizeChip() !== size) bad.push('« ' + needle + ' » : taille ' + sizeChip() + ', attendu ' + size);
+        if (Math.abs(parseFloat(sizeChip()) - drawn) > 0.1) bad.push('« ' + needle + ' » : la puce dit ' + sizeChip() + ', le DOM dessine ' + drawn.toFixed(2) + 'pt');
+        if (fontChip() !== font) bad.push('« ' + needle + ' » : police ' + fontChip() + ', attendu ' + font);
+      };
+      await expect('Arial douze', 3, '12pt', 'Arial');
+      await expect('Titre dix-sept', 3, '17pt', 'Calibri');
+      await expect('Titre simple', 3, '20pt', 'Roboto');
+      await expect('Corps ', 2, '10.5pt', 'Roboto');
+      await expect('marqué', 3, '14pt', 'Georgia');
+      await expect(' fin', 2, '10.5pt', 'Roboto');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fmt_size_steppers_move_one_notch_from_a_size_off_the_list',
+    description: '« + » et « - » de la puce de taille passent au cran voisin de la taille lue, qu\'elle soit dans la liste ou non (13 pt d\'un Titre 5, 11,5 pt d\'un fichier Word) - plus jamais à 8 pt ou à 72 pt, les bouts de la liste -, et ne bougent plus au bout de la liste',
+    run: async (h) => {
+      const bad = [];
+      const step = async (html, needle, button, wanted) => {
+        await h.resetEditor();
+        Editor.setHTML(html);
+        await h.sleep(250);
+        await caretInText(needle);
+        const before = sizeChip();
+        const ed = EditorCore.getEditor();
+        const text = ed.state.doc.textContent;
+        // Le texte entier du bloc est sélectionné : la taille posée est une marque de texte, que la puce lit ensuite.
+        let from = -1; let to = -1;
+        ed.state.doc.descendants((node, pos) => { if (from < 0 && node.isText && node.text.includes(needle)) { from = pos; to = pos + node.nodeSize; } });
+        ed.commands.setTextSelection({ from, to });
+        MainToolbar.syncToolbarState();
+        await h.sleep(40);
+        await h.clickButton(button);
+        await h.sleep(60);
+        if (sizeChip() !== wanted) bad.push(before + ' puis ' + button + ' : ' + sizeChip() + ', attendu ' + wanted + ' (' + text.slice(0, 20) + ')');
+      };
+      await step('<h5>Cinq</h5>', 'Cinq', 'v2-size-plus', '14pt');
+      await step('<h5>Cinq</h5>', 'Cinq', 'v2-size-minus', '12pt');
+      await step('<p><span style="font-size: 11.5pt">Onze et demi</span></p>', 'Onze', 'v2-size-plus', '12pt');
+      await step('<p><span style="font-size: 11.5pt">Onze et demi</span></p>', 'Onze', 'v2-size-minus', '11pt');
+      await step('<h1>Un</h1>', 'Un', 'v2-size-plus', '28pt');
+      await step('<p>Corps</p>', 'Corps', 'v2-size-plus', '11pt');
+      await step('<p>Corps</p>', 'Corps', 'v2-size-minus', '10pt');
+      await step('<p><span style="font-size: 72pt">Grand</span></p>', 'Grand', 'v2-size-plus', '72pt');
+      await step('<p><span style="font-size: 8pt">Petit</span></p>', 'Petit', 'v2-size-minus', '8pt');
+      await step('<p><span style="font-size: 100pt">Énorme</span></p>', 'Énorme', 'v2-size-plus', '100pt');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
   cases.push({
     id: 'fmt_heading_levels',
     description: 'Chaque niveau de titre (1 à 6) produit bien la balise attendue',
