@@ -595,6 +595,13 @@
   });
   add('n05-image-d-entete-ancree-sur-la-page-et-la-marge-haute-courte', 'reconstitution', 'En-tête : deux images ancrées sur la page (20 et 36 pt), six paragraphes vides dessous, marge haute de 1,5 cm : l\'en-tête repousse le corps de plusieurs lignes', headerImagePlace(145, 'page', 20, 36, 6, 850));
 
+  // Une image sans habillage ancrée au paragraphe d'une page d'après la première (le graphique et les barres de la note de cadrage, page 4) : sa place est celle de sa page, quel que soit l'état de l'éditeur à
+  // l'import (Lecture, aperçu éteint : dev-tests/verify-word-import-hidden-editor.mjs, constat d'Antoine du 14/12).
+  add('n10-image-ancree-a-un-paragraphe-de-la-page-suivante', 'reconstitution', 'Une image sans habillage ancrée (depuis la colonne et le paragraphe) à un paragraphe de la page 2 : elle est posée sur cette page, pas en haut de la première', () => {
+    const B = brick();
+    return { body: flow(B, 2101, 46, [2, 3]) + B.p(B.loose({ from: 'column', x: 200, fromV: 'paragraph', y: 10, w: 160, h: 90 }) + B.r(paragraphText(rngOf(2102), 3))) + flow(B, 2103, 6, [2, 3]), styles: styles(), media: { 'image1.png': B.logo('PAGE 2', 320, 180, '#2e75b6') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
+  });
+
   // ============================================================================================================================================================================================
   // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
   // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges

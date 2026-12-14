@@ -970,7 +970,10 @@
     const editor = EditorCore.getEditor();
     return currentMode === 'edit' && currentTypeModele === 'document' && !isReadOnly() && !!editor && editor.state.doc.textContent.trim().length > 0;
   }
-  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus, documentShown });
+  // Des images d'un Word prennent leur place de Word après l'ouverture du document (importé en coulisse ou en Lecture, ou sans page à mesurer au moment de l'import) : la Lecture, déjà dessinée avec leurs positions
+  // brutes, se redessine à leur place.
+  HeaderFooterPreview.onAnchorsPlaced(() => { if (currentMode === 'read') renderReader(); });
+  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, getCurrentMode: () => currentMode, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, renderReader, setStatus, templateNameInput, templateSelect, updateSaveStatus, documentShown });
 
   // Le mode que la personne a choisi en dernier (Édition ou Lecture) : une préférence de la personne (PersonStore `pp_last_mode`), relue au démarrage (startMode). Écrite par les deux boutons, jamais par
   // switchMode : la Lecture imposée (document en lecture seule, PDF à l'écran) et la Lecture épurée ne sont pas un choix, et un « Nouveau » de GFS qui s'ouvre en Édition ne l'efface pas.

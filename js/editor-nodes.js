@@ -1807,7 +1807,7 @@ const EditorNodes = (function () {
       const marked = (n, name) => !!n && n.marks.some(m => m.type.name === name);
       if (marked(node, 'deletion')) return false;
       // Une image que la personne déplace n'est plus calée sur un bord de la page : sa place est celle qu'elle vient de lui donner.
-      const attrs = Object.assign({}, before, patch, before.pageAnchor && 'pageLeftPt' in patch ? { pageAnchor: null } : {});
+      const attrs = Object.assign({}, before, patch, before.pageAnchor && 'pageLeftPt' in patch ? { pageAnchor: null } : {}, before.wordAnchor ? { wordAnchor: null } : {});
       if (Editor.isTrackChangesOn() && !marked(node, 'insertion')) {
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, attrs));
         const doc = editor.state.doc;
@@ -1852,6 +1852,8 @@ const EditorNodes = (function () {
         pageTopPt: { default: null, parseHTML: el => (el.hasAttribute('data-page-top-pt') ? parseFloat(el.getAttribute('data-page-top-pt')) : null), renderHTML: noBareRender },
         // Le bord que la copie suit sur une page d'une autre largeur (PageLayer : `right` ou `center`), posé à l'import d'un Word qui aligne l'image à droite ou au centre ; effacé dès que la personne la déplace.
         pageAnchor: { default: null, parseHTML: el => (['right', 'center'].includes(el.getAttribute('data-page-anchor')) ? el.getAttribute('data-page-anchor') : null), renderHTML: noBareRender },
+        // Le repère de Word (JSON : { h, v, width, height }) d'une image flottante importée qui n'a pas encore pris sa place sur sa page (HeaderFooterPreview.settleImportedAnchors) ; effacé une fois posée, ou dès que la personne la déplace.
+        wordAnchor: { default: null, parseHTML: el => el.getAttribute('data-word-anchor') || null, renderHTML: noBareRender },
         // « Sur toutes les pages » (js/page-layer.js) : l'image « derrière le texte » est peinte à la même place de chaque page. Posé par la barre
         // flottante, effacé dès que l'image quitte « derrière le texte » ; sans grille page il ne produit rien (PageLayer.isRepeatedAttrs).
         repeat: { default: false, parseHTML: el => el.getAttribute('data-repeat') === 'true', renderHTML: noBareRender },
@@ -2258,6 +2260,7 @@ const EditorNodes = (function () {
           if (nodeAttrs.pageLeftPt != null) attrs['data-page-left-pt'] = String(nodeAttrs.pageLeftPt);
           if (nodeAttrs.pageTopPt != null) attrs['data-page-top-pt'] = String(nodeAttrs.pageTopPt);
           if (nodeAttrs.pageAnchor) attrs['data-page-anchor'] = nodeAttrs.pageAnchor;
+          if (nodeAttrs.wordAnchor) attrs['data-word-anchor'] = nodeAttrs.wordAnchor;
           if (nodeAttrs.repeat) attrs['data-repeat'] = 'true';
           if (nodeAttrs.anim) attrs['data-ff-anim'] = nodeAttrs.anim;   // l'animation de l'image (js/block-anim.js)
           if (AltText.isDecorative(nodeAttrs.decorative)) attrs['data-decorative'] = 'true';

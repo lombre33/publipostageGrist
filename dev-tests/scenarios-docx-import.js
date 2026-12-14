@@ -3066,7 +3066,7 @@
     PageLayout.setMarginsMm(Object.assign({}, savedMargins, both.page));
     Editor.setHTML(both.html);
     await sleep(400);
-    HeaderFooterPreview.settleImportedAnchors(both.anchors);
+    HeaderFooterPreview.settleImportedAnchors();
     await sleep(300);
     const images = () => { const found = []; EditorCore.getEditor().state.doc.descendants((node, pos) => { if (node.type.name === 'editorImage') found.push({ pos, attrs: node.attrs }); }); return found; };
     const placed = images();
@@ -3082,6 +3082,168 @@
     container.style.display = wasDisplay;
     PageLayout.setMarginsMm(savedMargins);
     Editor.setHTML('<p></p>');
+    return result(bad);
+  });
+
+  // Un Word importé quand l'éditeur ne peut pas se mesurer (Lecture : éditeur caché ; aperçu A4 éteint) ou sans être affiché (importé en coulisse par GFS) : constat d'Antoine du 14/12 (« de mal en pis »), la note de cadrage
+  // montrait son graphique et ses barres (page 4) en haut de la page 1, et le retour à l'éditeur les y fixait pour de bon (`migrateLegacyImagePositions` prenait leur `left` / `top` bruts du fichier pour la grille de page).
+  // Chaque image flottante porte son repère de Word (`data-word-anchor`) jusqu'à sa première mise en page.
+  const lateAnchorDocument = async () => {
+    const media = { 'image1.png': RED_BLUE() };
+    const docRels = [IMAGE_REL('rIdImg1', 'image1.png')];
+    const lines = Array.from({ length: 64 }, (_, i) => p('Ligne ' + (i + 1) + ' du corps, assez courte pour ne tenir que sur une ligne de la page.')).join('');
+    return imported({ body: lines + p(r('Ancre ') + loose({ x: 10, y: 12, w: 100, h: 60 })) + p('Fin'), media, docRels });
+  };
+  const briefOf = list => list.map(({ attrs }) => ({ pageIndex: attrs.pageIndex, top: attrs.top, pageTopPt: attrs.pageTopPt, wordAnchor: !!attrs.wordAnchor }));
+  const layerImages = () => { const found = []; EditorCore.getEditor().state.doc.descendants((node, pos) => { if (node.type.name === 'editorImage' && node.attrs.layer !== 'normal') found.push({ pos, attrs: node.attrs }); }); return found; };
+  // Le document dans l'éditeur, comme `loadTemplateIntoEditor` le pose : marges de la page du fichier, puis le texte (la pagination et la pose des images viennent après).
+  const openLateAnchorDocument = (doc) => {
+    PageLayout.setMarginsMm(Object.assign({}, PageLayout.getMarginsMm(), doc.page));
+    Editor.setHTML(doc.html);
+  };
+  const lateAnchorScene = () => {
+    const container = document.getElementById('editor-container');
+    const saved = { a4: container.classList.contains('a4-preview'), display: container.style.display, margins: PageLayout.getMarginsMm() };
+    return {
+      container,
+      restore() {
+        container.classList.toggle('a4-preview', saved.a4);
+        container.style.display = saved.display;
+        PageLayout.setMarginsMm(saved.margins);
+        Editor.setHTML('<p></p>');
+      },
+    };
+  };
+
+  add('docxImport_a_floating_image_carries_its_word_anchor_until_it_is_placed_on_its_page', 'le HTML importé porte, sur chaque image flottante posée en calque, son repère de Word (`data-word-anchor`, JSON : la page, la marge, la colonne ou le paragraphe d\'où il part, et le décalage) ; l\'éditeur le garde (même après un aller-retour par le HTML) puis l\'efface une fois l\'image sur sa page ; une image en ligne n\'en a pas', async () => {
+    const { bad, expect } = checker();
+    const scene = lateAnchorScene();
+    try {
+      scene.container.classList.add('a4-preview');
+      scene.container.style.display = '';
+      const doc = await lateAnchorDocument();
+      const anchored = Array.from(sectionOf(doc).querySelectorAll('img.editor-image[data-word-anchor]'));
+      expect('une image porte le repère', anchored.length === 1, doc.html.slice(0, 300));
+      const spec = anchored.length ? JSON.parse(anchored[0].getAttribute('data-word-anchor')) : null;
+      expect('le repère dit d\'où l\'image part (colonne, paragraphe) et sa taille', !!spec && spec.h.rel === 'column' && spec.v.rel === 'paragraph' && spec.width > 100 && spec.height > 50, spec);
+      expect('le repère est aussi dans `anchors`', doc.anchors.length === 1 && JSON.stringify(doc.anchors[0]) === JSON.stringify(spec), doc.anchors);
+      const inline = await imported({ body: p(drawing({ rid: 'rIdImg1', w: 120, h: 70 })), media: { 'image1.png': RED_BLUE() }, docRels: [IMAGE_REL('rIdImg1', 'image1.png')] });
+      expect('une image en ligne n\'a pas de repère', !/data-word-anchor/.test(inline.html), inline.html.slice(0, 200));
+      // Le texte, repris tel quel (un document gardé puis rouvert) : le nœud garde le repère.
+      PageLayout.setMarginsMm(Object.assign({}, PageLayout.getMarginsMm(), doc.page));
+      scene.container.style.display = 'none';
+      Editor.setHTML(doc.html);
+      expect('le nœud de l\'éditeur garde le repère et le HTML le réécrit', layerImages().length === 1 && !!layerImages()[0].attrs.wordAnchor && /data-word-anchor=/.test(Editor.getHTML()), briefOf(layerImages()));
+      scene.container.style.display = '';
+      expect('une image en attente reste calque derrière ou devant le texte', layerImages().length === 1, briefOf(layerImages()));
+      await sleep(500);
+      const placed = layerImages();
+      expect('posée sur sa page (grille de page), le repère effacé', placed.length === 1 && placed[0].attrs.pageIndex >= 1 && !placed[0].attrs.wordAnchor && !/data-word-anchor/.test(Editor.getHTML()), briefOf(placed));
+    } finally {
+      scene.restore();
+    }
+    return result(bad);
+  });
+
+  add('docxImport_a_word_imported_while_the_editor_is_hidden_places_its_floating_images_on_their_page', 'importé pendant la Lecture (éditeur caché), un Word dont une image flottante est ancrée à un paragraphe de la page 2 : l\'image est posée sur SA page (grille de page, pas les `left` / `top` bruts du fichier), l\'éditeur reste caché après la mesure, et son retour ne déplace plus l\'image', async () => {
+    const { bad, expect } = checker();
+    const scene = lateAnchorScene();
+    try {
+      scene.container.classList.add('a4-preview');
+      scene.container.style.display = 'none';
+      const doc = await lateAnchorDocument();
+      openLateAnchorDocument(doc);
+      // L'appel de `openImportedDocx`, juste après le chargement.
+      const done = HeaderFooterPreview.settleImportedAnchors();
+      expect('la pose réussit malgré l\'éditeur caché', done === true, done);
+      expect('l\'éditeur est resté caché', scene.container.style.display === 'none', scene.container.style.display);
+      const placed = layerImages();
+      expect('l\'image est sur une page d\'après la première (grille de page)', placed.length === 1 && placed[0].attrs.pageIndex >= 1, briefOf(placed));
+      expect('et son `top` est celui de cette page, loin de la marge du haut', placed.length === 1 && placed[0].attrs.top > 1000, briefOf(placed));
+      scene.container.style.display = '';
+      Editor.refreshLayout();
+      await sleep(350);
+      const back = layerImages();
+      expect('au retour de l\'éditeur, la page de l\'image n\'a pas bougé', back.length === 1 && placed.length === 1 && back[0].attrs.pageIndex === placed[0].attrs.pageIndex && near(back[0].attrs.pageTopPt, placed[0].attrs.pageTopPt, 1.5), { placed: briefOf(placed), back: briefOf(back) });
+    } finally {
+      scene.restore();
+    }
+    return result(bad);
+  });
+
+  add('docxImport_a_word_imported_with_the_page_preview_off_places_its_images_when_the_preview_comes_back', 'importé « Aperçu A4 » décoché (rien à mesurer), un Word dont une image est ancrée à la page 2 : la pose attend, puis se fait à la place de Word au retour de l\'aperçu (par le retour de l\'éditeur, ou par la pagination qui suit) AVANT la migration des anciennes images, qui sinon fixait les positions brutes en page 1 ; un autre texte chargé entre-temps n\'est pas touché', async () => {
+    const { bad, expect } = checker();
+    const scene = lateAnchorScene();
+    const importOff = async () => {
+      scene.container.style.display = '';
+      scene.container.classList.remove('a4-preview');
+      const doc = await lateAnchorDocument();
+      openLateAnchorDocument(doc);
+      return HeaderFooterPreview.settleImportedAnchors();
+    };
+    try {
+      // Retour de l'éditeur (Editor.refreshLayout : la migration des anciennes images y passe).
+      let done = await importOff();
+      expect('aperçu éteint : rien à mesurer, la pose attend', done === false && layerImages().length === 1 && layerImages()[0].attrs.pageIndex == null && !!layerImages()[0].attrs.wordAnchor, briefOf(layerImages()));
+      scene.container.classList.add('a4-preview');
+      Editor.refreshLayout();
+      await sleep(400);
+      let placed = layerImages();
+      expect('l\'aperçu revient avec l\'éditeur : l\'image est sur sa page 2 ou plus, pas fixée en page 1', placed.length === 1 && placed[0].attrs.pageIndex >= 1 && placed[0].attrs.top > 1000, briefOf(placed));
+      // Retour de l'aperçu par la pagination seule.
+      done = await importOff();
+      scene.container.classList.add('a4-preview');
+      Editor.refreshPaginationPreview();
+      await sleep(500);
+      placed = layerImages();
+      expect('par la pagination qui suit le retour de l\'aperçu : posée aussi', placed.length === 1 && placed[0].attrs.pageIndex >= 1 && placed[0].attrs.top > 1000, briefOf(placed));
+      // Un autre texte chargé pendant l'attente : rien ne se pose sur lui.
+      done = await importOff();
+      Editor.setHTML('<p>Un autre document</p>');
+      await sleep(250);
+      scene.container.classList.add('a4-preview');
+      Editor.refreshLayout();
+      Editor.refreshPaginationPreview();
+      await sleep(400);
+      expect('un autre texte chargé : aucune image à poser, aucune erreur', layerImages().length === 0 && /Un autre document/.test(Editor.getHTML()), Editor.getHTML().slice(0, 200));
+    } finally {
+      scene.restore();
+    }
+    return result(bad);
+  });
+
+  add('docxImport_a_word_stored_without_being_shown_places_its_images_when_it_is_first_opened', 'un Word importé en coulisse (consigne GFS 111 : le HTML est rangé sans passer par l\'éditeur, aucun appel de pose) : à sa première ouverture, l\'éditeur visible OU caché par la Lecture, l\'image est posée sur sa page 2 sans que personne le demande (pagination qui suit le chargement, en-tête et marges déjà posés), la Lecture est prévenue, et rien n\'est fixé en page 1', async () => {
+    const { bad, expect } = checker();
+    const scene = lateAnchorScene();
+    let heard = 0;
+    const stopListening = HeaderFooterPreview.onAnchorsPlaced(() => { heard += 1; });
+    try {
+      scene.container.classList.add('a4-preview');
+      const doc = await lateAnchorDocument();
+      // Ouvert dans l'éditeur visible : posé sans appel explicite.
+      scene.container.style.display = '';
+      openLateAnchorDocument(doc);
+      await sleep(600);
+      let placed = layerImages();
+      expect('éditeur visible : l\'image est sur sa page 2 ou plus', placed.length === 1 && placed[0].attrs.pageIndex >= 1 && placed[0].attrs.top > 1000 && !placed[0].attrs.wordAnchor, briefOf(placed));
+      expect('et la Lecture est prévenue', heard >= 1, heard);
+      // Ouvert pendant la Lecture : posé aussi, l'éditeur reste caché.
+      heard = 0;
+      scene.container.style.display = 'none';
+      openLateAnchorDocument(doc);
+      await sleep(600);
+      placed = layerImages();
+      expect('éditeur caché par la Lecture : posée aussi, l\'éditeur reste caché', placed.length === 1 && placed[0].attrs.pageIndex >= 1 && placed[0].attrs.top > 1000 && scene.container.style.display === 'none', briefOf(placed));
+      expect('et la Lecture est prévenue', heard >= 1, heard);
+      scene.container.style.display = '';
+      Editor.refreshLayout();
+      await sleep(300);
+      const back = layerImages();
+      expect('au retour de l\'éditeur elle n\'a pas bougé', back.length === 1 && back[0].attrs.pageIndex === placed[0].attrs.pageIndex && near(back[0].attrs.pageTopPt, placed[0].attrs.pageTopPt, 1.5), briefOf(back));
+    } finally {
+      stopListening();
+      scene.restore();
+    }
     return result(bad);
   });
 
