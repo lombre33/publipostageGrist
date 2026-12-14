@@ -270,6 +270,99 @@
     },
   });
 
+  // Une SÉLECTION aux tailles mélangées n'a pas une taille : la puce reste vide, comme dans Word (choix d'Antoine, 14/12) ; une sélection d'une seule taille la dit toujours, qu'elle vienne d'une marque ou de
+  // la taille du bloc ; « + » et « - » partent de la taille du premier texte choisi.
+  const select = async (from, to) => {
+    const ed = EditorCore.getEditor();
+    ed.commands.setTextSelection({ from, to });
+    MainToolbar.syncToolbarState();
+    await new Promise(r => setTimeout(r, 40));
+  };
+  // Les bornes du texte `needle`, écrit dans UN bloc de texte (sur plusieurs morceaux de marques différentes si besoin : le bloc n'a que du texte, sans bulle ni image).
+  const rangeOf = (needle) => {
+    let found = null;
+    EditorCore.getEditor().state.doc.descendants((node, pos) => {
+      if (found || !node.isTextblock) return;
+      const at = node.textContent.indexOf(needle);
+      if (at !== -1) found = { from: pos + 1 + at, to: pos + 1 + at + needle.length };
+    });
+    if (!found) throw new Error('texte introuvable : ' + needle);
+    return found;
+  };
+  cases.push({
+    id: 'fmt_size_chip_is_blank_on_a_selection_of_mixed_sizes_and_says_one_size_otherwise',
+    description: 'Une sélection qui mêle plusieurs tailles (mots de 18 et de 8 pt dans un paragraphe de 10,5 pt, un titre de 24 pt et un paragraphe, tout le document) laisse la puce vide, avec son nom « Taille de police » ; une sélection d\'une seule taille (un titre entier, un mot marqué, deux paragraphes de 10,5 pt) la dit ; le curseur seul dit toujours la taille sous lui',
+    run: async (h) => {
+      await h.resetEditor();
+      Editor.setHTML('<h1>Titre un</h1><p>Un <span style="font-size: 18pt">gros mot</span> puis <span style="font-size: 8pt">petit</span></p><p>Deux paragraphes</p><p>de la même taille</p>');
+      await h.sleep(300);
+      const bad = [];
+      const chip = () => document.getElementById('v2-size-chip-val');
+      const expectChip = async (label, from, to, wanted) => {
+        await select(from, to);
+        if (chip().textContent !== wanted) bad.push(label + ' : la puce dit « ' + chip().textContent + ' », attendu « ' + wanted + ' »');
+        const named = chip().getAttribute('aria-label');
+        if (wanted === '' && named !== I18n.t('font.sizeTip')) bad.push(label + ' : le nom de la puce vide est « ' + named + ' »');
+        if (wanted !== '' && named !== null) bad.push(label + ' : la puce pleine garde un nom : ' + named);
+      };
+      const mixedPara = rangeOf('Un gros mot puis petit');
+      await expectChip('un paragraphe de trois tailles', mixedPara.from, mixedPara.to, '');
+      const startsAt = rangeOf('Un ');
+      const bigWord = rangeOf('gros mot');
+      await expectChip('du texte du corps au mot de 18 pt', startsAt.from, bigWord.from + 3, '');
+      await expectChip('un mot de 18 pt', bigWord.from, bigWord.to, '18pt');
+      await expectChip('un bout du mot de 18 pt', bigWord.from + 1, bigWord.from + 4, '18pt');
+      const title = rangeOf('Titre un');
+      await expectChip('le titre entier', title.from, title.to, '24pt');
+      await expectChip('du titre au paragraphe suivant', title.from + 2, startsAt.from + 2, '');
+      const two = rangeOf('Deux paragraphes');
+      const three = rangeOf('de la même taille');
+      await expectChip('deux paragraphes de 10,5 pt', two.from, three.to, '10.5pt');
+      EditorCore.getEditor().commands.selectAll();
+      MainToolbar.syncToolbarState();
+      await h.sleep(40);
+      if (chip().textContent !== '') bad.push('tout le document : la puce dit « ' + chip().textContent + ' »');
+      // Le curseur seul : la taille sous lui, jamais vide.
+      await select(bigWord.from + 2, bigWord.from + 2);
+      if (chip().textContent !== '18pt') bad.push('curseur dans le mot de 18 pt : « ' + chip().textContent + ' »');
+      await select(title.from + 2, title.from + 2);
+      if (chip().textContent !== '24pt') bad.push('curseur dans le titre : « ' + chip().textContent + ' »');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
+  cases.push({
+    id: 'fmt_size_steppers_start_from_the_first_text_of_a_mixed_selection',
+    description: 'Sur une sélection aux tailles mélangées (puce vide), « + » et « - » partent de la taille de son premier texte (10,5 pt : 11 pt ; 18 pt : 16 pt) et la posent sur toute la sélection, qui n\'a plus alors qu\'une taille, dite par la puce',
+    run: async (h) => {
+      const bad = [];
+      const html = first => '<p>' + first + ' <span style="font-size: 18pt">gros</span> fin</p>';
+      const step = async (markup, needle, button, wanted) => {
+        await h.resetEditor();
+        Editor.setHTML(markup);
+        await h.sleep(250);
+        const r = rangeOf(needle);
+        await select(r.from, r.to);
+        const before = document.getElementById('v2-size-chip-val').textContent;
+        if (before !== '') { bad.push(needle + ' : la sélection de départ n\'est pas mélangée (« ' + before + ' »)'); return; }
+        await h.clickButton(button);
+        await h.sleep(80);
+        const after = document.getElementById('v2-size-chip-val').textContent;
+        if (after !== wanted) bad.push(needle + ' ' + button + ' : la puce dit « ' + after + ' », attendu « ' + wanted + ' »');
+        const html = Editor.getHTML();
+        const sizes = new Set((html.match(/font-size: [\d.]+pt/g) || []));
+        if (sizes.size !== 1) bad.push(needle + ' ' + button + ' : la sélection n\'a pas une seule taille après le clic : ' + [...sizes].join(', '));
+      };
+      // Premier texte à 10,5 pt (sans marque) : « + » donne 11, « - » donne 10.
+      await step(html('Début'), 'Début gros fin', 'v2-size-plus', '11pt');
+      await step(html('Début'), 'Début gros fin', 'v2-size-minus', '10pt');
+      // Premier texte à 18 pt : « - » donne 16, « + » donne 20.
+      await step('<p><span style="font-size: 18pt">Grand</span> puis normal</p>', 'Grand puis normal', 'v2-size-minus', '16pt');
+      await step('<p><span style="font-size: 18pt">Grand</span> puis normal</p>', 'Grand puis normal', 'v2-size-plus', '20pt');
+      return { pass: !bad.length, notes: bad.length ? bad.join(' | ') : 'ok' };
+    },
+  });
+
   cases.push({
     id: 'fmt_size_steppers_move_one_notch_from_a_size_off_the_list',
     description: '« + » et « - » de la puce de taille passent au cran voisin de la taille lue, qu\'elle soit dans la liste ou non (13 pt d\'un Titre 5, 11,5 pt d\'un fichier Word) - plus jamais à 8 pt ou à 72 pt, les bouts de la liste -, et ne bougent plus au bout de la liste',

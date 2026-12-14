@@ -515,28 +515,63 @@ const MainToolbar = (function () {
     // Sans marque explicite, la police et la taille réellement rendues, plutôt qu'un champ vide : celles du bloc où est la sélection (`blockLook`), ou Roboto 10.5pt (.tiptap dans css/editor-v2.css).
     const block = blockLook(editor.state);
     setChipText('v2-font-chip-val', textStyleAttrs.fontFamily || block.font || (themed && themed.fontFamily) || 'Roboto');
-    setChipText('v2-size-chip-val', textStyleAttrs.fontSize || block.size);
+    // Une sélection qui mêle plusieurs tailles n'en a pas une seule : la puce reste vide, comme dans Word (le nom du bouton, lui, dit toujours « Taille de police »), et « + » / « - » partent de la taille du
+    // premier texte choisi (`selectionStartPt`).
+    const mixed = editor.state.selection.empty ? null : selectionSizes(editor.state);
+    selectionStartPt = mixed && mixed.mixed ? mixed.first : null;
+    const sizeChip = byId('v2-size-chip-val');
+    setChipText('v2-size-chip-val', selectionStartPt !== null ? '' : textStyleAttrs.fontSize || block.size);
+    if (sizeChip) {
+      if (selectionStartPt !== null) sizeChip.setAttribute('aria-label', I18n.t('font.sizeTip'));
+      else sizeChip.removeAttribute('aria-label');
+    }
   }
-  // La taille (et la police, quand l'import Word en a posé une) que prend, dans son bloc, un texte sans marque : un titre est à la taille de son niveau (24 pt pour « Titre 1 », 20, 16, 14, 13, 12 :
-  // `.tiptap h1…h6`), un bloc de code à 9,5 pt, le reste à 10,5 pt ; le paragraphe ou le titre qu'un fichier Word a importé garde la taille et la police de sa marque de paragraphe (`markSize`, `markFont`
-  // de js/word-layout.js, écrites en `font-size` et `font-family` du bloc), qui l'emportent sur celles de la balise. Les mêmes valeurs que les exports lisent (ExportCommon.EDITOR_STYLE), sans interroger
-  // le style calculé : le zoom de la feuille (`zoom`) n'en change pas la lecture d'un navigateur à l'autre. Sans cela la puce disait 10,5 pt sous le curseur d'un titre de 24 pt.
+  // La taille du premier texte de la sélection quand elle mêle plusieurs tailles (la puce est alors vide) ; null sinon.
+  let selectionStartPt = null;
+  // La taille que prend, dans son bloc, un texte sans marque de taille : celle de son niveau pour un titre (24 pt pour « Titre 1 », 20, 16, 14, 13, 12 : `.tiptap h1…h6` ; le style du niveau que `styles` donne, s'il en
+  // a une, l'emporte), 9,5 pt dans un bloc de code, 10,5 pt ailleurs ; le paragraphe ou le titre qu'un fichier Word a importé garde la taille de sa marque de paragraphe (`markSize` de js/word-layout.js, écrite en
+  // `font-size` du bloc), qui l'emporte sur celle de la balise. Les mêmes valeurs que les exports lisent (ExportCommon.EDITOR_STYLE), sans interroger le style calculé : le zoom de la feuille (`zoom`) n'en
+  // change pas la lecture d'un navigateur à l'autre. Sans cela la puce disait 10,5 pt sous le curseur d'un titre de 24 pt.
+  function blockSizeOf(block, styles) {
+    const base = ExportCommon.EDITOR_STYLE;
+    let pt = base.bodyPt;
+    // Un modèle email écrit du texte brut : le niveau d'un titre n'y change pas la taille (css/email-plain-text.css : `font-size: inherit`).
+    if (block.type.name === 'heading' && !EmailPlainText.isActive()) pt = base.headingPt['H' + block.attrs.level] || pt;
+    else if (block.type.name === 'codeBlock') pt = base.codePt;
+    if (typeof block.attrs.markSize === 'number') pt = block.attrs.markSize;
+    const styled = block.type.name === 'heading' && styles && styles[block.attrs.level] ? parseFloat(styles[block.attrs.level].fontSize) : NaN;
+    return Number.isFinite(styled) ? styled : pt;
+  }
+  // Le bloc de texte de la sélection (le premier que couvre une sélection qui n'en tient pas dans un : tout le document, des cases) : sa taille (`blockSizeOf`) et la police que l'import Word y a posée (`markFont`).
   function blockLook(state) {
     const { $from } = state.selection;
-    // Une sélection qui ne tient pas dans un bloc de texte (tout le document, des cases de tableau) prend celui qu'elle ouvre.
     let block = $from.parent;
     if (!block.isTextblock) {
       block = $from.nodeAfter;
       while (block && !block.isTextblock) block = block.firstChild;
     }
-    const base = ExportCommon.EDITOR_STYLE;
-    let pt = base.bodyPt;
-    if (!block) return { size: pt + 'pt', font: null };
-    // Un modèle email écrit du texte brut : le niveau d'un titre n'y change pas la taille (css/email-plain-text.css : `font-size: inherit`).
-    if (block.type.name === 'heading' && !EmailPlainText.isActive()) pt = base.headingPt['H' + block.attrs.level] || pt;
-    else if (block.type.name === 'codeBlock') pt = base.codePt;
-    if (typeof block.attrs.markSize === 'number') pt = block.attrs.markSize;
-    return { size: pt + 'pt', font: block.attrs.markFont || null };
+    if (!block) return { size: ExportCommon.EDITOR_STYLE.bodyPt + 'pt', font: null };
+    return { size: blockSizeOf(block, null) + 'pt', font: block.attrs.markFont || null };
+  }
+  // Les tailles que dessine le texte d'une sélection (une par morceau de texte : sa marque de taille, à défaut celle de son bloc) : `mixed` quand il y en a plusieurs, `first` celle du premier morceau.
+  function selectionSizes(state) {
+    const styles = HeadingStyles.effectiveOf(state.doc);
+    const seen = new Set();
+    let first = null;
+    state.selection.ranges.forEach((range) => {
+      if (seen.size > 1) return;
+      state.doc.nodesBetween(range.$from.pos, range.$to.pos, (node, pos, parent) => {
+        if (seen.size > 1) return false;
+        if (!node.isText) return true;
+        const mark = node.marks.find(m => m.type.name === 'textStyle' && m.attrs.fontSize);
+        const marked = mark ? parseFloat(mark.attrs.fontSize) : NaN;
+        const pt = Math.round((Number.isFinite(marked) ? marked : blockSizeOf(parent, styles)) * 100) / 100;
+        if (first === null) first = pt;
+        seen.add(pt);
+        return false;
+      });
+    });
+    return { mixed: seen.size > 1, first };
   }
   function setChipText(id, value) {
     const chip = byId(id);
@@ -1035,7 +1070,9 @@ const MainToolbar = (function () {
     EditorCore.wireDropdownButton(sizeValBtn, sizePanel, captureSelection);
     const stepSize = (delta) => {
       captureSelection();
-      const current = parseFloat(sizeValBtn.textContent);
+      // La puce vide d'une sélection aux tailles mélangées : on part de la taille de son premier texte.
+      let current = parseFloat(sizeValBtn.textContent);
+      if (!Number.isFinite(current) && selectionStartPt !== null) current = selectionStartPt;
       // Le cran voisin de la taille lue, qu'elle soit dans la liste ou non (les 13 pt d'un « Titre 5 », les 9,5 pt d'un bloc de code, les 11,5 pt d'un fichier Word) : le premier de la liste au-dessus pour « + », le
       // premier au-dessous pour « - », jamais l'un des bouts de la liste. Passé le dernier cran de la liste (72 pt et plus pour « + », 8 pt et moins pour « - »), la taille ne bouge pas.
       const sizes = FONT_SIZE_PRESETS.map(parseFloat);
