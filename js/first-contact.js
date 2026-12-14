@@ -177,10 +177,33 @@ const FirstContact = (function () {
   // L'écran d'attente de css/first-contact.css (la classe `pp-opening` d'<html>, posée par index.html) : retiré dès que le démarrage a abouti ou échoué, jamais gardé par une erreur qui le recouvrirait.
   // L'aperçu de lecture (js/early-preview.js) s'efface avec l'écran d'attente : un démarrage fini (ou échoué, ou trop long) ne laisse jamais sa feuille sur le plan de travail.
   function endOpeningScreen() {
-    document.documentElement.classList.remove('pp-opening');
+    startupEnded = true;
+    if (!veilHolds) document.documentElement.classList.remove('pp-opening');
     if (typeof EarlyPreview !== 'undefined') EarlyPreview.opened('démarrage fini');
   }
   const OPENING_SCREEN_MAX_MS = 60000;
+
+  // Le même écran, le temps qu'un document change sous les yeux (14/12 : « Nouveau » dans GFS montrait le dernier document ouvert avant la page blanche). GFS montre le cadre AVANT de lui envoyer `ouvrir` (il ne
+  // peut pas attendre la réponse : l'app peut poser sa question d'enregistrement) et, sur un cadre qui démarre, le démarrage finit avant que l'appel soit traité : le document d'avant restait à l'écran jusqu'à
+  // l'enregistrement et à la page blanche. `holdOpeningScreen()` recouvre le plan de travail dès que l'appel est reçu et rend `release()` ; l'écran ne se retire que quand toutes les prises sont rendues ET que le
+  // démarrage est fini. Garde-fou : une prise oubliée se rend d'elle-même au bout de HOLD_MAX_MS, jamais un écran gris qui reste.
+  const HOLD_MAX_MS = 15000;
+  let veilHolds = 0;
+  let startupEnded = false;
+  function holdOpeningScreen() {
+    veilHolds += 1;
+    document.documentElement.classList.add('pp-opening');
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      clearTimeout(timer);
+      veilHolds -= 1;
+      if (!veilHolds && startupEnded) document.documentElement.classList.remove('pp-opening');
+    };
+    const timer = setTimeout(release, HOLD_MAX_MS);
+    return release;
+  }
 
   function ready() {
     endOpeningScreen();
@@ -203,5 +226,5 @@ const FirstContact = (function () {
     show(DOWNLOAD_FAILED.test(message) ? 'network' : 'error', message);
   }
 
-  return { start, pause, resume, ready, failed };
+  return { start, pause, resume, ready, failed, holdOpeningScreen };
 })();

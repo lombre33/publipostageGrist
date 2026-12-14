@@ -19,6 +19,11 @@
 //     se met à jour à CHAQUE ouverture (un autre document ouvert sans quitter le cadre) ; sans marqueur, avec celui d'un autre document de Grist ou illisible : l'ordre habituel ; avec un fichier désigné : c'est lui.
 //  3. UN GFS SANS ESPACE pour l'app : rien n'est écrit, rien n'est rouvert.
 //  4. L'ENREGISTREMENT AUTOMATIQUE COUPÉ pour ce document, en français clair puis en anglais sombre : le document revient, tenu coupé derrière la fenêtre « Enregistrement automatique coupé », rien n'est écrit par-dessus.
+//  5. « NOUVEAU » DE GFS SUR UN CADRE QUI MONTRE UN DOCUMENT (14/12, « quand on ouvre un nouveau document depuis Nouveau dans GFS, on arrive toujours sur le dernier document ouvert avant la page blanche ») : GFS montre le
+//     cadre AVANT de lui envoyer `ouvrir` (il ne peut pas attendre la réponse : l'app peut poser sa question d'enregistrement), le document d'avant restait donc à l'écran le temps de l'enregistrement et de la page
+//     blanche. L'écran d'attente (`pp-opening`, js/first-contact.js `holdOpeningScreen`) recouvre le plan de travail dès que l'appel est reçu et ne se retire qu'à la page blanche : (a) le cadre vivant sur « Départ B »,
+//     (b) le cadre reparti sans ordre qui montre le dernier document (le marqueur), (c) l'appel reçu PENDANT le démarrage : jamais un document sans l'écran d'attente, (d) des modifications que l'app ne peut pas enregistrer
+//     seule (enregistrement automatique coupé) : l'écran d'attente se retire avant la question « Enregistrer / Ne pas enregistrer / Annuler », qui se lit devant le document.
 // Lancé par run-headless.mjs (groupe Node "frameReload", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-frame-reload.mjs
 import { start, seedModels } from './gfs-page.mjs';
 
@@ -102,8 +107,8 @@ async function hostReloadsFrame(page, app, { ouverture = null, between = null } 
 }
 
 async function openGfs(options = {}) {
-  const { lang = 'fr', colorScheme = 'light', ouverture = WHAT(2), stockage = { ...SEEN } } = options;
-  const opened = await t.openPage({ hosted: true, framed: true, lang, colorScheme, seed: SEED, init: SAME_DOC, stub: { stockage, ouverture, langue: lang } });
+  const { lang = 'fr', colorScheme = 'light', ouverture = WHAT(2), stockage = { ...SEEN }, init = '' } = options;
+  const opened = await t.openPage({ hosted: true, framed: true, lang, colorScheme, seed: SEED, init: SAME_DOC + init, stub: { stockage, ouverture, langue: lang } });
   // Le cadre laisse à droite un bout de la page de GFS (où il y a de quoi cliquer pour « aller choisir une table »).
   await opened.page.evaluate((w) => { document.querySelector('iframe[name="app"]').style.width = w + 'px'; }, FRAME_WIDTH);
   await sleep(600);
@@ -367,6 +372,120 @@ for (const [lang, scheme] of [['fr', 'light'], ['en', 'dark']]) {
   const dlg = await dialogOf(app);
   check('la fenêtre « ' + words.title + ' » est là, avec « ' + words.keepOff + ' » : le document est tenu coupé', dlg.open && dlg.title === words.title && dlg.buttons.some(b => b.label === words.keepOff), dlg);
   check('derrière la fenêtre rien n’est écrit : ni le texte non enregistré, ni une réécriture du document', back.cutOff === true && !((await stored(app, 2)) || '').includes('non enregistré'), { back, stored: await stored(app, 2) });
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Ce que la personne voit pendant un « Nouveau » de GFS : le document de l'écran et l'écran d'attente (`pp-opening`) à chaque instant, par un échantillon toutes les 8 ms ET par un observateur de la classe de <html> (une
+// prise d'écran d'attente qui se rend dans le même tour de la boucle d'événements ne laisserait aucun échantillon : `raised` ne dépend que de l'observateur).
+const TRACE = `(function () {
+  window.__trace = []; window.__raised = [];
+  const html = () => document.documentElement;
+  const snap = () => ({ at: Date.now(), id: typeof Templates !== 'undefined' && Templates.getCurrentId ? String(Templates.getCurrentId()) : 'n/a', text: ((document.querySelector('#editor-container .tiptap') || {}).textContent || '').slice(0, 14), veil: html().classList.contains('pp-opening') });
+  let last = '';
+  const note = () => { const row = snap(); const key = row.id + '|' + row.text + '|' + row.veil; if (key !== last) { last = key; window.__trace.push(row); } };
+  setInterval(() => { try { note(); } catch (e) { /* la page n'est pas encore là */ } }, 8);
+  const watch = () => {
+    if (!html()) return false;
+    new MutationObserver((records) => { records.forEach((r) => { const was = (r.oldValue || '').split(/\\s+/).indexOf('pp-opening') >= 0; const now = html().classList.contains('pp-opening'); if (!was && now) window.__raised.push(Date.now()); }); try { note(); } catch (e) { /* idem */ } }).observe(html(), { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    return true;
+  };
+  if (!watch()) { const iv = setInterval(() => { if (watch()) clearInterval(iv); }, 1); }
+})();`;
+// Le GFS simulé envoie l'appel `ouvrir { Nouveau }` `__lateMs` après avoir servi le premier contexte (page parente seulement).
+const LATE_NEW = `if (window === window.top) { const iv = setInterval(() => { const s = window.__gfsStub; if (s && s.calls && s.calls.some(c => c.nom === 'contexte')) { clearInterval(iv); setTimeout(() => { window.__t0 = Date.now(); s.ouvrir(${JSON.stringify(NEW_DOCUMENT)}).then(r => { window.__reply = r; window.__replyAt = Date.now(); }); }, window.__lateMs || 150); } }, 2); }`;
+const SHOWS_DOC = row => !['null', 'n/a', 'undefined'].includes(row.id);
+// L'appel part sans qu'on attende sa réponse : une question d'enregistrement la retient tant que la personne n'a pas répondu.
+const askNew = page => page.evaluate((args) => { window.__t0 = Date.now(); window.__reply = null; window.__gfsStub.ouvrir(args).then((r) => { window.__reply = r; window.__replyAt = Date.now(); }); }, NEW_DOCUMENT);
+const veilOn = app => app.evaluate(() => document.documentElement.classList.contains('pp-opening'));
+// Après l'appel : le moment où l'écran d'attente est remonté, puis tout ce qui a été vu à partir de là.
+async function seenAfter(page, app) {
+  const t0 = await page.evaluate(() => window.__t0);
+  const { trace, raised } = await app.evaluate(() => ({ trace: window.__trace, raised: window.__raised }));
+  const rise = raised.find(at => at >= t0 - 5);
+  const after = rise == null ? [] : trace.filter(row => row.at >= rise);
+  const flashes = after.filter(row => !row.veil && SHOWS_DOC(row));
+  // Le premier échantillon sans écran d'attente après qu'il est remonté : c'est déjà la page blanche (l'écran se retire dans le tour qui l'ouvre ; un échantillon ne tombe pas toujours entre les deux).
+  const lifted = after.find(row => !row.veil);
+  return { t0, rise, flashes, liftedOnBlank: !!lifted && lifted.id === 'null', after };
+}
+async function replied(page) { await page.waitForFunction(() => !!window.__reply, null, { timeout: 30000 }); await sleep(450); return page.evaluate(() => window.__reply); }
+
+console.log('\n5) « Nouveau » de GFS : le document d’avant ne reste pas à l’écran avant la page blanche');
+{
+  // (a) Le cadre vit sur « Départ B » (GFS l’a ouvert depuis l’explorateur) ; la personne retourne chez GFS, clique « Nouveau » : GFS montre le cadre puis envoie l’appel.
+  const { page, app } = await openGfs({ init: TRACE });
+  await sleep(300);
+  check('(a) départ : le cadre montre « Départ B », sans écran d’attente', (await shown(app)).current === '2' && (await veilOn(app)) === false, await shown(app));
+  await askNew(page);
+  const reply = await replied(page);
+  const seen = await seenAfter(page, app);
+  check('(a) l’appel reçoit `{ ouvert: true }`', !!reply.data && reply.data.ouvert === true, reply);
+  check('(a) l’écran d’attente recouvre le plan de travail dès que l’appel est reçu (le document d’avant n’attend plus l’enregistrement à découvert)', seen.rise != null, seen);
+  check('(a) à partir de là, jamais un document à l’écran sans l’écran d’attente', seen.flashes.length === 0, seen.flashes);
+  check('(a) l’écran d’attente ne se retire que sur la page blanche', seen.liftedOnBlank, seen.after);
+  const end = await shown(app);
+  check('(a) à la fin : la page blanche, sans écran d’attente, sans phrase restée', end.current === 'null' && !end.text.trim() && (await veilOn(app)) === false, end);
+  await page.context().close();
+}
+{
+  // (b) Le cadre repart sans ordre (GFS l’a démarré à l’arrivée sur la vue, ou « Ouvrir » de la fenêtre des apps) : il montre le dernier document, d’après le marqueur ; puis « Nouveau », bien après la fin du démarrage.
+  const marker = JSON.stringify({ [DOC_KEY]: { i: '2', t: Date.now() - 4000, a: 1 } });
+  const { page, app } = await t.openPage({ hosted: true, framed: true, seed: SEED, init: SAME_DOC + TRACE, stub: { stockage: { ...SEEN, [KEY]: marker }, ouverture: null } });
+  await sleep(2500);
+  check('(b) départ : le cadre démarré sans ordre montre le dernier document (« Départ B »), l’écran d’attente est parti', (await shown(app)).current === '2' && (await veilOn(app)) === false, await shown(app));
+  await askNew(page);
+  const reply = await replied(page);
+  const seen = await seenAfter(page, app);
+  check('(b) l’appel reçoit `{ ouvert: true }`', !!reply.data && reply.data.ouvert === true, reply);
+  check('(b) l’écran d’attente remonte dès que l’appel est reçu', seen.rise != null, seen);
+  check('(b) à partir de là, jamais un document à l’écran sans l’écran d’attente', seen.flashes.length === 0, seen.flashes);
+  check('(b) l’écran d’attente ne se retire que sur la page blanche', seen.liftedOnBlank, seen.after);
+  const end = await shown(app);
+  check('(b) à la fin : la page blanche, sans écran d’attente', end.current === 'null' && !end.text.trim() && (await veilOn(app)) === false, end);
+  await page.context().close();
+}
+{
+  // (c) L’appel arrive PENDANT le démarrage (150 ms après le contexte) : le démarrage finit derrière l’écran d’attente, qui ne se retire qu’à la page blanche.
+  const marker = JSON.stringify({ [DOC_KEY]: { i: '2', t: Date.now() - 4000, a: 1 } });
+  const { page, app } = await t.openPage({ hosted: true, framed: true, seed: SEED, init: SAME_DOC + TRACE + 'window.__lateMs = 150;' + LATE_NEW, stub: { stockage: { ...SEEN, [KEY]: marker }, ouverture: null } });
+  const reply = await replied(page);
+  const { trace } = await app.evaluate(() => ({ trace: window.__trace }));
+  const visible = trace.filter(row => !row.veil && SHOWS_DOC(row));
+  check('(c) l’appel reçoit `{ ouvert: true }`', !!reply.data && reply.data.ouvert === true, reply);
+  check('(c) pendant tout le démarrage et l’ouverture, jamais un document à l’écran sans l’écran d’attente', visible.length === 0, visible);
+  const end = await shown(app);
+  check('(c) à la fin : la page blanche, sans écran d’attente', end.current === 'null' && !end.text.trim() && (await veilOn(app)) === false, end);
+  await page.context().close();
+}
+{
+  // (d) Des modifications que l’app ne peut pas enregistrer seule (enregistrement automatique coupé) : la question se pose, et se lit devant le document, pas devant l’écran d’attente.
+  const { page, app } = await openGfs();
+  check('(d) départ : « Départ B » ouvert', (await shown(app)).current === '2', await shown(app));
+  const save = await centerOf(app, '#btn-save');
+  await page.mouse.move(save.x - 8, save.y, { steps: 2 });
+  await page.mouse.move(save.x, save.y, { steps: 3 });
+  await sleep(450);
+  const row = await centerOf(app, '#v2-btn-autosave');
+  await page.mouse.move(save.x, row.y, { steps: 8 });
+  await page.mouse.move(row.x, row.y, { steps: 4 });
+  await page.mouse.click(row.x, row.y);
+  await sleep(500);
+  await page.mouse.move(save.x + 140, save.y + 120, { steps: 4 });
+  await typeAtEnd(page, app, ' à garder');
+  await sleep(600);
+  check('(d) l’enregistrement automatique est coupé et du texte attend : rien n’est écrit', (await shown(app)).cutOff === true && !((await stored(app, 2)) || '').includes('à garder'), await shown(app));
+  await askNew(page);
+  await app.waitForFunction(() => { const ov = document.getElementById('pp-dialog-modal'); return !!ov && getComputedStyle(ov).display !== 'none'; }, null, { timeout: 15000 }).catch(() => {});
+  await sleep(300);
+  const dlg = await dialogOf(app);
+  const during = await shown(app);
+  check('(d) la question « Enregistrer / Ne pas enregistrer / Annuler » est posée', dlg.open && dlg.buttons.length >= 2, dlg);
+  check('(d) elle se lit devant le document (« Départ B »), l’écran d’attente est retiré', during.current === '2' && (await veilOn(app)) === false, { during, veil: await veilOn(app) });
+  await page.keyboard.press('Escape');
+  const reply = await replied(page);
+  const end = await shown(app);
+  check('(d) « Annuler » : la personne reste sur « Départ B », `{ ouvert: false }`, aucun écran d’attente', !!reply.data && reply.data.ouvert === false && end.current === '2' && (await veilOn(app)) === false, { reply, end });
   await page.context().close();
 }
 
