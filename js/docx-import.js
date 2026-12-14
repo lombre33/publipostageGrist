@@ -280,7 +280,16 @@ const DocxImport = (function () {
     const p = layer({}, ctx.styles.defaults.p);
     const r = layer({}, ctx.styles.defaults.r);
     (layers || []).forEach((l) => { layer(p, l.p); layer(r, l.r); });
-    chain.forEach((style) => { layer(p, style.p); layer(r, style.r); });
+    // Un paragraphe qui retire la numérotation de son style (`numId` 0) perd aussi le retrait de ce style numéroté : Word et LibreOffice posent « Titre 2 » (retrait de 8 cm, numéroté) à la marge quand le paragraphe n'a
+    // pas de numéro (note de cadrage) ; un retrait écrit sur le paragraphe lui-même reste.
+    const numberless = !!pPr && attr(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0';
+    chain.forEach((style) => {
+      const numbered = !!style.p && !!style.p.ind && !!style.p.numPr && !!style.p.numPr.el && attr(kid(style.p.numPr.el, 'numId'), 'val') !== '0';
+      const own = numberless && numbered ? Object.assign({}, style.p) : style.p;
+      if (own !== style.p) delete own.ind;
+      layer(p, own);
+      layer(r, style.r);
+    });
     mergeInto(p, pPr);
     return { p, r, styleId, chain };
   }
@@ -1447,10 +1456,9 @@ const DocxImport = (function () {
     const extra = declarations.join('; ');
     return /\sstyle="/.test(attrs) ? attrs.replace(/\sstyle="([^"]*)"/, (m, css) => ' style="' + (css ? css + '; ' : '') + extra + '"') : attrs + ' style="' + extra + '"';
   }
-  function formatOf(p, sizePt, inList, st, markFont) {
+  function formatOf(p, sizePt, inList, st, natural) {
     const out = {};
-    // L'interligne simple de la police de la marque (Arial 1,149, Calibri 1,22) : ce que Word compte pour « 240 », pas celui de Roboto.
-    const natural = WordLayout.naturalLineOf(markFont);
+    // `natural` : l'interligne simple de la police de la marque (Arial 1,149, Calibri 1,22) : ce que Word compte pour « 240 », pas celui de Roboto.
     const spacing = p.spacing;
     if (spacing) {
       const auto = value => (value === '1' || value === 'true' ? 280 : null);
@@ -1912,6 +1920,10 @@ const DocxImport = (function () {
     const markRun = resolveRun(ctx, resolved.r, kid(pPr, 'rPr'));
     const sizePt = markRun.sz ? Number(markRun.sz.val) / 2 : 10;
     const markFont = fontOf(ctx, markRun);
+    // La ligne simple que Word compte est celle de la police ÉCRITE dans le fichier (Arial Black : 1,41 de la taille), pas celle de la police de remplacement que l'éditeur dessine (Arial : 1,15) : sans cela un titre
+    // en Arial Black tenait dans une ligne plus basse que celle de Word et la page se coupait plus bas.
+    const writtenName = fontNameOf(ctx, markRun).toLowerCase();
+    const markNatural = WordLayout.NATURAL_LINE[writtenName] || WordLayout.naturalLineOf(markFont);
     // Un titre venu de Word porte, comme un paragraphe, la taille, la police et l'interligne de son style (et ses espaces avant et après) : un document « comme Word » (js/word-layout.js) doit avoir la hauteur de Word, titres
     // compris. Il n'est en gras que si le style de Word l'y met (le gras des titres de l'éditeur est celui de la feuille de style, retiré à `font-weight: 400` sinon).
     const baseSize = sizePt;
@@ -1932,7 +1944,7 @@ const DocxImport = (function () {
     const headLevel = headKind === 'legal' ? ctx.headingLevel : null;
     if (level && depth === 0 && part.body) ctx.headingKinds.push(headKind);
     const list = level ? null : listOf(ctx, props);
-    const format = formatOf(props, sizePt, !!list, st, markFont);
+    const format = formatOf(props, sizePt, !!list, st, markNatural);
     // Un titre numéroté de Word : le numéro est à `retrait − suspension` du bord et le texte au retrait (la suspension vient du niveau de la numérotation quand le paragraphe n'en dit pas) ; le numéro de l'éditeur prend la place de la suspension (`data-num-hang`).
     let numHang = 0;
     if (headLevel && headLevel.hanging > 0 && !(props.ind && (props.ind.hanging !== undefined || props.ind.firstLine !== undefined))) {
@@ -2666,8 +2678,28 @@ const DocxImport = (function () {
     return out;
   }
 
-  // La zone d'en-tête ou de pied de page d'un type (`default`, `first`) d'une section : son HTML ('' quand elle n'a rien).
-  async function zoneHtml(ctx, docRels, sectPr, refName, type) {
+  // La section qui porte le plus de texte (le corps du document) : son rang dans `sections` (la première en cas d'égalité). Les sections se comptent comme `blocksOf` les range : une qui se ferme dans un paragraphe du corps, la dernière
+  // dans `w:body`. Un compte qui ne tombe pas juste (une section dans un contrôle de contenu) laisse la première section avec des en-têtes, à défaut la première.
+  function mainSectionOf(body, sections) {
+    const weights = [0];
+    kids(body).forEach((block) => {
+      if (block.localName === 'sectPr') return;
+      const paragraphs = (block.localName === 'p' ? 1 : 0) + descendants(block, 'p').length;
+      const texts = descendants(block, 't').reduce((sum, t) => sum + t.textContent.length, 0);
+      weights[weights.length - 1] += texts + paragraphs * 40 + descendants(block, 'drawing').length * 300;
+      const props = block.localName === 'p' ? kid(block, 'pPr') : null;
+      if (props && kid(props, 'sectPr')) weights.push(0);
+    });
+    while (weights.length > sections.length && weights[weights.length - 1] === 0) weights.pop();
+    if (weights.length !== sections.length) {
+      const own = sections.findIndex(s => kids(s, ['headerReference', 'footerReference']).length);
+      return own < 0 ? 0 : own;
+    }
+    return weights.reduce((best, weight, at) => (weight > weights[best] ? at : best), 0);
+  }
+  // La zone d'en-tête ou de pied de page d'un type (`default`, `first`) d'une section : son HTML ('' quand elle n'a rien). `slot` : la place qu'elle prend dans l'éditeur (`default` : les pages d'après la première, `first` : la première),
+  // qui n'est pas toujours son type (la zone « default » de la première section sert à la première page quand les autres pages prennent celle d'une autre section).
+  async function zoneHtml(ctx, docRels, sectPr, refName, type, slot = type) {
     const ref = kids(sectPr, refName).find(el => attr(el, 'type') === type);
     const entry = ref ? docRels.byId.get(relAttr(ref, 'id')) : null;
     const doc = entry && entry.target ? await ctx.pkg.xml(entry.target) : null;
@@ -2681,12 +2713,12 @@ const DocxImport = (function () {
     // Un en-tête fait de logos ancrés et de lignes vides n'a plus rien à montrer une fois ses logos posés sur la feuille : l'éditeur ne lui donne alors aucune hauteur. Word, lui, compte chaque ligne vide et commence le
     // corps sous l'en-tête quand il descend plus bas que la marge du haut : cette hauteur-là est gardée comme une poussée (`headerClearOf`), au même titre que l'habillage d'une image.
     if (!part.footer && !PageLayout.hasZoneContent(html)) part.blankBottomPx = numAttr(kid(sectPr, 'pgMar'), 'header', 708) * PX_PER_TWIP + blankLinesPx(items);
-    ctx.zoneLayers.push({ type, layers: part.layers, clear: part.footer ? 0 : headerClearOf(part) });
+    ctx.zoneLayers.push({ type: slot, layers: part.layers, clear: part.footer ? 0 : headerClearOf(part) });
     return html;
   }
   // Les images flottantes des en-têtes et pieds, posées sur la feuille : celles de la zone de toutes les pages sont répétées (`data-repeat`), celles de la première page seule (`titlePg`, zone `first`) ne le sont pas,
   // et une image que les deux zones portent n'est posée qu'une fois (répétée). Rend [{ html, spec }] dans l'ordre du document, à poser avant tout le reste du corps (leurs repères passent avant ceux du corps).
-  function zoneLayersHtml(ctx, holder) {
+  function zoneLayersHtml(ctx, firstApplies) {
     const out = [];
     const seen = new Set();
     const keyOf = layer => layer.html.replace(' data-repeat="true"', '') + JSON.stringify(layer.spec);
@@ -2695,7 +2727,7 @@ const DocxImport = (function () {
       seen.add(keyOf(layer));
       out.push(layer);
     }));
-    if (kid(holder, 'titlePg')) {
+    if (firstApplies) {
       ctx.zoneLayers.filter(zone => zone.type === 'first').forEach(zone => zone.layers.forEach((layer) => {
         if (seen.has(keyOf(layer))) return;
         seen.add(keyOf(layer));
@@ -2789,26 +2821,36 @@ const DocxImport = (function () {
     });
     if (settings && descendants(settings.documentElement, 'mirrorMargins')[0]) count(ctx, 'bindingMargins');
     if (settings && descendants(settings.documentElement, 'evenAndOddHeaders')[0] && sections.some(s => kids(s, ['headerReference', 'footerReference']).some(ref => attr(ref, 'type') === 'even'))) count(ctx, 'evenOddHeaders');
+    // Les en-têtes et pieds de page : Word donne à chaque page ceux de la SECTION où elle commence (une section qui n'en dit rien reprend ceux de la précédente ; `titlePg` : ceux de « première page » pour la première page de la section).
+    // L'éditeur n'a qu'un jeu pour la première page et un pour les autres : la première page prend ceux de la première section, les autres ceux de la section qui porte le plus de texte, le corps du document (une page de garde,
+    // un titre ou une annexe d'une autre section ne change pas l'en-tête du corps). Les autres sections aux en-têtes propres sont comptées au compte rendu.
+    const main = mainSectionOf(body, sections);
+    const zoneSource = (from, refName, type) => { for (let at = from; at >= 0; at--) if (kids(sections[at], refName).some(el => attr(el, 'type') === type)) return sections[at]; return null; };
+    const zoneOf = async (from, refName, type, slot) => { const source = zoneSource(from, refName, type); return source ? zoneHtml(ctx, docRels, source, refName, type, slot) : ''; };
+    const firstType = first && kid(first, 'titlePg') ? 'first' : 'default';
+    // La première page a son jeu quand sa section la veut (`titlePg`) ou que les autres pages prennent celui d'une autre section.
+    const sameZones = ['headerReference', 'footerReference'].every(refName => zoneSource(main, refName, 'default') === zoneSource(0, refName, 'default'));
+    const firstApplies = !!first && (firstType === 'first' || !sameZones);
+    const zones = { header: { default: '', first: '' }, footer: { default: '', first: '' } };
+    if (first) {
+      zones.header.default = await zoneOf(main, 'headerReference', 'default', 'default');
+      zones.footer.default = await zoneOf(main, 'footerReference', 'default', 'default');
+      if (firstApplies) {
+        zones.header.first = await zoneOf(0, 'headerReference', firstType, 'first');
+        zones.footer.first = await zoneOf(0, 'footerReference', firstType, 'first');
+      }
+    }
     {
       const refsOf = s => kids(s, ['headerReference', 'footerReference']).map(ref => ref.localName + ':' + attr(ref, 'type') + ':' + (relAttr(ref, 'id') || '')).sort().join('|');
-      const own = sections.filter(s => kids(s, ['headerReference', 'footerReference']).length);
-      if (own.length > 1) { const base = refsOf(own[0]); const other = own.slice(1).filter(s => refsOf(s) !== base).length; if (other) count(ctx, 'sectionHeaders', other); }
-    }
-    // Les en-têtes et pieds de page de la première section (ou du document, à défaut).
-    const holder = sections.find(s => kids(s, ['headerReference', 'footerReference']).length) || first;
-    const zones = { header: { default: '', first: '' }, footer: { default: '', first: '' } };
-    if (holder) {
-      zones.header.default = await zoneHtml(ctx, docRels, holder, 'headerReference', 'default');
-      zones.header.first = await zoneHtml(ctx, docRels, holder, 'headerReference', 'first');
-      zones.footer.default = await zoneHtml(ctx, docRels, holder, 'footerReference', 'default');
-      zones.footer.first = await zoneHtml(ctx, docRels, holder, 'footerReference', 'first');
+      const lost = sections.filter((s, at) => at !== 0 && at !== main && kids(s, ['headerReference', 'footerReference']).length && refsOf(s) !== refsOf(sections[main])).length;
+      if (lost) count(ctx, 'sectionHeaders', lost);
     }
     // Les images flottantes de ces zones (logo posé sur la feuille) deviennent des calques répétés, posés dans le premier paragraphe du corps : leur repère passe avant celui des images du corps.
-    const zoneLayers = holder ? zoneLayersHtml(ctx, holder) : [];
+    const zoneLayers = first ? zoneLayersHtml(ctx, firstApplies) : [];
     if (zoneLayers.length) { html = withZoneLayers(html, zoneLayers); ctx.anchors.unshift(...zoneLayers.map(layer => layer.spec)); }
     // Les images d'en-tête qui habillent le texte (haut et bas, carré...) repoussent le corps sous elles, sur chaque page : `clear` (pages d'après la première) et `clearFirst` (première page quand elle a son en-tête, `titlePg`) de la
     // mise en page « comme Word », en mm depuis le haut de la feuille.
-    if (page && page.wordLayout && holder) {
+    if (page && page.wordLayout && first) {
       const clearPx = type => Math.max(0, ...ctx.zoneLayers.filter(zone => zone.type === type).map(zone => zone.clear || 0));
       const toMm = px => round2(px * 25.4 / 96);
       const restPx = clearPx('default');
@@ -2818,15 +2860,16 @@ const DocxImport = (function () {
       const lead = items.find(item => item.spacing);
       const beforePx = lead ? (lead.spacing.format.spaceBefore || 0) * 96 / 72 : 0;
       const marginPx = page.top * 96 / 25.4;
-      const firstPx = kid(holder, 'titlePg') ? clearPx('first') : restPx;
+      const firstPx = firstApplies ? clearPx('first') : restPx;
       const firstAsked = firstPx > 0 ? Math.max(marginPx, firstPx - beforePx) : 0;
-      if (kid(holder, 'titlePg') || (restPx > 0 && Math.abs(firstAsked - restPx) > 0.5)) page.wordLayout.clearFirst = toMm(firstAsked);
+      if (firstApplies || (restPx > 0 && Math.abs(firstAsked - restPx) > 0.5)) page.wordLayout.clearFirst = toMm(firstAsked);
     }
     // Les images rognées, tournées ou retournées se redessinent ici, dans le document et dans chaque zone, avant que le compte rendu soit établi.
     [html, zones.header.default, zones.header.first, zones.footer.default, zones.footer.first] = await settleRedraws(ctx, [html, zones.header.default, zones.header.first, zones.footer.default, zones.footer.first]);
-    const different1 = !!kid(holder, 'titlePg') && (PageLayout.hasZoneContent(zones.header.first) || PageLayout.hasZoneContent(zones.footer.first));
-    if (!different1) { zones.header.first = ''; zones.footer.first = ''; }
+    // Une première page « différente » sans en-tête ni pied propres est une première page SANS en-tête ni pied (comme Word : `titlePg` sans zone « first »), pas une page qui reprend ceux des autres.
     const filled = [zones.header.default, zones.header.first, zones.footer.default, zones.footer.first].some(PageLayout.hasZoneContent);
+    const different1 = firstApplies && filled;
+    if (!different1) { zones.header.first = ''; zones.footer.first = ''; }
     const headerFooter = filled ? { enabled: true, differentFirstPage: different1, header: zones.header, footer: zones.footer } : null;
     if (ctx.watermark) { if (page) page.watermark = ctx.watermark; else count(ctx, 'watermark'); }
     // La numérotation des titres : réglage du DOCUMENT (le nœud `heading-numbering-config`), comme l'éditeur ; reprise quand la plupart des titres de Word portent un numéro « 1 », « 1.1 », les autres (sans numéro ou d'une autre forme) sont comptés.

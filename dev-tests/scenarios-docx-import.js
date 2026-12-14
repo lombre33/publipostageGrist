@@ -277,6 +277,36 @@
     return result(bad);
   });
 
+  // La puce de taille de la barre d'outils sous le curseur d'un fichier Word importé (retour du 14/12 : « la taille de police ne change pas selon le curseur », 10,5 pt sous un titre de plusieurs fois le corps) :
+  // chaque bloc dit la taille qu'il a à l'écran. Le titre importé garde la taille de son style Word (`markSize`, 16 pt pour « Titre 1 » : ce que le texte ne dit pas lui-même), le paragraphe de la taille du corps
+  // du fichier (11 pt) la sienne aussi, et un mot que Word a mis à 20 pt la sienne (une marque). Le DOM de l'éditeur est la mesure : la puce dit ce qu'il dessine.
+  add('docxImport_the_toolbar_size_chip_follows_the_caret_in_a_word_file', 'un fichier Word importé (Titre 1 à 16 pt, Titre 2 à 13 pt en gras, corps à 11 pt, un mot à 20 pt) : la puce de taille de la barre dit, sous le curseur, la taille que le DOM de l\'éditeur dessine - titre, corps, mot plus grand - et change quand le curseur change de bloc', async () => {
+    const { bad, expect } = checker();
+    const body = p('Gouvernance et pilotage', pStyle('Heading1')) + p('Comité', pStyle('Heading2')) + p('Texte du corps') + p(r('Un ') + r('gros', '<w:sz w:val="40"/>') + r(' mot'));
+    const out = await imported({ body });
+    Editor.setHTML(out.html);
+    await sleep(300);
+    const ed = EditorCore.getEditor();
+    const chip = () => document.getElementById('v2-size-chip-val').textContent;
+    const seen = [];
+    for (const [needle, shown] of [['Gouvernance', '16pt'], ['Comité', '13pt'], ['Texte du corps', '11pt'], ['gros', '20pt'], [' mot', '11pt']]) {
+      let at = -1;
+      ed.state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text.includes(needle)) at = pos + node.text.indexOf(needle) + 1; });
+      if (at < 0) { bad.push('texte introuvable : ' + needle); continue; }
+      ed.commands.setTextSelection(at);
+      MainToolbar.syncToolbarState();
+      await sleep(60);
+      const node = ed.view.domAtPos(at).node;
+      const el = node.nodeType === 3 ? node.parentElement : node;
+      const drawn = parseFloat(getComputedStyle(el).fontSize) * 72 / 96;
+      seen.push(needle + ' ' + chip());
+      expect('« ' + needle + ' » : la puce dit ' + shown, chip() === shown, chip() + ' | html : ' + out.html.slice(0, 400));
+      expect('« ' + needle + ' » : la puce dit ce que le DOM dessine (' + drawn.toFixed(2) + ' pt)', near(parseFloat(chip()), drawn, 0.1), chip());
+    }
+    expect('la puce a changé d\'un bloc à l\'autre (jamais la même valeur partout)', new Set(seen.map(item => item.split(' ').pop())).size >= 3, seen);
+    return result(bad);
+  });
+
   // ============================================================================================================================================================================================
   // 3. Les listes
   // ============================================================================================================================================================================================
@@ -2624,6 +2654,83 @@
     expect('sans « première page différente » Word n\'affiche pas l\'en-tête de première page : l\'éditeur non plus', noTitle.headerFooter && !noTitle.headerFooter.differentFirstPage && noTitle.headerFooter.header.first === '', noTitle.headerFooter);
     const none = await imported({ body: p('Corps') });
     expect('sans en-tête ni pied de page : null', none.headerFooter === null, none.headerFooter);
+    return result(bad);
+  });
+
+  // Word donne à chaque page l'en-tête et le pied de la SECTION où elle commence (une section qui n'en dit rien reprend ceux d'avant). L'import prenait ceux de la première section qui en portait pour TOUTES les pages :
+  // la note de cadrage d'Antoine (section 1 : en-tête « Université de Bordeaux » + pied de première page ; section 4, tout le corps : en-têtes vides) montrait cet en-tête sur chaque page, Word aucun.
+  const SECT_COMMON = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/>';
+  const sectOf = (refs, extra = '') => `<w:sectPr>${refs}${extra}${SECT_COMMON}</w:sectPr>`;
+  const sectBreak = sect => `<w:p><w:pPr>${sect}</w:pPr></w:p>`;
+  const LONG_TEXT = p('Un long corps de texte. '.repeat(60));
+  const hasZone = html => PageLayout.hasZoneContent(html || '');
+  add('docxImport_each_page_takes_the_headers_of_the_section_where_it_begins', 'une première section courte (en-tête courant, pied de première page, « première page différente ») suivie d\'une section de corps aux en-têtes vides : la première page garde le pied de la première section, les autres pages n\'ont ni en-tête ni pied (comme Word) ; une page de garde sans en-tête devant un corps à en-tête : première page vide, autres pages avec ; une annexe courte ne change pas l\'en-tête du corps (et se compte) ; « première page différente » sans zone propre = première page vide', async () => {
+    const { bad, expect } = checker();
+    const notes = await imported({
+      body: p('Titre') + sectBreak(sectOf('<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="first" r:id="rIdF1"/>', '<w:type w:val="continuous"/><w:titlePg/>')) + LONG_TEXT,
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH2"/><w:headerReference w:type="first" r:id="rIdH3"/><w:footerReference w:type="first" r:id="rIdF2"/>', '<w:type w:val="continuous"/><w:titlePg/>'),
+      headers: { 1: p('Université de Bordeaux'), 2: p(''), 3: p('') }, footers: { 1: p('Note fonds d\'amorçage'), 2: p('') },
+    });
+    const hf = notes.headerFooter;
+    expect('première page différente, gardée', !!hf && hf.differentFirstPage === true, hf);
+    expect('les autres pages : l\'en-tête de la section du corps (vide), pas « Université de Bordeaux »', !!hf && !hasZone(hf.header.default) && !/Université/.test(hf.header.default), hf && hf.header);
+    expect('les autres pages : aucun pied de page (la section du corps n\'en a pas de courant)', !!hf && !hasZone(hf.footer.default), hf && hf.footer);
+    expect('la première page : le pied de la première section, aucun en-tête', !!hf && /Note fonds/.test(hf.footer.first) && !hasZone(hf.header.first), hf && [hf.header.first, hf.footer.first]);
+    const cover = await imported({
+      body: p('Page de garde') + sectBreak(sectOf('')) + LONG_TEXT,
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/>'),
+      headers: { 1: p('En-tête du corps') }, footers: { 1: p('Pied du corps') },
+    });
+    const covered = cover.headerFooter;
+    expect('page de garde sans réglage devant un corps à en-tête : première page différente, vide', !!covered && covered.differentFirstPage === true && !hasZone(covered.header.first) && !hasZone(covered.footer.first), covered);
+    expect('… et les autres pages ont l\'en-tête et le pied du corps', !!covered && /En-tête du corps/.test(covered.header.default) && /Pied du corps/.test(covered.footer.default), covered);
+    const annex = await imported({
+      body: LONG_TEXT + sectBreak(sectOf('<w:headerReference w:type="default" r:id="rIdH1"/>')) + p('Annexe'),
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH2"/>'),
+      headers: { 1: p('En-tête du corps'), 2: p('En-tête de l\'annexe') },
+    });
+    expect('une annexe courte d\'une autre section : l\'en-tête du corps reste', !!annex.headerFooter && /En-tête du corps/.test(annex.headerFooter.header.default) && !/annexe/.test(annex.headerFooter.header.default) && !annex.headerFooter.differentFirstPage, annex.headerFooter);
+    expect('… et sa section aux en-têtes propres est comptée au compte rendu', countOf(annex.report, 'sectionHeaders') === 1, annex.report);
+    const bare = await imported({
+      body: p('Corps'),
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH1"/>', '<w:titlePg/>'),
+      headers: { 1: p('En-tête courant') },
+    });
+    expect('« première page différente » sans zone de première page : la première page est SANS en-tête', !!bare.headerFooter && bare.headerFooter.differentFirstPage === true && !hasZone(bare.headerFooter.header.first) && /En-tête courant/.test(bare.headerFooter.header.default), bare.headerFooter);
+    return result(bad);
+  });
+
+  // Un titre dont le style est numéroté ET porte un retrait de 8 cm (reste d'une mise en forme), sans numéro sur le paragraphe (`numId` 0) : Word et LibreOffice le posent à la marge (capture d'Antoine, « CTO (=Comité
+  // d'attribution) » : l'import le décalait de 303 px). Le retrait du style reste pour un titre numéroté, et un retrait écrit sur le paragraphe reste.
+  add('docxImport_a_heading_without_its_number_drops_the_indent_of_its_numbered_style', 'style numéroté à retrait de 8 cm : le titre sans numéro (numId 0) est à la marge ; le même titre numéroté et le titre au retrait écrit sur le paragraphe gardent leur retrait ; un style non numéroté garde le sien', async () => {
+    const { bad, expect } = checker();
+    const style = (id, numbered) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr>${numbered ? '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>' : ''}<w:ind w:left="4546"/></w:pPr></w:style>`;
+    const numbering = '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1001" w:hanging="576"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const none = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>';
+    const out = await imported({
+      body: p('Sans numéro', '<w:pStyle w:val="Numerote"/>' + none) + p('Retrait écrit', '<w:pStyle w:val="Numerote"/>' + none + '<w:ind w:left="720"/>') + p('Style simple', '<w:pStyle w:val="Simple"/>' + none),
+      styles: STYLES({ extra: style('Numerote', true) + style('Simple', false) }), numbering,
+    });
+    const margin = text => { const el = Array.from(dom(out.html).querySelectorAll('p')).find(node => node.textContent.trim() === text); const left = el ? el.style.marginLeft || el.style.paddingLeft || '' : null; return left === null ? null : parseFloat(left) || 0; };
+    expect('le titre sans numéro, au style numéroté à retrait : à la marge (0)', margin('Sans numéro') === 0, margin('Sans numéro'));
+    expect('le retrait écrit sur le paragraphe reste (720 twips = 36 pt)', Math.abs(margin('Retrait écrit') - 36) < 1, margin('Retrait écrit'));
+    expect('un style qui n\'est pas numéroté garde son retrait de 8 cm (4546 twips = 227,3 pt)', Math.abs(margin('Style simple') - 227.3) < 1, margin('Style simple'));
+    return result(bad);
+  });
+
+  // Un titre en Arial Black : sa ligne simple est celle de la police ÉCRITE (1,41 fois la taille ; Arial n'a que 1,15), pas celle de la police de remplacement que l'éditeur dessine. Avec 1,15 le titre de la note de cadrage tenait
+  // dans une ligne 3,4 pt trop basse et la page se coupait plus bas que celle de Word (capture d'Antoine : « CTO (=Comité d'attribution) » en haut de la page suivante chez Word).
+  add('docxImport_a_heading_in_arial_black_keeps_the_line_height_of_that_font', 'un titre en Arial Black : interligne simple = 1,41 fois la taille (la ligne de la police écrite) ; Arial, Calibri et un interligne écrit gardent leur calcul', async () => {
+    const { bad, expect } = checker();
+    const style = (id, font) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="26"/></w:rPr></w:style>`;
+    const calm = STYLES({ defaults: '<w:jc w:val="left"/>', extra: style('Noir', 'Arial Black') + style('Gris', 'Arial') });
+    const out = await imported({ body: p('Titre noir', pStyle('Noir')) + p('Titre arial', pStyle('Gris')) + p('Titre noir double', pStyle('Noir') + '<w:spacing w:line="480" w:lineRule="auto"/>'), styles: calm });
+    const ps = Array.from(sectionOf(out).querySelectorAll('p'));
+    const line = n => Number(ps[n].getAttribute('data-line-height'));
+    expect('Arial Black : la ligne simple de cette police (1,41)', near(line(0), 1.4102, 0.005), ps[0].outerHTML.slice(0, 200));
+    expect('Arial : sa ligne simple (1,15), inchangée', near(line(1), WordLayout.naturalLineOf('Arial'), 0.005), ps[1].outerHTML.slice(0, 200));
+    expect('Arial Black en interligne double : deux lignes simples de la police (2,82)', near(line(2), 2 * 1.4102, 0.01), ps[2].outerHTML.slice(0, 200));
+    expect('la table des lignes connaît Arial Black', near(WordLayout.NATURAL_LINE['arial black'], 1.4102, 0.001), WordLayout.NATURAL_LINE['arial black']);
     return result(bad);
   });
 

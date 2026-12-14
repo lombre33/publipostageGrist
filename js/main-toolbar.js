@@ -512,9 +512,31 @@ const MainToolbar = (function () {
     const themed = SlideTheme.defaultsAt(editor.state);
     EditorCore.setColorIcon('v2-text-color-icon', textStyleAttrs.color || (themed && themed.color) || null);
     EditorCore.setColorIcon('v2-highlight-icon', textStyleAttrs.backgroundColor || null);
-    // Sans marque explicite, la police et la taille réellement rendues (Roboto, 10.5pt : .tiptap dans css/editor-v2.css), plutôt qu'un champ vide.
-    setChipText('v2-font-chip-val', textStyleAttrs.fontFamily || (themed && themed.fontFamily) || 'Roboto');
-    setChipText('v2-size-chip-val', textStyleAttrs.fontSize || '10.5pt');
+    // Sans marque explicite, la police et la taille réellement rendues, plutôt qu'un champ vide : celles du bloc où est la sélection (`blockLook`), ou Roboto 10.5pt (.tiptap dans css/editor-v2.css).
+    const block = blockLook(editor.state);
+    setChipText('v2-font-chip-val', textStyleAttrs.fontFamily || block.font || (themed && themed.fontFamily) || 'Roboto');
+    setChipText('v2-size-chip-val', textStyleAttrs.fontSize || block.size);
+  }
+  // La taille (et la police, quand l'import Word en a posé une) que prend, dans son bloc, un texte sans marque : un titre est à la taille de son niveau (24 pt pour « Titre 1 », 20, 16, 14, 13, 12 :
+  // `.tiptap h1…h6`), un bloc de code à 9,5 pt, le reste à 10,5 pt ; le paragraphe ou le titre qu'un fichier Word a importé garde la taille et la police de sa marque de paragraphe (`markSize`, `markFont`
+  // de js/word-layout.js, écrites en `font-size` et `font-family` du bloc), qui l'emportent sur celles de la balise. Les mêmes valeurs que les exports lisent (ExportCommon.EDITOR_STYLE), sans interroger
+  // le style calculé : le zoom de la feuille (`zoom`) n'en change pas la lecture d'un navigateur à l'autre. Sans cela la puce disait 10,5 pt sous le curseur d'un titre de 24 pt.
+  function blockLook(state) {
+    const { $from } = state.selection;
+    // Une sélection qui ne tient pas dans un bloc de texte (tout le document, des cases de tableau) prend celui qu'elle ouvre.
+    let block = $from.parent;
+    if (!block.isTextblock) {
+      block = $from.nodeAfter;
+      while (block && !block.isTextblock) block = block.firstChild;
+    }
+    const base = ExportCommon.EDITOR_STYLE;
+    let pt = base.bodyPt;
+    if (!block) return { size: pt + 'pt', font: null };
+    // Un modèle email écrit du texte brut : le niveau d'un titre n'y change pas la taille (css/email-plain-text.css : `font-size: inherit`).
+    if (block.type.name === 'heading' && !EmailPlainText.isActive()) pt = base.headingPt['H' + block.attrs.level] || pt;
+    else if (block.type.name === 'codeBlock') pt = base.codePt;
+    if (typeof block.attrs.markSize === 'number') pt = block.attrs.markSize;
+    return { size: pt + 'pt', font: block.attrs.markFont || null };
   }
   function setChipText(id, value) {
     const chip = byId(id);
@@ -1013,9 +1035,15 @@ const MainToolbar = (function () {
     EditorCore.wireDropdownButton(sizeValBtn, sizePanel, captureSelection);
     const stepSize = (delta) => {
       captureSelection();
-      const current = sizeValBtn.textContent.trim();
-      const idx = FONT_SIZE_PRESETS.indexOf(current);
-      const nextIdx = idx === -1 ? (delta > 0 ? 0 : FONT_SIZE_PRESETS.length - 1) : Math.min(FONT_SIZE_PRESETS.length - 1, Math.max(0, idx + delta));
+      const current = parseFloat(sizeValBtn.textContent);
+      // Le cran voisin de la taille lue, qu'elle soit dans la liste ou non (les 13 pt d'un « Titre 5 », les 9,5 pt d'un bloc de code, les 11,5 pt d'un fichier Word) : le premier de la liste au-dessus pour « + », le
+      // premier au-dessous pour « - », jamais l'un des bouts de la liste. Passé le dernier cran de la liste (72 pt et plus pour « + », 8 pt et moins pour « - »), la taille ne bouge pas.
+      const sizes = FONT_SIZE_PRESETS.map(parseFloat);
+      let nextIdx;
+      if (!Number.isFinite(current)) nextIdx = delta > 0 ? 0 : sizes.length - 1;
+      else if (delta > 0) nextIdx = sizes.findIndex(size => size > current);
+      else nextIdx = sizes.length - 1 - sizes.slice().reverse().findIndex(size => size < current);
+      if (nextIdx < 0 || nextIdx >= sizes.length) return;
       withSavedSelection(chain => chain.setFontSize(FONT_SIZE_PRESETS[nextIdx]));
     };
     const minusBtn = byId('v2-size-minus');

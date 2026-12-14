@@ -10,8 +10,9 @@
 // Un document qui n'a pas ce réglage ne change en rien.
 const WordLayout = (function () {
   // La hauteur de la ligne simple de Word, en fraction de la taille du texte : (ascendante + descendante + interligne externe) / unités par em de la police (tables hhea de la police).
+  // Arial Black : ascendante 2254 + descendante 634 sur 2048 (sa ligne est d'un quart plus haute que celle d'Arial : un titre en Arial Black descend d'autant, la page de Word se coupe plus tôt que celle d'une police de 1,15).
   const NATURAL_LINE = {
-    'arial': 1.1499, 'helvetica': 1.1499, 'liberation sans': 1.1499, 'arimo': 1.1499, 'arial narrow': 1.1499, 'arial black': 1.1499,
+    'arial': 1.1499, 'helvetica': 1.1499, 'liberation sans': 1.1499, 'arimo': 1.1499, 'arial narrow': 1.1499, 'arial black': 1.4102,
     'times new roman': 1.1499, 'times': 1.1499, 'liberation serif': 1.1499, 'tinos': 1.1499,
     'courier new': 1.1328, 'courier': 1.1328, 'liberation mono': 1.1328, 'cousine': 1.1328,
     'calibri': 1.2207, 'carlito': 1.2207, 'calibri light': 1.2207,

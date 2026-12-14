@@ -602,6 +602,18 @@
     return { body: flow(B, 2101, 46, [2, 3]) + B.p(B.loose({ from: 'column', x: 200, fromV: 'paragraph', y: 10, w: 160, h: 90 }) + B.r(paragraphText(rngOf(2102), 3))) + flow(B, 2103, 6, [2, 3]), styles: styles(), media: { 'image1.png': B.logo('PAGE 2', 320, 180, '#2e75b6') }, docRels: [B.F.IMAGE_REL('rIdImg1', 'image1.png')], sect: SECT() };
   });
 
+  // Les titres de la note de cadrage : un style de titre numéroté (`numPr` du style, niveau 2) qui porte AUSSI un retrait de 8 cm (`w:ind left="4546"`, resté d'une mise en forme) ; le paragraphe retire le numéro (`numId` 0).
+  // Word et LibreOffice posent ce titre à la marge (capture d'Antoine, 14/12) ; l'import appliquait le retrait du style : le titre partait 303 px à droite.
+  add('n11-titre-sans-numero-dont-le-style-numerote-a-un-retrait', 'reconstitution', 'Un titre dont le style est numéroté et porte un retrait de 8 cm, sans numéro sur le paragraphe (numId 0) : posé à la marge', () => {
+    const B = brick();
+    const style = '<w:style w:type="paragraph" w:styleId="TitreBleu"><w:name w:val="Titre bleu"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr><w:spacing w:before="240" w:after="80"/><w:ind w:left="4546"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="009FE3"/></w:rPr></w:style>';
+    const numbering = '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="432" w:hanging="432"/></w:pPr></w:lvl>'
+      + '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="TitreBleu"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1001" w:hanging="576"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    let body = flow(B, 2201, 2);
+    for (let i = 0; i < 3; i++) body += B.para('Comité ' + (i + 1) + ' (=sans numéro)', '<w:pStyle w:val="TitreBleu"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>') + flow(B, 2202 + i, 1);
+    return { body, styles: styles({ extra: style }), numbering, sect: SECT() };
+  });
+
   // ============================================================================================================================================================================================
   // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété
   // d'OOXML (alignement et retrait de tableau, hauteurs de ligne, tableau imbriqué, largeurs en pourcentage, habillage haut et bas, numéros de page en romains, en-têtes pairs et impairs, sections aux marges
