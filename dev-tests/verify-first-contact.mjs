@@ -685,6 +685,28 @@ await section('Démarrage trop long (fichiers de l’éditeur sans réponse)', a
   await E3.page.waitForTimeout(400);
   check('... elle se ferme d’elle-même quand le widget est prêt', !(await displayed(E3, WINDOW)));
   await closePage(E3);
+
+  // Une question posée à la personne AVANT start() (un document neuf : la lecture des modèles pose « Créer les tables du widget ? » avant même l'appel de start() de main.js) suspend le compte à rebours aussi :
+  // le démarrage attend la personne, ce n'est pas une lenteur du réseau. Un module neuf (jamais démarré) lit la vraie source de js/first-contact.js.
+  const E4 = await openPage({ clock: true });
+  await untilReady(E4);
+  await E4.page.evaluate(async () => {
+    const source = await (await fetch('js/first-contact.js')).text();
+    window.__freshContact = new Function(source.replace(/^const FirstContact = /m, 'return '))();
+    window.__freshContact.pause();
+    window.__freshContact.start();
+  });
+  await E4.page.clock.fastForward(65000);
+  await E4.page.waitForTimeout(300);
+  check('une question posée AVANT le démarrage : au bout de 65 s sans réponse, la fenêtre « chargement long » ne s\u2019ouvre pas par-dessus', !(await displayed(E4, WINDOW)));
+  await E4.page.evaluate(() => window.__freshContact.resume());
+  await E4.page.clock.fastForward(29000);
+  await E4.page.waitForTimeout(300);
+  check('... la réponse donnée, le compte à rebours repart à zéro : rien à 29 s', !(await displayed(E4, WINDOW)));
+  await E4.page.clock.fastForward(2000);
+  await waitWindow(E4);
+  check('... et la fenêtre « chargement long » s\u2019ouvre à 30 s, comme avant', (await describe(E4)).kind === 'slow');
+  await closePage(E4);
 });
 
 // ============================================================================================================================================================

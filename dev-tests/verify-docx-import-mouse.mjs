@@ -42,7 +42,7 @@ const TEXTS = {
     empty: 'Ce document Word est vide.', emptyPattern: /est vide/,
     tooBig: 'Ce fichier est trop gros pour être importé : 150,1 Mo (au plus 150 Mo).', tooBigPattern: /trop gros/,
     reportTitle: 'Ce que l’import n’a pas repris tel quel', reportIntro: 'Le document est importé. Le fichier avait ceci, que l’éditeur n’a pas pu reprendre tel quel :',
-    report: ['1 police que l’éditeur n’a pas, remplacée par la plus proche', '1 paragraphe avec un retrait à droite, non repris', '1 forme, zone de texte ou objet incorporé non repris',
+    report: ['1 police que l’éditeur n’a pas, remplacée par la plus proche', '1 forme, zone de texte ou objet incorporé non repris',
       '1 graphique non repris', '1 commentaire sans passage de texte à marquer, non repris'],
     longFirst: '1 section avec une autre mise en page : seule la page de la première est reprise',
     samples: ['1 police que l’éditeur n’a pas, remplacée par la plus proche', '1 note de fin reprise comme note de bas de page', '2 modifications suivies de mise en forme ou de structure acceptées telles quelles (l’éditeur ne suit que les ajouts et les suppressions de texte)'],
@@ -56,7 +56,7 @@ const TEXTS = {
     empty: 'This Word document is empty.', emptyPattern: /is empty/,
     tooBig: 'This file is too big to import: 150.1 MB (at most 150 MB).', tooBigPattern: /too big/,
     reportTitle: 'What the import did not carry over as is', reportIntro: 'The document is imported. The file had the following, which the editor could not carry over as is:',
-    report: ['1 font the editor does not have, replaced by the closest one', '1 paragraph with a right indent, not kept', '1 shape, text box or embedded object not kept',
+    report: ['1 font the editor does not have, replaced by the closest one', '1 shape, text box or embedded object not kept',
       '1 chart not kept', '1 comment with no text passage to mark, not kept'],
     longFirst: '1 section with a different page layout: only the first one’s page is kept',
     samples: ['1 font the editor does not have, replaced by the closest one', '1 endnote kept as a footnote', '2 tracked formatting or structure changes accepted as is (the editor only tracks text additions and deletions)'],
@@ -366,7 +366,7 @@ async function run(lang, scheme) {
       /Résultats/.test(replaced.text) && replaced.tables === 0 && (await statusOf(page)).text === T.savedAs('resultats') + T.imported && rows2.map(r => r.name).join('|') === 'bilan|resultats', { tables: replaced.tables, text: replaced.text.slice(0, 80), rows2 });
     const lines = told.message.split('\n');
     check(tag + `la fenêtre du rapport s'ouvre APRÈS la question, titrée « ${T.reportTitle} », avec sa phrase d'introduction`, told.shown && told.title === T.reportTitle && lines[0] === T.reportIntro, { title: told.title, intro: lines[0] });
-    check(tag + 'elle dit chaque genre non repris, un par ligne, dans l\'ordre (police, retrait, forme, graphique, commentaire, modifications suivies), au singulier ou au pluriel',
+    check(tag + 'elle dit chaque genre non repris, un par ligne, dans l\'ordre (police, forme, graphique, commentaire ; le retrait à droite est repris depuis le lot 9, il ne figure plus au rapport), au singulier ou au pluriel',
       JSON.stringify(lines.slice(1)) === JSON.stringify(T.report.map(line => '• ' + line)), lines.slice(1));
     check(tag + 'elle n\'a qu\'un bouton, « ' + T.close + ' », entière dans le panneau, avec le focus dessus', told.buttons.length === 1 && told.buttons[0] === T.close && told.boxInPanel && told.buttonsInPanel && told.focusOn === T.close, told);
     const titleContrast = await contrastOf(page, '#pp-dialog-modal #pp-dialog-title');
@@ -434,7 +434,7 @@ async function run(lang, scheme) {
     const long = await dialogState(page);
     const longLines = long.message.split('\n');
     check(tag + `le rapport le plus long : ${wanted.length} genres (sur ${keys}), un par ligne, dans l'ordre et dans la langue de l'interface, de « ${T.longFirst} » au dernier, aucune clé laissée telle quelle`,
-      long.shown && long.title === T.reportTitle && longLines[0] === T.reportIntro && wanted.length >= 20 && JSON.stringify(longLines.slice(1)) === JSON.stringify(wanted) && longLines[1] === '• ' + T.longFirst && !long.message.includes('docx.import.report.'),
+      long.shown && long.title === T.reportTitle && longLines[0] === T.reportIntro && wanted.length >= 19 && JSON.stringify(longLines.slice(1)) === JSON.stringify(wanted) && longLines[1] === '• ' + T.longFirst && !long.message.includes('docx.import.report.'),
       { title: long.title, count: longLines.length - 1, wanted: wanted.length, first: longLines[1], last: longLines[longLines.length - 1] });
     check(tag + 'des lignes à lire telles quelles, au singulier et au pluriel : ' + T.samples.map(line => '« ' + line + ' »').join(', '), T.samples.every(line => longLines.includes('• ' + line)), longLines.filter(line => /police|font|modification|tracked|fin|endnote/.test(line)));
     check(tag + 'la fenêtre tient dans le panneau : titre et bouton « ' + T.close + ' » à l\'écran sans défiler la page, le texte défile dans la fenêtre', long.boxInPanel && long.titleInPanel && long.buttonsInPanel && long.scrolls && long.scrollMax > 0,

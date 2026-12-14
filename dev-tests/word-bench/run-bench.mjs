@@ -22,7 +22,7 @@ const OUT = resolve(option('out', process.env.WORD_BENCH_OUT || '/tmp/word-bench
 const ONLY = (option('only', '') || '').split(',').filter(Boolean);
 const FAMILY = option('family', '');
 const TOL = Number(option('tolerance', 4));
-const WIDTH = 1320;
+const WIDTH = Number(process.env.WORD_BENCH_WIDTH) || 1320;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const have = cmd => { try { execFileSync('which', [cmd], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
 if (!have('soffice') || !have('pdftotext')) { console.log('Le banc a besoin de soffice (LibreOffice) et de pdftotext (poppler) : absents, rien à comparer.'); process.exit(0); }

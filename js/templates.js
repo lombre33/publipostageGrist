@@ -13,7 +13,7 @@ const Templates = (function () {
   // Les mises à jour du cache que les écritures de CE widget font (cf. settleWritten) : un compteur, et pour chaque ligne sa valeur à la dernière mise à jour. loadAll s'en sert pour ne pas
   // remettre dans le cache l'état d'avant d'une ligne que ce widget a écrite pendant sa lecture (cf. keepWrittenSince).
   let cacheWrites = 0;
-  let createdSinceLoad = false; // un modèle a été créé ici depuis la dernière lecture du document : la liste en cache peut ne pas encore le montrer (settleCreated ne le range que dans la liste légère)
+  let createdSinceLoad = false; // un modèle a été créé ici depuis la dernière lecture du document : la liste en cache peut ne pas encore le montrer (settleCreated ne le range que dans la liste légère, ou pour une création en coulisse)
   const cacheWrittenAt = new Map();
   // Quand le cache a été lu dans Grist (le début de la dernière lecture de loadAll) et quand ce widget a écrit chacune de ses lignes pour la dernière fois : saveRow s'en sert pour savoir si l'état qu'il
   // va remplacer est celui que Grist garde encore (cf. storedStateFor), sans relire la table quand il vient d'être lu. `cacheArrivedAt` : le moment où cette lecture est arrivée (une table lourde
@@ -405,8 +405,9 @@ const Templates = (function () {
 
   // La ligne que saveRow vient de CRÉER, au format du cache et telle que ce widget l'a écrite (texte compris). La liste légère qui suit (la création relance la liste, `createdHook`) ne rend d'une ligne neuve dont le texte est long
   // que son nom et son poids : sans cette entrée, le document à l'écran deviendrait « pas chargé » sous ses pieds. adoptLight la garde (même date, texte lu). Une lecture entière n'en a pas besoin : elle rend la ligne telle quelle.
-  function settleCreated(id, columns, dateModif) {
-    if (lightState !== 'light') return;
+  // `background` : une ligne écrite en coulisse (« Importer » de GFS) ne relance aucune lecture après elle (consigne 132 de GFS : trois lectures entières de la table pour un seul fichier) : son entrée se range dans le cache quelle que soit la façon dont la table se lit.
+  function settleCreated(id, columns, dateModif, background = false) {
+    if (lightState !== 'light' && !background) return;
     const row = { id: [id], IsDefault: [false], Token: [''], [LINKED_EMAIL_COLUMN]: [''], [NOTICE_COLUMN]: [''], ModifiedAt: [dateModif] };
     Object.keys(columns).forEach((column) => { if (column !== 'ModifiedAt') row[column] = [columns[column]]; });
     const entry = templateFromRow(row, 0);
@@ -1520,11 +1521,15 @@ const Templates = (function () {
       if (!background && currentIdSeq === seqAtStart) currentTemplateId = newId;
       settleOthersContent();
       noteWrittenText(newId, contenuHtml);
-      const dates = await readBackDateModifs([newId, ...others.map(({ id: modelId }) => modelId)], now, writtenChars);
+      // Une ligne neuve écrite en coulisse garde la date qu'on vient d'envoyer, sous sa forme ISO, sans rien relire : la relire, quand la table ne se lit pas par SQL et que la forme d'une date n'est pas encore connue (une page
+      // froide), était une lecture ENTIÈRE de la table de plus (17 à 19 Mo chez le porteur) pour une date que personne ne compare - le modèle n'est pas ouvert ici (consigne 132 de GFS). Deux formes d'une même date ne font pas un conflit
+      // (sameDateModif : l'ISO et le nombre de Grist, à moins d'une seconde) ; la forme que Grist garde s'apprend au premier enregistrement ordinaire, qui relit comme avant.
+      const writtenIds = [newId, ...others.map(({ id: modelId }) => modelId)];
+      const dates = background ? new Map(writtenIds.map(rowId => [rowId, now])) : await readBackDateModifs(writtenIds, now, writtenChars);
       const dateModif = dates.get(newId);
       writes.remember(newId, dateModif);
       settleOthers(dates);
-      settleCreated(newId, columns, dateModif);
+      settleCreated(newId, columns, dateModif, background);
       if (firstOfTheDocument) pinFormatLocale();
       if (createdHook && !background) {
         try { await createdHook(newId); } catch (e) { console.warn('[Templates] suite de la création impossible', e); }
@@ -1717,7 +1722,8 @@ const Templates = (function () {
   function save(...args) { return writes.track(() => saveRow(...args)); }
   // Un modèle NEUF écrit en coulisse (« Importer » en coulisse, consigne GFS 111 : js/main-import.js `importQuietly`) : la ligne que le premier « Enregistrer » aurait écrite, sans rien changer à ce que l'éditeur montre - le modèle neuf n'est pas le modèle courant
   // (l'enregistrement automatique n'y écrira jamais ce que l'écran contient) et le dossier qu'un « Nouveau » de GFS attend pour son premier enregistrement n'est pas pris pour lui. `fields` : { nom, contenu, typeModele, margins, headerFooter, suiviModifications, proposals } ;
-  // le nom est pris tel quel (`uniqueName` est à l'appelant), le nom du fichier PDF (`nomFichierPDF`) est vide sauf quand l'appelant le dit (le modèle de la galerie que `fabriquer` copie, js/gfs-fabricate.js) et les champs e-mail sont vides, comme ceux d'un document que l'on vient d'importer. Rend { id, dateModif }.
+  // le nom est pris tel quel (`uniqueName` est à l'appelant), le nom du fichier PDF (`nomFichierPDF`) est vide sauf quand l'appelant le dit (le modèle de la galerie que `fabriquer` copie, js/gfs-fabricate.js) et les champs e-mail sont vides, comme ceux d'un document que l'on vient d'importer. Rend { id, dateModif } : la date est celle qui vient d'être envoyée (texte ISO), la table n'est PAS relue (ni pour la date, ni pour la liste : consigne 132 de GFS) et la ligne
+  // neuve est dans le cache à son retour.
   function createInBackground(fields) {
     return writes.track(() => saveRow(null, fields.nom, fields.contenu, fields.nomFichierPDF || '', fields.headerFooter || null, fields.margins || null, fields.typeModele || 'document', null, fields.suiviModifications || null, null, null, fields.proposals == null ? null : fields.proposals, true));
   }

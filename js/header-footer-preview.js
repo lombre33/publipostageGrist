@@ -801,6 +801,7 @@ const HeaderFooterPreview = (function () {
   const paginatedListeners = new Set();
   function notifyPaginated() {
     paintPageNumbers();
+    settleWordAnchorsSoon();
     paginatedListeners.forEach((fn) => { try { fn(); } catch (e) { console.warn('[HeaderFooterPreview] abonné à la pagination en échec', e); } });
   }
   // `fn()` après chaque pagination de l'éditeur ; rend de quoi se désabonner.
@@ -1586,9 +1587,11 @@ const HeaderFooterPreview = (function () {
   // la passe est rejouée au retour de l'éditeur (Editor.refreshLayout) ; mesurée masquée, l'image recevrait -marge/-marge et cette position
   // s'enregistrerait pour de bon (pageIndex n'étant plus nul).
   function migrateLegacyImagePositions() {
+    noteLoadedAnchors();
     // En édition d'en-tête/pied, le document affiché est le fragment, pas le corps du modèle.
     if (!editor || !isA4Preview() || hfMode || !tiptapShowsLayout(editor.view.dom)) return false;
-    return applyImagePatches(regridImages(layeredImages(a => a.pageIndex == null && a.left != null)));
+    // Une image d'un Word qui porte encore son repère (`wordAnchor`) n'a pas de position de page à prendre : ses `left` / `top` sont ceux du fichier, la mise en page de Word les remplace (settleImportedAnchors).
+    return applyImagePatches(regridImages(layeredImages(a => a.pageIndex == null && a.left != null && !a.wordAnchor)));
   }
 
   // Après un changement d'orientation ou de format, la page change de hauteur : la grille de chaque image en calque, lue par le PDF et le Word, est
@@ -1653,13 +1656,68 @@ const HeaderFooterPreview = (function () {
     return changed;
   }
 
-  // Les images flottantes d'un fichier Word (`wp:anchor` sans habillage, importées en calques : js/docx-import.js, `anchors`) prennent LEUR place de Word une fois le document posé et mis en page : le repère que Word donne
-  // (la page, la marge, la colonne, le paragraphe...) se lit sur la page où est le paragraphe qui porte l'image, comme Word (`wp:anchor` suit son paragraphe). `specs` : un repère par calque, dans l'ordre du document
-  // ({ h, v : { rel, off | align } en px de mise en page ; width, height }). Le calque reçoit sa grille de page (le PDF et le Word la lisent) et son `left` / `top`, hors historique. Rend true si le document a changé.
-  function settleImportedAnchors(specs) {
-    if (!specs || !specs.length || !editor || hfMode || !isA4Preview() || !tiptapShowsLayout(editor.view.dom)) return false;
-    const images = layeredImages(() => true);
-    if (images.length !== specs.length) return false;
+  // Les images flottantes d'un fichier Word (`wp:anchor` sans habillage, importées en calques : js/docx-import.js) portent LEUR repère de Word (`wordAnchor`, `data-word-anchor` : { h, v : { rel, off | align } en px de mise
+  // en page ; width, height }) et prennent leur place de Word dès que le document est posé et mis en page : le repère que Word donne (la page, la marge, la colonne, le paragraphe...) se lit sur la page où est le
+  // paragraphe qui porte l'image, comme Word (`wp:anchor` suit son paragraphe). Le calque reçoit sa grille de page (le PDF et le Word la lisent) et son `left` / `top`, hors historique, et perd son repère. Le repère
+  // voyage avec l'image (et non dans une liste à part) : un fichier importé en coulisse (consigne GFS 111, jamais affiché), inséré dans un document ouvert, ou importé quand rien ne se mesure se pose à sa
+  // première mise en page, par le chemin qui l'ouvre. Rend true si le document a changé.
+  function settleImportedAnchors() {
+    if (!editor || hfMode) return false;
+    if (!wordAnchoredImages().length) { anchorsWaiting = false; return false; }
+    // Le document importé alors que la Lecture cache l'éditeur : il s'ouvre le temps de la mesure (même tour de boucle, rien ne s'affiche) ; sans cela les images gardaient les `left` / `top` bruts du fichier,
+    // la Lecture les montrait en haut de la page 1, et le retour à l'éditeur en prenait la grille telle quelle (migrateLegacyImagePositions : l'écart de Word s'enregistrait pour de bon).
+    const closeEditor = openHiddenEditor();
+    try {
+      // Sans page à mesurer (aperçu éteint, en-tête ou pied en cours d'écriture) les repères attendent : la pagination qui suit le retour de la page les pose (settleWordAnchorsSoon).
+      if (!isA4Preview() || !tiptapShowsLayout(editor.view.dom)) { anchorsWaiting = true; return false; }
+      const placed = placeImportedAnchors(wordAnchoredImages());
+      // Trois essais au plus quand la mesure ne pose rien (pas de mise en page encore) : sans cela elle se rejouerait à chaque pagination.
+      anchorTries = placed ? 0 : anchorTries + 1;
+      anchorsWaiting = !placed && anchorTries < ANCHOR_TRIES;
+      return placed;
+    } finally {
+      if (closeEditor) closeEditor();
+    }
+  }
+  // Les images qui attendent leur place de Word : { pos, attrs, spec }. Un repère illisible n'attend pas : l'image le perd sans bouger (placeImportedAnchors).
+  function wordAnchoredImages() {
+    return layeredImages(attrs => !!attrs.wordAnchor).map(({ pos, attrs }) => {
+      let spec = null;
+      try { spec = JSON.parse(attrs.wordAnchor); } catch (e) { spec = null; }
+      return { pos, attrs, spec: spec && spec.h && spec.v ? spec : null };
+    });
+  }
+  let anchorsWaiting = false;
+  let anchorTries = 0;
+  let anchorTimer = null;
+  const ANCHOR_TRIES = 3;
+  // Des repères attendent (un document chargé qui en porte, une pose sans page à mesurer) : elle se rejoue juste après la pagination suivante, jamais pendant (la mesure de la pose repagine). Rien à payer quand rien n'attend.
+  function settleWordAnchorsSoon() {
+    if (!anchorsWaiting || anchorTimer) return;
+    anchorTimer = setTimeout(() => {
+      anchorTimer = null;
+      if (settleImportedAnchors()) anchorsPlacedListeners.forEach((fn) => { try { fn(); } catch (e) { console.warn('[HeaderFooterPreview] abonné à la pose des images en échec', e); } });
+    }, 0);
+  }
+  // Un document chargé : ses images qui portent un repère de Word attendent la première pagination d'après son en-tête et ses marges (la pose ne se fait pas pendant `setHTML`, où l'en-tête est encore celui du document d'avant).
+  function noteLoadedAnchors() {
+    if (!editor || hfMode) return;   // en édition d'en-tête ou de pied, l'éditeur montre le fragment : le corps du modèle et ses repères en attente restent ce qu'ils étaient
+    anchorTries = 0;
+    anchorsWaiting = wordAnchoredImages().length > 0;
+    settleWordAnchorsSoon();   // après la fin du chargement (en-tête et marges posés) ; l'éditeur caché ne se pagine pas : aucune pagination ne la déclencherait
+  }
+  // `fn()` quand des images ont pris leur place de Word après coup (hors de l'ouverture elle-même) : la Lecture, déjà dessinée avec leurs positions brutes, se redessine (js/main.js).
+  const anchorsPlacedListeners = new Set();
+  function onAnchorsPlaced(fn) { anchorsPlacedListeners.add(fn); return () => anchorsPlacedListeners.delete(fn); }
+  // L'éditeur caché par la Lecture (`display: none` posé par js/main.js:syncEditorVisibilityForMode) s'ouvre ; rend de quoi le refermer, ou null quand il n'y avait rien à ouvrir.
+  function openHiddenEditor() {
+    const container = editorContainer();
+    if (!container || container.style.display !== 'none' || !editor || !isA4Preview()) return null;
+    container.style.display = 'block';
+    return () => { container.style.display = 'none'; };
+  }
+
+  function placeImportedAnchors(images) {
     const pass = {};
     const patches = [];
     const scale = EditorCore.pageScale(editor);
@@ -1678,8 +1736,8 @@ const HeaderFooterPreview = (function () {
           if (spec.align) return spec.align === 'center' ? span.from + (span.size - size) / 2 : (spec.align === 'right' || spec.align === 'bottom') ? span.from + span.size - size : span.from;
           return span.from + spec.off;
         };
-        images.forEach(({ pos, attrs }, i) => {
-          const spec = specs[i];
+        images.forEach(({ pos, attrs, spec }) => {
+          if (!spec) { patches.push({ pos, attrs: Object.assign({}, attrs, { wordAnchor: null }) }); return; }
           const $pos = editor.state.doc.resolve(pos);
           const host = $pos.depth > 0 ? editor.view.nodeDOM($pos.before($pos.depth)) : null;
           const grid = host && computePageGridPosition(host, pass);
@@ -1712,7 +1770,7 @@ const HeaderFooterPreview = (function () {
           const top = Math.round(page.bodyTop - lastPageLayout.tiptapTop + topPt * PT_TO_PX - shiftY);
           // Une image répétée que Word cale à droite ou au centre garde ce bord : sur une page d'une autre largeur (une section paysage) ses copies le suivent (PageLayer.anchorShift).
           const anchor = attrs.repeat && (spec.h.anchor === 'right' || spec.h.anchor === 'center') ? spec.h.anchor : null;
-          patches.push({ pos, attrs: Object.assign({}, attrs, { left, top, pageIndex: grid.pageIndex, pageLeftPt: roundPt(leftPt), pageTopPt: roundPt(topPt), pageAnchor: anchor }) });
+          patches.push({ pos, attrs: Object.assign({}, attrs, { left, top, pageIndex: grid.pageIndex, pageLeftPt: roundPt(leftPt), pageTopPt: roundPt(topPt), pageAnchor: anchor, wordAnchor: null }) });
         });
       });
     } finally {
@@ -2323,7 +2381,7 @@ const HeaderFooterPreview = (function () {
     setEditor, setEmailMode, getHfMode, mainDocumentHtml, scheduleZoneCheck, refreshZoneOverflow, shrinkZoneImage, createEscapeExtension,
     enterHeaderFooterMode, exitHeaderFooterModeIfActive, isEditingHeaderFooter, listStories, openStory, onStoriesChange,
     getHeaderFooterData, setHeaderFooterData, snapshot, restore, stashHistory, restoreHistory,
-    schedulePaginationRecompute, schedulePaginationAfterEdit, paginationHolds, renderPaginationOverlay, computePageGridPosition, migrateLegacyImagePositions, reconcileLayerImagesWithGrid, settleImportedAnchors, recaptureLayeredImageGrids,
+    schedulePaginationRecompute, schedulePaginationAfterEdit, paginationHolds, renderPaginationOverlay, computePageGridPosition, migrateLegacyImagePositions, reconcileLayerImagesWithGrid, settleImportedAnchors, onAnchorsPlaced, recaptureLayeredImageGrids,
     rowPadOf, pageBreaks, pageIndexOf, pageIndexResolver, watchPageNumber, paintPageNumbers, pageBodyTops, onPaginated, scrollToPage, pageScreenTop, breaksOf,
   };
 })();

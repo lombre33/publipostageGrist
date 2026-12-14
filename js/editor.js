@@ -1361,6 +1361,7 @@ const Editor = (function () {
     // HeaderFooterPreview.migrateLegacyImagePositions) : mesurées ici, une fois les largeurs de colonnes réglées, avec la mise en page que l'éditeur
     // vient de retrouver.
     HeaderFooterPreview.migrateLegacyImagePositions();
+    HeaderFooterPreview.settleImportedAnchors();   // les images d'un Word importé qui attendaient une page mesurable
     HeaderFooterPreview.reconcileLayerImagesWithGrid({ onlyIfPending: true });
     HeaderFooterPreview.schedulePaginationRecompute();
     GridEditor.refresh();

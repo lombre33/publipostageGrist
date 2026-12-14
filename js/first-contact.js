@@ -39,6 +39,7 @@ const FirstContact = (function () {
   let technical = '';      // le message d'erreur tel que le navigateur l'a donné
   let slowTimer = 0;
   let finished = false;    // ready() ou failed() a clos le démarrage : plus de fenêtre « lent » à attendre
+  let questions = 0;       // les questions posées à la personne en ce moment (pause() sans resume() encore) : le compte à rebours « lent » attend
 
   const devMode = () => { try { return new URLSearchParams(window.location.search).has('dev'); } catch (e) { return false; } };
   const alone = () => window.parent === window;
@@ -161,26 +162,53 @@ const FirstContact = (function () {
 
   function armSlowTimer() {
     clearTimeout(slowTimer);
-    slowTimer = setTimeout(() => { if (!kind) show('slow'); }, SLOW_MS);
+    if (!questions) slowTimer = setTimeout(() => { if (!kind) show('slow'); }, SLOW_MS);
   }
 
   // Le démarrage attend la réponse de la personne (js/table-consent.js : créer les tables du widget ?) : ce temps n'est pas une lenteur du réseau, la
   // fenêtre « chargement long » ne doit pas s'ouvrir par-dessus la question. resume() relance le compte à zéro.
+  // La question peut venir AVANT start() (un document neuf : la lecture des modèles la pose avant même l'appel de start() de main.js) : on compte les questions en cours,
+  // et start() n'arme pas le compte à rebours tant qu'il en reste une (sinon « chargement long » s'ouvrait 30 s plus tard par-dessus la question).
   function pause() {
-    if (started) clearTimeout(slowTimer);
+    questions += 1;
+    clearTimeout(slowTimer);
   }
 
   function resume() {
-    if (started && !finished && !kind) armSlowTimer();
+    questions = Math.max(0, questions - 1);
+    if (!questions && started && !finished && !kind) armSlowTimer();
   }
 
   // L'écran d'attente de css/first-contact.css (la classe `pp-opening` d'<html>, posée par index.html) : retiré dès que le démarrage a abouti ou échoué, jamais gardé par une erreur qui le recouvrirait.
   // L'aperçu de lecture (js/early-preview.js) s'efface avec l'écran d'attente : un démarrage fini (ou échoué, ou trop long) ne laisse jamais sa feuille sur le plan de travail.
   function endOpeningScreen() {
-    document.documentElement.classList.remove('pp-opening');
+    startupEnded = true;
+    if (!veilHolds) document.documentElement.classList.remove('pp-opening');
     if (typeof EarlyPreview !== 'undefined') EarlyPreview.opened('démarrage fini');
   }
   const OPENING_SCREEN_MAX_MS = 60000;
+
+  // Le même écran, le temps qu'un document change sous les yeux (14/12 : « Nouveau » dans GFS montrait le dernier document ouvert avant la page blanche). GFS montre le cadre AVANT de lui envoyer `ouvrir` (il ne
+  // peut pas attendre la réponse : l'app peut poser sa question d'enregistrement) et, sur un cadre qui démarre, le démarrage finit avant que l'appel soit traité : le document d'avant restait à l'écran jusqu'à
+  // l'enregistrement et à la page blanche. `holdOpeningScreen()` recouvre le plan de travail dès que l'appel est reçu et rend `release()` ; l'écran ne se retire que quand toutes les prises sont rendues ET que le
+  // démarrage est fini. Garde-fou : une prise oubliée se rend d'elle-même au bout de HOLD_MAX_MS, jamais un écran gris qui reste.
+  const HOLD_MAX_MS = 15000;
+  let veilHolds = 0;
+  let startupEnded = false;
+  function holdOpeningScreen() {
+    veilHolds += 1;
+    document.documentElement.classList.add('pp-opening');
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      clearTimeout(timer);
+      veilHolds -= 1;
+      if (!veilHolds && startupEnded) document.documentElement.classList.remove('pp-opening');
+    };
+    const timer = setTimeout(release, HOLD_MAX_MS);
+    return release;
+  }
 
   function ready() {
     endOpeningScreen();
@@ -203,5 +231,5 @@ const FirstContact = (function () {
     show(DOWNLOAD_FAILED.test(message) ? 'network' : 'error', message);
   }
 
-  return { start, pause, resume, ready, failed };
+  return { start, pause, resume, ready, failed, holdOpeningScreen };
 })();

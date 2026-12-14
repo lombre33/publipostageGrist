@@ -372,11 +372,12 @@
   }
 
   // « Importer » en coulisse (js/gfs-open.js, consigne GFS 111) : le modèle est enregistré par js/main-import.js sans que l'éditeur, le titre ni le coin d'état bougent ; ici la liste des modèles, cachée derrière l'explorateur, le retrouve - c'est par elle que le clic de la personne
-  // dans l'explorateur de GFS l'ouvrira. Elle est relue comme après tout enregistrement (Templates.loadAll) et sa sélection reste celle du modèle ouvert (showTemplateList) : rien d'autre ne change. Rend l'identifiant du modèle écrit, ou null (refusé : rien n'est écrit).
+  // dans l'explorateur de GFS l'ouvrira. Elle se redessine d'après le cache, que l'écriture du modèle a déjà complété (Templates.createInBackground) : SANS relire la table (consigne 132 de GFS : un seul Word relisait trois fois toute la table, 17 à 19 Mo chaque fois, pour une liste que personne ne voit) ;
+  // sa sélection reste celle du modèle ouvert (showTemplateList) : rien d'autre ne change. Rend l'identifiant du modèle écrit, ou null (refusé : rien n'est écrit).
   async function importQuietlyFromGfs(kind, file, folder) {
     const id = await importQuietly(kind, file, undefined, { folder: folder || '' });
     if (id == null) return null;
-    try { await showTemplateList(); } catch (e) { console.warn('[main] liste des modèles non relue après un import en coulisse', e); }
+    try { await showTemplateList(Templates.getCached()); } catch (e) { console.warn('[main] liste des modèles non redessinée après un import en coulisse', e); }
     return id;
   }
 
@@ -970,7 +971,10 @@
     const editor = EditorCore.getEditor();
     return currentMode === 'edit' && currentTypeModele === 'document' && !isReadOnly() && !!editor && editor.state.doc.textContent.trim().length > 0;
   }
-  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus, documentShown });
+  // Des images d'un Word prennent leur place de Word après l'ouverture du document (importé en coulisse ou en Lecture, ou sans page à mesurer au moment de l'import) : la Lecture, déjà dessinée avec leurs positions
+  // brutes, se redessine à leur place.
+  HeaderFooterPreview.onAnchorsPlaced(() => { if (currentMode === 'read') renderReader(); });
+  const { importFileFromGfs, importQuietly, importDroppedFile, importDroppedSet, onImportDocx, onImportHtml, onImportMd, onImportOdf, onImportPptx, onImportXlsx } = MainImport.create({ askBeforeLeaving, canMergeDocument, getCurrentMode: () => currentMode, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, renderReader, setStatus, templateNameInput, templateSelect, updateSaveStatus, documentShown });
 
   // Le mode que la personne a choisi en dernier (Édition ou Lecture) : une préférence de la personne (PersonStore `pp_last_mode`), relue au démarrage (startMode). Écrite par les deux boutons, jamais par
   // switchMode : la Lecture imposée (document en lecture seule, PDF à l'écran) et la Lecture épurée ne sont pas un choix, et un « Nouveau » de GFS qui s'ouvre en Édition ne l'efface pas.
@@ -1463,7 +1467,7 @@
     // « Nouveau » depuis un dossier de « Mes fichiers » de GFS : la ligne du document naît à son premier enregistrement (js/templates.js `onCreated`), sa ligne de rangement s'écrit alors, dans le dossier que GFS a donné (GfsOpen.takeFolder).
     // Un fichier importé est déjà enregistré quand GFS l'a demandé : GfsOpen le range à la fin de l'import (`file`).
     Templates.onCreated(async (newId) => { await fileInGfsFolder(newId, GfsOpen.takeFolder()); });
-    GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, leave: leaveForGfs });
+    GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, hasUnsavedEdits: hasEditsToConfirmBeforeLeaving, leave: leaveForGfs });
     // L'appel `fabriquer` de GFS (consigne 123 : une autre app, Calendrier+, demande un PNG ou un PDF d'un modèle, cette page tourne alors cachée dans un second cadre) : js/gfs-fabricate.js s'est inscrit auprès de GfsLink à son chargement ; il reçoit ici ce qu'il lui faut de cette page.
     GfsFabricate.init({ render: renderStored, isReadOnly });
     // Les boutons « jamais d'impasse » vers GFS (consigne 129 : Réglages, « Montrer dans la liste », « Ouvrir Calendrier+ ») : leurs phrases d'échec vont au coin d'état.

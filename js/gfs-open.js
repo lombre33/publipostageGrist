@@ -51,13 +51,13 @@
 //    l'inscription attend `init`, un autre pendant que le démarrage s'achève trouve un modèle sans rien à enregistrer.
 // Seule (adresse sans `gfs=`), GfsLink ne rend aucune ouverture et n'appelle jamais : l'ordre d'arrivée est celui d'avant. Ce fichier n'écrit ni n'écoute aucun message : tout passe par js/gfs-link.js.
 //   GfsOpen.init({ openTemplate(id) -> Promise<bool>, openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
-//                  openModel(id) -> Promise<bool>, say(text), saveBeforeLeaving() -> Promise, leave(raison) -> Promise<bool>, file(id, dossier) -> Promise, fileQuietly(id, dossier) -> Promise })  s'inscrit aux appels `ouvrir` et `fermer` ;
+//                  openModel(id) -> Promise<bool>, say(text), saveBeforeLeaving() -> Promise, hasUnsavedEdits?() -> bool, leave(raison) -> Promise<bool>, file(id, dossier) -> Promise, fileQuietly(id, dossier) -> Promise })  s'inscrit aux appels `ouvrir` et `fermer` ;
 //                                                                                                       `openTemplate` rend vrai si le modèle est ouvert à la fin, `openBlank` si le modèle vierge de ce type l'est,
 //                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `importQuietly` l'identifiant du modèle que l'import en coulisse a enregistré (null : refusé, rien d'écrit),
 //                                                                                                       `readPdf` si le PDF (`lecture`) est lu à l'écran,
 //                                                                                                       `openModel` si le modèle de départ de ce catalogue (`modele.id`) est à l'écran et sa ligne écrite,
 //                                                                                                       `say` écrit dans le coin d'état, `saveBeforeLeaving` enregistre ce qui attend avant qu'un autre fichier
-//                                                                                                       s'ouvre (sans rien poser comme question), `leave` répond à `fermer` : vrai si l'app peut laisser la place
+//                                                                                                       s'ouvre (sans rien poser comme question), `hasUnsavedEdits` dit si des modifications attendent encore (« Nouveau » : l'écran d'attente se retire alors avant la question), `leave` répond à `fermer` : vrai si l'app peut laisser la place
 //   GfsOpen.startupTemplateId() -> Promise<id | null>               à attendre avant de choisir le modèle de départ
 //   GfsOpen.startupBlankType() -> Promise<type | null>              le type du modèle vierge que « Nouveau » demande au démarrage, ou null : à attendre de même
 //   GfsOpen.startupReading() -> lecture | null                      le PDF que l'ouverture du démarrage demande de lire (après GfsLink.ready), pour le préparer pendant que l'éditeur se charge
@@ -259,7 +259,8 @@ const GfsOpen = (function () {
   const settle = () => hooks.saveBeforeLeaving();
 
   // `answer` : de quoi répondre à l'appel avant la fin de l'ouverture (`documentShown`), pour « Importer » et « Depuis un modèle » seulement.
-  async function open(opening, answer) {
+  // `lift` : rend l'écran d'attente avant la question d'enregistrement de l'app (voir handleCall).
+  async function open(opening, answer, lift) {
     // En coulisse : ni `settle()` ni quoi que ce soit d'autre - le modèle ouvert n'est ni quitté, ni enregistré de plus que ne le fait l'enregistrement automatique, ni interrogé.
     if (isQuiet(opening)) return quietFrom(opening);
     if (isImport(opening)) {
@@ -277,6 +278,8 @@ const GfsOpen = (function () {
     const blank = requestedBlank(opening);
     if (blank !== null) {
       await settle();
+      // Des modifications que l'app n'a pas pu écrire seule (enregistrement automatique coupé...) : la question « Enregistrer / Abandonner / Annuler » se pose, et la personne la lit devant son document, pas devant l'écran d'attente.
+      if (lift && typeof hooks.hasUnsavedEdits === 'function' && hooks.hasUnsavedEdits()) lift();
       const opened = (await hooks.openBlank(blank)) === true;
       if (opened) pendingFolder = folderOf(opening);
       return opened;
@@ -321,12 +324,17 @@ const GfsOpen = (function () {
     let answerNow;
     const sooner = new Promise((resolve) => { answerNow = resolve; });
     let answered = false;
+    // « Nouveau » : GFS a déjà montré le cadre quand l'appel arrive, et le document d'avant y reste jusqu'à ce que l'app l'ait enregistré et ait ouvert la page blanche (14/12 : « on arrive toujours sur le dernier document
+    // ouvert avant la page blanche »). L'écran d'attente de js/first-contact.js le recouvre dès la réception, avant même la fin d'un démarrage qui court encore, et ne se retire qu'à la page blanche.
+    const holding = !quiet && requestedBlank(opening) !== null && typeof FirstContact !== 'undefined' && typeof FirstContact.holdOpeningScreen === 'function';
+    const lift = holding ? FirstContact.holdOpeningScreen() : null;
     const run = queue.then(async () => {
       if (quiet) delegateTables(opening, true);
       try {
-        return await started.then(ok => (ok ? startupTask.then(() => open(opening, (value) => { answered = true; answerNow(value); })) : false));
+        return await started.then(ok => (ok ? startupTask.then(() => open(opening, (value) => { answered = true; answerNow(value); }, lift)) : false));
       } finally {
         if (quiet) delegateTables(opening, false);
+        if (lift) lift();
       }
     });
     queue = run.catch((e) => { if (answered) console.warn('[GfsOpen] ouverture demandée par GFS en échec après sa réponse', e); });

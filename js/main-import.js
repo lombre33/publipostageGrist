@@ -6,7 +6,7 @@
 const MainImport = (function () {
   function create(api) {
     // `documentShown` : GFS attend la réponse à `ouvrir` avant de voir écrire le fichier neuf (js/gfs-open.js) ; rend la main une fois la réponse partie, tout de suite quand aucun appel n'attend.
-    const { askBeforeLeaving, canMergeDocument, documentShown, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, setStatus, templateNameInput, templateSelect, updateSaveStatus } = api;
+    const { askBeforeLeaving, canMergeDocument, documentShown, getCurrentMode, hasEditsToConfirmBeforeLeaving, isReadOnly, loadTemplateIntoEditor, markAutosaveDirty, onSave, refocusEditorIfLost, renderReader, setStatus, templateNameInput, templateSelect, updateSaveStatus } = api;
 
     // « Nouveau > Importer » demandé par GFS (js/gfs-open.js, consigne GFS 035) : GFS a ouvert le sélecteur de fichier lui-même (le cadre isolé de l'app n'a pas le geste de la personne) et donne le fichier choisi, que
     // `valeur` nomme : `excel` (une grille), `markdown` (un document), `html` (un document), `powerpoint` (une présentation, l'extension « diapositives » étant active), `word` (un document), `opendocument` (un document texte .odt, une grille pour un tableur .ods, une présentation pour un .odp, l'extension « diapositives » étant active). Il est lu par le chemin de la ligne du même nom du menu « + » - mêmes
@@ -68,6 +68,7 @@ const MainImport = (function () {
       else if (choice === 'after') chain.focus('end').insertContent(imported.html);
       else chain.insertContent(imported.html);
       chain.run();
+      if (kind === 'word' && imported.anchors && imported.anchors.length) HeaderFooterPreview.settleImportedAnchors();   // leurs images flottantes prennent leur place de Word
       markAutosaveDirty();
       setStatus(I18n.t('status.dropMerged', { name: file.name }));
       if (kind === 'word') await tellDocxImportReport(imported.report);
@@ -594,7 +595,8 @@ const MainImport = (function () {
       // des fils, qui a besoin du numéro du modèle : adoptStaged, plus bas).
       loadTemplateIntoEditor({ id: null, nom: name || '', contenu: imported.html, typeModele: 'document', marginsMm: imported.page, suiviModifications: imported.suiviModifications || null, headerFooter: imported.headerFooter }, 'document');
       // Les images flottantes de Word prennent leur place sur la page une fois le texte posé et paginé (leur repère est celui de Word : la page, la marge, le paragraphe...).
-      if (imported.anchors && imported.anchors.length) HeaderFooterPreview.settleImportedAnchors(imported.anchors);
+      // Importé pendant la Lecture, le document y est déjà dessiné avec les positions brutes du fichier : une fois les images posées, la Lecture se redessine à leur place de Word.
+      if (imported.anchors && imported.anchors.length && HeaderFooterPreview.settleImportedAnchors() && getCurrentMode() === 'read') renderReader();
       Comments.stageImported(imported.comments);
       markAutosaveDirty();
       const text = I18n.t(statusKey || 'status.docxImported');

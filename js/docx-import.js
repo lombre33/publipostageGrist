@@ -485,6 +485,10 @@ const DocxImport = (function () {
     }
     return images;
   }
+  // Le repère de Word d'une image flottante (sa place : la page, la marge, la colonne, le paragraphe... et un décalage) voyage avec elle : l'éditeur la pose sur sa page à la première mise en page, par le chemin qui
+  // ouvre le document (HeaderFooterPreview.settleImportedAnchors) ; un fichier importé en coulisse, inséré dans un document ouvert ou importé quand rien ne se mesure garde ainsi son repère, que `anchors` (la liste du
+  // document importé) ne suffisait pas à porter.
+  const anchorAttr = spec => ' data-word-anchor="' + escAttr(JSON.stringify(spec)) + '"';
   const GRAPHIC = { picture: /\/picture$/, chart: /\/chart$/, diagram: /\/diagram$/, shape: /\/wordprocessingShape$/, group: /\/wordprocessingGroup$/, canvas: /\/wordprocessingCanvas$/ };
   // Une image de Word rognée (`a:srcRect`), tournée (`rot`) ou retournée (`flipH`, `flipV`) est REDESSINÉE comme Word la montre (ImageIo.reshape, le même redessin que l'import PowerPoint et que les
   // boutons de la barre de l'image) : le balisage ne porte d'abord qu'un repère à sa place (`REDRAW_MARK` + son rang), les images se redessinent ensemble une fois le paquet lu (`settleRedraws`).
@@ -499,7 +503,7 @@ const DocxImport = (function () {
     if (widthPx > 0) declarations.push('width: ' + fixed(widthPx) + 'px');
     if (placed) declarations.push('left: ' + fixed(placed.left) + 'px', 'top: ' + fixed(placed.top) + 'px');
     const style = declarations.length ? ' style="' + declarations.join('; ') + '"' : '';
-    const layer = (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (side ? ' data-align="' + side + '"' : '');
+    const layer = (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (placed && placed.spec && !placed.zone ? anchorAttr(placed.spec) : '') + (side ? ' data-align="' + side + '"' : '');
     const html = '<img class="editor-image" src="' + (reshape ? redrawMark(st, rId, image.src, reshape, straightPx) : image.src) + '" alt="' + escAttr(alt || '') + '"' + layer + style + '>';
     return placed && placed.zone ? zoneLayerKept(st, html, placed) : html;
   }
@@ -962,7 +966,7 @@ const DocxImport = (function () {
     ctx.redraws.push({ src: '', textBox: box, straightPx: widthPx, uses: 1 });
     const declarations = ['width: ' + fixed(widthPx) + 'px'];
     if (placed) declarations.push('left: ' + fixed(placed.left) + 'px', 'top: ' + fixed(placed.top) + 'px');
-    const html = '<img class="editor-image" src="' + REDRAW_MARK + rank + '" alt="' + escAttr(alt || '') + '"' + (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (side ? ' data-align="' + side + '"' : '') + ' style="' + declarations.join('; ') + '">';
+    const html = '<img class="editor-image" src="' + REDRAW_MARK + rank + '" alt="' + escAttr(alt || '') + '"' + (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (placed && placed.spec && !placed.zone ? anchorAttr(placed.spec) : '') + (side ? ' data-align="' + side + '"' : '') + ' style="' + declarations.join('; ') + '">';
     return placed && placed.zone ? zoneLayerKept(st, html, placed) : html;
   }
   // Le contour de la forme (`box.shape`) sur le canvas, à `inset` du bord : un rectangle, un rectangle à coins arrondis, une ellipse ou un trait (horizontal, vertical, ou en diagonale selon ses retournements).
@@ -2703,7 +2707,7 @@ const DocxImport = (function () {
   // Pose ces images au début du premier paragraphe du corps (un calque ne pèse pas dans la ligne) ; sans paragraphe, dans un paragraphe qui les porte.
   function withZoneLayers(html, layers) {
     if (!layers.length) return html;
-    const imgs = layers.map(layer => layer.html).join('');
+    const imgs = layers.map(layer => layer.html.replace(/>$/, anchorAttr(layer.spec) + '>')).join('');
     const open = /<(p|h[1-6])\b[^>]*>/.exec(html);
     if (open) return html.slice(0, open.index + open[0].length) + imgs + html.slice(open.index + open[0].length);
     return '<p>' + imgs + '</p>' + html;
