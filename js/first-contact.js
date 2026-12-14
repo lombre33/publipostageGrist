@@ -39,6 +39,7 @@ const FirstContact = (function () {
   let technical = '';      // le message d'erreur tel que le navigateur l'a donné
   let slowTimer = 0;
   let finished = false;    // ready() ou failed() a clos le démarrage : plus de fenêtre « lent » à attendre
+  let questions = 0;       // les questions posées à la personne en ce moment (pause() sans resume() encore) : le compte à rebours « lent » attend
 
   const devMode = () => { try { return new URLSearchParams(window.location.search).has('dev'); } catch (e) { return false; } };
   const alone = () => window.parent === window;
@@ -161,17 +162,21 @@ const FirstContact = (function () {
 
   function armSlowTimer() {
     clearTimeout(slowTimer);
-    slowTimer = setTimeout(() => { if (!kind) show('slow'); }, SLOW_MS);
+    if (!questions) slowTimer = setTimeout(() => { if (!kind) show('slow'); }, SLOW_MS);
   }
 
   // Le démarrage attend la réponse de la personne (js/table-consent.js : créer les tables du widget ?) : ce temps n'est pas une lenteur du réseau, la
   // fenêtre « chargement long » ne doit pas s'ouvrir par-dessus la question. resume() relance le compte à zéro.
+  // La question peut venir AVANT start() (un document neuf : la lecture des modèles la pose avant même l'appel de start() de main.js) : on compte les questions en cours,
+  // et start() n'arme pas le compte à rebours tant qu'il en reste une (sinon « chargement long » s'ouvrait 30 s plus tard par-dessus la question).
   function pause() {
-    if (started) clearTimeout(slowTimer);
+    questions += 1;
+    clearTimeout(slowTimer);
   }
 
   function resume() {
-    if (started && !finished && !kind) armSlowTimer();
+    questions = Math.max(0, questions - 1);
+    if (!questions && started && !finished && !kind) armSlowTimer();
   }
 
   // L'écran d'attente de css/first-contact.css (la classe `pp-opening` d'<html>, posée par index.html) : retiré dès que le démarrage a abouti ou échoué, jamais gardé par une erreur qui le recouvrirait.
