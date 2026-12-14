@@ -277,6 +277,36 @@
     return result(bad);
   });
 
+  // La puce de taille de la barre d'outils sous le curseur d'un fichier Word importé (retour du 14/12 : « la taille de police ne change pas selon le curseur », 10,5 pt sous un titre de plusieurs fois le corps) :
+  // chaque bloc dit la taille qu'il a à l'écran. Le titre importé garde la taille de son style Word (`markSize`, 16 pt pour « Titre 1 » : ce que le texte ne dit pas lui-même), le paragraphe de la taille du corps
+  // du fichier (11 pt) la sienne aussi, et un mot que Word a mis à 20 pt la sienne (une marque). Le DOM de l'éditeur est la mesure : la puce dit ce qu'il dessine.
+  add('docxImport_the_toolbar_size_chip_follows_the_caret_in_a_word_file', 'un fichier Word importé (Titre 1 à 16 pt, Titre 2 à 13 pt en gras, corps à 11 pt, un mot à 20 pt) : la puce de taille de la barre dit, sous le curseur, la taille que le DOM de l\'éditeur dessine - titre, corps, mot plus grand - et change quand le curseur change de bloc', async () => {
+    const { bad, expect } = checker();
+    const body = p('Gouvernance et pilotage', pStyle('Heading1')) + p('Comité', pStyle('Heading2')) + p('Texte du corps') + p(r('Un ') + r('gros', '<w:sz w:val="40"/>') + r(' mot'));
+    const out = await imported({ body });
+    Editor.setHTML(out.html);
+    await sleep(300);
+    const ed = EditorCore.getEditor();
+    const chip = () => document.getElementById('v2-size-chip-val').textContent;
+    const seen = [];
+    for (const [needle, shown] of [['Gouvernance', '16pt'], ['Comité', '13pt'], ['Texte du corps', '11pt'], ['gros', '20pt'], [' mot', '11pt']]) {
+      let at = -1;
+      ed.state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text.includes(needle)) at = pos + node.text.indexOf(needle) + 1; });
+      if (at < 0) { bad.push('texte introuvable : ' + needle); continue; }
+      ed.commands.setTextSelection(at);
+      MainToolbar.syncToolbarState();
+      await sleep(60);
+      const node = ed.view.domAtPos(at).node;
+      const el = node.nodeType === 3 ? node.parentElement : node;
+      const drawn = parseFloat(getComputedStyle(el).fontSize) * 72 / 96;
+      seen.push(needle + ' ' + chip());
+      expect('« ' + needle + ' » : la puce dit ' + shown, chip() === shown, chip() + ' | html : ' + out.html.slice(0, 400));
+      expect('« ' + needle + ' » : la puce dit ce que le DOM dessine (' + drawn.toFixed(2) + ' pt)', near(parseFloat(chip()), drawn, 0.1), chip());
+    }
+    expect('la puce a changé d\'un bloc à l\'autre (jamais la même valeur partout)', new Set(seen.map(item => item.split(' ').pop())).size >= 3, seen);
+    return result(bad);
+  });
+
   // ============================================================================================================================================================================================
   // 3. Les listes
   // ============================================================================================================================================================================================
