@@ -86,7 +86,7 @@
 "FindReplaceEngine":"OBJECT:d compile:f escapeRegex:f expandReplacement:f findMatches:f isBubble:f isSlideImage:f replaceInBubble:f",
 "FindReplacePanel":"closePanel:f open:f queryError:f setFlash:f showQuery:f showReplacement:f syncOptions:f toggleOpen:f wireEditor:f",
 "FindReplaceView":"META:d allStories:f createExtension:f currentMatches:f editor:f indexOfSelection:f placeWindow:f refresh:f scheduleWindow:f state:d",
-"FirstContact":"failed:f pause:f ready:f resume:f start:f",
+"FirstContact":"failed:f holdOpeningScreen:f pause:f ready:f resume:f start:f",
 "FloatingToolbars":"attachMentionToolbar:f attachTimeChipToolbar:f attachVariableToolbar:f setEditor:f variableWindowOpen:f wireColorPickers:f wireCopyFloatingToolbar:f wireEmojiChipFloatingToolbar:f wireImageFloatingToolbar:f wireMentionFloatingToolbar:f wireSuggestionFloatingToolbar:f wireTableFloatingToolbar:f wireTimeChipFloatingToolbar:f wireTocFloatingToolbar:f wireVariableFloatingToolbar:f",
 "FormatLocale":"KEY:d choice:f effective:f nameOf:f render:f sampleOf:f wirePanel:f",
 "FormatPainter":"apply:f arm:f capture:f choose:f clearSelection:f copy:f disarm:f getChoice:f hasCopy:f isArmed:f isSticky:f isUsable:f paint:f peek:f setHost:f wire:f",
