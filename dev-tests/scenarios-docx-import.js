@@ -2627,6 +2627,67 @@
     return result(bad);
   });
 
+  // Word donne à chaque page l'en-tête et le pied de la SECTION où elle commence (une section qui n'en dit rien reprend ceux d'avant). L'import prenait ceux de la première section qui en portait pour TOUTES les pages :
+  // la note de cadrage d'Antoine (section 1 : en-tête « Université de Bordeaux » + pied de première page ; section 4, tout le corps : en-têtes vides) montrait cet en-tête sur chaque page, Word aucun.
+  const SECT_COMMON = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/>';
+  const sectOf = (refs, extra = '') => `<w:sectPr>${refs}${extra}${SECT_COMMON}</w:sectPr>`;
+  const sectBreak = sect => `<w:p><w:pPr>${sect}</w:pPr></w:p>`;
+  const LONG_TEXT = p('Un long corps de texte. '.repeat(60));
+  const hasZone = html => PageLayout.hasZoneContent(html || '');
+  add('docxImport_each_page_takes_the_headers_of_the_section_where_it_begins', 'une première section courte (en-tête courant, pied de première page, « première page différente ») suivie d\'une section de corps aux en-têtes vides : la première page garde le pied de la première section, les autres pages n\'ont ni en-tête ni pied (comme Word) ; une page de garde sans en-tête devant un corps à en-tête : première page vide, autres pages avec ; une annexe courte ne change pas l\'en-tête du corps (et se compte) ; « première page différente » sans zone propre = première page vide', async () => {
+    const { bad, expect } = checker();
+    const notes = await imported({
+      body: p('Titre') + sectBreak(sectOf('<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="first" r:id="rIdF1"/>', '<w:type w:val="continuous"/><w:titlePg/>')) + LONG_TEXT,
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH2"/><w:headerReference w:type="first" r:id="rIdH3"/><w:footerReference w:type="first" r:id="rIdF2"/>', '<w:type w:val="continuous"/><w:titlePg/>'),
+      headers: { 1: p('Université de Bordeaux'), 2: p(''), 3: p('') }, footers: { 1: p('Note fonds d\'amorçage'), 2: p('') },
+    });
+    const hf = notes.headerFooter;
+    expect('première page différente, gardée', !!hf && hf.differentFirstPage === true, hf);
+    expect('les autres pages : l\'en-tête de la section du corps (vide), pas « Université de Bordeaux »', !!hf && !hasZone(hf.header.default) && !/Université/.test(hf.header.default), hf && hf.header);
+    expect('les autres pages : aucun pied de page (la section du corps n\'en a pas de courant)', !!hf && !hasZone(hf.footer.default), hf && hf.footer);
+    expect('la première page : le pied de la première section, aucun en-tête', !!hf && /Note fonds/.test(hf.footer.first) && !hasZone(hf.header.first), hf && [hf.header.first, hf.footer.first]);
+    const cover = await imported({
+      body: p('Page de garde') + sectBreak(sectOf('')) + LONG_TEXT,
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/>'),
+      headers: { 1: p('En-tête du corps') }, footers: { 1: p('Pied du corps') },
+    });
+    const covered = cover.headerFooter;
+    expect('page de garde sans réglage devant un corps à en-tête : première page différente, vide', !!covered && covered.differentFirstPage === true && !hasZone(covered.header.first) && !hasZone(covered.footer.first), covered);
+    expect('… et les autres pages ont l\'en-tête et le pied du corps', !!covered && /En-tête du corps/.test(covered.header.default) && /Pied du corps/.test(covered.footer.default), covered);
+    const annex = await imported({
+      body: LONG_TEXT + sectBreak(sectOf('<w:headerReference w:type="default" r:id="rIdH1"/>')) + p('Annexe'),
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH2"/>'),
+      headers: { 1: p('En-tête du corps'), 2: p('En-tête de l\'annexe') },
+    });
+    expect('une annexe courte d\'une autre section : l\'en-tête du corps reste', !!annex.headerFooter && /En-tête du corps/.test(annex.headerFooter.header.default) && !/annexe/.test(annex.headerFooter.header.default) && !annex.headerFooter.differentFirstPage, annex.headerFooter);
+    expect('… et sa section aux en-têtes propres est comptée au compte rendu', countOf(annex.report, 'sectionHeaders') === 1, annex.report);
+    const bare = await imported({
+      body: p('Corps'),
+      sect: sectOf('<w:headerReference w:type="default" r:id="rIdH1"/>', '<w:titlePg/>'),
+      headers: { 1: p('En-tête courant') },
+    });
+    expect('« première page différente » sans zone de première page : la première page est SANS en-tête', !!bare.headerFooter && bare.headerFooter.differentFirstPage === true && !hasZone(bare.headerFooter.header.first) && /En-tête courant/.test(bare.headerFooter.header.default), bare.headerFooter);
+    return result(bad);
+  });
+
+  // Un titre dont le style est numéroté ET porte un retrait de 8 cm (reste d'une mise en forme), sans numéro sur le paragraphe (`numId` 0) : Word et LibreOffice le posent à la marge (capture d'Antoine, « CTO (=Comité
+  // d'attribution) » : l'import le décalait de 303 px). Le retrait du style reste pour un titre numéroté, et un retrait écrit sur le paragraphe reste.
+  add('docxImport_a_heading_without_its_number_drops_the_indent_of_its_numbered_style', 'style numéroté à retrait de 8 cm : le titre sans numéro (numId 0) est à la marge ; le même titre numéroté et le titre au retrait écrit sur le paragraphe gardent leur retrait ; un style non numéroté garde le sien', async () => {
+    const { bad, expect } = checker();
+    const style = (id, numbered) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr>${numbered ? '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>' : ''}<w:ind w:left="4546"/></w:pPr></w:style>`;
+    const numbering = '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1001" w:hanging="576"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const none = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>';
+    const out = await imported({
+      body: p('Sans numéro', '<w:pStyle w:val="Numerote"/>' + none) + p('Retrait écrit', '<w:pStyle w:val="Numerote"/>' + none + '<w:ind w:left="720"/>') + p('Style simple', '<w:pStyle w:val="Simple"/>' + none),
+      styles: STYLES({ extra: style('Numerote', true) + style('Simple', false) }), numbering,
+    });
+    const margin = text => { const el = Array.from(dom(out.html).querySelectorAll('p')).find(node => node.textContent.trim() === text); const left = el ? el.style.marginLeft || el.style.paddingLeft || '' : null; return left === null ? null : parseFloat(left) || 0; };
+    expect('le titre sans numéro, au style numéroté à retrait : à la marge (0)', margin('Sans numéro') === 0, margin('Sans numéro'));
+    expect('le retrait écrit sur le paragraphe reste (720 twips = 36 pt)', Math.abs(margin('Retrait écrit') - 36) < 1, margin('Retrait écrit'));
+    expect('un style qui n\'est pas numéroté garde son retrait de 8 cm (4546 twips = 227,3 pt)', Math.abs(margin('Style simple') - 227.3) < 1, margin('Style simple'));
+    return result(bad);
+  });
+
   add('docxImport_a_text_watermark_becomes_the_page_watermark', 'le filigrane texte de Word (CONFIDENTIEL en argent, à moitié transparent, incliné) devient le filigrane de la page de l\'éditeur ; un filigrane en image est compté', async () => {
     const { bad, expect } = checker();
     const mark = (id, inner, style = 'position:absolute;width:527pt;height:131pt;rotation:315;z-index:-251658752') => `<w:r><w:pict><v:shape id="${id}" o:spid="_x0000_s2049" style="${style}" fillcolor="silver" stroked="f">${inner}</v:shape></w:pict></w:r>`;
