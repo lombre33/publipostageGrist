@@ -372,11 +372,12 @@
   }
 
   // « Importer » en coulisse (js/gfs-open.js, consigne GFS 111) : le modèle est enregistré par js/main-import.js sans que l'éditeur, le titre ni le coin d'état bougent ; ici la liste des modèles, cachée derrière l'explorateur, le retrouve - c'est par elle que le clic de la personne
-  // dans l'explorateur de GFS l'ouvrira. Elle est relue comme après tout enregistrement (Templates.loadAll) et sa sélection reste celle du modèle ouvert (showTemplateList) : rien d'autre ne change. Rend l'identifiant du modèle écrit, ou null (refusé : rien n'est écrit).
+  // dans l'explorateur de GFS l'ouvrira. Elle se redessine d'après le cache, que l'écriture du modèle a déjà complété (Templates.createInBackground) : SANS relire la table (consigne 132 de GFS : un seul Word relisait trois fois toute la table, 17 à 19 Mo chaque fois, pour une liste que personne ne voit) ;
+  // sa sélection reste celle du modèle ouvert (showTemplateList) : rien d'autre ne change. Rend l'identifiant du modèle écrit, ou null (refusé : rien n'est écrit).
   async function importQuietlyFromGfs(kind, file, folder) {
     const id = await importQuietly(kind, file, undefined, { folder: folder || '' });
     if (id == null) return null;
-    try { await showTemplateList(); } catch (e) { console.warn('[main] liste des modèles non relue après un import en coulisse', e); }
+    try { await showTemplateList(Templates.getCached()); } catch (e) { console.warn('[main] liste des modèles non redessinée après un import en coulisse', e); }
     return id;
   }
 
