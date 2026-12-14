@@ -19,6 +19,9 @@
 //     les tables des fils d'un Word et du rangement sont créées AVANT la ligne du modèle (un refus ne laisse jamais un modèle écrit) ;
 //  8. au démarrage (`ouverture` du contexte) : le modèle habituel s'ouvre, « Widget prêt. », puis le modèle est enregistré en silence ; refusé : rien ; seule (sans `gfs=`) : rien ;
 //  9. « Nouveau > Importer » (raison `importer`) n'a pas changé.
+// 10. la table des modèles n'est PAS relue en entier par un import en coulisse (consigne GFS 132 : un seul Word la relisait trois fois, 17 à 19 Mo chaque fois) : à chaud (la page est ouverte) aucune lecture entière, à froid (l'import est
+//     l'ouverture du démarrage) pas une de plus que le démarrage sans import ; la date de la ligne neuve est celle envoyée (ISO), la liste de l'app et son cache montrent le modèle sans relecture, un enregistrement ordinaire de ce modèle ne
+//     fait aucun faux conflit, et la relecture suivante de la table rend la même ligne.
 // Lancé par run-headless.mjs (groupe Node "gfsQuiet", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-quiet-import.mjs
 import { start, seedModels } from './gfs-page.mjs';
 
@@ -573,6 +576,68 @@ console.log('\n== 10. « Nouveau > Importer » n’a pas changé ==');
   await sleep(800);
   const now = await snap(page);
   check('raison `importer` : le document importé est à l’écran, enregistré sous « note », le coin d’état dit l’enregistrement puis « Markdown importé. » (comme avant)', reply.data && reply.data.ouvert === true && now.name === 'note' && /Titre importé/.test(now.html) && /^Enregistré dans Grist sous « note »\. Markdown importé\.$/.test(now.status), { reply, name: now.name, status: now.status });
+  await o.context.close();
+}
+
+console.log('\n== 11. Un import en coulisse ne relit pas la table des modèles (consigne GFS 132) ==');
+// Les lectures ENTIÈRES de la table des modèles : les `fetchTable` du faux Grist sur elle (le faux document porte encore son ancien nom français ; une lecture de ses colonnes ou d'une ligne n'en est pas une).
+const wholeReads = page => page.evaluate(() => window.__gristStub.state.callOrder.filter(call => /^fetchTable Publipostage_(Modeles|Templates)$/.test(call)).length);
+{
+  // À CHAUD : la page est ouverte, son démarrage a lu la table. Deux fichiers de suite (le second dans un dossier de GFS, sous le même nom).
+  const o = await openHosted({ ouverture: null });
+  const page = o.page;
+  await sleep(1500);
+  await page.evaluate(() => { window.__gristStub.state.callOrder.length = 0; });
+  await clearLog(page);
+  const before = await snap(page);
+  const first = await quiet(page, 'markdown', MARKDOWN);
+  const second = await quiet(page, 'markdown', MARKDOWN, { dossier: 'Contrats/2026' });
+  await sleep(800);
+  const reads = await wholeReads(page);
+  const rows = await rowsOf(page);
+  const after = await snap(page);
+  check('à chaud : deux fichiers importés en coulisse, `{ ouvert: true }` chaque fois, les lignes « note » et « note (2) » (le second nom vient du cache, pas d’une relecture)', first.data && first.data.ouvert === true && second.data && second.data.ouvert === true && rows.map(r => r.name).join('|') === 'note|note (2)', { first, second, rows: rows.map(r => r.name) });
+  check('… la table des modèles n’est lue EN ENTIER aucune fois : ni pour la date de la ligne neuve, ni pour redessiner la liste de la page cachée', reads === 0, { reads });
+  check('… la liste de l’app et son cache montrent les deux modèles neufs sans relecture, le modèle ouvert reste choisi et intact', after.options.includes('note') && after.options.includes('note (2)') && unchanged(before, after), { options: after.options, diff: diff(before, after) });
+  const cached = await page.evaluate(() => Templates.getCached().filter(tpl => /^note/.test(tpl.nom)).map(tpl => ({ id: tpl.id, nom: tpl.nom, dateModif: tpl.dateModif, texte: /Titre importé/.test(tpl.contenu) })));
+  check('… leur date est celle que l’app vient d’envoyer (le texte ISO), leur texte est dans le cache', cached.length === 2 && cached.every(tpl => typeof tpl.dateModif === 'string' && !Number.isNaN(Date.parse(tpl.dateModif)) && tpl.texte), cached);
+  // La relecture suivante de la table rend les mêmes lignes, et leur date (un nombre pour Grist) est la même à moins d'une seconde : aucun faux conflit pour la comparaison de l'enregistrement automatique.
+  const reread = await page.evaluate(async () => {
+    const mine = Templates.getCached().filter(tpl => /^note/.test(tpl.nom)).map(tpl => ({ nom: tpl.nom, dateModif: tpl.dateModif }));
+    const all = await Templates.loadAll();
+    return mine.map(entry => { const now = all.find(tpl => tpl.nom === entry.nom); return { nom: entry.nom, kept: now ? Templates.sameDateModif(entry.dateModif, now.dateModif) : null, shape: now ? typeof now.dateModif : null }; });
+  });
+  check('… la table relue plus tard rend les mêmes deux modèles, avec la même date à moins d’une seconde près (`sameDateModif`)', reread.length === 2 && reread.every(entry => entry.kept === true), reread);
+  // Le chemin de la personne : cliquer le modèle importé dans l'explorateur de GFS (`ouvrir`, raison `explorateur`), taper, laisser l'enregistrement automatique faire : aucun faux conflit, la ligne est écrite.
+  await clearLog(page);
+  const opened = await ask(page, { fichier: { id: String(rows[0].id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' });
+  await page.waitForFunction(id => Templates.getCurrentId() != null && String(Templates.getCurrentId()) === String(id), rows[0].id, { timeout: 15000 }).catch(() => {});
+  await page.click('.ProseMirror');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' ajout après import');
+  await page.waitForFunction(() => window.__gristStub.countActions('UpdateRecord', 'Publipostage_Modeles') >= 1, null, { timeout: 25000 }).catch(() => {});
+  await sleep(3000);
+  const banner = await page.evaluate(() => { const b = document.getElementById('autosave-conflict-banner'); return !!b && getComputedStyle(b).display !== 'none'; });
+  const stored = await rowsOf(page);
+  check('… le modèle importé s’ouvre depuis l’explorateur, une modification s’enregistre toute seule SANS bandeau de conflit, dans la ligne importée', opened.data && opened.data.ouvert === true && !banner && (await writeLog(page)).includes('UpdateRecord:Publipostage_Modeles') && /ajout après import/.test((stored.find(r => r.id === rows[0].id) || {}).content || ''), { banner, log: await writeLog(page) });
+  await o.context.close();
+}
+{
+  // À FROID : l'import en coulisse EST l'ouverture du démarrage. Une page témoin sans import dit combien de fois le démarrage lit la table ; avec l'import, pas une de plus.
+  const control = await t.openPage({ hosted: true, stub: { ouverture: null }, seed: seedModels(), init: HELPERS });
+  await started(control.page);
+  await sleep(2500);
+  const baseline = await wholeReads(control.page);
+  await control.context.close();
+  const o = await t.openPage({ hosted: true, seed: seedModels(), ready: false, init: HELPERS + quietInit('markdown', MARKDOWN, { dossier: 'Contrats/2026' }) });
+  await started(o.page);
+  await o.page.waitForFunction(() => window.__gristStub.countActions('AddRecord', 'Publipostage_Modeles') >= 1, null, { timeout: 30000 }).catch(() => {});
+  const atWrite = await wholeReads(o.page);
+  await sleep(2500);
+  const total = await wholeReads(o.page);
+  const rows = await rowsOf(o.page);
+  check('à froid : le démarrage lit la table (' + baseline + ' lecture(s) sans import, mesure de la page témoin) et le modèle est écrit en silence (« note »)', baseline >= 1 && rows.map(r => r.name).join('|') === 'note', { baseline, rows: rows.map(r => r.name) });
+  check('… l’import n’ajoute AUCUNE lecture entière : pas une de plus que le démarrage, avant comme après l’écriture du modèle', atWrite <= baseline && total === atWrite && total <= baseline, { baseline, atWrite, total });
   await o.context.close();
 }
 

@@ -159,7 +159,7 @@ const GfsFabricate = (function () {
       nom: Templates.uniqueName(name), contenu: found ? html.value : TemplateGallery.stripVariableBadges(html.value), nomFichierPDF: found ? found.template.pdfName : '',
       headerFooter: headerFooter.value || null, margins: found ? TemplatePack.marginsOf(found) : null, typeModele: type,
     });
-    // La ligne neuve est dans le cache quand la table se lit par la liste légère ; une table ordinaire se relit pour la montrer.
+    // La ligne neuve est dans le cache dès son écriture, quel que soit le mode de lecture de la table (Templates.createInBackground l'y range : consigne 132 de GFS, aucune lecture de plus) ; si une lecture partie avant elle l'a retirée, elle se relit seule.
     if (!Templates.byId(created.id)) await Templates.refreshRows([created.id]).catch(() => undefined);
     return storedModel(String(created.id));
   }
