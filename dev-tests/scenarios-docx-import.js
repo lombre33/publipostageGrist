@@ -2718,6 +2718,22 @@
     return result(bad);
   });
 
+  // Un titre en Arial Black : sa ligne simple est celle de la police ÉCRITE (1,41 fois la taille ; Arial n'a que 1,15), pas celle de la police de remplacement que l'éditeur dessine. Avec 1,15 le titre de la note de cadrage tenait
+  // dans une ligne 3,4 pt trop basse et la page se coupait plus bas que celle de Word (capture d'Antoine : « CTO (=Comité d'attribution) » en haut de la page suivante chez Word).
+  add('docxImport_a_heading_in_arial_black_keeps_the_line_height_of_that_font', 'un titre en Arial Black : interligne simple = 1,41 fois la taille (la ligne de la police écrite) ; Arial, Calibri et un interligne écrit gardent leur calcul', async () => {
+    const { bad, expect } = checker();
+    const style = (id, font) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="26"/></w:rPr></w:style>`;
+    const calm = STYLES({ defaults: '<w:jc w:val="left"/>', extra: style('Noir', 'Arial Black') + style('Gris', 'Arial') });
+    const out = await imported({ body: p('Titre noir', pStyle('Noir')) + p('Titre arial', pStyle('Gris')) + p('Titre noir double', pStyle('Noir') + '<w:spacing w:line="480" w:lineRule="auto"/>'), styles: calm });
+    const ps = Array.from(sectionOf(out).querySelectorAll('p'));
+    const line = n => Number(ps[n].getAttribute('data-line-height'));
+    expect('Arial Black : la ligne simple de cette police (1,41)', near(line(0), 1.4102, 0.005), ps[0].outerHTML.slice(0, 200));
+    expect('Arial : sa ligne simple (1,15), inchangée', near(line(1), WordLayout.naturalLineOf('Arial'), 0.005), ps[1].outerHTML.slice(0, 200));
+    expect('Arial Black en interligne double : deux lignes simples de la police (2,82)', near(line(2), 2 * 1.4102, 0.01), ps[2].outerHTML.slice(0, 200));
+    expect('la table des lignes connaît Arial Black', near(WordLayout.NATURAL_LINE['arial black'], 1.4102, 0.001), WordLayout.NATURAL_LINE['arial black']);
+    return result(bad);
+  });
+
   add('docxImport_a_text_watermark_becomes_the_page_watermark', 'le filigrane texte de Word (CONFIDENTIEL en argent, à moitié transparent, incliné) devient le filigrane de la page de l\'éditeur ; un filigrane en image est compté', async () => {
     const { bad, expect } = checker();
     const mark = (id, inner, style = 'position:absolute;width:527pt;height:131pt;rotation:315;z-index:-251658752') => `<w:r><w:pict><v:shape id="${id}" o:spid="_x0000_s2049" style="${style}" fillcolor="silver" stroked="f">${inner}</v:shape></w:pict></w:r>`;

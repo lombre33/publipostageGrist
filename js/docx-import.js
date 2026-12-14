@@ -1456,10 +1456,9 @@ const DocxImport = (function () {
     const extra = declarations.join('; ');
     return /\sstyle="/.test(attrs) ? attrs.replace(/\sstyle="([^"]*)"/, (m, css) => ' style="' + (css ? css + '; ' : '') + extra + '"') : attrs + ' style="' + extra + '"';
   }
-  function formatOf(p, sizePt, inList, st, markFont) {
+  function formatOf(p, sizePt, inList, st, natural) {
     const out = {};
-    // L'interligne simple de la police de la marque (Arial 1,149, Calibri 1,22) : ce que Word compte pour « 240 », pas celui de Roboto.
-    const natural = WordLayout.naturalLineOf(markFont);
+    // `natural` : l'interligne simple de la police de la marque (Arial 1,149, Calibri 1,22) : ce que Word compte pour « 240 », pas celui de Roboto.
     const spacing = p.spacing;
     if (spacing) {
       const auto = value => (value === '1' || value === 'true' ? 280 : null);
@@ -1921,6 +1920,10 @@ const DocxImport = (function () {
     const markRun = resolveRun(ctx, resolved.r, kid(pPr, 'rPr'));
     const sizePt = markRun.sz ? Number(markRun.sz.val) / 2 : 10;
     const markFont = fontOf(ctx, markRun);
+    // La ligne simple que Word compte est celle de la police ÉCRITE dans le fichier (Arial Black : 1,41 de la taille), pas celle de la police de remplacement que l'éditeur dessine (Arial : 1,15) : sans cela un titre
+    // en Arial Black tenait dans une ligne plus basse que celle de Word et la page se coupait plus bas.
+    const writtenName = fontNameOf(ctx, markRun).toLowerCase();
+    const markNatural = WordLayout.NATURAL_LINE[writtenName] || WordLayout.naturalLineOf(markFont);
     // Un titre venu de Word porte, comme un paragraphe, la taille, la police et l'interligne de son style (et ses espaces avant et après) : un document « comme Word » (js/word-layout.js) doit avoir la hauteur de Word, titres
     // compris. Il n'est en gras que si le style de Word l'y met (le gras des titres de l'éditeur est celui de la feuille de style, retiré à `font-weight: 400` sinon).
     const baseSize = sizePt;
@@ -1941,7 +1944,7 @@ const DocxImport = (function () {
     const headLevel = headKind === 'legal' ? ctx.headingLevel : null;
     if (level && depth === 0 && part.body) ctx.headingKinds.push(headKind);
     const list = level ? null : listOf(ctx, props);
-    const format = formatOf(props, sizePt, !!list, st, markFont);
+    const format = formatOf(props, sizePt, !!list, st, markNatural);
     // Un titre numéroté de Word : le numéro est à `retrait − suspension` du bord et le texte au retrait (la suspension vient du niveau de la numérotation quand le paragraphe n'en dit pas) ; le numéro de l'éditeur prend la place de la suspension (`data-num-hang`).
     let numHang = 0;
     if (headLevel && headLevel.hanging > 0 && !(props.ind && (props.ind.hanging !== undefined || props.ind.firstLine !== undefined))) {
