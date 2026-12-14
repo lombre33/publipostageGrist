@@ -27,6 +27,15 @@
   box-shadow: var(--shadow-card); pointer-events: none; animation: pp-opening-pulse 1.5s ease-in-out infinite;
 }
 @keyframes pp-opening-pulse { 0%, 100% { opacity: .72; } 50% { opacity: 1; } }
+/* LA MÊME FEUILLE D'ATTENTE, posée par js/first-contact.js (`holdOpeningScreen`) le temps qu'un document en remplace un autre (« Nouveau », un double-clic dans GFS) : en `fixed` sur le rectangle du plan de travail affiché, donc la même quel que soit
+   le défilement du document d'avant et aussi sur la Lecture. Sous les menus et les fenêtres (la question d'enregistrement se lit par-dessus), au-dessus des barres flottantes du document qui part. */
+.pp-opening-hold { position: fixed; z-index: var(--z-floating-toolbar); box-sizing: border-box; background: var(--pp-page-gutter, #eef1f5); pointer-events: none; overflow: hidden; }
+.pp-opening-hold::after {
+  content: ''; position: absolute; top: 22px; left: 50%; box-sizing: border-box; width: min(794px, calc(100% - 28px)); height: min(1123px, calc(100% - 22px)); transform: translateX(-50%);
+  padding: 72px 64px; border: 1px solid var(--border); background: repeating-linear-gradient(to bottom, var(--border) 0 10px, transparent 10px 28px) content-box, var(--pp-paper-sheet, #fff);
+  box-shadow: var(--shadow-card); pointer-events: none; animation: pp-opening-pulse 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .pp-opening-hold::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .pp-opening #editor-container::after { animation: none; } }
 
 /* L'APERÇU DE LECTURE (23/11, js/early-preview.js) : la feuille du document que GFS ouvre, posée en lecture seule par-dessus l'écran d'attente tant que la table des modèles se lit (4 à 5 s chez une personne qui a de lourdes

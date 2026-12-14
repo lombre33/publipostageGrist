@@ -1526,9 +1526,16 @@
     PerfTrace.mark('démarrage : GFS prête');
     // Un cadre que GFS ou Grist recharge (un changement de table ou de ligne de la page, un réglage de la vue) repart sans rien qui désigne le document : GFS ne rend l'`ouverture` qu'une fois. Le document que le cadre
     // d'avant montrait, gardé pendant qu'il vivait (js/frame-memory.js), se rouvre alors comme après un rechargement voulu ; un fichier que GFS désigne, ou un marqueur trop vieux, n'a pas ce droit (demande du 09/12).
-    const reopenId = Settings.takeReopenId() || await FrameMemory.take();
+    // Ce que le marqueur rend ne passe devant que quand GFS le dit (`rechargement`) ou rejoue sa première ouverture : une DEVINETTE (GFS ne désigne rien : l'arrivée sur la vue, « Ouvrir » de la fenêtre des apps) passe après la ligne qui
+    // désigne un modèle et le modèle que la personne a choisi pour cette vue, avant le ★ seulement (demande du 14/12 : la mémoire du dernier document ne doit pas concurrencer le document défini pour une vue).
+    const settingsReopenId = Settings.takeReopenId();
+    const memoryId = settingsReopenId == null ? await FrameMemory.take() : null;
+    const memoryGuessed = memoryId != null && FrameMemory.why() === 'guess';
+    const reopenId = settingsReopenId != null ? settingsReopenId : (memoryGuessed ? null : memoryId);
     const reopenedTemplate = reopenId == null ? undefined : Templates.openableById(reopenId);
     const reopenTemplateId = reopenedTemplate ? reopenedTemplate.id : null;
+    const guessedTemplate = memoryGuessed ? Templates.openableById(memoryId) : undefined;
+    const guessedTemplateId = guessedTemplate ? guessedTemplate.id : null;
     // Hébergé par GFS : le modèle qu'il désigne (un double-clic dans son explorateur) passe avant tout l'ordre ci-dessous ; null seul, sans réponse de GFS ou quand ce modèle ne s'ouvre pas. Un modèle rouvert après
     // un rechargement passe avant lui : GFS ne rend l'`ouverture` qu'une fois (contrats 5.2, point 3), mais un GFS plus ancien la rejouerait, et le dernier clic n'est pas là où la personne était.
     const gfsTemplateId = reopenTemplateId == null ? await GfsOpen.startupTemplateId() : null;
@@ -1548,9 +1555,9 @@
       try { startupRowTemplateId = await RowTemplate.pick(latestRecord, latestRecordTableId); }
       catch (e) { console.error('[main] modèle de la ligne introuvable au démarrage', e); }
     }
-    // Ordre d'ouverture : le modèle rouvert après un rechargement voulu par l'app, puis celui que GFS désigne, puis la ligne qui désigne un modèle, puis le modèle choisi pour cette vue (js/view-template.js), puis
-    // le modèle par défaut du document (★, jamais un modèle email ou macro : Templates.getDefaultId les ignore, même quand la colonne les marque encore).
-    const startupTemplateId = pdfFirst ? undefined : [reopenTemplateId, gfsTemplateId, startupRowTemplateId, ViewTemplate.usableId(), Templates.getDefaultId()].find(id => id != null);
+    // Ordre d'ouverture : le modèle rouvert après un rechargement voulu par l'app ou dit par GFS, puis celui que GFS désigne, puis la ligne qui désigne un modèle, puis le modèle choisi pour cette vue (js/view-template.js), puis
+    // le dernier document que le cadre d'avant montrait (une devinette : GFS ne désigne rien), puis le modèle par défaut du document (★, jamais un modèle email ou macro : Templates.getDefaultId les ignore, même quand la colonne les marque encore).
+    const startupTemplateId = pdfFirst ? undefined : [reopenTemplateId, gfsTemplateId, startupRowTemplateId, ViewTemplate.usableId(), guessedTemplateId, Templates.getDefaultId()].find(id => id != null);
     // Le mode que le modèle habituel aurait pris, rendu à la fermeture du PDF (leaveForPdf).
     if (pdfFirst) pdfStartMode = PersonStore.get(LAST_MODE_KEY) === 'read' ? 'read' : 'edit';
     if (!gfsBlankOpened) {

@@ -8,7 +8,9 @@
 // un autre widget, un autre onglet - le marqueur dit alors « partie », `a: 1`) et son retour (`focus`). Rien ne s'écrit quand rien n'a changé (même document, même état, peu de temps d'écart).
 // Quand il vaut : au démarrage, `take()` rend le numéro du document que le cadre d'avant montrait, que js/main.js ouvre comme un document que la page rouvre après un rechargement voulu par elle
 // (Settings.takeReopenId) - même chemin, même ordre : avant les règles habituelles, mais SEULEMENT quand GFS ne désigne rien. Une minute après l'écriture ; vingt minutes quand la personne était partie dans l'interface
-// de GFS (le temps d'y choisir une table et une ligne), jamais plus.
+// de GFS (le temps d'y choisir une table et une ligne), jamais plus. Sauf quand GFS dit lui-même qu'il refait le cadre (`rechargement`) ou rejoue sa première ouverture, ce n'est qu'une DEVINETTE (`why()` = 'guess') : elle passe
+// APRÈS la ligne qui désigne un modèle et le modèle que la personne a choisi pour la vue (Réglages > Vue), qui sont des choix explicites ; avant le ★ seulement (js/main.js, demande du 14/12 : la mémoire du dernier document
+// ne doit pas concurrencer le document défini pour une vue).
 // Ce qui ne rouvre rien : un ordre de GFS (un double-clic, un « Nouveau », un import, une lecture de PDF : la personne vient de demander autre chose) ; un marqueur trop vieux (une autre visite : le départ habituel) ;
 // celui d'un AUTRE document de Grist ; un document sans ligne (un « Nouveau » que personne n'a touché : rien n'est perdu, rien à rouvrir) ; une page sans espace chez GFS (seule, ou GFS d'avant la consigne 024 : le cadre
 // n'a nulle part où garder quoi que ce soit, et un F5 de la page seule garde son départ habituel).
@@ -23,6 +25,7 @@
 // document de Grist, GFS sans espace pour l'app), l'ordre habituel. La même raison avec un fichier ou un type (GFS désigne alors lui-même ce qui s'ouvre) n'est pas un rechargement : son fichier s'ouvre, comme un ordre.
 // Ce que le marqueur ne fait pas : écrire le document (c'est l'enregistrement automatique, js/main-autosave.js ; coupé pour ce document, rien n'est écrit et la fenêtre « Enregistrement automatique coupé » revient à
 // la réouverture) ni garder un texte non enregistré.
+//   FrameMemory.why() -> 'reload' | 'replay' | 'guess' | null : pourquoi le dernier `take` a rendu son document (voir plus bas) ; un `guess` passe APRÈS la ligne qui désigne un modèle et le modèle choisi pour la vue (demande du 14/12).
 //   FrameMemory.take() -> Promise<string | null> : le numéro du document à rouvrir, ou null ; à appeler une fois le contexte de GFS arrivé (après `GfsLink.ready`). Ne retire rien : un second rechargement de suite le rouvre aussi.
 //   FrameMemory.wire({ currentId, onChange }) : à la fin du démarrage ; `currentId()` rend le numéro de ligne du document de l'écran, null sans ligne ; `onChange(fn)` inscrit `fn`, appelée à chaque changement de document (Templates.onCurrentChange).
 const FrameMemory = (function () {
@@ -39,6 +42,7 @@ const FrameMemory = (function () {
   const ID = /^\d{1,15}$/;
 
   let readId = null;
+  let kind = null;                  // pourquoi `take` a rendu un document : 'reload' (GFS dit qu'il refait le cadre), 'replay' (GFS rejoue sa première ouverture), 'guess' (GFS ne désigne rien), null (aucun)
   let origin = null;                // le fichier que GFS a désigné au départ de la chaîne de cadres (un numéro de ligne) ; gardé sous `o`
   let keyKnown = false;             // la clé du document de Grist est lue : avant, une écriture irait sous une clé qui ne sera pas celle du démarrage suivant
 
@@ -65,6 +69,7 @@ const FrameMemory = (function () {
   const reloads = opening => !!opening && opening.raison === RELOAD && !opening.fichier && !opening.type;
 
   async function take() {
+    kind = null;
     if (!PersonStore.shared()) return null;
     const opening = GfsLink.opening();
     const reload = reloads(opening);
@@ -79,6 +84,7 @@ const FrameMemory = (function () {
     // GFS le dit lui-même : le document que le cadre d'avant montrait, quel que soit l'âge du marqueur (la personne a pu rester longtemps dans l'interface de GFS), et le fichier du départ de la chaîne est gardé.
     if (reload) {
       origin = ID.test(String(entry.o)) ? String(entry.o) : null;
+      kind = 'reload';
       return String(entry.i);
     }
     const age = Date.now() - entry.t;
@@ -86,10 +92,13 @@ const FrameMemory = (function () {
     if (given != null) {
       // Le même fichier que celui du départ, alors que l'écran en montre un autre : GFS rejoue sa première ouverture.
       if (String(entry.o) !== given || String(entry.i) === given) return null;
-      return age > -SKEW_MS && age < Math.min(span, REPLAY_MS) ? String(entry.i) : null;
+      if (!(age > -SKEW_MS && age < Math.min(span, REPLAY_MS))) return null;
+      kind = 'replay';
+      return String(entry.i);
     }
     if (!(age > -SKEW_MS && age < span)) return null;
     origin = ID.test(String(entry.o)) ? String(entry.o) : null;
+    kind = 'guess';
     return String(entry.i);
   }
 
@@ -127,5 +136,9 @@ const FrameMemory = (function () {
     AutosaveCut.documentKey().then(() => { keyKnown = true; remember(!document.hasFocus()); }).catch(() => {});
   }
 
-  return { take, wire };
+  // Pourquoi le dernier `take` a rendu son document : 'reload' (GFS dit qu'il refait le cadre : un ordre), 'replay' (GFS rejoue sa première ouverture : le document de l'écran passe devant) ou 'guess' (GFS ne désigne rien :
+  // une devinette, qui ne passe pas devant ce que la personne a réglé pour la vue ou la ligne - js/main.js) ; null quand rien n'est rendu.
+  const why = () => kind;
+
+  return { take, why, wire };
 })();
