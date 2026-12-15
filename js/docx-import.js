@@ -1536,6 +1536,9 @@ const DocxImport = (function () {
   const isEditorQuoteBox = box => !box.fill && box.sides.left.toLowerCase() === '#cbd5e1' && box.sides.top === 'none' && box.sides.right === 'none' && box.sides.bottom === 'none';
   const isEditorCodeBox = box => !!box.fill && box.fill.toLowerCase() === 'f6f8fa' && ['top', 'right', 'bottom', 'left'].every(side => box.sides[side].toLowerCase() === '#d0d7de');
   // Les paragraphes d'un même cadre : un tableau d'une case, à la largeur du texte, dont la case porte les traits et le fond (l'éditeur n'a pas d'autre cadre autour de paragraphes ordinaires).
+  // Le trait d'un cadre de Word (0,5 pt) et le rattrapage des marges de case « Word » de l'éditeur (le trait y est compté dans la case) : mesurés sur le vrai éditeur (voir l'essai `docxImport_a_framed_paragraph...`).
+  const BOX_RULE_PX = 0.67;
+  const BOX_PAD_OFFSET_PX = -0.5;
   function boxTable(ctx, box, items) {
     // Les lignes de code de l'export de l'éditeur : le bloc de code, sans second cadre autour.
     if (isEditorCodeBox(box) && items.length && items.every(item => item.html && ExportCommon.codeEntryOf(item.html) !== null)) return ExportCommon.groupedBlocks(items.map(item => item.html));
@@ -1543,11 +1546,17 @@ const DocxImport = (function () {
     const textWidth = page ? Math.max(40, Math.round(page.width - page.left - page.right)) : 600;
     // Le tableau d'une case suit les retraits du paragraphe : le texte reste au retrait, le trait (et le fond) l'entourent de la marge de la case (1 px de trait et 3 px de marge sans trait de ce côté : 3,9 et 3 px de l'éditeur, 0 sans trait ni marge).
     const lead = box.lead || { left: 0, right: 0 };
-    const gap = side => (boxSideless(box) ? 0 : (box.sides[side] !== 'none' ? 3.9 : 3));
-    const tableLeft = Math.max(0, round2(lead.left - gap('left')));
-    const tableRight = Math.max(0, round2(lead.right - gap('right')));
-    const width = Math.max(40, Math.round(textWidth - tableLeft - tableRight));
-    const indented = tableLeft > 0.01 ? ' data-table-indent="' + tableLeft + '"' : '';
+    // Un cadre à traits gauche ET droit aux écarts égaux (le cadre de titre d'une note, d'un encadré) : comme dans Word, les traits sont HORS du texte, à `w:space` + le trait (4 pt = 6 px) de chaque côté, donc hors
+    // de la marge quand le paragraphe n'a pas de retrait (LibreOffice : trait à 41,3 px pour un texte à 47,3). Le tableau d'une case dépasse alors la marge (retrait négatif) et ses marges de case sont ces 6 px exactement :
+    // le texte reste à son retrait, sur toute sa largeur (le cadre de 4 pt gardait avant 3,9 px de plus de chaque côté : texte décalé de 3,9 px, lignes d'un paragraphe justifié plus courtes de 7,8 px).
+    const exact = !boxSideless(box) && box.sides.left !== 'none' && box.sides.right !== 'none' && Math.abs((box.space.left || 0) - (box.space.right || 0)) < 0.01;
+    const outset = exact ? round2((box.space.left || 0) * 4 / 3 + BOX_RULE_PX) : 0;
+    const gap = side => (exact ? outset : boxSideless(box) ? 0 : (box.sides[side] !== 'none' ? 3.9 : 3));
+    const tableLeft = exact ? round2(lead.left - outset) : Math.max(0, round2(lead.left - gap('left')));
+    const tableRight = exact ? round2(lead.right - outset) : Math.max(0, round2(lead.right - gap('right')));
+    // Le trait de la case compte 1 px de plus que la largeur écrite (traits fusionnés) : le cadre exact en retranche 1 pour que ses deux traits soient à la même distance de la marge.
+    const width = Math.max(40, Math.round(textWidth - tableLeft - tableRight) - (exact ? 1 : 0));
+    const indented = Math.abs(tableLeft) > 0.01 ? ' data-table-indent="' + tableLeft + '"' : '';
     const borders = ['top', 'right', 'bottom', 'left'].map(side => ' data-border-' + side + '="' + box.sides[side] + '"').join('');
     const style = box.fill ? ' style="background-color: #' + box.fill + '"' : '';
     // Les espaces avant et après le cadre sont HORS du cadre (`data-margin-before`/`data-margin-after`, en points) ; l'écart du trait au texte est dans le cadre (voir `finishBlocks`).
@@ -1556,7 +1565,8 @@ const DocxImport = (function () {
     // Le cadre reste avec le bloc qui le suit quand son dernier paragraphe le demande (`w:keepNext` : le style des titres de Word).
     const lastItem = items[items.length - 1];
     const keepNext = lastItem && /^<p\b[^>]*\sdata-keep-next="true"/.test(lastItem.html || '') ? ' data-keep-next="true"' : '';
-    return '<table data-cell-padding="' + (boxSideless(box) ? 'flush' : 'compact') + '"' + keepNext + indented + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
+    const padding = exact ? 'word" data-pad-x="' + round2(outset + BOX_PAD_OFFSET_PX) + '" data-pad-y="1' : boxSideless(box) ? 'flush' : 'compact';
+    return '<table data-cell-padding="' + padding + '"' + keepNext + indented + outer + ' style="width: ' + width + 'px' + (box.outer && box.outer.before ? '; margin-top: ' + box.outer.before + 'pt' : '') + (box.outer && box.outer.after ? '; margin-bottom: ' + box.outer.after + 'pt' : '') + '"><colgroup><col style="width: ' + width + 'px"></colgroup><tbody><tr><td colwidth="' + width + '"' + style + borders + '>' + (assemble(items) || '<p></p>') + '</td></tr></tbody></table>';
   }
   function hasCustomTabs(p) {
     const box = p.tabs && p.tabs.el;
@@ -2531,8 +2541,11 @@ const DocxImport = (function () {
     const jc = String((placeOf('jc') || {}).val || '').toLowerCase();
     const alignment = depth === 0 ? (jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : null) : null;
     const indentTwip = depth === 0 && !alignment && placeOf('tblInd') && /^(dxa)?$/i.test(String(placeOf('tblInd').type || '')) ? Number(placeOf('tblInd').w) : 0;
-    const indentPx = indentTwip > 0 ? Math.round(indentTwip * PX_PER_TWIP * 100) / 100 : 0;
-    const place = (alignment ? ' data-table-align="' + alignment + '"' : '') + (indentPx > 0.5 ? ' data-table-indent="' + indentPx + '"' : '');
+    // Un retrait négatif n'est repris que d'un fichier que l'éditeur a écrit (le cadre d'un paragraphe de Word, traits hors de la marge : aller-retour) ; celui d'un Word d'un autre auteur compte la marge de case selon la
+    // version de Word et reste à la marge.
+    const outsetTwip = ctx.ownFile && indentTwip < 0 ? Math.max(indentTwip, -WordLayout.MAX_TABLE_OUTSET_PX / PX_PER_TWIP) : 0;
+    const indentPx = indentTwip > 0 ? Math.round(indentTwip * PX_PER_TWIP * 100) / 100 : Math.round(outsetTwip * PX_PER_TWIP * 100) / 100;
+    const place = (alignment ? ' data-table-align="' + alignment + '"' : '') + (Math.abs(indentPx) > 0.5 ? ' data-table-indent="' + indentPx + '"' : '');
     let html = '<table' + place + (padding.level === CellPadding.NORMAL ? '' : ' ' + CellPadding.ATTR + '="' + padding.level + '"' + (padding.exact ? ' data-pad-x="' + padding.exact.x + '" data-pad-y="' + padding.exact.y + '"' : '')) + ' style="width: ' + widthsPx.reduce((a, b) => a + b, 0) + 'px"><colgroup>' + widthsPx.map(w => '<col style="width: ' + w + 'px">').join('') + '</colgroup><tbody>';
     rows.forEach((row, r) => {
       const height = row.height > 0 ? Math.round(row.height * PX_PER_TWIP) : 0;

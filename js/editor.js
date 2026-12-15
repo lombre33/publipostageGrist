@@ -215,7 +215,9 @@ const Editor = (function () {
       const tableDom = currentEditor.view.nodeDOM(pos);
       // Une page plus étroite que la feuille (js/page-section-view.js) laisse un écart de chaque côté de ses blocs : la largeur utile d'un tableau est celle de SA page.
       const pageWidth = Math.max(0, containerWidth - 2 * PageSectionView.gapAt(tableDom));
-      let limit = pageWidth;
+      // Un tableau qui dépasse la marge à dessein (le cadre d'un paragraphe de Word, ses traits hors de la marge : retrait négatif, js/word-layout.js `tableIndent`) a de chaque côté ce dépassement en plus.
+      const outset = table.attrs.tableIndent < 0 ? -table.attrs.tableIndent : 0;
+      let limit = pageWidth + 2 * outset;
       // Un tableau de colonne de zone se règle sur sa colonne, dont la largeur se mesure sur la page à l'échelle 1 (`page`). La lecture rapide, à l'échelle de l'écran, dit à
       // un pixel ou deux près si le tableau en est loin : c'est presque toujours le cas, et la mise en page n'est refaite que pour un tableau qui frôle sa colonne ou la dépasse.
       const quickColumnWidth = ExportCommon.zoneColumnWidthPx(tableDom);

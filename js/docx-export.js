@@ -1234,9 +1234,10 @@ const DocxExport = (function () {
     const columnPx = ExportCommon.zoneColumnWidthPx(tableEl);
     // La place d'un tableau plus étroit que le texte (`data-table-align`, `data-table-indent`, js/word-layout.js) : centré ou à droite (`w:jc`), ou retiré de la marge de gauche (`w:tblInd`).
     const alignment = ({ center: docx.AlignmentType.CENTER, right: docx.AlignmentType.RIGHT })[tableEl.getAttribute('data-table-align')] || null;
-    const ownIndentTwip = !alignment && parseFloat(tableEl.getAttribute('data-table-indent')) > 0 ? Math.round(parseFloat(tableEl.getAttribute('data-table-indent')) * PX_TO_TWIP) : 0;
+    // Négatif pour le cadre d'un paragraphe de Word (traits hors de la marge) : le tableau commence à gauche de la marge et la dépasse d'autant à droite, sa largeur utile en gagne le double.
+    const ownIndentTwip = !alignment && parseFloat(tableEl.getAttribute('data-table-indent')) ? Math.round(parseFloat(tableEl.getAttribute('data-table-indent')) * PX_TO_TWIP) : 0;
     indentTwip += ownIndentTwip;
-    const availableTwip = (columnPx > 0 ? Math.min(CONTENT_WIDTH_TWIP, Math.round(columnPx * PX_TO_TWIP)) : CONTENT_WIDTH_TWIP) - indentTwip;
+    const availableTwip = (columnPx > 0 ? Math.min(CONTENT_WIDTH_TWIP, Math.round(columnPx * PX_TO_TWIP)) : CONTENT_WIDTH_TWIP) - indentTwip + (ownIndentTwip < 0 ? -ownIndentTwip : 0);
     // Les marges des cases du tableau (js/cell-padding.js), celles de son niveau - « Normal » compris : 4 px en haut et en bas, 6 px sur les côtés, comme l'éditeur et le PDF (`w:tblCellMar`) -, et la largeur des
     // colonnes compte leur somme à la place des 216 twips de Word : le contenu mesuré garde sa largeur.
     const cellMargins = CellPadding.wordMargins(tableEl);
