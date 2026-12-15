@@ -634,12 +634,22 @@
     loadTemplateIntoEditor(tpl, undefined, { progressive: true });
   }
 
+  // Le document `id` (de type `kind` quand GFS le dit) est dans le cache des modèles, sans lire la table entière : la ligne d'un document que le cache partiel ne porte pas se lit seule (js/early-open.js : ensureRow), et la liste, le
+  // sélecteur et l'arbre se redessinent avec elle. Faux quand la ligne seule ne suffit pas (le type, un texte qui désigne un autre modèle, une ligne illisible) : l'appelant attend alors la liste entière.
+  async function ensureOpenable(id, kind) {
+    if (Templates.isComplete() || Templates.byId(id)) return true;
+    if (!(await EarlyOpen.ensureRow(id, kind))) return false;
+    if (!Templates.isComplete()) { await showTemplateList(Templates.getCached()); TemplateTreeSelect.refresh(); }
+    return true;
+  }
+
   // « Modèle selon la ligne » (js/row-template.js) : ouvre le modèle que la ligne désigne, par le chemin ordinaire de la liste - donc avec sa
   // question « Enregistrer / Abandonner / Annuler » quand des modifications attendent. true : ce modèle est ouvert ; false : il ne l'est pas
   // (introuvable, ou « Annuler » : la personne garde le sien).
   async function openTemplateForRow(id) {
-    // Le document que la ligne désigne peut être un autre que celui ouvert avant la fin de la lecture de la liste (js/early-open.js) : il n'est pas encore dans le cache.
-    if (!Templates.isComplete() && !Templates.isCurrent(id)) await Templates.whenComplete();
+    // Le document que la ligne désigne peut être un autre que celui ouvert avant la fin de la lecture de la liste (js/early-open.js) : il n'est pas encore dans le cache. Sa ligne seule se lit (15/12 : plus d'attente de la table
+    // entière, 10 à 20 s chez la personne), la liste entière quand elle ne suffit pas.
+    if (!Templates.isComplete() && !Templates.isCurrent(id) && !(await ensureOpenable(id))) await Templates.whenComplete();
     if (!Templates.openableById(id) || Templates.isCurrent(id)) return false;
     templateSelect.value = String(id);
     await onTemplateSelectChange();
@@ -1467,7 +1477,7 @@
     // « Nouveau » depuis un dossier de « Mes fichiers » de GFS : la ligne du document naît à son premier enregistrement (js/templates.js `onCreated`), sa ligne de rangement s'écrit alors, dans le dossier que GFS a donné (GfsOpen.takeFolder).
     // Un fichier importé est déjà enregistré quand GFS l'a demandé : GfsOpen le range à la fin de l'import (`file`).
     Templates.onCreated(async (newId) => { await fileInGfsFolder(newId, GfsOpen.takeFolder()); });
-    GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, hasUnsavedEdits: hasEditsToConfirmBeforeLeaving, leave: leaveForGfs });
+    GfsOpen.init({ file: fileInGfsFolder, fileQuietly: fileInGfsFolderQuietly, openTemplate: openTemplateForRow, ensureRow: ensureOpenable, openBlank: openBlankOfType, importFile: importFileFromGfs, importQuietly: importQuietlyFromGfs, readPdf: PdfReading.open, readPdfAtStartup, openModel: TemplateGalleryModal.openFromGfs, say: text => setStatus(text), saveBeforeLeaving: saveBeforeGfsLeaves, hasUnsavedEdits: hasEditsToConfirmBeforeLeaving, leave: leaveForGfs });
     // L'appel `fabriquer` de GFS (consigne 123 : une autre app, Calendrier+, demande un PNG ou un PDF d'un modèle, cette page tourne alors cachée dans un second cadre) : js/gfs-fabricate.js s'est inscrit auprès de GfsLink à son chargement ; il reçoit ici ce qu'il lui faut de cette page.
     GfsFabricate.init({ render: renderStored, isReadOnly });
     // Les boutons « jamais d'impasse » vers GFS (consigne 129 : Réglages, « Montrer dans la liste », « Ouvrir Calendrier+ ») : leurs phrases d'échec vont au coin d'état.
@@ -1550,6 +1560,12 @@
       await accessKnown();
       gfsBlankOpened = (await openBlankOfType(gfsBlankType)) === true;
     }
+    // La liste n'est lue qu'en partie (js/early-open.js : le document du cadre d'avant ou le ★, devinés sans elle) : la ligne qui désigne un modèle et le modèle de la vue passent AVANT eux et ne se jugent que sur la liste. Le modèle de la
+    // vue se lit seul (sa ligne, par son numéro) ; « Modèle selon la ligne » a besoin de tous les modèles que ses règles nomment : la liste entière se lit alors, comme avant (15/12).
+    if (!Templates.isComplete() && gfsTemplateId == null && reopenTemplateId == null && !gfsBlankOpened && !pdfFirst) {
+      if (RowTemplate.isActive()) await Templates.whenComplete();
+      else if (ViewTemplate.getId() != null && !(await ensureOpenable(ViewTemplate.getId()))) await Templates.whenComplete();
+    }
     let startupRowTemplateId = null;
     if (gfsTemplateId == null && reopenTemplateId == null && !gfsBlankOpened && !pdfFirst && RowTemplate.isActive() && latestRecord) {
       try { startupRowTemplateId = await RowTemplate.pick(latestRecord, latestRecordTableId); }
@@ -1579,7 +1595,7 @@
     // `importing` : un fichier ou un modèle de départ que GFS donne va s'ouvrir juste après (« Nouveau > Importer », « Nouveau > Depuis un modèle ») : il se pose dans l'éditeur, le départ est en Édition.
     await switchMode(startMode({ blank: gfsBlankOpened || gfsBlankType !== null, importing: !!opening && (opening.raison === 'importer' || opening.raison === 'modele'), hasTemplate: startupTemplateId !== undefined }));
     FirstContact.ready();
-    FrameMemory.wire({ currentId: () => Templates.getCurrentId(), onChange: Templates.onCurrentChange });   // dès ici, le cadre qui part garde le document de l'écran, à chaque ouverture (js/frame-memory.js, consigne GFS 128)
+    FrameMemory.wire({ currentId: () => Templates.getCurrentId(), currentType: () => currentTypeModele, onChange: Templates.onCurrentChange });   // dès ici, le cadre qui part garde le document de l'écran, à chaque ouverture (js/frame-memory.js, consigne GFS 128)
     PerfTrace.mark('démarrage : widget prêt');
     // Le document s'est ouvert depuis sa seule ligne : la table entière se lit maintenant, en fond (js/early-open.js). Un PDF à lire passe avant elle : elle se lit quand le PDF est à l'écran (readPdfAtStartup).
     if (!pdfFirst) EarlyOpen.finish();

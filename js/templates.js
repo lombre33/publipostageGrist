@@ -604,6 +604,17 @@ const Templates = (function () {
     return true;
   }
 
+  // Pose la ligne d'un autre document dans le cache partiel (js/early-open.js : ensureRow) - lue par son numéro pendant que la table entière se lit. `tpl` : une entrée de templateFromRecord. Rend faux quand le cache n'est pas partiel
+  // (la liste entière est là : rien à ajouter) ; vrai quand l'entrée y est (déjà, ou posée à l'instant).
+  function addPartialRow(tpl) {
+    if (!partial || !tpl || tpl.id == null) return false;
+    if (!templatesCache.some(entry => sameId(entry.id, tpl.id))) {
+      templatesCache.push(tpl);
+      traceStep('modèles : ligne ajoutée au cache partiel', { numero: tpl.id });
+    }
+    return true;
+  }
+
   function markComplete() {
     if (!partial) return;
     partial = false;
@@ -1825,7 +1836,7 @@ const Templates = (function () {
     loadAll, refreshRows, readTokens, getCached, byId, openableById, getCurrentId, setCurrentId, onCurrentChange, onCreated, isCurrent, getDefaultId, isDefault, canBeDocumentDefault, setDefault, save, createInBackground, saveContent: saveContentTracked, ensureToken, remove, snapshotRow, restoreRow, restoreVersion, sameName, uniqueName, setLinkedEmail, saveNotice,
     isOpenableType, isKnownType, declareExtensionType, unavailableOf, unavailableText,
     getWriteSeq: writes.seq, isWriting: writes.isWriting, whenIdle: writes.whenIdle, lastWritten: writes.lastWritten,
-    sameDateModif, proposalCount, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,
+    sameDateModif, proposalCount, verifyStored, getLoadedChars, getLoadWeights, templateFromRecord, hasLoaded, SETTINGS_TYPE, seedPartial, addPartialRow, isComplete, whenComplete, onCompleted, TABLE_NAME, getDocumentSettings, getDocumentSetting, updateDocumentSettings, readPdfPassword, writePdfPassword,
     ensureLoaded, ensureAllLoaded, ensureCiting, ensureWithReferences, declareReferences, referencedIds, needsReading, noteRewritten, onEntriesLoaded, getUnloadedReads, clearUnloadedReads, getLightState, refreshRows,
     get PDF_PASSWORD_LOCATION() { return pdfPasswordLocation(); },
   };

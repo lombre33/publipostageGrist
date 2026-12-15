@@ -50,7 +50,7 @@
 //    (« Enregistrer / Ne pas enregistrer / Annuler » quand l'app ne décide pas seule ; « Quitter sans enregistrer / Réessayer » quand Grist n'a pas écrit) : « Annuler » ou Échap : faux, tout reste en place. Elle ne se ferme pas d'elle-même et ne répond jamais vrai avant d'avoir fini d'écrire. La réponse ne dépend ni de la raison ni du démarrage : un `fermer` reçu avant
 //    l'inscription attend `init`, un autre pendant que le démarrage s'achève trouve un modèle sans rien à enregistrer.
 // Seule (adresse sans `gfs=`), GfsLink ne rend aucune ouverture et n'appelle jamais : l'ordre d'arrivée est celui d'avant. Ce fichier n'écrit ni n'écoute aucun message : tout passe par js/gfs-link.js.
-//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
+//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, ensureRow?(id, type) -> Promise<bool> (la ligne d'un autre document est dans le cache sans la liste entière), openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
 //                  openModel(id) -> Promise<bool>, say(text), saveBeforeLeaving() -> Promise, hasUnsavedEdits?() -> bool, leave(raison) -> Promise<bool>, file(id, dossier) -> Promise, fileQuietly(id, dossier) -> Promise })  s'inscrit aux appels `ouvrir` et `fermer` ;
 //                                                                                                       `openTemplate` rend vrai si le modèle est ouvert à la fin, `openBlank` si le modèle vierge de ce type l'est,
 //                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `importQuietly` l'identifiant du modèle que l'import en coulisse a enregistré (null : refusé, rien d'écrit),
@@ -292,8 +292,13 @@ const GfsOpen = (function () {
       if (opened) pendingFolder = folderOf(opening);
       return opened;
     }
-    // Un autre document que celui ouvert avant la fin de la lecture de la liste (js/early-open.js) n'est pas encore dans le cache : on l'attend.
-    if (opening && opening.fichier && !Templates.isComplete() && !Templates.isCurrent(opening.fichier.id)) await Templates.whenComplete();
+    // Un autre document que celui ouvert avant la fin de la lecture de la liste (js/early-open.js) n'est pas encore dans le cache : sa ligne seule se lit (15/12 : l'appel n'attend plus la table entière, 10 à 20 s chez la personne) ;
+    // la liste entière seulement quand la ligne ne suffit pas (hook `ensureRow`, js/main.js).
+    if (opening && opening.fichier && !Templates.isComplete() && !Templates.isCurrent(opening.fichier.id)) {
+      const kind = typeof opening.fichier.type === 'string' ? opening.fichier.type : undefined;
+      const found = typeof hooks.ensureRow === 'function' ? await hooks.ensureRow(opening.fichier.id, kind) : false;
+      if (!found) await Templates.whenComplete();
+    }
     const id = designated(opening);
     if (id === null) return false;
     if (Templates.isCurrent(id)) return true;

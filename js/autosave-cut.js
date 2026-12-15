@@ -58,7 +58,14 @@ const AutosaveCut = (function () {
   // Le document dans Grist, tel que son interface de programmation le nomme (même clé que js/table-doubles.js) : deux documents ouverts avec le même widget ont des numéros de ligne qui se ressemblent.
   async function readDocKey() {
     try {
-      const info = await grist.docApi.getAccessToken({ readOnly: true });
+      // Le jeton de lecture que le démarrage a déjà demandé (js/grist-api.js : prefetchAccessToken) donne la même adresse sans un appel de plus : l'hôte de Grist traite ses appels dans l'ordre, et un appel posé pendant la grosse
+      // lecture de la table des modèles attend sa fin (15/12 : js/frame-memory.js a besoin de cette clé AVANT que le démarrage lise quoi que ce soit). Sans lui, la demande d'avant.
+      let info = null;
+      if (typeof GristAPI !== 'undefined' && typeof GristAPI.prefetchAccessToken === 'function') {
+        const cached = await GristAPI.prefetchAccessToken();
+        if (cached && cached.rawBaseUrl) info = { baseUrl: cached.rawBaseUrl };
+      }
+      if (!info) info = await grist.docApi.getAccessToken({ readOnly: true });
       const url = new URL(String((info && info.baseUrl) || ''));
       const found = /\/api\/docs\/([^/?#]+)/.exec(url.pathname);
       return found ? url.host + '/' + found[1] : '';

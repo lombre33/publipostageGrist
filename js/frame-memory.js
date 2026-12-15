@@ -27,7 +27,10 @@
 // la réouverture) ni garder un texte non enregistré.
 //   FrameMemory.why() -> 'reload' | 'replay' | 'guess' | null : pourquoi le dernier `take` a rendu son document (voir plus bas) ; un `guess` passe APRÈS la ligne qui désigne un modèle et le modèle choisi pour la vue (demande du 14/12).
 //   FrameMemory.take() -> Promise<string | null> : le numéro du document à rouvrir, ou null ; à appeler une fois le contexte de GFS arrivé (après `GfsLink.ready`). Ne retire rien : un second rechargement de suite le rouvre aussi.
-//   FrameMemory.wire({ currentId, onChange }) : à la fin du démarrage ; `currentId()` rend le numéro de ligne du document de l'écran, null sans ligne ; `onChange(fn)` inscrit `fn`, appelée à chaque changement de document (Templates.onCurrentChange).
+//     La réponse est GARDÉE pour la vie de la page (15/12) : js/early-preview.js la demande dès l'arrivée du contexte, pour lire la ligne de ce document sans attendre la table des modèles (10 à 20 s chez la personne), et js/main.js
+//     la redemande ensuite : les deux doivent entendre la même (les âges se comptent en minutes, une seconde lecture à la limite dirait autre chose).
+//   FrameMemory.typeOf() -> le type du document que `take` a rendu (`document`, `presentation`...) tel que le marqueur le garde (`k`), ou null (un marqueur d'avant : le type est alors inconnu).
+//   FrameMemory.wire({ currentId, currentType?, onChange }) : à la fin du démarrage ; `currentId()` rend le numéro de ligne du document de l'écran, null sans ligne ; `currentType()` son type (`document`, `presentation`...) ; `onChange(fn)` inscrit `fn`, appelée à chaque changement de document (Templates.onCurrentChange).
 const FrameMemory = (function () {
   const KEY = 'pp_frame_open';
   const FRESH_MS = 60000;           // un cadre qui repart dans la minute qui suit la dernière écriture est le même cadre, rechargé
@@ -42,6 +45,7 @@ const FrameMemory = (function () {
   const ID = /^\d{1,15}$/;
 
   let readId = null;
+  let readType = null;              // `currentType()` des crochets de `wire` : le type du document de l'écran (js/main.js)
   let kind = null;                  // pourquoi `take` a rendu un document : 'reload' (GFS dit qu'il refait le cadre), 'replay' (GFS rejoue sa première ouverture), 'guess' (GFS ne désigne rien), null (aucun)
   let origin = null;                // le fichier que GFS a désigné au départ de la chaîne de cadres (un numéro de ligne) ; gardé sous `o`
   let keyKnown = false;             // la clé du document de Grist est lue : avant, une écriture irait sous une clé qui ne sera pas celle du démarrage suivant
@@ -53,7 +57,14 @@ const FrameMemory = (function () {
       return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
     } catch (e) { return {}; }
   }
+  // Le type du document de l'écran, tel que le marqueur le garde : null quand le crochet n'est pas donné ou ne rend pas un type bien formé.
+  function currentTypeOf() {
+    if (typeof readType !== 'function') return null;
+    try { const type = readType(); return typeof type === 'string' && /^[a-z]{1,24}$/.test(type) ? type : null; } catch (e) { return null; }
+  }
   const isEntry = entry => !!entry && typeof entry === 'object' && ID.test(String(entry.i)) && Number.isFinite(entry.t);
+  // Le type que le marqueur garde pour son document (`k`) : un texte court fait de lettres, rien sinon (un marqueur d'avant la 15/12, ou illisible).
+  const typeOfEntry = entry => (entry && typeof entry.k === 'string' && /^[a-z]{1,24}$/.test(entry.k) ? entry.k : null);
   const has = (map, key) => Object.prototype.hasOwnProperty.call(map, key);
 
   // GFS désigne quelque chose : un fichier, un type de document vierge, ou une raison (importer, lire, modèle de départ…). Une `ouverture` vide ou nulle ne désigne rien.
@@ -68,8 +79,13 @@ const FrameMemory = (function () {
   // GFS dit que le cadre est refait : la raison `rechargement`, sans fichier ni type (contrats 5.2, point 3). Rien d'autre ne l'est.
   const reloads = opening => !!opening && opening.raison === RELOAD && !opening.fichier && !opening.type;
 
-  async function take() {
+  let taken = null;                 // la réponse de `take`, gardée pour la vie de la page
+  let takenType = null;             // le type du document rendu (`k` du marqueur), null quand le marqueur ne le dit pas
+  const take = () => { if (!taken) taken = takeNow(); return taken; };
+
+  async function takeNow() {
     kind = null;
+    takenType = null;
     if (!PersonStore.shared()) return null;
     const opening = GfsLink.opening();
     const reload = reloads(opening);
@@ -85,6 +101,7 @@ const FrameMemory = (function () {
     if (reload) {
       origin = ID.test(String(entry.o)) ? String(entry.o) : null;
       kind = 'reload';
+      takenType = typeOfEntry(entry);
       return String(entry.i);
     }
     const age = Date.now() - entry.t;
@@ -94,11 +111,13 @@ const FrameMemory = (function () {
       if (String(entry.o) !== given || String(entry.i) === given) return null;
       if (!(age > -SKEW_MS && age < Math.min(span, REPLAY_MS))) return null;
       kind = 'replay';
+      takenType = typeOfEntry(entry);
       return String(entry.i);
     }
     if (!(age > -SKEW_MS && age < span)) return null;
     origin = ID.test(String(entry.o)) ? String(entry.o) : null;
     kind = 'guess';
+    takenType = typeOfEntry(entry);
     return String(entry.i);
   }
 
@@ -107,16 +126,19 @@ const FrameMemory = (function () {
     if (!readId || !keyKnown || !PersonStore.shared()) return;
     const key = AutosaveCut.knownKey();
     const id = readId();
+    const type = currentTypeOf();
     const now = Date.now();
     const before = readMap();
     const mine = has(before, key) && isEntry(before[key]) ? before[key] : null;
     const kept = {};
     Object.keys(before).filter(name => name !== key && isEntry(before[name]) && now - before[name].t < AWAY_MS).slice(-(KEEP_MAX - 1)).forEach((name) => { kept[name] = before[name]; });
     if (id != null && ID.test(String(id))) {
-      const again = mine && String(mine.i) === String(id) && (mine.a === 1) === away && (mine.o == null ? null : String(mine.o)) === origin && now - mine.t < (away ? AGAIN_AWAY_MS : AGAIN_BACK_MS);
+      const again = mine && String(mine.i) === String(id) && (mine.a === 1) === away && (mine.o == null ? null : String(mine.o)) === origin && typeOfEntry(mine) === type && now - mine.t < (away ? AGAIN_AWAY_MS : AGAIN_BACK_MS);
       if (again) return;
       kept[key] = { i: String(id), t: now, a: away ? 1 : 0 };
       if (origin != null) kept[key].o = origin;
+      // Le type du document (15/12) : la lecture d'avance de sa ligne (js/early-preview.js) en a besoin pour ne demander que les lignes de ce type (une présentation pèse des Mo, un document pas).
+      if (type != null) kept[key].k = type;
     } else if (!mine) return;
     if (Object.keys(kept).length) PersonStore.set(KEY, JSON.stringify(kept));
     else PersonStore.remove(KEY);
@@ -129,6 +151,7 @@ const FrameMemory = (function () {
   function wire(hooks) {
     if (readId || !hooks || typeof hooks.currentId !== 'function') return;
     readId = hooks.currentId;
+    readType = typeof hooks.currentType === 'function' ? hooks.currentType : null;
     window.addEventListener('blur', () => remember(true));
     window.addEventListener('focus', () => remember(false));
     if (typeof hooks.onChange === 'function') hooks.onChange(note);
@@ -140,5 +163,5 @@ const FrameMemory = (function () {
   // une devinette, qui ne passe pas devant ce que la personne a réglé pour la vue ou la ligne - js/main.js) ; null quand rien n'est rendu.
   const why = () => kind;
 
-  return { take, why, wire };
+  return { take, why, typeOf: () => takenType, wire };
 })();

@@ -8,6 +8,13 @@
 // catalogue, ligne illisible ou refusée, jeton refusé, texte vide, document suivi par « suivi des modifications », format de page libre, table des modèles déjà arrivée), rien ne se pose : le démarrage est celui d'avant.
 //
 // Temporaire dans sa mesure : le rapport de fluidité (js/perf-trace.js) en note chaque étape (`aperçu : …`).
+// LE DOCUMENT QUE LE DÉMARRAGE OUVRIRA, SANS LIRE LA LISTE (15/12, « l'ouverture reste super longue, 10 à 20 secondes » : seul le fichier que GFS désigne se lisait d'avance ; dans tous les autres cas - le cadre que GFS ou Grist
+// recrée, « Ouvrir » de la fenêtre des apps, l'arrivée sur la vue - la table entière (42 Mo chez la personne) se lisait d'abord, et le document attendait sa fin). Même ordre que js/main.js, tant qu'il se devine sans la liste :
+//   1. le document du marqueur du cadre d'avant (js/frame-memory.js) quand GFS dit qu'il refait le cadre (`reload`) ou rejoue sa première ouverture (`replay`) : devant tout, même le fichier que GFS désigne ;
+//   2. le fichier que GFS désigne ;
+//   3. quand GFS ne désigne rien : le document du marqueur (une devinette, `guess`), puis le ★ du document (la ligne marquée `IsDefault`, lue par son filtre : une seule ligne vient, pas la table).
+// La ligne qui désigne un modèle (js/row-template.js) et le modèle de la vue (js/view-template.js) passent avant la devinette et le ★ ; ils se lisent dans les options du widget, qui arrivent plus tard : js/main.js lit alors ce
+// qu'il leur faut (la ligne du modèle de la vue, ou la liste entière pour « Modèle selon la ligne ») avant de choisir. Hors de GFS, rien ne se devine : l'app seule garde son départ d'avant.
 const EarlyPreview = (function () {
   const TYPES = ['document', ''];              // un modèle sans type est un document (js/templates.js:templateFromRow)
   // Les types de fichier que GFS peut désigner et que cette ligne seule suffit à ouvrir (consigne 103 de GFS, demande 1 : « que ces types s'ouvrent aussi depuis leur ligne ») : l'aperçu ne se pose que pour un document,
@@ -133,14 +140,45 @@ const EarlyPreview = (function () {
     return end('lecture de PDF : réglages seuls, rien à montrer');
   }
 
+  // Le document que le démarrage ouvrira, deviné sans la liste : { id (numéro de ligne, texte) ou null pour le ★, kind (le type du document : '' un document sans type, null un type inconnu), why }, ou null quand rien ne se devine
+  // (l'app seule, un import, une lecture de PDF, un modèle de départ, un « Nouveau », un rechargement voulu par l'app : js/main.js ouvre alors comme avant). Jamais rejetée.
+  let aimPromise = null;
+  const orders = opening => !!opening && !!(opening.fichier || opening.type || opening.raison);
+  async function guessAim(opening) {
+    if (typeof GfsLink === 'undefined' || !GfsLink.hosted) return null;
+    if (/^#pp-open=/.test(String(location.hash || ''))) return null;   // un rechargement voulu par l'app rouvre le modèle de l'adresse (js/main.js, Settings.takeReopenId)
+    if (opening && (opening.raison === 'lire' || opening.raison === 'importer' || opening.raison === 'importer-en-coulisse' || opening.raison === 'modele')) return null;
+    let memory = null;
+    if (typeof FrameMemory !== 'undefined') {
+      try { memory = await FrameMemory.take(); } catch (e) { memory = null; }
+    }
+    const why = memory != null && typeof FrameMemory.why === 'function' ? FrameMemory.why() : null;
+    if (memory != null && (why === 'reload' || why === 'replay')) return { id: String(memory), kind: FrameMemory.typeOf(), why };
+    const given = designatedId(opening);
+    if (given !== null) return { id: String(given), kind: kindOf(opening), why: 'gfs' };
+    // GFS demande autre chose qu'un fichier (« Nouveau » d'un type, un import...) : js/main.js ouvre ce qu'il demande, la lecture d'avance ne devine rien.
+    if (orders(opening) && !(opening.raison === 'rechargement' && !opening.fichier && !opening.type)) return null;
+    if (memory != null && why === 'guess') return { id: String(memory), kind: FrameMemory.typeOf(), why };
+    return { id: null, kind: null, why: 'star' };
+  }
+  function aim() {
+    if (!aimPromise) aimPromise = GfsLink.ready.then(() => guessAim(GfsLink.opening())).catch(() => null);
+    return aimPromise;
+  }
+  // Les types de ligne qu'une lecture d'avance demande, quand le type du document n'est pas connu (le ★, un marqueur d'avant le type) : tous ceux que la ligne seule ouvre.
+  const typesFor = kind => (kind === null ? ROW_TYPES.concat(['']) : typesOf(kind));
+  // Le temps que la lecture d'avance de cette ligne a pour arriver avant que le démarrage se rabatte sur la table entière : un document pèse peu, une présentation des Mo, un type inconnu entre les deux.
+  const waitMsFor = target => (target && target.kind === null ? READ_TIMEOUT_MS : (target && target.kind && target.kind !== 'document' ? LONG_READ_TIMEOUT_MS : 2500));
+
   async function run() {
     await GfsLink.ready;
     const opening = GfsLink.opening();
     if (opening && opening.raison === 'lire' && opening.lecture) return readSettingsOnly();
-    const id = designatedId(opening);
-    if (id === null) return end('pas de document désigné');
-    const kind = kindOf(opening);
-    if (!covers(kind)) return end('type de fichier non couvert : ' + kind);
+    const target = await aim();
+    if (!target) return end('pas de document désigné');
+    const kind = target.kind;
+    if (kind !== null && !covers(kind)) return end('type de fichier non couvert : ' + kind);
+    trace('aperçu : document visé', { pourquoi: target.why, type: kind === null ? '?' : (kind || 'document') });
     // Le jeton est parti avant la lecture de la table des modèles ; il n'y a rien d'autre à attendre que lui (il se met en cache : lightRecords le retrouve).
     const token = await tokenReady;
     if (state !== 'reading') return undefined;
@@ -150,17 +188,23 @@ const EarlyPreview = (function () {
     // Les réglages du document partent avec la ligne (la même attente) : ils sont dans la même table, une ligne à part.
     const settings = GristAPI.lightRecords(Templates.TABLE_NAME, null, READ_TIMEOUT_MS, { TemplateType: [Templates.SETTINGS_TYPE] }).then(result => result.records, () => null);
     try {
-      read = await GristAPI.lightRecords(Templates.TABLE_NAME, [id], kind && kind !== 'document' ? LONG_READ_TIMEOUT_MS : READ_TIMEOUT_MS, { TemplateType: typesOf(kind) });
+      // Le ★ : les lignes que la colonne marque (le filtre du serveur : une ligne, pas la table) ; un document : sa ligne, de son type.
+      read = target.id === null
+        ? await GristAPI.lightRecords(Templates.TABLE_NAME, null, LONG_READ_TIMEOUT_MS, { IsDefault: [true] })
+        : await GristAPI.lightRecords(Templates.TABLE_NAME, [Number(target.id)], kind === null || (kind && kind !== 'document') ? LONG_READ_TIMEOUT_MS : READ_TIMEOUT_MS, { TemplateType: typesFor(kind) });
     } catch (e) {
       return end('ligne illisible (' + ((e && (e.status || e.reason)) || 'erreur') + ')');
     }
     if (state !== 'reading') return undefined;
     if (Templates.hasLoaded()) return end('la table des modèles est déjà arrivée');
-    const record = read.records && read.records[0];
+    // Le ★ est le premier document marqué que le widget ouvre (même règle que Templates.getDefaultId : jamais un e-mail ni un macro-modèle, ni un type inconnu).
+    const record = target.id === null
+      ? (read.records || []).find((candidate) => { const other = Templates.templateFromRecord(candidate); return !!other && other.estParDefaut === true && Templates.canBeDocumentDefault(other.typeModele) && ROW_TYPES.indexOf(other.typeModele) !== -1; })
+      : read.records && read.records[0];
     const tpl = record ? Templates.templateFromRecord(record) : null;
     if (!tpl || ROW_TYPES.indexOf(tpl.typeModele) === -1) return end('ce type de fichier n’est pas couvert');
     trace('aperçu : ligne lue', { Ko: Math.round(read.bytes / 1024), ms: Math.round(now() - beganAt), type: tpl.typeModele });
-    settleRow({ record, tpl, settings });
+    settleRow({ record, tpl, settings, target });
     // L'aperçu est la feuille d'un document : une présentation, une grille ou un e-mail s'ouvre depuis sa ligne (js/early-open.js), sans feuille posée par-dessus.
     if (tpl.typeModele !== 'document') return end('pas un document : pas d’aperçu');
     if (!show(tpl)) return end('rien à montrer');
@@ -195,5 +239,5 @@ const EarlyPreview = (function () {
   // Le document est ouvert dans l'éditeur (ou le démarrage est fini, ou échoué) : la feuille s'efface.
   function opened(reason) { end(reason || 'document ouvert'); }
 
-  return { begin, opening, opened, row: () => rowRead, isShown: () => state === 'shown', state: () => state, covers, kindOf, longReadMs: LONG_READ_TIMEOUT_MS };
+  return { begin, opening, opened, row: () => rowRead, aim, waitMsFor, typesFor, isShown: () => state === 'shown', state: () => state, covers, kindOf, longReadMs: LONG_READ_TIMEOUT_MS, readMs: READ_TIMEOUT_MS, rowTypes: ROW_TYPES };
 })();

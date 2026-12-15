@@ -71,8 +71,10 @@ const EarlyOpen = (function () {
       reading = isReading(GfsLink.opening());
       if (reading) reason = await seedForReading();
       else {
-        const kind = EarlyPreview.kindOf(GfsLink.opening());
-        reason = !EarlyPreview.covers(kind) ? 'GFS désigne un fichier de type ' + kind : await seedFrom(await waitFor(EarlyPreview.row(), kind && kind !== 'document' ? EarlyPreview.longReadMs : ROW_WAIT_MS));
+        // Le document que le démarrage ouvrira, deviné sans la liste (js/early-preview.js : `aim`) : le fichier que GFS désigne, mais aussi celui du cadre d'avant (marqueur) et le ★ quand GFS ne désigne rien.
+        const target = await EarlyPreview.aim();
+        const kind = target ? target.kind : EarlyPreview.kindOf(GfsLink.opening());
+        reason = kind !== null && !EarlyPreview.covers(kind) ? 'GFS désigne un fichier de type ' + kind : await seedFrom(await waitFor(EarlyPreview.row(), target ? EarlyPreview.waitMsFor(target) : ROW_WAIT_MS));
       }
     } catch (e) { reason = 'erreur : ' + ((e && e.message) || e); }
     if (!reason) {
@@ -85,6 +87,37 @@ const EarlyOpen = (function () {
     return Templates.loadAll();
   }
 
+  // UN AUTRE DOCUMENT PENDANT LA LECTURE DE LA LISTE (15/12 : « l'ouverture reste super longue, 10 à 20 secondes » - un appel `ouvrir` de GFS ou la ligne de la vue pour un document que le cache partiel ne porte pas attendait la fin de la
+  // table entière) : sa ligne seule se lit par l'interface REST, comme celle du démarrage, et se pose dans le cache partiel ; l'appel n'attend plus que cette ligne. Rend vrai quand le document est dans le cache (il y était, ou la
+  // liste entière est arrivée entre-temps, ou sa ligne vient d'y être posée), faux quand il faut la liste entière : un type que la ligne seule n'ouvre pas, un texte qui en désigne un autre, une ligne illisible ou introuvable.
+  // Jamais rejetée. `kind` : le type que dit GFS (`undefined` : inconnu).
+  const pendingRows = new Map();
+  function ensureRow(id, kind) {
+    if (Templates.isComplete() || Templates.byId(id)) return Promise.resolve(true);
+    const key = String(id);
+    if (pendingRows.has(key)) return pendingRows.get(key);
+    const known = typeof kind === 'string' ? kind : null;
+    const run = (async () => {
+      const number = Number(id);
+      if (!Number.isInteger(number) || number <= 0 || (known !== null && !EarlyPreview.covers(known))) return false;
+      const token = await GristAPI.prefetchAccessToken();
+      if (!token) return false;
+      const timeout = known === 'document' || known === '' ? EarlyPreview.readMs : EarlyPreview.longReadMs;
+      const read = await GristAPI.lightRecords(Templates.TABLE_NAME, [number], timeout, { TemplateType: EarlyPreview.typesFor(known) });
+      if (Templates.isComplete()) return !!Templates.byId(id);
+      const record = read.records && read.records[0];
+      const tpl = record ? Templates.templateFromRecord(record) : null;
+      if (!tpl || OPENS_FROM_ROW.indexOf(tpl.typeModele) === -1 || CITES.test(tpl.contenu || '')) return false;
+      if (!Templates.addPartialRow(tpl)) return !!Templates.byId(id);
+      trace('ouverture : la ligne d’un autre document', { numero: number, type: tpl.typeModele });
+      return true;
+    })().catch(() => false);
+    pendingRows.set(key, run);
+    const forget = () => { if (pendingRows.get(key) === run) pendingRows.delete(key); };
+    run.then(forget, forget);
+    return run;
+  }
+
   // À la fin du démarrage : la table entière se lit, en fond, et prend la place du cache partiel (js/main.js redessine alors la liste). Rien quand la table entière est déjà lue.
   function finish() {
     if ((plan !== 'partial' && plan !== 'pdf') || Templates.isComplete()) return;
@@ -93,5 +126,5 @@ const EarlyOpen = (function () {
     (typeof PerfTrace !== 'undefined' && typeof PerfTrace.phase === 'function' ? PerfTrace.phase('ouverture', read) : read()).catch((e) => { console.warn('[EarlyOpen] la liste des documents n’a pas pu être lue', e); });
   }
 
-  return { startupTemplates, finish, plan: () => plan, isReading: () => plan === 'pdf' };
+  return { startupTemplates, finish, ensureRow, plan: () => plan, isReading: () => plan === 'pdf' };
 })();
