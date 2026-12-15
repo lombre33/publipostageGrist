@@ -98,7 +98,7 @@
 "FrameBoxMenus":"create:f",
 "FrameLineMenus":"create:f",
 "FrameLink":"ACTIONS:d ATTR:d PREFIX:d TRANS_ATTR:d actionOf:f anchorOf:f canAnimate:f describe:f frameAt:f hrefOfAction:f openUrl:f parse:f text:f transOf:f transText:f",
-"FrameMemory":"take:f wire:f",
+"FrameMemory":"take:f why:f wire:f",
 "FrameMulti":"ALIGNS:d align:f alignDeltas:f bind:f boundsOf:f closure:f collapse:f commitMoves:f count:f createAlignMenu:f createPlugin:f distribute:f distributeDeltas:f duplicate:f group:f groupFor:f hideBar:f menuHtml:f nudge:f onKeyDown:f onMouseDown:f remove:f selectAll:f selected:f snapMove:f snapper:f toggle:f ungroup:f wireToolbar:f",
 "FrameSleep":"AHEAD:d MIN_FRAMES:d TOUR_QUIET_MS:d TOUR_WAIT_MS:d answersEpoch:f asleep:f createPlugin:f isOn:f onRechecked:f passes:f recheck:f sleeps:f tourPending:f toursDone:f wakeAt:f",
 "FrameToolbar":"wire:f",

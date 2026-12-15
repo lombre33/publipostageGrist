@@ -182,29 +182,48 @@ const FirstContact = (function () {
   // L'écran d'attente de css/first-contact.css (la classe `pp-opening` d'<html>, posée par index.html) : retiré dès que le démarrage a abouti ou échoué, jamais gardé par une erreur qui le recouvrirait.
   // L'aperçu de lecture (js/early-preview.js) s'efface avec l'écran d'attente : un démarrage fini (ou échoué, ou trop long) ne laisse jamais sa feuille sur le plan de travail.
   function endOpeningScreen() {
-    startupEnded = true;
-    if (!veilHolds) document.documentElement.classList.remove('pp-opening');
+    document.documentElement.classList.remove('pp-opening');
     if (typeof EarlyPreview !== 'undefined') EarlyPreview.opened('démarrage fini');
   }
   const OPENING_SCREEN_MAX_MS = 60000;
 
-  // Le même écran, le temps qu'un document change sous les yeux (14/12 : « Nouveau » dans GFS montrait le dernier document ouvert avant la page blanche). GFS montre le cadre AVANT de lui envoyer `ouvrir` (il ne
-  // peut pas attendre la réponse : l'app peut poser sa question d'enregistrement) et, sur un cadre qui démarre, le démarrage finit avant que l'appel soit traité : le document d'avant restait à l'écran jusqu'à
-  // l'enregistrement et à la page blanche. `holdOpeningScreen()` recouvre le plan de travail dès que l'appel est reçu et rend `release()` ; l'écran ne se retire que quand toutes les prises sont rendues ET que le
-  // démarrage est fini. Garde-fou : une prise oubliée se rend d'elle-même au bout de HOLD_MAX_MS, jamais un écran gris qui reste.
+  // Le même écran, le temps qu'un document en remplace un autre sous les yeux (14/12 : « Nouveau » ou un double-clic dans GFS montrait le dernier document ouvert avant l'autre). GFS montre le cadre AVANT de lui
+  // envoyer `ouvrir` (il ne peut pas attendre la réponse : l'app peut poser sa question d'enregistrement) et, sur un cadre qui démarre, le démarrage finit avant que l'appel soit traité : le document d'avant restait à
+  // l'écran jusqu'à son enregistrement et à l'ouverture du suivant. `holdOpeningScreen()` pose une feuille d'attente sur le plan de travail dès que l'appel est reçu et rend `release()` ; elle se retire quand toutes les prises
+  // sont rendues. Une feuille à part, posée en `fixed` sur le rectangle du plan de travail affiché (l'éditeur, la Lecture, la composition d'un macro-modèle) : l'écran du démarrage est un pseudo-élément de l'éditeur, qui
+  // défile avec lui et reste en haut d'un document que la personne a fait défiler ; il ne couvre pas non plus la Lecture. Elle laisse passer les clics et se pose sous les menus et les fenêtres (la question d'enregistrement
+  // se lit par-dessus). Garde-fou : une prise oubliée se rend d'elle-même au bout de HOLD_MAX_MS, jamais un écran gris qui reste.
   const HOLD_MAX_MS = 15000;
+  const HOLD_ID = 'pp-opening-hold';
+  const WORK_AREAS = ['editor-container', 'reader-container', 'macro-summary-container', 'access-guide-container'];
   let veilHolds = 0;
-  let startupEnded = false;
+  function placeHoldVeil(veil) {
+    const area = WORK_AREAS.map(id => document.getElementById(id)).find(node => node && node.getClientRects().length > 0);
+    const rect = area ? area.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && rect.height > 0) {
+      veil.style.cssText = 'top:' + rect.top + 'px;left:' + rect.left + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;';
+    } else {
+      veil.style.cssText = 'top:0;left:0;width:100%;height:100%;';
+    }
+  }
   function holdOpeningScreen() {
     veilHolds += 1;
-    document.documentElement.classList.add('pp-opening');
+    let veil = document.getElementById(HOLD_ID);
+    if (!veil) {
+      veil = document.createElement('div');
+      veil.id = HOLD_ID;
+      veil.className = 'pp-opening-hold';
+      veil.setAttribute('aria-hidden', 'true');
+      document.body.append(veil);
+    }
+    placeHoldVeil(veil);
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
       clearTimeout(timer);
       veilHolds -= 1;
-      if (!veilHolds && startupEnded) document.documentElement.classList.remove('pp-opening');
+      if (veilHolds <= 0) { veilHolds = 0; const node = document.getElementById(HOLD_ID); if (node) node.remove(); }
     };
     const timer = setTimeout(release, HOLD_MAX_MS);
     return release;
