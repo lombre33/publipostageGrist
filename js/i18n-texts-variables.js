@@ -595,6 +595,11 @@ const I18nTextsVariables = {
   'varToolbar.columnBroken': { fr: 'Cette variable ne trouve plus sa colonne : choisir la bonne…', en: 'This variable can no longer find its column: pick the right one…' },
   // Le même bouton sur une variable sans lien avec la table de la page : choisir sa colonne rouvre la fenêtre de la clé.
   'varToolbar.columnUnlinked': { fr: 'Cette variable n’a plus de lien avec sa table : choisir sa colonne pour refaire le lien…', en: 'This variable no longer has a link with its table: pick its column to set the link again…' },
+  // La ligne du nom en tête de la barre d'une variable du document (js/floating-toolbars.js:syncNameRow) : le nom ENTIER de la variable - la pastille d'une case étroite le coupe au milieu - et « Autre colonne… »,
+  // le même choix de colonne que « Colonne… » (js/variable-column.js), offert sur une variable saine aussi.
+  'varToolbar.nameLabel': { fr: 'Variable : {name}', en: 'Variable: {name}' },
+  'varToolbar.otherColumnButton': { fr: 'Autre colonne…', en: 'Other column…' },
+  'varToolbar.otherColumn': { fr: 'Choisir une autre colonne pour cette variable… Sa condition et son texte avant et après sont gardés.', en: 'Pick another column for this variable… Its condition and its text before and after are kept.' },
   // Le bouton « Lien… » (js/floating-toolbars.js:syncColumnButton) : là seulement sur une variable orange dont le lien existe mais ne trouve aucune ligne pour la ligne sélectionnée ; il ouvre la fenêtre du lien.
   'varToolbar.linkButton': { fr: 'Lien…', en: 'Link…' },
   'varToolbar.linkMiss': { fr: 'Le lien de cette variable ne trouve aucune ligne pour la ligne sélectionnée : revoir le lien…', en: 'This variable’s link finds no row for the selected row: review the link…' },

@@ -1255,11 +1255,11 @@ const FloatingToolbars = (function () {
 
     const { onVariableAction, onVariableInput } = createVariableHandlers({ editor, inField, loopWindowTaken, isFormatKind, variableTarget, patchVariableFormat, applyVariableFormat });
 
-    const { setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, syncStyleButton, showCalcEdit } = createVariableButtons({ editor, inField });
+    const { setLabeled, greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, syncStyleButton, showCalcEdit } = createVariableButtons({ editor, inField });
 
-    const { syncConditionalState, syncBoolButtons } = createConditionalState({ greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit });
+    const { syncConditionalState, syncBoolButtons } = createConditionalState({ greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, showCalcEdit });
 
-    const { syncVariableState } = createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons });
+    const { syncVariableState } = createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons });
 
     const { wireToolbar } = createVariableToolbarWiring({ editor, options, inField, rawText, loopWindowTaken, setRefreshToolbar: value => { refreshToolbar = value; }, variableToolbarHtml, isFormatKind, variableTarget, variableColumnType, onVariableAction, onVariableInput, syncConditionalState, syncBoolButtons, syncVariableState, syncStyleButton });
 
@@ -1282,6 +1282,11 @@ const FloatingToolbars = (function () {
 
     function variableToolbarHtml() {
       return [
+        // Le nom ENTIER de la variable et « Autre colonne… » (syncNameRow) : caché tant que la sélection n'est pas une bulle du document ; la pastille d'une case étroite coupe le milieu de son nom (css/variable-actions.css).
+        '<div class="v2-varbadge-name" data-var-name hidden>',
+        '<span class="v2-varbadge-name-text" data-role="var-name"></span>',
+        `<button data-action="var-pick-column" title="${I18n.t('varToolbar.otherColumn')}" aria-label="${I18n.t('varToolbar.otherColumn')}">${I18n.t('varToolbar.otherColumnButton')}</button>`,
+        '</div>',
         '<div class="v2-varbadge-actions">',
         `<button data-action="calc-edit" title="${I18n.t('varToolbar.calcEdit')}" aria-label="${I18n.t('varToolbar.calcEdit')}" hidden>${Icons.svg('calc')}</button>`,
         `<button data-action="var-condition" title="${I18n.t('varToolbar.condition')}" aria-label="${I18n.t('varToolbar.condition')}">${Icons.svg('varCondition')}</button>`,
@@ -1471,6 +1476,8 @@ const FloatingToolbars = (function () {
       'var-loop': (node, pos) => { if (VariableLoop.status(editor, pos, node).enabled && !loopWindowTaken()) VariableLoop.openAt(editor, pos, { inlineOnly: inField }); },
       'var-list': (node, pos) => { if (VariableList.status(node).enabled) VariableList.openAt(editor, pos, { field: inField }); },
       'var-column': (node, pos) => VariableColumn.openAt(editor, pos),
+      // « Autre colonne… » de la ligne du nom (syncNameRow) : la même liste, sur une variable saine.
+      'var-pick-column': (node, pos) => VariableColumn.openAt(editor, pos),
       'var-fill': (node, pos) => FillEntry.openAt(editor, pos),
       // La fenêtre du lien de la table de la bulle : la règle enregistrée, Editor.refreshLinkState relit alors le verdict (Variables.editLinkRule).
       'var-link': node => { Variables.editLinkRule(node.attrs.table).catch(e => console.warn('[floating-toolbars] fenêtre du lien impossible', e)); },
@@ -1574,16 +1581,38 @@ const FloatingToolbars = (function () {
       setLabeled(ui, 'var-style', !!reasonKey, I18n.t(reasonKey || 'varToolbar.style'));
       ui.setActive('var-style', !reasonKey && ConditionalStyle.isSet(node.attrs.condStyle));
     }
+    // La ligne du nom, en tête de la barre d'une variable DU DOCUMENT (jamais celle d'un champ texte : sa pastille n'y est pas coupée, ni celle d'un calcul, d'un bloc ou d'une case) : le nom entier,
+    // sur autant de lignes qu'il faut - la pastille d'une case étroite le coupe au milieu, WYSIWYG oblige (css/variable-actions.css) -, rouge quand la variable est cassée, et « Autre colonne… ».
+    // Ce bouton fait ce que fait « Colonne… » (js/variable-column.js) ; sur une variable cassée ou sans lien c'est « Colonne… », déjà dans la barre, qui le fait : pas deux fois la même chose,
+    // la ligne ne garde alors que le nom. À appeler APRÈS syncColumnButton, dont elle lit le résultat.
+    function syncNameRow(ui, node, shown) {
+      const row = ui.field('[data-var-name]');
+      if (!row) return;
+      const show = !!shown && !inField && node.type.name === 'varBadge';
+      row.hidden = !show;
+      // La barre d'une variable sans réglage de format (un texte) n'est large que de ses boutons : sans plancher, un nom long s'y écrirait sur cinq lignes (css/variable-actions.css : `has-var-name`).
+      const toolbarEl = row.closest('.v2-floating-toolbar');
+      if (toolbarEl) toolbarEl.classList.toggle('has-var-name', show);
+      if (!show) return;
+      const label = Variables.triggerChar() + node.attrs.key;
+      const text = ui.field('[data-role="var-name"]');
+      text.textContent = label;
+      text.setAttribute('aria-label', I18n.t('varToolbar.nameLabel', { name: label }));
+      text.classList.toggle('is-broken', VariableColumn.isBroken(node.attrs));
+      const column = ui.button('var-column');
+      const pick = ui.button('var-pick-column');
+      if (pick) pick.hidden = !!column && !column.hidden;
+    }
     // « Modifier le calcul » n'est là que pour un calcul : un calcul choisi juste avant l'a montré, l'autre sélection le cache.
     function showCalcEdit(ui, shown) {
       const btn = ui.button('calc-edit');
       if (btn) btn.hidden = !shown;
     }
 
-    return { setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, syncStyleButton, showCalcEdit };
+    return { setLabeled, greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, syncStyleButton, showCalcEdit };
   }
 
-  function createConditionalState({ greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit }) {
+  function createConditionalState({ greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, showCalcEdit }) {
     // Un bloc de texte conditionnel, une valeur et une case conditionnelle, et les boutons des styles de case
 
     // Un bloc de texte conditionnel, une valeur et une case ont la même barre : seuls le nom de la condition et les raisons des boutons grisés
@@ -1601,6 +1630,7 @@ const FloatingToolbars = (function () {
       greyOut(ui, 'var-loop', why.loop);
       syncListButton(ui, { active: false, enabled: false, title: I18n.t(why.list) });
       syncColumnButton(ui, node);
+      syncNameRow(ui, node, false);
       FillEntry.syncButton(ui, node, true);
     }
 
@@ -1618,7 +1648,7 @@ const FloatingToolbars = (function () {
     return { syncConditionalState, syncBoolButtons };
   }
 
-  function createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons }) {
+  function createVariableState({ editor, inField, rawText, loopWindowTaken, variableColumnType, gristFormatOf, setLabeled, greyOut, syncColumnButton, syncNameRow, syncListButton, syncConditionButton, showCalcEdit, syncBoolButtons }) {
     // Une variable ou un calcul : la condition, les boutons de gauche et le sous-panneau de format que choisit le type de la colonne
 
     function syncVariableState(ui, node, pos) {
@@ -1653,6 +1683,7 @@ const FloatingToolbars = (function () {
       // La condition d'affichage est la même pour un calcul que pour une variable (la même fenêtre, la même évaluation sur la ligne affichée).
       syncConditionButton(ui, node, 'varToolbar.condition');
       syncColumnButton(ui, node, pos);
+      syncNameRow(ui, node, !isCalc);
       FillEntry.syncButton(ui, node, inField);
       if (isCalc) {
         // Un calcul n'a ni autre attribut de sa ligne ni boucle : les deux boutons restent à leur place, grisés, avec leur raison en info-bulle.
@@ -1791,7 +1822,8 @@ const FloatingToolbars = (function () {
       };
     }
 
-    // Barre flottante d'une bulle #Variable (même modèle que l'image), ouverte sur toutes les variables : un groupe d'actions à gauche (condition
+    // Barre flottante d'une bulle #Variable (même modèle que l'image), ouverte sur toutes les variables : en tête, pour une variable du document, le nom ENTIER de la variable et « Autre colonne… »
+    // (syncNameRow : la pastille d'une case étroite en coupe le milieu) ; un groupe d'actions à gauche (condition
     // d'affichage, autres attributs de la même ligne, boucle sur les lignes liées, liste des valeurs d'une colonne Liste de choix ou de références,
     // et, seulement sur une variable cassée, le choix d'une autre colonne), puis, pour une colonne nombre, date ou Oui / Non seulement, le
     // sous-panneau de format choisi par le type de la colonne Grist (Oui /

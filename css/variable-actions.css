@@ -71,7 +71,18 @@
 .tiptap :where(td, th, .two-columns-column) .var-badge-head, .ss-pill .var-badge-head { flex: 0 1000000 auto; min-width: min(1.3em, 40%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tiptap :where(td, th, .two-columns-column) .var-badge-tail, .ss-pill .var-badge-tail { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; white-space: nowrap; }
 
-/* Barre flottante : actions à gauche, séparateur avant les réglages nombre/date (masqué pour une colonne sans réglage). */
+/* Barre flottante : la ligne du nom en tête (une variable du document : js/floating-toolbars.js:syncNameRow), puis les actions à gauche, séparateur avant les réglages nombre/date (masqué pour une colonne sans réglage).
+   La ligne du nom : le nom ENTIER de la variable (la pastille d'une case étroite en coupe le milieu, ci-dessus) à la place qu'il lui faut, sur plusieurs lignes si besoin, et « Autre colonne… ». Elle prend toute la
+   largeur de la barre sans la déterminer (`width: 0` + `min-width: 100%` : un pourcentage ne compte pas dans la largeur au plus juste) : la barre garde la largeur que lui donnent ses boutons et ses réglages ;
+   dans une barre étroite le bouton passe sous le nom, et la barre garde 340 px au moins (un nom de 110 signes ne s'écrit pas sur cinq lignes). Une variable cassée a son nom en rouge, comme sa pastille. */
+.v2-varfmt-toolbar.has-var-name { min-width: min(340px, calc(100vw - 16px)); }
+.v2-varfmt-toolbar .v2-varbadge-name { flex: 0 0 auto; width: 0; min-width: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 1px 1px 4px; margin-bottom: 1px; border-bottom: 1px solid var(--border, #d7dde3); }
+.v2-varfmt-toolbar .v2-varbadge-name[hidden] { display: none; }
+.v2-varfmt-toolbar .v2-varbadge-name-text { flex: 1 1 140px; min-width: 0; box-sizing: border-box; padding: 2px 7px; border: 1px solid var(--accent-soft-border); border-radius: var(--radius-xs, 4px); background: var(--accent-soft); color: var(--accent-ink); font: 700 12px/1.35 var(--font-ui); overflow-wrap: anywhere; user-select: text; }
+.v2-varfmt-toolbar .v2-varbadge-name-text.is-broken { border-color: color-mix(in srgb, var(--danger) 40%, transparent); background: var(--danger-soft); color: var(--danger-ink); }
+.v2-varfmt-toolbar .v2-varbadge-name button { flex: none; width: auto; margin-left: auto; padding: 0 9px; border: 1px solid var(--border-strong); background: var(--surface); font: 600 12px/1 var(--font-ui); }
+.v2-varfmt-toolbar .v2-varbadge-name button:hover { border-color: var(--accent); color: var(--accent-ink); }
+.v2-varfmt-toolbar .v2-varbadge-name button[hidden] { display: none; }
 .v2-varfmt-toolbar .v2-varbadge-actions { display: flex; align-items: center; gap: 2px; }
 .v2-varfmt-toolbar .v2-floating-sep[data-var-sep], .v2-mention-toolbar .v2-floating-sep[data-var-sep] { align-self: stretch; width: 1px; margin: 3px 4px; background: var(--border, #d7dde3); }
 .v2-varfmt-toolbar .v2-floating-sep[data-var-sep][hidden], .v2-mention-toolbar .v2-floating-sep[data-var-sep][hidden] { display: none; }
