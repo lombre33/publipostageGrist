@@ -2734,6 +2734,61 @@
     return result(bad);
   });
 
+  // Le cadre d'un paragraphe de Word (traits gauche et droit à 4 pt du texte, le cadre du titre de la note de cadrage d'Antoine) : les traits sont HORS de la marge quand le paragraphe n'a pas de retrait (LibreOffice : trait à
+  // 41,3 px pour un texte à 47,3) et le texte garde son retrait sur toute sa largeur. Avant : le cadre à la marge, le texte décalé de 3,9 px (lignes justifiées plus courtes de 7,8 px), au retrait comme au PDF et au Word.
+  add('docxImport_a_framed_paragraph_has_its_rules_outside_the_margin_and_its_text_on_it', 'paragraphe encadré de 4 pt sans retrait : le tableau d\'une case dépasse la marge de 6 px de chaque côté (retrait négatif), le texte est à la marge sur toute la largeur, dans l\'éditeur, la Lecture, le PDF et le Word exporté', async (h) => {
+    const { bad, expect } = checker();
+    const frame = '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="4" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="1" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="4" w:color="auto"/></w:pBdr>';
+    const long = 'Texte encadré qui court sur plusieurs lignes pour que la justification compte : '.repeat(6);
+    const out = await imported({ body: p('Avant le cadre') + p(long, frame + '<w:jc w:val="both"/>') + p('Après le cadre') });
+    const table = dom(out.html).querySelector('table');
+    expect('le tableau d\'une case porte un retrait négatif de 6 px (4 pt + le trait) et des marges de case de 5,5 px', table && near(parseFloat(table.getAttribute('data-table-indent')), -6, 0.1) && table.getAttribute('data-cell-padding') === 'word' && near(parseFloat(table.getAttribute('data-pad-x')), 5.5, 0.1), table && table.outerHTML.slice(0, 200));
+    const saved = await inEditor(out.html);
+    const shown = document.querySelector('.tiptap table');
+    const column = document.querySelector('.tiptap p').getBoundingClientRect();
+    const framed = shown && shown.querySelector('td p');
+    if (shown && framed) {
+      const box = shown.getBoundingClientRect();
+      const text = framed.getBoundingClientRect();
+      expect('éditeur : le trait de gauche est à 6 px de la marge', near(box.left - column.left, -6, 0.8), box.left - column.left);
+      expect('éditeur : le trait de droite est à 6 px du bord droit du texte encadré (largeur de la case : le texte + 12 px)', near(box.right - text.right, 6.3, 1.2) && near(box.width - text.width, 12.3, 1.5), { right: box.right - text.right, extra: box.width - text.width });
+      expect('éditeur : le texte encadré est à la marge (le texte à 6 px du trait de gauche)', near(text.left - column.left, 0, 0.8) && near(text.left - box.left, 6, 0.8), { left: text.left - column.left, inset: text.left - box.left });
+      expect('le HTML enregistré garde le retrait négatif', /data-table-indent="-6"/.test(saved), saved.slice(0, 200));
+    } else expect('un tableau encadré dans l\'éditeur', false, !!shown);
+    // La Lecture : mêmes places.
+    await h.renderReaderMode(Editor.getHTML(), Editor.getHeaderFooterData());
+    await sleep(250);
+    const readerTable = document.querySelector('#reader-container .reader-content table');
+    const readerFirst = document.querySelector('#reader-container .reader-content p');
+    const readerText = readerTable && readerTable.querySelector('td p');
+    if (readerTable && readerFirst && readerText) {
+      const col = readerFirst.getBoundingClientRect();
+      const box = readerTable.getBoundingClientRect();
+      const text = readerText.getBoundingClientRect();
+      expect('Lecture : trait à 6 px de la marge à gauche, à 6 px du texte à droite, texte à la marge', near(box.left - col.left, -6, 0.8) && near(box.right - text.right, 6.3, 1.2) && near(text.left - col.left, 0, 0.8), { left: box.left - col.left, right: box.right - text.right, text: text.left - col.left });
+    } else expect('Lecture : le tableau encadré', false, null);
+    // Le PDF : la première ligne du texte encadré commence là où commence « Avant le cadre » (la marge).
+    const pdf = await h.exportPdfContent(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsPt());
+    const gt = await h.extractPdfGroundTruth(pdf.base64);
+    const items = gt.pages.flatMap(page => page.textItems);
+    const before = items.find(item => item.str.indexOf('Avant') === 0);
+    const inside = items.find(item => item.str.indexOf('Texte') === 0);
+    expect('PDF : le texte encadré commence à la marge (1,5 pt près)', before && inside && near(inside.x, before.x, 1.5), { before: before && before.x, inside: inside && inside.x });
+    // Le Word exporté : le tableau commence à gauche de la marge (retrait négatif, 4,5 pt = 90 twips) et en dépasse à droite d'autant.
+    const parts = await h.exportDocxParts(Editor.getHTML(), Editor.getHeaderFooterData(), PageLayout.getMarginsTwip());
+    const wordTable = parts.doc.getElementsByTagName('w:tbl')[0];
+    const tblInd = wordTable && wordTable.getElementsByTagName('w:tblPr')[0].getElementsByTagName('w:tblInd')[0];
+    const grid = wordTable && Array.from(wordTable.getElementsByTagName('w:gridCol')).reduce((sum, col) => sum + Number(col.getAttribute('w:w')), 0);
+    expect('Word : retrait négatif d\'environ 90 twips', tblInd && Number(tblInd.getAttribute('w:w')) < 0 && near(Number(tblInd.getAttribute('w:w')), -90, 25), tblInd && tblInd.getAttribute('w:w'));
+    expect('Word : le tableau est plus large que le texte du double du dépassement (la largeur du texte encadré + 180 twips, 80 près)', grid && framed && near(grid, Math.round(framed.getBoundingClientRect().width * 15) + 180, 80), { grid, text: framed && Math.round(framed.getBoundingClientRect().width * 15) });
+    // L'aller-retour : le fichier que l'éditeur vient d'écrire garde le retrait négatif du cadre (celui d'un Word d'un autre auteur reste à la marge).
+    const written = (await DocxExport.getDocxBlobForRecord(Editor.getHTML(), null, {}, '', Editor.getHeaderFooterData() || null, PageLayout.getMarginsTwip() || null)).blob;
+    const again = await DocxImport.fromFile(new File([written], 'cadre.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    const againTable = dom(again.html).querySelector('table');
+    expect('aller-retour : le cadre garde son retrait négatif (6 px à 1,5 près)', againTable && near(parseFloat(againTable.getAttribute('data-table-indent')), -6, 1.5), againTable && againTable.outerHTML.slice(0, 200));
+    return result(bad);
+  });
+
   add('docxImport_a_text_watermark_becomes_the_page_watermark', 'le filigrane texte de Word (CONFIDENTIEL en argent, à moitié transparent, incliné) devient le filigrane de la page de l\'éditeur ; un filigrane en image est compté', async () => {
     const { bad, expect } = checker();
     const mark = (id, inner, style = 'position:absolute;width:527pt;height:131pt;rotation:315;z-index:-251658752') => `<w:r><w:pict><v:shape id="${id}" o:spid="_x0000_s2049" style="${style}" fillcolor="silver" stroked="f">${inner}</v:shape></w:pict></w:r>`;

@@ -1429,12 +1429,14 @@ const PdfExport = (function () {
   const PAGE_FLOW_BREAKERS = 'td, th, li, blockquote, .callout, .two-columns-column';
 
   // Un tableau centré, à droite ou retiré de la marge (`w:jc`, `w:tblInd` de Word) : sa distance, en pt, au bord gauche de ce qui le contient (la marge de l'éditeur rend ces places, les exports les relisent). 0 sans marque.
+  const MAX_TABLE_OUTSET_PX = 60; // le plafond du retrait négatif d'un tableau (le même que `MAX_TABLE_OUTSET_PX` de js/word-layout.js)
   function tableOwnIndentPt(node) {
     if (!node.hasAttribute('data-table-align') && !node.hasAttribute('data-table-indent')) return 0;
     const parent = node.parentElement;
     if (!parent) return 0;
     const inset = (parseFloat(getComputedStyle(parent).paddingLeft) || 0) + (parseFloat(getComputedStyle(parent).borderLeftWidth) || 0);
-    return Math.max(0, node.getBoundingClientRect().left - parent.getBoundingClientRect().left - inset) * PX_TO_PT;
+    // Négatif pour le cadre d'un paragraphe de Word, qui dépasse la marge de ses traits (`tableIndent` < 0) : le tableau part à gauche de la marge.
+    return Math.max(-MAX_TABLE_OUTSET_PX, node.getBoundingClientRect().left - parent.getBoundingClientRect().left - inset) * PX_TO_PT;
   }
 
   function tableFrom(node, pageBreakBefore, rootRect, inMainFlow, indentPt, boxWidthPt) {
@@ -1514,7 +1516,9 @@ const PdfExport = (function () {
     const zoneHost = node.closest('[data-zone-column]');
     // `boxWidthPt` : la largeur que laisse la case d'un tableau qui contient celui-ci (cellTableObject), à la place de celle de la page.
     const boxPt = boxWidthPt > 0 ? boxWidthPt : (zoneHost ? Math.min(CONTENT_WIDTH_PT, zoneHost.getBoundingClientRect().width * PX_TO_PT) : CONTENT_WIDTH_PT);
-    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) - columnCount * (cellPaddingPt + linePt) - linePt);
+    // Un retrait négatif (le cadre d'un paragraphe de Word, traits hors de la marge) est un dépassement des DEUX côtés : la largeur utile en gagne le double.
+    const outsetPt = indentPt < 0 ? -indentPt : 0;
+    const usablePt = Math.max(MIN_COLUMN_WIDTH_PT * columnCount, boxPt - (indentPt || 0) + outsetPt - columnCount * (cellPaddingPt + linePt) - linePt);
     const measuredPx = ExportCommon.measuredColumnWidthsPx(node, columnCount);
     const measuredPt = measuredPx ? measuredPx.map(px => px * PX_TO_PT) : null;
     const measuredSum = measuredPt ? measuredPt.reduce((sum, w) => sum + w, 0) : 0;

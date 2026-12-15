@@ -381,13 +381,16 @@ for (const [lang, scheme] of [['fr', 'light'], ['en', 'dark']]) {
 const TRACE = `(function () {
   window.__trace = []; window.__raised = [];
   const html = () => document.documentElement;
-  const snap = () => ({ at: Date.now(), id: typeof Templates !== 'undefined' && Templates.getCurrentId ? String(Templates.getCurrentId()) : 'n/a', text: ((document.querySelector('#editor-container .tiptap') || {}).textContent || '').slice(0, 14), veil: html().classList.contains('pp-opening') });
+  const veilNow = () => html().classList.contains('pp-opening') || !!document.getElementById('pp-opening-hold');
+  const snap = () => ({ at: Date.now(), id: typeof Templates !== 'undefined' && Templates.getCurrentId ? String(Templates.getCurrentId()) : 'n/a', text: ((document.querySelector('#editor-container .tiptap') || {}).textContent || '').slice(0, 14), veil: veilNow() });
   let last = '';
   const note = () => { const row = snap(); const key = row.id + '|' + row.text + '|' + row.veil; if (key !== last) { last = key; window.__trace.push(row); } };
   setInterval(() => { try { note(); } catch (e) { /* la page n'est pas encore là */ } }, 8);
   const watch = () => {
-    if (!html()) return false;
-    new MutationObserver((records) => { records.forEach((r) => { const was = (r.oldValue || '').split(/\\s+/).indexOf('pp-opening') >= 0; const now = html().classList.contains('pp-opening'); if (!was && now) window.__raised.push(Date.now()); }); try { note(); } catch (e) { /* idem */ } }).observe(html(), { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    if (!html() || !document.body) return false;
+    // L'écran d'attente remonte : la classe d'<html> (le démarrage) ou la feuille pp-opening-hold (un appel de GFS qui remplace le document).
+    new MutationObserver((records) => { records.forEach((r) => { const was = (r.oldValue || '').split(/\\s+/).indexOf('pp-opening') >= 0; if (!was && html().classList.contains('pp-opening')) window.__raised.push(Date.now()); }); try { note(); } catch (e) { /* idem */ } }).observe(html(), { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    new MutationObserver((records) => { records.forEach((r) => { r.addedNodes.forEach((n) => { if (n.id === 'pp-opening-hold') window.__raised.push(Date.now()); }); }); try { note(); } catch (e) { /* idem */ } }).observe(document.body, { childList: true });
     return true;
   };
   if (!watch()) { const iv = setInterval(() => { if (watch()) clearInterval(iv); }, 1); }
@@ -396,18 +399,19 @@ const TRACE = `(function () {
 const LATE_NEW = `if (window === window.top) { const iv = setInterval(() => { const s = window.__gfsStub; if (s && s.calls && s.calls.some(c => c.nom === 'contexte')) { clearInterval(iv); setTimeout(() => { window.__t0 = Date.now(); s.ouvrir(${JSON.stringify(NEW_DOCUMENT)}).then(r => { window.__reply = r; window.__replyAt = Date.now(); }); }, window.__lateMs || 150); } }, 2); }`;
 const SHOWS_DOC = row => !['null', 'n/a', 'undefined'].includes(row.id);
 // L'appel part sans qu'on attende sa réponse : une question d'enregistrement la retient tant que la personne n'a pas répondu.
-const askNew = page => page.evaluate((args) => { window.__t0 = Date.now(); window.__reply = null; window.__gfsStub.ouvrir(args).then((r) => { window.__reply = r; window.__replyAt = Date.now(); }); }, NEW_DOCUMENT);
-const veilOn = app => app.evaluate(() => document.documentElement.classList.contains('pp-opening'));
+const askOpen = (page, args) => page.evaluate((a) => { window.__t0 = Date.now(); window.__reply = null; window.__gfsStub.ouvrir(a).then((r) => { window.__reply = r; window.__replyAt = Date.now(); }); }, args);
+const askNew = page => askOpen(page, NEW_DOCUMENT);
+const veilOn = app => app.evaluate(() => document.documentElement.classList.contains('pp-opening') || !!document.getElementById('pp-opening-hold'));
 // Après l'appel : le moment où l'écran d'attente est remonté, puis tout ce qui a été vu à partir de là.
-async function seenAfter(page, app) {
+async function seenAfter(page, app, expect = 'null') {
   const t0 = await page.evaluate(() => window.__t0);
   const { trace, raised } = await app.evaluate(() => ({ trace: window.__trace, raised: window.__raised }));
   const rise = raised.find(at => at >= t0 - 5);
   const after = rise == null ? [] : trace.filter(row => row.at >= rise);
-  const flashes = after.filter(row => !row.veil && SHOWS_DOC(row));
+  const flashes = after.filter(row => !row.veil && SHOWS_DOC(row) && row.id !== expect);   // le document demandé, lui, se montre à la fin
   // Le premier échantillon sans écran d'attente après qu'il est remonté : c'est déjà la page blanche (l'écran se retire dans le tour qui l'ouvre ; un échantillon ne tombe pas toujours entre les deux).
   const lifted = after.find(row => !row.veil);
-  return { t0, rise, flashes, liftedOnBlank: !!lifted && lifted.id === 'null', after };
+  return { t0, rise, flashes, liftedOnBlank: !!lifted && lifted.id === expect, after };
 }
 async function replied(page) { await page.waitForFunction(() => !!window.__reply, null, { timeout: 30000 }); await sleep(450); return page.evaluate(() => window.__reply); }
 
@@ -487,6 +491,96 @@ console.log('\n5) « Nouveau » de GFS : le document d’avant ne reste pas à l
   const end = await shown(app);
   check('(d) « Annuler » : la personne reste sur « Départ B », `{ ouvert: false }`, aucun écran d’attente', !!reply.data && reply.data.ouvert === false && end.current === '2' && (await veilOn(app)) === false, { reply, end });
   await page.context().close();
+}
+
+{
+  // (e) Un double-clic sur un AUTRE fichier dans GFS, le cadre vivant sur « Départ B » : même chose, le document d'avant ne reste pas à l'écran le temps d'ouvrir le bon.
+  const { page, app } = await openGfs({ init: TRACE });
+  await sleep(300);
+  check('(e) départ : « Départ B » ouvert', (await shown(app)).current === '2', await shown(app));
+  await askOpen(page, WHAT(3));
+  const reply = await replied(page);
+  const seen = await seenAfter(page, app, '3');
+  check('(e) l’appel reçoit `{ ouvert: true }`', !!reply.data && reply.data.ouvert === true, reply);
+  check('(e) l’écran d’attente remonte dès que l’appel est reçu', seen.rise != null, seen);
+  check('(e) à partir de là, jamais un document à l’écran sans l’écran d’attente', seen.flashes.length === 0, seen.flashes);
+  check('(e) l’écran d’attente ne se retire que sur le document demandé (« Départ C »)', seen.liftedOnBlank, seen.after);
+  const end = await shown(app);
+  check('(e) à la fin : « Départ C », sans écran d’attente', end.current === '3' && end.name === 'Départ C' && (await veilOn(app)) === false, end);
+  // Le document déjà à l’écran : rien ne change, aucun écran d’attente ne se pose.
+  await app.evaluate(() => { window.__raised.length = 0; });
+  await askOpen(page, WHAT(3));
+  const again = await replied(page);
+  check('(e) le même fichier encore : `{ ouvert: true }`, aucun écran d’attente', !!again.data && again.data.ouvert === true && (await app.evaluate(() => window.__raised.length)) === 0 && (await veilOn(app)) === false, again);
+  await page.context().close();
+}
+{
+  // (f) L’écran d’attente tient quel que soit le défilement du document d’avant, et sur la Lecture. L’écran du démarrage est un pseudo-élément de l’éditeur : il défile avec lui. La feuille de l’appel est posée en `fixed`
+  // sur le rectangle du plan de travail affiché.
+  const { app, page } = await openGfs();
+  const area = () => app.evaluate(() => {
+    const veil = document.getElementById('pp-opening-hold');
+    const box = ['editor-container', 'reader-container'].map(id => document.getElementById(id)).find(n => n && n.getClientRects().length > 0);
+    if (!veil || !box) return { veil: !!veil, box: !!box };
+    const v = veil.getBoundingClientRect(); const b = box.getBoundingClientRect();
+    return { id: box.id, fixed: getComputedStyle(veil).position, top: Math.round(v.top - b.top), left: Math.round(v.left - b.left), width: Math.round(v.width - b.width), height: Math.round(v.height - b.height), z: getComputedStyle(veil).zIndex };
+  });
+  await app.evaluate(() => { const box = document.getElementById('editor-container'); const spacer = document.createElement('div'); spacer.id = 'zz-spacer'; spacer.style.height = '4000px'; box.append(spacer); box.scrollTop = 1500; });
+  await sleep(200);
+  const scrolled = await app.evaluate(() => document.getElementById('editor-container').scrollTop);
+  check('(f) l’éditeur est bien défilé de plus de mille pixels', scrolled > 1000, scrolled);
+  await app.evaluate(() => { window.__release = FirstContact.holdOpeningScreen(); });
+  const onEditor = await area();
+  check('(f) éditeur défilé : la feuille d’attente est posée sur le plan de travail affiché, à sa taille', onEditor.id === 'editor-container' && onEditor.fixed === 'fixed' && Math.abs(onEditor.top) <= 1 && Math.abs(onEditor.left) <= 1 && Math.abs(onEditor.width) <= 1 && Math.abs(onEditor.height) <= 1, onEditor);
+  const zOk = await app.evaluate(() => { const veil = document.getElementById('pp-opening-hold'); if (!veil) return false; const menu = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--z-menu'), 10); return parseInt(getComputedStyle(veil).zIndex, 10) < menu; });
+  check('(f) elle est sous les menus et les fenêtres', zOk === true, await area());
+  await app.evaluate(() => { window.__release(); });
+  check('(f) rendue, elle disparaît', (await app.evaluate(() => !document.getElementById('pp-opening-hold'))) === true);
+  await app.evaluate(() => { document.getElementById('zz-spacer').remove(); });
+  await app.evaluate(() => document.getElementById('btn-mode-read').click());
+  await app.waitForFunction(() => { const r = document.getElementById('reader-container'); return !!r && r.getClientRects().length > 0; }, null, { timeout: 15000 });
+  await sleep(300);
+  await app.evaluate(() => { window.__release = FirstContact.holdOpeningScreen(); });
+  const onReader = await area();
+  check('(f) Lecture : la feuille d’attente est posée sur la Lecture, à sa taille', onReader.id === 'reader-container' && onReader.fixed === 'fixed' && Math.abs(onReader.top) <= 1 && Math.abs(onReader.left) <= 1 && Math.abs(onReader.width) <= 1 && Math.abs(onReader.height) <= 1, onReader);
+  await app.evaluate(() => { window.__release(); });
+  await page.context().close();
+}
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+console.log('\n6) La mémoire du dernier document ne concurrence pas le modèle choisi pour la vue (14/12)');
+{
+  // Réglages > Vue : « Départ C » s'ouvre sur cette vue (option `modeleDeLaVue`). Le cadre démarre sans ordre de GFS (l'arrivée sur la vue) alors que le marqueur dit « Départ B » : la devinette passe APRÈS le choix de la vue.
+  const VIEW_C = seedModels({ options: { modeleDeLaVue: '3' } });
+  const marker = JSON.stringify({ [DOC_KEY]: { i: '2', t: Date.now() - 4000, a: 1 } });
+  const start = async (stub, seed = VIEW_C) => {
+    const opened = await t.openPage({ hosted: true, framed: true, seed, init: SAME_DOC, stub: { langue: 'fr', ...stub } });
+    await sleep(2200);
+    return opened;
+  };
+  let o = await start({ stockage: { ...SEEN, [KEY]: marker }, ouverture: null });
+  let got = await shown(o.app);
+  check('une vue qui a son modèle (« Départ C ») : il s’ouvre, pas le dernier document du marqueur (« Départ B »)', got.current === '3' && got.name === 'Départ C', got);
+  await o.page.context().close();
+
+  o = await start({ stockage: { ...SEEN, [KEY]: marker }, ouverture: null }, seedModels());
+  got = await shown(o.app);
+  check('sans modèle choisi pour la vue : le dernier document du marqueur revient, avant le ★ (rien de changé pour le cadre rechargé)', got.current === '2' && got.name === 'Départ B', got);
+  await o.page.context().close();
+
+  o = await start({ stockage: { ...SEEN, [KEY]: marker }, ouverture: RELOADED });
+  got = await shown(o.app);
+  check('GFS dit « rechargement » : c’est un ordre, le document du marqueur passe devant le modèle de la vue', got.current === '2' && got.name === 'Départ B', got);
+  await o.page.context().close();
+
+  o = await start({ stockage: { ...SEEN, [KEY]: JSON.stringify({ [DOC_KEY]: { i: '2', t: Date.now() - 4000, a: 1, o: '3' } }) }, ouverture: WHAT(3) });
+  got = await shown(o.app);
+  check('GFS rejoue sa première ouverture (« Départ C », le même fichier que le marqueur dit être celui du départ) : le document de l’écran passe devant', got.current === '2', got);
+  await o.page.context().close();
+
+  o = await start({ stockage: { ...SEEN, [KEY]: marker }, ouverture: WHAT(1) });
+  got = await shown(o.app);
+  check('un fichier que GFS désigne passe devant tout (« Départ A défaut »)', got.current === '1', got);
+  await o.page.context().close();
 }
 
 await t.finish();

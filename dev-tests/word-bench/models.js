@@ -613,6 +613,19 @@
     for (let i = 0; i < 3; i++) body += B.para('Comité ' + (i + 1) + ' (=sans numéro)', '<w:pStyle w:val="TitreBleu"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>') + flow(B, 2202 + i, 1);
     return { body, styles: styles({ extra: style }), numbering, sect: SECT() };
   });
+  // Le cadre d'un paragraphe de Word (traits gauche et droit à 4 pt du texte) : les traits sont HORS de la marge quand le paragraphe n'a pas de retrait (note de cadrage d'Antoine, cadre du titre : 41,3 px pour un texte à 47,3),
+  // et le texte reste à son retrait sur toute sa largeur (avant : texte décalé de 3,9 px, f04 dx 3,9).
+  add('n12-cadre-hors-de-la-marge-texte-a-son-retrait', 'reconstitution', 'Paragraphes encadrés (4 pt) sans retrait, avec retrait, centré : traits hors de la marge, texte justifié à toute sa largeur', () => {
+    const B = brick(); const rand = rngOf(2301); const fr = B.frame();
+    let body = flow(B, 2301, 2);
+    body += B.para(paragraphText(rand, 4), `${fr}<w:jc w:val="both"/>`) + B.para(paragraphText(rand, 3), `${fr}<w:jc w:val="left"/>`);
+    body += flow(B, 2302, 1);
+    body += B.para(paragraphText(rand, 3), `${fr}<w:ind w:left="720" w:right="720"/><w:jc w:val="both"/>`);
+    body += flow(B, 2303, 1);
+    body += B.para('Note de cadrage pour la création d’un fonds d’amorçage pour étudiants entrepreneurs et jeunes alumni', `${B.frame()}<w:spacing w:before="400" w:after="800"/><w:jc w:val="center"/>`, '<w:sz w:val="36"/>');
+    body += flow(B, 2304, 2);
+    return { body, styles: styles({ after: 120 }), sect: SECT() };
+  });
 
   // ============================================================================================================================================================================================
   // L. L'inventaire : un trait de Word par modèle, ceux que les familles d'avant ne couvraient pas (11/12, Antoine : « relancer des tests sur TOUT les éléments possibles »). Chaque modèle isole une propriété

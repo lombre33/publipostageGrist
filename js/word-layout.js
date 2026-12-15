@@ -22,6 +22,8 @@ const WordLayout = (function () {
   };
   // La ligne simple de la police nommée (une liste de familles CSS ou un nom : la première police connue) ; 1,172 (Roboto, celle de l'éditeur) pour une police inconnue.
   const DEFAULT_NATURAL = 1.172;
+  // Le tableau d'une case d'un paragraphe encadré de Word dépasse la marge du côté de ses traits (le trait est à l'écart `w:space` du texte, hors de la marge) : un retrait NÉGATIF, jusqu'à 31 pt d'écart.
+  const MAX_TABLE_OUTSET_PX = 60;
   function naturalLineOf(font) {
     const names = String(font || '').split(',').map(n => n.replace(/["']/g, '').trim().toLowerCase()).filter(Boolean);
     for (const name of names) if (NATURAL_LINE[name]) return NATURAL_LINE[name];
@@ -140,7 +142,7 @@ const WordLayout = (function () {
             },
             tableIndent: {
               default: null,
-              parseHTML: node => { const n = parseFloat(node.getAttribute('data-table-indent')); return Number.isFinite(n) && n > 0 && n <= 1500 ? Math.round(n * 100) / 100 : null; },
+              parseHTML: node => { const n = parseFloat(node.getAttribute('data-table-indent')); return Number.isFinite(n) && n !== 0 && n >= -MAX_TABLE_OUTSET_PX && n <= 1500 ? Math.round(n * 100) / 100 : null; },
               renderHTML: attrs => (attrs.tableIndent == null ? {} : { 'data-table-indent': String(attrs.tableIndent), style: 'margin-left: ' + attrs.tableIndent + 'px' }),
             },
             // Les marges EXACTES des cases d'un tableau de Word (`w:tblCellMar`, px : `cellPadX` sur les côtés, `cellPadY` en haut et en bas), `data-pad-x` et `data-pad-y` : 170 twips font 11,33 px, qu'aucun niveau de
@@ -352,5 +354,5 @@ const WordLayout = (function () {
     return Math.max(0, margins.bottom + band.bottomExtraPx - band.footerBottomPx - band.footerHeightPx);
   }
 
-  return { NATURAL_LINE, DEFAULT_NATURAL, naturalLineOf, isOn, createExtension, boundedNumText, numContentCss, numberText, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, bandOfPage, footerOffsetPx, MM_TO_PX };
+  return { NATURAL_LINE, DEFAULT_NATURAL, MAX_TABLE_OUTSET_PX, naturalLineOf, isOn, createExtension, boundedNumText, numContentCss, numberText, lineCutPositions, setLineCuts, markup, boundedSize, boundedFont, zoneHeightPx, bands, bandOfPage, footerOffsetPx, MM_TO_PX };
 })();

@@ -143,6 +143,14 @@ const GfsOpen = (function () {
     return Templates.isOpenableType(opening.type) ? opening.type : null;
   }
 
+  // Cet appel va remplacer le document à l'écran : un modèle vierge, ou un autre fichier du modèle (ni un import, ni un PDF à lire, ni un modèle de départ : leur document neuf se pose à son rythme ; ni le document déjà ouvert,
+  // où rien ne change). Pendant ce temps le document d'avant reste visible : l'écran d'attente le recouvre (handleCall).
+  function replacesDocument(opening) {
+    if (requestedBlank(opening) !== null) return true;
+    if (!opening || !opening.fichier || isImport(opening) || isQuiet(opening) || isReading(opening) || isModel(opening)) return false;
+    return !Templates.isCurrent(opening.fichier.id);
+  }
+
   function say(reason) {
     const key = REASON_TEXT.get(reason);
     if (key && hooks) hooks.say(I18n.t(key));
@@ -290,6 +298,7 @@ const GfsOpen = (function () {
     if (id === null) return false;
     if (Templates.isCurrent(id)) return true;
     await settle();
+    if (lift && typeof hooks.hasUnsavedEdits === 'function' && hooks.hasUnsavedEdits()) lift();
     const opened = await hooks.openTemplate(id);
     if (opened) say(opening.raison);
     return opened === true;
@@ -324,9 +333,10 @@ const GfsOpen = (function () {
     let answerNow;
     const sooner = new Promise((resolve) => { answerNow = resolve; });
     let answered = false;
-    // « Nouveau » : GFS a déjà montré le cadre quand l'appel arrive, et le document d'avant y reste jusqu'à ce que l'app l'ait enregistré et ait ouvert la page blanche (14/12 : « on arrive toujours sur le dernier document
-    // ouvert avant la page blanche »). L'écran d'attente de js/first-contact.js le recouvre dès la réception, avant même la fin d'un démarrage qui court encore, et ne se retire qu'à la page blanche.
-    const holding = !quiet && requestedBlank(opening) !== null && typeof FirstContact !== 'undefined' && typeof FirstContact.holdOpeningScreen === 'function';
+    // « Nouveau » ou un autre fichier : GFS a déjà montré le cadre quand l'appel arrive, et le document d'avant y reste jusqu'à ce que l'app l'ait enregistré et ait ouvert le suivant (14/12 : « on arrive toujours sur le dernier
+    // document ouvert avant la page blanche », puis « le temps d'ouvrir le doc souhaité »). L'écran d'attente de js/first-contact.js le recouvre dès la réception, avant même la fin d'un démarrage qui court encore, et ne se
+    // retire qu'à l'ouverture du suivant.
+    const holding = !quiet && replacesDocument(opening) && typeof FirstContact !== 'undefined' && typeof FirstContact.holdOpeningScreen === 'function';
     const lift = holding ? FirstContact.holdOpeningScreen() : null;
     const run = queue.then(async () => {
       if (quiet) delegateTables(opening, true);
