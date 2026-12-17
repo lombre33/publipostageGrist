@@ -1901,6 +1901,10 @@ const EditorNodes = (function () {
         // `slideFrom` : la diapositive d'où vient un bloc qui n'est PAS lié, `{ model, rank, h }` - la présentation, le rang de la diapositive (à partir de 0) et l'empreinte de son texte : « Modifier la diapo » rouvre
         // le volet « Insérer depuis » sur elle (js/slide-copies.js : `editTargetAt`). Un bloc lié la tient de `slideLink`.
         slideFrom: { default: null, parseHTML: el => jsonAttr(el, 'data-slide-from'), renderHTML: noBareRender },
+        // Une PAGE DE PDF posée dans le document (js/pdf-pages.js, ligne « Pages d'un PDF… » du menu « Lien et blocs de contenu ») : l'image est la page dessinée par pdf.js, avec `slideText` et `slideWords` (le vrai texte du PDF, en couche invisible).
+        // `pdfPage` : d'où elle vient, `{ n, of, name }` (la page, le nombre de pages, le nom du fichier) ; `pdfData` : cette page seule, en PDF (base64), que le PDF exporté recopie telle quelle (texte vectoriel). Jamais écrits pour une autre image.
+        pdfPage: { default: null, parseHTML: el => jsonAttr(el, 'data-pdf-page'), renderHTML: noBareRender },
+        pdfData: { default: null, parseHTML: el => el.getAttribute('data-pdf-data') || null, renderHTML: noBareRender },
       };
     }
     return { moveImageNode, imageAttributes };
@@ -2281,6 +2285,8 @@ const EditorNodes = (function () {
           if (nodeAttrs.slideLink) attrs['data-slide-link'] = JSON.stringify(nodeAttrs.slideLink);
           if (nodeAttrs.slideSource) attrs['data-slide-source'] = JSON.stringify(nodeAttrs.slideSource);
           if (nodeAttrs.slideFrom) attrs['data-slide-from'] = JSON.stringify(nodeAttrs.slideFrom);
+          if (nodeAttrs.pdfPage) attrs['data-pdf-page'] = JSON.stringify(nodeAttrs.pdfPage);
+          if (nodeAttrs.pdfData) attrs['data-pdf-data'] = nodeAttrs.pdfData;
           if (ChartEntry.isChartAttrs(nodeAttrs)) {
             if (nodeAttrs.chartSection) attrs['data-chart-section'] = String(nodeAttrs.chartSection);
             if (nodeAttrs.chartSpec) attrs['data-chart-spec'] = nodeAttrs.chartSpec;

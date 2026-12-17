@@ -593,15 +593,18 @@ const PdfExport = (function () {
     if (!slideWordMeter) { slideWordMeter = document.createElement('canvas').getContext('2d'); slideWordMeter.font = '100px Roboto, sans-serif'; }
     return slideWordMeter.measureText(text).width * sizePt / 100;
   }
+  // La hauteur d'une image de bloc à la largeur `widthPt` : son rapport dans la page de l'éditeur, à défaut celui de l'image elle-même.
+  function blockHeightPt(node, widthPt) {
+    const box = node.getBoundingClientRect();
+    return widthPt * (box.width > 0 && box.height > 0 ? box.height / box.width : (node.naturalWidth > 0 ? node.naturalHeight / node.naturalWidth : 9 / 16));
+  }
   function slideBlockSvg(node, widthPt) {
     let raw = null;
     try { raw = JSON.parse(node.getAttribute('data-slide-words') || 'null'); } catch (e) { return null; }
     const words = SlideWords.clean(raw);
     const href = node.getAttribute('src') || '';
     if (!words.length || !/^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/.test(href)) return null;
-    const box = node.getBoundingClientRect();
-    const ratio = box.width > 0 && box.height > 0 ? box.height / box.width : (node.naturalWidth > 0 ? node.naturalHeight / node.naturalWidth : 9 / 16);
-    const heightPt = widthPt * ratio;
+    const heightPt = blockHeightPt(node, widthPt);
     const texts = words.map(([x, y, w, h, text]) => {
       const sizePt = h / 1000 * heightPt * SLIDE_WORD_BODY;
       const natural = slideWordWidthPt(text, sizePt);
@@ -614,6 +617,97 @@ const PdfExport = (function () {
       svg: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="' + svgNum(widthPt) + '" height="' + svgNum(heightPt) + '" viewBox="0 0 ' + svgNum(widthPt) + ' ' + svgNum(heightPt) + '">'
         + texts + svgImage(0, 0, widthPt, heightPt, href) + '</svg>',
     };
+  }
+
+  // UNE PAGE DE PDF POSÉE EN BLOC (js/pdf-pages.js : `data-pdf-data`, la page d'origine seule, en PDF) : le PDF exporté la redessine telle quelle, texte et traits vectoriels - on y sélectionne, copie et cherche le vrai texte, et la page ne perd rien
+  // de sa netteté à l'agrandissement. pdfmake ne sait pas poser une page de PDF : le bloc y est un SVG vide de la bonne taille, marqué d'un numéro (`<!--pp-pdf-page:N-->`, que les copies d'objets gardent), et renderStamped dessine la page d'origine à sa
+  // place dans le PDF fini (pdf-lib), là où pdfmake a posé le bloc (stampedPdf). Si cela échoue, ou si le PDF ne s'y prête pas (protégé, PDF/A), le bloc redevient ce qu'il est sans cela : l'image avec son texte invisible (putBackImage).
+  // Seule une page dont l'image n'a pas bougé depuis sa pose (`pdfPage.key`, PdfPages.keyOf : une image rognée, tournée ou remplacée n'est plus la page) et dont le PDF est du base64 sans rien d'autre est redessinée.
+  const PDF_PAGE_MARK = /<!--pp-pdf-page:(\d+)-->/;
+  const PDF_PAGE_DATA = /^[A-Za-z0-9+/]+={0,2}$/;
+  // Les pages d'origine ne se gardent que le temps du PDF : renderPlain les oublie une fois fini (`forgetPdfPage`) ; un export abandonné en route en laisse, que ce plafond de signes finit par chasser, les plus anciennes d'abord.
+  const PDF_PAGE_REGISTRY_MAX_CHARS = 150000000;
+  const pdfPageRegistry = new Map(); // numéro -> { data, fallback, chars } : la page d'origine, et ce que le bloc devient sans elle
+  let pdfPageCounter = 0;
+  let pdfPageChars = 0;
+  function forgetPdfPage(id) {
+    const record = pdfPageRegistry.get(id);
+    if (!record) return;
+    pdfPageChars -= record.chars;
+    pdfPageRegistry.delete(id);
+  }
+  function pdfPageBlock(node, widthPt, fallback) {
+    const data = node.getAttribute('data-pdf-data') || '';
+    if (!data || !PDF_PAGE_DATA.test(data)) return null;
+    let origin = null;
+    try { origin = JSON.parse(node.getAttribute('data-pdf-page') || 'null'); } catch (e) { return null; }
+    const src = node.getAttribute('src') || '';
+    if (!origin || !src || origin.key !== PdfPages.keyOf(src)) return null;
+    const heightPt = blockHeightPt(node, widthPt);
+    pdfPageCounter += 1;
+    const chars = data.length + (fallback ? (fallback.svg || '').length : src.length);
+    while (pdfPageRegistry.size && pdfPageChars + chars > PDF_PAGE_REGISTRY_MAX_CHARS) forgetPdfPage(pdfPageRegistry.keys().next().value);
+    pdfPageChars += chars;
+    pdfPageRegistry.set(pdfPageCounter, { data, fallback: fallback || { image: src, height: heightPt }, chars });
+    return {
+      height: heightPt,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + svgNum(widthPt) + '" height="' + svgNum(heightPt) + '" viewBox="0 0 ' + svgNum(widthPt) + ' ' + svgNum(heightPt) + '"><!--pp-pdf-page:' + pdfPageCounter + '--></svg>',
+    };
+  }
+
+  // Le bloc d'une page de PDF redevient son image (avec ses mots invisibles quand elle en a) : `item` est l'objet pdfmake du bloc, changé en place.
+  function putBackImage(item, record) {
+    delete item.svg; delete item.image;
+    Object.assign(item, record.fallback);
+  }
+
+  // Les blocs de pages de PDF que pdfmake a posés (`pages` : ce qu'il dessine sur chaque page), avec leur place finale en points - `x` et `y` après alignement et marges, depuis le coin haut gauche.
+  function placedPdfPages(pages) {
+    const placed = [];
+    (pages || []).forEach((page, index) => {
+      (page.items || []).forEach((entry) => {
+        const item = entry && entry.type === 'svg' ? entry.item : null;
+        const found = item && typeof item.svg === 'string' && item.svg.length < 2000 ? PDF_PAGE_MARK.exec(item.svg) : null;
+        const record = found ? pdfPageRegistry.get(Number(found[1])) : null;
+        if (record) placed.push({ index, item, record, id: Number(found[1]), x: item.x, y: item.y, width: item._width, height: item._height, pageHeight: page.pageSize.height });
+      });
+    });
+    return placed;
+  }
+
+  function pdfBytesOf(base64) {
+    const text = atob(base64);
+    const bytes = new Uint8Array(text.length);
+    for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
+    return bytes;
+  }
+
+  // Le PDF de pdfmake (`buffer`) avec, à la place de chaque bloc posé (`placed`), la page d'origine : un fond blanc d'abord (la page d'un PDF n'a pas de papier à elle : sur un fond de page de couleur, l'image était blanche), puis la page, à la
+  // taille du bloc. Une page d'origine déjà reprise (un bloc rendu deux fois) n'est reprise qu'une fois.
+  async function stampedPdf(buffer, placed) {
+    await ExportEngines.ensure('merge');
+    await PdfMerge.ensureLibLoaded();
+    const { PDFDocument, rgb } = window.PDFLib;
+    const target = await PDFDocument.load(buffer, { updateMetadata: false });
+    const sheets = target.getPages();
+    const embedded = new Map();
+    for (const spot of placed) {
+      const sheet = sheets[spot.index];
+      if (!sheet || !(spot.width > 0) || !(spot.height > 0) || !Number.isFinite(spot.x) || !Number.isFinite(spot.y)) throw new Error('page de PDF sans place');
+      let page = embedded.get(spot.record);
+      if (!page) {
+        const source = await PDFDocument.load(pdfBytesOf(spot.record.data), { updateMetadata: false });
+        // Le support de la page : pdf-lib le suppose à l'origine (0, 0) quand on ne lui donne pas sa boîte, et rogne ou décale alors un support qui commence ailleurs.
+        const sourcePage = source.getPage(0);
+        const media = sourcePage.getMediaBox();
+        [page] = await target.embedPages([sourcePage], [{ left: media.x, bottom: media.y, right: media.x + media.width, top: media.y + media.height }]);
+        embedded.set(spot.record, page);
+      }
+      const box = { x: spot.x, y: spot.pageHeight - spot.y - spot.height, width: spot.width, height: spot.height };
+      sheet.drawRectangle(Object.assign({ color: rgb(1, 1, 1) }, box));
+      sheet.drawPage(page, box);
+    }
+    return target.save({ useObjectStreams: false });
   }
 
   function pdfImageFromNode(node) {
@@ -636,7 +730,9 @@ const PdfExport = (function () {
     // Une diapositive en bloc (dans le texte, entière, sans transparence) : l'image et ses mots en un bloc SVG, que le PDF peut chercher.
     if (!layered && !image.fit && !image.cover && image.opacity === undefined) {
       const withWords = slideBlockSvg(node, image.width);
-      if (withWords) { delete image.image; image.svg = withWords.svg; image.height = withWords.height; }
+      const page = pdfPageBlock(node, image.width, withWords ? { svg: withWords.svg, height: withWords.height } : null);
+      const shown = page || withWords;
+      if (shown) { delete image.image; image.svg = shown.svg; image.height = shown.height; }
     }
     return image;
   }
@@ -6600,18 +6696,39 @@ const PdfExport = (function () {
   // dont chaque page est une diapositive (js/slides-entry.js:showsEveryPage ; carte du 19/10, « Ne plus avertir ») : aucune n'est signalée. Rend aussi `pageCount`, le nombre de pages du PDF
   // (0 sans ces deux fonctions) : un document qui mêle des formats se met en page suite par suite et en a besoin pour numéroter ses pages (layoutRuns, renderRuns).
   function renderOnce(pdf, docDefinition, everyPageWanted) {
-    if (typeof pdf._createDoc !== 'function' || typeof pdf._flushDoc !== 'function') return Promise.resolve({ blankPages: [], pageCount: 0 });
+    if (typeof pdf._createDoc !== 'function' || typeof pdf._flushDoc !== 'function') return Promise.resolve({ blankPages: [], pageCount: 0, placed: [] });
     return guardedPdfmake(resolve => {
       pdf._createDoc(undefined, kit => {
         pdf._flushDoc(kit, (buffer, pages) => {
           pdf.getBuffer = callback => callback(buffer);
           let blankPages = [];
           try { if (!everyPageWanted) blankPages = blankPagesOf(pages, docDefinition); } catch (e) { console.warn('[PdfExport] pages blanches non repérées :', e); }
-          resolve({ blankPages, pageCount: (pages || []).length });
+          resolve({ blankPages, pageCount: (pages || []).length, placed: placedPdfPages(pages), buffer });
         });
       });
     });
   }
+
+  // Le PDF d'une définition rendu pour de bon : renderOnce, puis les pages de PDF posées en bloc (pdfPageBlock) redessinées en vectoriel. `allowed` : faux pour un PDF protégé par mot de passe (pdf-lib ne réécrit pas un PDF chiffré) ou en PDF/A (la page
+  // d'origine apporte ses polices, qui ne sont pas toujours incluses) ; un échec du dessin fait pareil : les blocs redeviennent leur image et le document est mis en page une seconde fois. Rend le PDF de pdfmake (ses `getBuffer` rendent les octets
+  // finis) et le rapport de renderOnce.
+  async function renderStamped(definition, everyPageWanted, allowed, used) {
+    for (;;) {
+      const pdf = window.pdfMake.createPdf(definition);
+      const rendered = await renderOnce(pdf, definition, everyPageWanted);
+      if (!rendered.placed.length) return { pdf, rendered };
+      rendered.placed.forEach(spot => used.add(spot.id));
+      let bytes = null;
+      if (allowed) {
+        try { bytes = await stampedPdf(rendered.buffer, rendered.placed); } catch (e) { console.warn('[PdfExport] pages de PDF non redessinées, leurs images sont gardées :', e); }
+      }
+      if (bytes) { pdf.getBuffer = callback => callback(bytes); return { pdf, rendered }; }
+      rendered.placed.forEach(spot => putBackImage(spot.item, spot.record));
+    }
+  }
+
+  // Le document peut-il recevoir des pages de PDF d'origine ? (renderStamped, `allowed`) Ni chiffré, ni PDF/A.
+  const canStamp = definition => !DOC_FIELDS.some(key => definition[key] !== undefined) && !definition._archive;
 
   const blobOf = pdf => guardedPdfmake(resolve => { pdf.getBlob(resolve); });
 
@@ -6621,20 +6738,25 @@ const PdfExport = (function () {
   async function renderRuns(docDefinition, everyPageWanted) {
     const definitions = [docDefinition].concat(docDefinition._followingRuns);
     const numbering = docDefinition._numbering;
+    const allowed = canStamp(docDefinition);
+    const used = new Set();
     let parts;
     let counts;
     let blankPages;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      parts = []; counts = []; blankPages = [];
-      for (const definition of definitions) {
-        const pdf = window.pdfMake.createPdf(definition);
-        const rendered = await renderOnce(pdf, definition, everyPageWanted || definition._everyPageWanted);
-        parts.push(await blobOf(pdf));
-        rendered.blankPages.forEach(page => blankPages.push(page + counts.reduce((sum, n) => sum + n, 0)));
-        counts.push(rendered.pageCount);
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        parts = []; counts = []; blankPages = [];
+        for (const definition of definitions) {
+          const { pdf, rendered } = await renderStamped(definition, everyPageWanted || definition._everyPageWanted, allowed, used);
+          parts.push(await blobOf(pdf));
+          rendered.blankPages.forEach(page => blankPages.push(page + counts.reduce((sum, n) => sum + n, 0)));
+          counts.push(rendered.pageCount);
+        }
+        if (counts.length === numbering.counts.length && counts.every((n, i) => n === numbering.counts[i])) break;
+        numberRuns(numbering, counts);
       }
-      if (counts.length === numbering.counts.length && counts.every((n, i) => n === numbering.counts[i])) break;
-      numberRuns(numbering, counts);
+    } finally {
+      used.forEach(forgetPdfPage);
     }
     // Les moteurs d'export ne se lisent pas entre eux au chargement : celui de la fusion se charge ici, au seul moment où un PDF en a besoin.
     await ExportEngines.ensure('merge');
@@ -6652,9 +6774,13 @@ const PdfExport = (function () {
       const { blankPages, blob } = await renderRuns(docDefinition, everyPageWanted);
       return { blankPages, save: name => ExportCommon.downloadBlob(blob, name), blob: () => Promise.resolve(blob) };
     }
-    const pdf = window.pdfMake.createPdf(docDefinition);
-    const { blankPages } = await renderOnce(pdf, docDefinition, everyPageWanted || docDefinition._everyPageWanted);
-    return { blankPages, save: name => pdf.download(name), blob: () => blobOf(pdf) };
+    const used = new Set();
+    try {
+      const { pdf, rendered } = await renderStamped(docDefinition, everyPageWanted || docDefinition._everyPageWanted, canStamp(docDefinition), used);
+      return { blankPages: rendered.blankPages, save: name => pdf.download(name), blob: () => blobOf(pdf) };
+    } finally {
+      used.forEach(forgetPdfPage);
+    }
   }
 
   // Le même PDF passé en PDF/A-2b (js/pdf-archive.js) : il se télécharge par son Blob - le PDF de pdfmake, lui, est celui d'avant la conversion. Le moteur de la conversion se charge ici, au seul

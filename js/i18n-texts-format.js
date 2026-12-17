@@ -244,6 +244,8 @@ const I18nTextsFormat = {
   'insert.chart.make.aria': { fr: 'Créer un graphique', en: 'Create a chart' },
   // Une diapositive d'une présentation, en texte de document (js/slide-text.js, extensions/diapositives/slide-import.js) : la ligne du menu « Lien et blocs de contenu », le volet qu'elle ouvre
   // et ce que dit la ligne d'état après un volet ou un Ctrl+V.
+  'insert.pdfPages.row': { fr: 'Pages d’un PDF…', en: 'Pages of a PDF…' },
+  'insert.pdfPages.aria': { fr: 'Insérer les pages d’un PDF dans le document, une diapositive par page dans une présentation', en: 'Insert the pages of a PDF into the document, one slide per page in a presentation' },
   'insert.slideText.row': { fr: 'Diapositive d’une présentation…', en: 'Slide from a presentation…' },
   'insert.slideText.aria': { fr: 'Insérer en texte une diapositive d’une présentation', en: 'Insert a slide from a presentation as text' },
   'slides.text.function': { fr: 'Diapositive d’une présentation', en: 'Slide from a presentation' },

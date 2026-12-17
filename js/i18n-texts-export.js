@@ -240,7 +240,7 @@ const I18nTextsExport = {
   'drop.after': { fr: 'Ajouter après', en: 'Add after' },
   'drop.insert': { fr: 'Insérer ici', en: 'Insert here' },
   'status.dropReadOnly': { fr: 'Ce document est en lecture seule : rien n’a été importé.', en: 'This document is read-only: nothing was imported.' },
-  'status.dropUnsupported': { fr: 'Le fichier « {name} » n’est pas pris en charge : déposez un Word, un PowerPoint, un Excel, un OpenDocument, un HTML (ou son archive ZIP) ou un Markdown.', en: 'The file “{name}” is not supported: drop a Word, PowerPoint, Excel, OpenDocument, HTML (or its ZIP archive) or Markdown file.' },
+  'status.dropUnsupported': { fr: 'Le fichier « {name} » n’est pas pris en charge : déposez un Word, un PowerPoint, un Excel, un OpenDocument, un HTML (ou son archive ZIP), un Markdown ou un PDF.', en: 'The file “{name}” is not supported: drop a Word, PowerPoint, Excel, OpenDocument, HTML (or its ZIP archive), Markdown or PDF file.' },
   'status.dropOnlyFirst': { fr: 'Un seul fichier à la fois : « {name} » est importé, les autres sont ignorés.', en: 'One file at a time: “{name}” is imported, the others are ignored.' },
   'status.dropNoPage': { fr: 'Ce dossier ne contient aucune page HTML : déposez le fichier .html, ou le dossier qui le contient.', en: 'This folder contains no HTML page: drop the .html file, or the folder that contains it.' },
   'status.dropMerged': { fr: '« {name} » est dans le document. Ctrl+Z le retire ; rien n’est enregistré avant « Enregistrer ».', en: '“{name}” is in the document. Ctrl+Z removes it; nothing is saved until “Save”.' },

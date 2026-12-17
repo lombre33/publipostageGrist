@@ -37,12 +37,15 @@ const MainImport = (function () {
       ['markdown', /\.(md|markdown|mdown|mkd|txt)$/i],
       ['html', /\.(html|htm|xhtml|zip)$/i],
       ['opendocument', /\.(odt|ott|fodt|ods|ots|fods|odp|otp|fodp)$/i],
+      ['pdf', /\.pdf$/i],
     ];
     const kindOfFile = file => { const found = DROP_KINDS.find(([, pattern]) => pattern.test(file && file.name || '')); return found ? found[0] : null; };
     async function importDroppedFile(file, extras) {
       if (isReadOnly()) { setStatus(I18n.t('status.dropReadOnly'), true); return false; }
       const kind = kindOfFile(file);
       if (!kind) { setStatus(I18n.t('status.dropUnsupported', { name: file && file.name || '' }), true); return false; }
+      // Un PDF ne se lit pas comme un document : ses pages se POSENT dans le document ouvert, comme une diapositive en bloc (js/pdf-pages.js) ; sans pdf.js (hors de Grist Factory Suite) le dépôt le dit.
+      if (kind === 'pdf') return PdfPages.dropFile(file);
       if (kind === 'opendocument' && ['spreadsheet', 'presentation'].indexOf(await odfKindOf(file)) >= 0) return importOdfFile(file); // un tableur OpenDocument fait toujours une nouvelle grille, comme un classeur Excel, une présentation une nouvelle présentation
       if (!((kind === 'word' || kind === 'opendocument' || kind === 'markdown' || kind === 'html') && canMergeDocument())) return importFileFromGfs(kind, file, extras);
       const choice = await Dialogs.choose({
