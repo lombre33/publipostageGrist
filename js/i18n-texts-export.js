@@ -500,6 +500,7 @@ const I18nTextsExport = {
   'pptx.import.report.animations': { fr: '{n} {n|animation d’objet non reprise|animations d’objets non reprises}', en: '{n} object {n|animation|animations} not imported' },
   'pptx.import.report.charts': { fr: '{n} {n|graphique non repris|graphiques non repris}', en: '{n} {n|chart|charts} not imported' },
   'pptx.import.report.chartTables': { fr: '{n} {n|graphique remplacé par un cadre avec ses chiffres (le dessin vient de Grist BI)|graphiques remplacés par des cadres avec leurs chiffres (le dessin vient de Grist BI)}', en: '{n} {n|chart|charts} replaced by {n|a frame|frames} with the figures (the drawing comes from Grist BI)' },
+  'pptx.import.report.chartColors': { fr: '{n} {n|graphique dessiné avec les couleurs du module (celles de chaque part ou de chaque point du fichier ne sont pas reprises)|graphiques dessinés avec les couleurs du module (celles de chaque part ou de chaque point du fichier ne sont pas reprises)}', en: '{n} {n|chart|charts} drawn with the module’s colors (the colors of each slice or point in the file are not carried over)' },
   'pptx.import.chart.caption': { fr: '{kind} · {series} {series|série|séries} · {cats} {cats|catégorie|catégories} · chiffres du fichier', en: '{kind} · {series} {series|series|series} · {cats} {cats|category|categories} · figures from the file' },
   'pptx.import.chart.cut': { fr: '{rows} lignes sur {total}', en: '{rows} rows of {total}' },
   'pptx.import.chart.series': { fr: 'Série {n}', en: 'Series {n}' },

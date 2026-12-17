@@ -97,6 +97,7 @@ const context = createContext({
 });
 loadScript(context, 'js/view-source.js');
 loadScript(context, 'extensions/graphique/chart-host.js');
+loadScript(context, 'extensions/graphique/chart-module.js');
 context.__doc = DOC;
 const run = expression => evalIn(context, expression);
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -322,7 +323,15 @@ console.log('Le remappage d\'un rapport : le plan et la source vue sous les iden
   const names = translate(Object.assign({}, MODELE, { series: [{ name: 'CA 1.5', values: [1, 2, 3] }, { name: 'CA 1.5', values: [1, 2, 3] }, { name: '', values: [1, 2, 3] }, { values: [1, 2, 3], color: 'rouge' }] }));
   check('un nom de série devient l\'identifiant de sa colonne : pas de point (le module y lit une dérivée), jamais deux fois le même, un nom vide dit « Série n » ; une couleur qui n\'est pas #rrggbb est écartée', names.ok === true && names.definition.measures.map(measure => measure.column).every(column => column.indexOf('.') === -1) && new Set(names.definition.measures.map(measure => measure.column)).size === 4 && names.definition.measures[0].column === 'CA 1\u20245' && names.definition.measures[2].column.indexOf('chart\u2024host\u2024series') === 0 && names.definition.measures.every(measure => !('color' in measure)));
   check('une catégorie vide devient « - » ; un nom d\'axe devient l\'identifiant de la colonne des catégories', translate(Object.assign({}, MODELE, { categories: ['', null, 3] })).source.lignes.map(line => line[CAT]).join('|') === '-|-|3' && translate(Object.assign({}, MODELE, { axes: { category: 'Région' } })).definition.dimension === 'Région');
-  check('un graphique empilé à 100 % (`percent` ou `stackPercent`) est refusé (« forme ») : jamais un simple empilé à sa place', translate(Object.assign({}, MODELE, { stacked: true, percent: true })).raison === 'forme' && translate(Object.assign({}, MODELE, { stacked: true, stackPercent: true })).raison === 'forme' && translate(Object.assign({}, MODELE, { stacked: true })).ok === true);
+  check('un graphique empilé à 100 % (`percent`, `stackPercent`, ou `stacked: \'percent\'` comme l\'écrit l\'import PowerPoint) est refusé (« forme ») : jamais un simple empilé à sa place', translate(Object.assign({}, MODELE, { stacked: 'percent' })).raison === 'forme' && translate(Object.assign({}, MODELE, { stacked: true, percent: true })).raison === 'forme' && translate(Object.assign({}, MODELE, { stacked: true, stackPercent: true })).raison === 'forme' && translate(Object.assign({}, MODELE, { stacked: true })).ok === true);
+  check('« afficher le pourcentage » d\'un camembert (`showPct`) devient `showPct` de la définition, et rien pour des barres ; les étiquettes de valeur restent `valueLabels`', translate(Object.assign({}, MODELE, { kind: 'pie', showPct: true, series: [MODELE.series[0]] })).definition.showPct === true && translate(Object.assign({}, MODELE, { showPct: true })).definition.showPct === undefined && translate(Object.assign({}, MODELE, { labels: true })).definition.valueLabels === true);
+  check('les chiffres du modèle sont écrits dans le nœud (`writeData`) puis relus (`parseData`) à l\'identique, sans clé étrangère ; un texte qui n\'est pas { colonnes, lignes } n\'est pas lu', (() => {
+    const made = translate(MODELE);
+    context.__made = made;
+    const round = plain(run('ChartModule.parseData(ChartModule.writeData(__made.source))'));
+    const refused = ['', 'pas du json', '{}', '{"colonnes":[],"lignes":[]}', '{"colonnes":[{"id":"a"}],"lignes":[1]}', '{"colonnes":[{"id":"__proto__"}],"lignes":[]}'].every(text => run('ChartModule.parseData(' + JSON.stringify(text) + ')') === null);
+    return same(round.lignes, made.source.lignes) && round.colonnes.map(column => column.id).join() === made.source.colonnes.map(column => column.id).join() && refused;
+  })());
   check('les refus ont leur raison : nuage, radar, cascade (« forme »), pas un modèle (« invalide »), rien à tracer (« vide »), plus de huit séries (« series »)', ['scatter', 'radar', 'waterfall'].every(kind => translate(Object.assign({}, MODELE, { kind })).raison === 'forme') && translate(null).raison === 'invalide' && translate('x').raison === 'invalide' && translate(Object.assign({}, MODELE, { categories: [] })).raison === 'vide' && translate(Object.assign({}, MODELE, { series: [] })).raison === 'vide' && translate(Object.assign({}, MODELE, { series: Array.from({ length: 9 }, (_, i) => ({ name: 'S' + i, values: [1, 2, 3] })) })).raison === 'series' && translate(Object.assign({}, MODELE, { series: Array.from({ length: 8 }, (_, i) => ({ name: 'S' + i, values: [1, 2, 3] })) })).ok === true);
 }
 

@@ -291,7 +291,7 @@ const ChartHostSource = (function () {
     if (!model || typeof model !== 'object') return { ok: false, raison: 'invalide' };
     const type = MODEL_TYPES[model.kind];
     if (!type) return { ok: false, raison: 'forme' };
-    if (model.percent || model.stackPercent) return { ok: false, raison: 'forme' };   // « empilé à 100 % » : la définition le connaît mais le module ne le dessine pas encore, jamais un simple empilé à sa place
+    if (model.percent || model.stackPercent || model.stacked === 'percent') return { ok: false, raison: 'forme' };   // « empilé à 100 % » : la définition le connaît mais le module ne le dessine pas encore, jamais un simple empilé à sa place
     const categories = Array.isArray(model.categories) ? model.categories : [];
     const series = (Array.isArray(model.series) ? model.series : []).filter(serie => serie && Array.isArray(serie.values));
     if (!categories.length || !series.length) return { ok: false, raison: 'vide' };
@@ -329,6 +329,7 @@ const ChartHostSource = (function () {
       if (model.stacked) definition.stacked = true;
     }
     if (model.labels) definition.valueLabels = true;
+    if (model.showPct && type === 'pie') definition.showPct = true;   // « afficher le pourcentage » d'un secteur : le nom puis la part sur deux lignes
     return { ok: true, definition, source: { lignes, colonnes, reglages: {} } };
   }
 

@@ -148,6 +148,7 @@ const I18nTextsBlocks = {
   'chart.make.gone': { fr: 'La table ou une colonne de ce graphique n’existe plus. Choisissez-les à nouveau.', en: 'This chart’s table or one of its columns no longer exists. Choose them again.' },
   'chart.make.loading': { fr: 'Chargement du module des graphiques…', en: 'Loading the chart module…' },
   'chart.make.unavailable': { fr: 'Le module qui dessine les graphiques n’a pas pu se charger. Vérifiez la connexion.', en: 'The module that draws charts could not be loaded. Check your connection.' },
+  'chart.make.imported': { fr: 'Ce graphique vient d’un fichier importé : ses chiffres sont dans le graphique, pas dans une table de Grist. Les réglages ci-dessous le remplaceront.', en: 'This chart comes from an imported file: its figures are in the chart, not in a Grist table. The settings below will replace it.' },
   'chart.make.replace': { fr: 'Les réglages ci-dessous le remplaceront.', en: 'The settings below will replace it.' },
   'chart.make.rows.needsLink': { fr: 'La liaison avec « {table} » se règle à la validation ; en attendant, l’aperçu montre toute la table.', en: 'The link with “{table}” is set when you confirm; until then, the preview shows the whole table.' },
   'chart.make.rows.noRecord': { fr: 'Aucune ligne n’est sélectionnée dans Grist : l’aperçu montre toute la table.', en: 'No row is selected in Grist: the preview shows the whole table.' },

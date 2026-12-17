@@ -1613,7 +1613,7 @@ const EditorNodes = (function () {
   const { keepImagesOfReplacedText } = (function () {
     // Images en calque : du texte remplacé
 
-    const sameImage = (a, b) => ['src', 'varTable', 'varColumn', 'varKey', 'qrText', 'chartSection', 'chartSpec', 'video'].every(name => a.attrs[name] === b.attrs[name]);
+    const sameImage = (a, b) => ['src', 'varTable', 'varColumn', 'varKey', 'qrText', 'chartSection', 'chartSpec', 'chartData', 'video'].every(name => a.attrs[name] === b.attrs[name]);
     const imagesOf = doc => { const found = []; doc.descendants((node, pos) => { if (node.type.name === 'editorImage') found.push({ node, pos }); }); return found; };
     const wholeDocReplaced = trs => trs.some(tr => tr.steps.some((step, i) => typeof step.from === 'number' && typeof step.to === 'number' && step.from <= 0 && step.to >= tr.docs[i].content.size));
     function replacedTextRange(root, selection, doc) {
@@ -1881,6 +1881,9 @@ const EditorNodes = (function () {
         // à la place du numéro de section ; les lignes tracées et le nom du cadre sont les mêmes. Jamais de `src` non plus.
         chartSpec: { default: null, parseHTML: el => el.getAttribute('data-chart-spec') || null, renderHTML: noBareRender },
         chartScope: { default: null, parseHTML: el => el.getAttribute('data-chart-scope') || null, renderHTML: noBareRender },
+        // Les chiffres d'un graphique IMPORTÉ d'un fichier (PowerPoint : extensions/graphique/chart-block.js, `importedChart`) : ses lignes et ses colonnes littérales, un petit texte JSON `{ colonnes, lignes }`, à la place d'une
+        // table de Grist (le graphique n'en a pas). Posé avec `chartSpec` seulement ; le graphique qu'on change dans la fenêtre « Créer un graphique » le perd et lit alors la table choisie.
+        chartData: { default: null, parseHTML: el => el.getAttribute('data-chart-data') || null, renderHTML: noBareRender },
         chartName: { default: null, parseHTML: el => el.getAttribute('data-chart-name') || null, renderHTML: noBareRender },
         // Une vidéo YouTube ou Vimeo (js/video-frame.js, ligne « Vidéo… » du menu « Lien et blocs de contenu ») : son identifiant (`youtube:dQw4w9WgXcQ[@90]`), jamais une adresse ni un lecteur. Jamais de `src` :
         // l'éditeur et la Lecture dessinent la vignette (VideoFrame.poster), les exports un rectangle gris qui porte le titre. La vidéo se déplace, s'habille et se redimensionne comme toute image.
@@ -2281,6 +2284,7 @@ const EditorNodes = (function () {
           if (ChartEntry.isChartAttrs(nodeAttrs)) {
             if (nodeAttrs.chartSection) attrs['data-chart-section'] = String(nodeAttrs.chartSection);
             if (nodeAttrs.chartSpec) attrs['data-chart-spec'] = nodeAttrs.chartSpec;
+            if (nodeAttrs.chartSpec && nodeAttrs.chartData) attrs['data-chart-data'] = nodeAttrs.chartData;
             if (nodeAttrs.chartScope) attrs['data-chart-scope'] = nodeAttrs.chartScope;
             if (nodeAttrs.chartName) attrs['data-chart-name'] = nodeAttrs.chartName;
           }

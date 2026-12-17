@@ -2436,6 +2436,8 @@ const PptxImport = (function () {
     let horizontal = false;
     let stacked = '';
     let format = '';
+    let showValues = false;
+    let showPercent = false;
     kids(plot).filter(el => CHART_KINDS[el.localName]).forEach((group) => {
       const kind = CHART_KINDS[group.localName];
       kinds.push(group.localName);
@@ -2454,6 +2456,21 @@ const PptxImport = (function () {
         const entry = { name: name || (I18n.t('pptx.import.chart.series', { n: series.length + 1 })), values: y.points.map(chartNumber) };
         if (CHART_SERIES_TYPES[kind]) entry.type = CHART_SERIES_TYPES[kind];
         if (fill && fill.color && fill.kind !== 'none' && fill.kind !== 'group') entry.color = '#' + flatten(fill.color, env.bgRgb);
+        // La couleur propre à chaque point (`dPt`) : celle de chaque part d'un camembert, de chaque barre qu'on a peinte à part. Gardée sur la série (null où le point suit la série) ; le module de Grist BI n'a que des jeux de
+        // couleurs nommés, il ne la lit pas encore : le rapport la dit (`chartColors`).
+        const own = kids(ser, 'dPt').map((pt) => {
+          const ptFill = fillIn(kid(pt, 'spPr'), env);
+          return { at: numAttr(kid(pt, 'idx'), 'val', -1), color: ptFill && ptFill.color && ptFill.kind !== 'none' && ptFill.kind !== 'group' ? '#' + flatten(ptFill.color, env.bgRgb) : null };
+        }).filter(item => item.at >= 0 && item.color);
+        if (own.length) {
+          entry.pointColors = new Array(y.points.length).fill(null);
+          own.forEach((item) => { if (item.at < entry.pointColors.length) entry.pointColors[item.at] = item.color; });
+        }
+        // Les étiquettes de valeur : sur la série, sinon sur le groupe (`dLbls`). « Afficher la valeur » devient les étiquettes de valeur du module, « afficher le pourcentage » (secteurs) son `showPct`.
+        const labelsOf = kid(ser, 'dLbls') || kid(group, 'dLbls');
+        const flag = (name) => { const on = labelsOf ? attr(kid(labelsOf, name), 'val') : ''; return on === '1' || on === 'true'; };
+        if (flag('showVal')) showValues = true;
+        if (flag('showPercent')) showPercent = true;
         series.push(entry);
       });
     });
@@ -2467,9 +2484,28 @@ const PptxImport = (function () {
     if (horizontal) model.horizontal = true;
     if (stacked) model.stacked = stacked;
     if (format && format !== 'General') model.format = format;
+    if (showValues) model.labels = true;
+    if (showPercent) model.showPct = true;
     return { model, kinds };
   }
   const chartNumberText = value => (value === null ? '' : value.toLocaleString(I18n.getLang() === 'en' ? 'en' : 'fr', { maximumFractionDigits: 4 }));
+  // Le cadre qui porte le graphique de `model` dessiné par le module, ou null quand l'import garde le tableau : l'extension absente, la forme refusée par le module, un dessin raté. Compte la perte des couleurs de chaque part.
+  async function chartFrame(node, model, box, ctx) {
+    if (typeof ChartEntry === 'undefined') return null;
+    const widthPx = box.w * PX_PER_PT;
+    const heightPx = box.h * PX_PER_PT;
+    let made = null;
+    try { made = await ChartEntry.importChart(model, widthPx, heightPx); } catch (e) { console.warn('[PptxImport] graphique non repris', e); made = null; }
+    if (!made || !made.ok) return null;
+    const alt = altOfObject(node);
+    const attrs = made.attrs;
+    const img = '<img class="editor-image" alt="' + escAttr(alt ? AltText.textOf(alt) : attrs.alt) + '" style="width: ' + fixed(widthPx) + 'px; height: ' + fixed(heightPx) + 'px" data-chart-spec="' + escAttr(attrs.chartSpec) + '" data-chart-data="' + escAttr(attrs.chartData)
+      + '" data-chart-scope="' + attrs.chartScope + '" data-chart-name="' + escAttr(attrs.chartName) + '">';
+    model.drawn = true;
+    ctx.charts.push(model);
+    if (model.series.some(entry => entry.pointColors)) { ctx.report.chartColors += 1; noteTo(ctx.report, 'chartColors', I18n.t('pptx.import.chart.kind.' + model.kind)); }
+    return FreeFrame.html({ x: box.x - FRAME_PAD_X_PT, y: box.y - FRAME_PAD_Y_PT, w: box.w + 2 * FRAME_PAD_X_PT, h: box.h + 2 * FRAME_PAD_Y_PT, rot: 0, layer: '' }, '<p>' + img + '</p>');
+  }
   async function chartObject(node, data, env, groups, out) {
     const ctx = env.ctx;
     const report = ctx.report;
@@ -2481,6 +2517,10 @@ const PptxImport = (function () {
     model.slide = ctx.slideNumber;
     model.name = objectNameOf(node);
     const box = inPoints(place(xf, groups), ctx.k);
+    // Un VRAI graphique (celui du module de Grist BI, rangé au kit de Grist Factory Suite) à la place, à sa taille, avec ses chiffres dans le nœud : quand l'extension « graphique » est là et que le module dessine cette forme.
+    // Sinon (le widget seul, la forme que le module ne dessine pas, un dessin qui échoue) le tableau de chiffres ci-dessous : jamais un graphique perdu.
+    const drawn = await chartFrame(node, model, box, ctx);
+    if (drawn) { out.push(drawn); return; }
     const shown = model.series.slice(0, CHART_SERIES_MAX);
     const columnWidths = [Math.round(box.w * 0.34 * PX_PER_PT)].concat(shown.map(() => Math.max(20, Math.round(box.w * 0.66 / shown.length * PX_PER_PT))));
     const tableOf = (rows) => {
@@ -3096,7 +3136,7 @@ const PptxImport = (function () {
   // --- Le fichier ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   // Les genres du rapport, dans l'ordre où la fenêtre les dit : d'abord ce qui n'arrive pas ou arrive remplacé, puis ce que le fichier demande et que l'éditeur ne sait pas encore faire, famille par famille (le texte, les puces,
   // les formes et les traits, les images, les tableaux, les diapositives, le fichier), enfin les limites (objets du masque, diapositives en trop, objets illisibles).
-  const REPORT_KEYS = ['animations', 'charts', 'chartTables', 'diagrams', 'tables', 'shrunk', 'embedded', 'media', 'ink', 'freeDrawings', 'equations', 'comments', 'images', 'shapes', 'gradients', 'transitions', 'advanceClick', 'slideLinks',
+  const REPORT_KEYS = ['animations', 'charts', 'chartTables', 'chartColors', 'diagrams', 'tables', 'shrunk', 'embedded', 'media', 'ink', 'freeDrawings', 'equations', 'comments', 'images', 'shapes', 'gradients', 'transitions', 'advanceClick', 'slideLinks',
     'tabs', 'vertical',
     'textEffects', 'textGradient', 'underlines', 'fonts',
     'bulletChars', 'bulletImages',

@@ -544,7 +544,7 @@ async function run(lang, scheme) {
     // 5 ter) Un fichier qui a de tout, ce qui n'arrive pas ET ce que l'éditeur ne sait pas encore faire : la fenêtre au rapport le plus long de toutes (une ligne par genre du rapport), dite dans la langue de
     //    l'interface, tient dans le panneau comme les autres, titre et boutons fixes, et se lit jusqu'à sa dernière ligne.
     const lostFile = await buildDeck(page, 'lost');
-    // Le fichier fait dire tous les genres du rapport sauf trois (ceux que le même objet ne peut pas faire dire ensemble) : un lot qui reprend un genre en retire un de la liste, le plancher le suit.
+    // Le fichier fait dire tous les genres du rapport sauf cinq (le texte réduit, les commentaires, les objets du masque, les diapositives en trop - que ce fichier ne demande pas - et « graphique remplacé par un cadre avec ses chiffres » : hébergé, le module dessine ses graphiques) : un lot qui reprend un genre en retire un de la liste, le plancher le suit.
     const { wanted, keys } = await page.evaluate(async (b64) => {
       const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
       const imported = await PptxImport.fromBuffer(bin.buffer);
@@ -558,7 +558,7 @@ async function run(lang, scheme) {
     await sleep(900);
     const lost = await reportState(page);
     check(tag + `le rapport le plus long de tous : ${wanted.length} genres, un par ligne, dans l'ordre et dans la langue de l'interface, du premier (animations) au dernier (objet illisible), aucune clé laissée telle quelle`,
-      lost.shown && lost.title === T.reportTitle && lost.intro === T.reportIntro && wanted.length >= keys - 3 && JSON.stringify(lost.headlines) === JSON.stringify(wanted) && lost.headlines[0] === T.manyFirst
+      lost.shown && lost.title === T.reportTitle && lost.intro === T.reportIntro && wanted.length >= keys - 5 && JSON.stringify(lost.headlines) === JSON.stringify(wanted) && lost.headlines[0] === T.manyFirst
         && lost.headlines[lost.headlines.length - 1] === T.lostLast && !lost.headlines.some(line => line.includes('pptx.import.report.')), { title: lost.title, count: lost.headlines.length, wanted: wanted.length, first: lost.headlines[0], last: lost.headlines[lost.headlines.length - 1] });
     check(tag + 'des lignes à lire telles quelles, au singulier et au pluriel : ' + T.lostSamples.map(line => '« ' + line + ' »').join(', '), T.lostSamples.every(line => lost.headlines.includes(line)), lost.headlines.filter(line => /polices|fonts|sections?|verticaux|vertical/.test(line)));
     check(tag + 'les lignes du détail ne laissent aucune clé de texte telle quelle', lost.lines.every(lines => lines.every(line => !/importReport\.|pptx\.import\./.test(line))), lost.lines.flat().filter(line => /importReport\.|pptx\.import\./.test(line)));

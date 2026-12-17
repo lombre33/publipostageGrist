@@ -23,6 +23,8 @@ const ChartModule = (function () {
   const DOCUMENT_FONT = 'Arial, Helvetica, sans-serif';   // la police du dessin du graphique de la page de Grist : la même sur tous les postes, au document comme à l'impression
   // La définition d'un graphique créé s'écrit dans l'attribut `chartSpec` du nœud : un texte de cette longueur au plus (une définition de huit séries en tient moins de 2 000).
   const MAX_SPEC_CHARS = 16000;
+  // Les chiffres d'un graphique importé d'un fichier (`chartData` : { colonnes, lignes }) : un texte de cette longueur au plus (de quoi garder 8 séries sur un millier de catégories) ; au-delà, l'import garde son tableau de chiffres.
+  const MAX_DATA_CHARS = 120000;
   // Les refus du module (`raison`) et la clé de la phrase qui les dit.
   const REFUSAL_KEYS = { dessin: 'chart.refusal.dessin', reglage: 'chart.refusal.reglage', invalide: 'chart.refusal.invalide', v1: 'chart.refusal.v1', version: 'chart.refusal.version', forme: 'chart.refusal.forme', agregat: 'chart.refusal.invalide', valeur: 'chart.refusal.invalide', series: 'chart.refusal.series',
     vide: 'chart.refusal.vide', volume: 'chart.refusal.volume', moteur: 'chart.refusal.moteur', element: 'chart.refusal.element' };
@@ -105,6 +107,36 @@ const ChartModule = (function () {
       const value = JSON.parse(text);
       return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
     } catch (e) { return null; }
+  }
+  // Les chiffres d'un graphique importé (le texte de `chartData`) lus en `{ lignes, colonnes, reglages }`, sans rien en croire : null quand ce n'est pas ce que le module attend (des colonnes `{ id, libelle, type, genre }` et des
+  // lignes, chacune un objet d'une valeur par identifiant de colonne : un texte ou un nombre, ou null). Seules les colonnes qu'il nomme sont gardées dans les lignes, ce qui est écrit d'autre est écarté.
+  function parseData(text) {
+    if (typeof text !== 'string' || !text || text.length > MAX_DATA_CHARS) return null;
+    let value;
+    try { value = JSON.parse(text); } catch (e) { return null; }
+    if (!value || typeof value !== 'object' || !Array.isArray(value.colonnes) || !Array.isArray(value.lignes)) return null;
+    const colonnes = [];
+    for (const column of value.colonnes) {
+      if (!column || typeof column.id !== 'string' || !column.id || column.id === '__proto__') return null;
+      colonnes.push({ id: column.id, libelle: typeof column.libelle === 'string' ? column.libelle : column.id, type: column.type === 'Numeric' ? 'Numeric' : 'Text', genre: column.genre === 'number' ? 'number' : 'text', format: null });
+    }
+    if (!colonnes.length) return null;
+    const lignes = [];
+    for (const row of value.lignes) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+      const line = {};
+      colonnes.forEach((column) => {
+        const cell = Object.prototype.hasOwnProperty.call(row, column.id) ? row[column.id] : null;
+        line[column.id] = typeof cell === 'string' || (typeof cell === 'number' && isFinite(cell)) ? cell : null;
+      });
+      lignes.push(line);
+    }
+    return { colonnes, lignes, reglages: {} };
+  }
+  // Le texte à garder dans le nœud (`chartData`) pour une source littérale `{ colonnes, lignes }` : null quand il dépasse MAX_DATA_CHARS.
+  function writeData(source) {
+    const text = JSON.stringify({ colonnes: source.colonnes.map(column => ({ id: column.id, libelle: column.libelle, type: column.type, genre: column.genre })), lignes: source.lignes });
+    return text.length > MAX_DATA_CHARS ? null : text;
   }
   // La définition `raw` (un objet) lue par le module : { ok: true, definition } ou son refus. Un graphique de l'ancien format (`v: 1`) est refusé avec `raison: 'v1'`, jamais lu.
   async function readDefinition(raw) {
@@ -226,5 +258,5 @@ const ChartModule = (function () {
     return result;
   }
 
-  return { LIBRARY, MAX_SPEC_CHARS, ensureLibrary, ensureKit, loadPanel, documentTheme, parse, readDefinition, writeDefinition, kindOf, nameOf, refusalText, draw };
+  return { LIBRARY, MAX_SPEC_CHARS, MAX_DATA_CHARS, parseData, writeData, ensureLibrary, ensureKit, loadPanel, documentTheme, parse, readDefinition, writeDefinition, kindOf, nameOf, refusalText, draw };
 })();

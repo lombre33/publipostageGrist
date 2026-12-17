@@ -176,7 +176,10 @@ const ChartMakeUi = (function () {
     let definition = null;
     try {
       loaded = await ChartModule.loadPanel();
-      if (found) {
+      if (found && found.node.attrs.chartData) {
+        // Un graphique importé d'un fichier : ses chiffres sont dans le nœud, pas dans une table de Grist, le panneau n'a rien à reprendre. Choisir une table le remplace (`add` retire les chiffres du fichier).
+        st.notice = I18n.t('chart.make.imported');
+      } else if (found) {
         const read = raw ? await ChartModule.readDefinition(raw) : { ok: false, raison: 'invalide' };
         if (read.ok) definition = read.definition;
         else st.notice = ChartModule.refusalText(read) + ' ' + I18n.t('chart.make.replace');
@@ -244,7 +247,7 @@ const ChartMakeUi = (function () {
     const text = await ChartModule.writeDefinition(definition);
     if (!text || text.length > ChartModule.MAX_SPEC_CHARS || !isCurrent(st.token)) return false;
     const name = ChartModule.nameOf(definition);
-    const attrs = { src: null, alt: I18n.t('chart.alt', { name }), chartSection: null, chartSpec: text, chartScope: scope, chartName: name };
+    const attrs = { src: null, alt: I18n.t('chart.alt', { name }), chartSection: null, chartSpec: text, chartData: null, chartScope: scope, chartName: name };
     const current = st.editing ? ed.state.doc.nodeAt(st.pos) : null;
     if (current && current.type.name === 'editorImage') {
       EditorCore.patchNodeAndReselect(ed, st.pos, Object.assign({}, current.attrs, attrs));

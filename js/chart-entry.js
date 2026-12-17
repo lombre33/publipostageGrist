@@ -138,6 +138,21 @@ const ChartEntry = (function () {
     await ChartBlock.resolveImage(img, tableId, record);
   }
 
+  // L'import d'un fichier (js/pptx-import.js) pose un VRAI graphique à la place du tableau de chiffres : `model` est celui que l'import a lu dans le fichier (extensions/graphique/chart-office.js), `width` et `height` la taille
+  // du cadre en pixels de mise en page. Rend `{ ok: true, attrs }` (les attributs du nœud « image » : `chartSpec`, `chartData`, `chartScope`, `chartName`, `alt` ; la taille est à celui qui pose le nœud) ou `{ ok: false, raison }`
+  // quand le module ne le dessine pas (extensions/graphique/chart-block.js : importedChart), et null sans l'extension (GFS absent, extension non activée, ou qui ne se charge pas) : l'import garde alors son tableau.
+  async function importChart(model, width, height) {
+    await GfsLink.ready;
+    if (!isAvailable()) return null;
+    try { await Extensions.ensure(ID); }
+    catch (e) {
+      console.warn('[ChartEntry] extension indisponible', e);
+      return null;
+    }
+    const size = sizeFrom(width + 'px', height + 'px');
+    return ChartBlock.importedChart(model, size.width, size.height);
+  }
+
   // Les lignes « Graphique de la page… » et « Créer un graphique… » du menu. Sans l'extension, elles expliquent (Extensions.explain) ; avec elle, elles ouvrent leur fenêtre (faux quand l'éditeur n'est pas
   // modifiable).
   async function openWith(featureKey, openWindow) {
@@ -159,6 +174,6 @@ const ChartEntry = (function () {
 
   return {
     DEFAULT_WIDTH_PX, DEFAULT_HEIGHT_PX, PAINTED_EVENT, isAvailable, reason, onChange: Extensions.onChange, sizeOf, sizeOfAttrs, isChartAttrs, needsImage, selectedNode, isSelected, isMadeSelected, noteInPlaceOf,
-    paintFrame, releaseFrame, refreshFrame, refreshEditor, demand, resolveImage, open, openMake,
+    paintFrame, releaseFrame, refreshFrame, refreshEditor, demand, resolveImage, importChart, open, openMake,
   };
 })();

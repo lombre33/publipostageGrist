@@ -114,10 +114,16 @@ const ChartBlock = (function () {
   }
   // La lecture d'un graphique créé (`raw` : sa définition, lue du texte du nœud) : la définition vérifiée par le module et les lignes de sa table pour la portée (chart-host.js). Une définition que le module refuse
   // (ancien format, réglage inconnu) ou dont la table n'existe plus est « chart » avec sa phrase ; ses colonnes, c'est le module qui les vérifie au dessin.
-  async function readMade(raw, scope, tableId, record) {
+  // `figures` (facultatif) : le texte `chartData` d'un graphique IMPORTÉ d'un fichier, dont les chiffres sont dans le nœud et non dans une table : le module les trace tels quels, ni table, ni lot de lignes, ni ligne du document.
+  async function readMade(raw, scope, tableId, record, figures) {
     const read = raw ? await ChartModule.readDefinition(raw) : null;
     if (!read || !read.ok) throw problem('chart', 'Graphique créé illisible', ChartModule.refusalText(read || { raison: 'invalide' }));
     const definition = read.definition;
+    if (figures) {
+      const literal = ChartModule.parseData(figures);
+      if (!literal) throw problem('chart', 'Chiffres du graphique importé illisibles', ChartModule.refusalText({ raison: 'invalide' }));
+      return { definition, source: literal, count: literal.lignes.length };
+    }
     if (!definition.table || ChartHostSource.tablesOf().indexOf(definition.table) === -1) throw problem('chart', 'Graphique créé sans table : ' + (definition.table || ''), I18n.t('chart.host.noTable', { table: definition.table || '' }));
     let sourced;
     try { sourced = await ChartHostSource.sourceOf({ scope, table: definition.table, tableId, record }); }
@@ -135,8 +141,30 @@ const ChartBlock = (function () {
 
   // Dessine le graphique CRÉÉ `raw` (sa définition, lue du texte du nœud par ChartModule.parse) pour la ligne `record` : { uri } ou { empty: true }, avec les mêmes erreurs que `draw` (`kind` « chart » : la définition
   // est refusée ou sa table n'existe plus ; « module » : une de ses colonnes n'existe plus ou ne convient plus, la forme n'est pas dessinée).
-  async function drawMade(raw, scope, tableId, record, width, height) {
-    return drawFrom(await readMade(raw, scope, tableId, record), width, height);
+  async function drawMade(raw, scope, tableId, record, width, height, figures) {
+    return drawFrom(await readMade(raw, scope, tableId, record, figures), width, height);
+  }
+
+  // Un graphique IMPORTÉ d'un fichier (PowerPoint : js/pptx-import.js, par js/chart-entry.js) : le modèle `model` du graphique lu dans le fichier (celui de chart-office.js) devient la définition du module et ses chiffres littéraux
+  // (chart-host.js : `definitionFromModel`), vérifiés par le module et RÉELLEMENT dessinés à la taille `width` x `height` (le dessin reste en mémoire : l'éditeur le montre sans le refaire). Rend `{ ok: true, attrs }` (les attributs du nœud
+  // « image » : `chartSpec`, `chartData`, `chartScope`, `chartName`, `alt`) ou `{ ok: false, raison }` : la forme que le module ne dessine pas (nuage, radar, empilé à 100 %), plus de huit séries, rien à tracer, des chiffres
+  // trop nombreux pour le nœud (`volume`), ou un dessin qui échoue (`dessin`). L'import garde alors son tableau de chiffres : jamais un cadre grisé à la place des données.
+  async function importedChart(model, width, height) {
+    const made = ChartHostSource.definitionFromModel(model);
+    if (!made.ok) return { ok: false, raison: made.raison };
+    const read = await ChartModule.readDefinition(made.definition);
+    if (!read.ok) return { ok: false, raison: read.raison || 'invalide' };
+    const spec = await ChartModule.writeDefinition(read.definition);
+    const figures = ChartModule.writeData(made.source);
+    if (!spec || spec.length > ChartModule.MAX_SPEC_CHARS || !figures) return { ok: false, raison: 'volume' };
+    try {
+      const drawn = await drawFrom({ definition: read.definition, source: made.source, count: made.source.lignes.length }, width, height);
+      if (drawn.empty) return { ok: false, raison: 'vide' };
+    } catch (e) {
+      return { ok: false, raison: e && e.kind === 'module' && e.refusal ? e.refusal.raison : 'dessin' };
+    }
+    const name = ChartModule.nameOf(read.definition);
+    return { ok: true, attrs: { alt: I18n.t('chart.alt', { name }), chartSpec: spec, chartData: figures, chartScope: 'all', chartName: name } };
   }
 
   // À la Lecture et à l'export
@@ -151,7 +179,7 @@ const ChartBlock = (function () {
     const made = img.getAttribute('data-chart-spec');
     let drawn;
     try {
-      drawn = made ? await drawMade(ChartModule.parse(made), scope, tableId, record, size.width, size.height)
+      drawn = made ? await drawMade(ChartModule.parse(made), scope, tableId, record, size.width, size.height, img.getAttribute('data-chart-data') || '')
         : await draw(Number(img.getAttribute('data-chart-section')), scope, tableId, record, size.width, size.height);
     } catch (e) {
       console.warn('[ChartBlock] graphique indisponible', e);
@@ -217,10 +245,13 @@ const ChartBlock = (function () {
     const id = spec ? 0 : Number(attrs.chartSection);
     if (!spec && !id) return null;
     const size = ChartEntry.sizeOfAttrs(attrs);
-    return { id, spec, def: spec ? ChartModule.parse(spec) : null, scope: attrs.chartScope === 'all' ? 'all' : 'linked', width: size.width, height: size.height };
+    const figures = spec && attrs.chartData ? String(attrs.chartData) : '';
+    return { id, spec, data: figures, def: spec ? ChartModule.parse(spec) : null, scope: figures || attrs.chartScope === 'all' ? 'all' : 'linked', width: size.width, height: size.height };
   }
-  // Le dessin dépend de la section (ou de la définition), des lignes, de la taille et, pour « liées », de la ligne affichée.
-  const keyOf = (want, record) => [want.spec || want.id, want.scope, want.width, want.height, want.scope === 'linked' && record ? record.id : ''].join('|');
+  // Le dessin dépend de la section (ou de la définition), des lignes (ou des chiffres du fichier, `data`), de la taille et, pour « liées », de la ligne affichée.
+  const keyOf = (want, record) => [want.spec || want.id, want.data ? digest(want.data) : '', want.scope, want.width, want.height, want.scope === 'linked' && record ? record.id : ''].join('|');
+  // Le cadre montre-t-il le dessin de ce que demande le nœud (même section ou définition, mêmes chiffres, même portée) ?
+  const stateIs = (state, want) => state.id === want.id && state.spec === want.spec && state.data === want.data && state.scope === want.scope;
   const isShown = view => view.wrap.isConnected && view.wrap.getClientRects().length > 0;
   // Le cadre est-il à dessiner maintenant : dans le champ de l'éditeur (ou à un écran de lui), ou demandé par une copie ? `near` vaut null tant que l'observateur n'a pas dit où il est (au départ, et au retour
   // en édition, où le champ vient de se rouvrir) : on ne sait pas, le cadre n'est ni dessiné ni oublié.
@@ -449,7 +480,7 @@ const ChartBlock = (function () {
     const token = ++state.token;
     let reading = null;
     if (want.scope === 'all' || record) {
-      reading = withLimit(want.spec ? readMade(want.def, want.scope, tableId, record) : readPlot(want.id, want.scope, tableId, record), FRAME_DRAW_LIMIT_MS);
+      reading = withLimit(want.spec ? readMade(want.def, want.scope, tableId, record, want.data) : readPlot(want.id, want.scope, tableId, record), FRAME_DRAW_LIMIT_MS);
       reading.catch(() => {});   // l'erreur se dit au dessin du cadre (finishOne) ; un cadre qu'on ne dessine pas finalement n'en fait pas une erreur non gérée
     }
     return { view, state, want, force, key, token, reading };
@@ -482,7 +513,7 @@ const ChartBlock = (function () {
     }
     // Le cadre a changé ou disparu pendant le dessin : le résultat n'est plus le sien.
     if (token !== state.token || !frames.has(view)) return true;
-    Object.assign(state, { key, uri, reason, id: want.id, spec: want.spec, scope: want.scope });
+    Object.assign(state, { key, uri, reason, id: want.id, spec: want.spec, data: want.data, scope: want.scope });
     if (state.repaint) state.repaint();
     return true;
   }
@@ -492,7 +523,7 @@ const ChartBlock = (function () {
   function paintFrame(view, attrs, repaint) {
     const want = wantedOf(attrs);
     if (!want) { releaseFrame(view); return ''; }
-    const state = view.chart || (view.chart = { key: '', uri: '', reason: '', id: 0, spec: '', scope: '', token: 0, attrs: null, want: null, repaint: null, near: null, asked: false, forced: false, watched: false });
+    const state = view.chart || (view.chart = { key: '', uri: '', reason: '', id: 0, spec: '', data: '', scope: '', token: 0, attrs: null, want: null, repaint: null, near: null, asked: false, forced: false, watched: false });
     state.attrs = attrs;
     state.want = want;
     state.repaint = repaint;
@@ -507,13 +538,13 @@ const ChartBlock = (function () {
       }
     }
     if (state.key !== keyOf(want, want.scope === 'linked' ? GristAPI.getCurrentRecord() : null)) scheduleFrames(false, 0);
-    return state.id === want.id && state.spec === want.spec && state.scope === want.scope ? state.uri : '';
+    return stateIs(state, want) ? state.uri : '';
   }
   // Pourquoi le cadre `view` n'a pas de dessin ('' quand il en a un, qu'il n'a rien à tracer ou que la raison n'est pas à dire) : la phrase de `reasonOfError`, que le cadre grisé dit sous son nom (js/chart-entry.js).
   function reasonOf(view) {
     const state = view.chart;
     const want = state && state.want;
-    return want && !state.uri && state.id === want.id && state.spec === want.spec && state.scope === want.scope ? state.reason : '';
+    return want && !state.uri && stateIs(state, want) ? state.reason : '';
   }
   function releaseFrame(view) {
     frames.delete(view);
@@ -821,5 +852,5 @@ const ChartBlock = (function () {
     closeWindow();
   }
 
-  return { resolveImage, drawMade, paintFrame, reasonOf, releaseFrame, refreshFrame, refreshEditor, demand, open, forgetDrawings, setIdleDrawing };
+  return { resolveImage, drawMade, importedChart, paintFrame, reasonOf, releaseFrame, refreshFrame, refreshEditor, demand, open, forgetDrawings, setIdleDrawing };
 })();

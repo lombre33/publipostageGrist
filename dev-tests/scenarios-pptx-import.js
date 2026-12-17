@@ -2097,6 +2097,10 @@
       '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="8" name="Graphique lisible"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' + xfrm(60, 60, 200, 100, '', 'p:xfrm')
         + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId40"/></a:graphicData></a:graphic></p:graphicFrame>',
       { slide: { rels: LOSS_RELS.concat([{ id: 'rId40', type: 'chart', target: '../charts/chart1.xml' }]) }, options: { parts: { 'ppt/charts/chart1.xml': chartPartXml() } } }),
+    lossCase('camembert dessiné par le module : les couleurs de chaque part ne sont pas reprises, comptées', { chartColors: 1 },
+      '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="8" name="Camembert"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' + xfrm(60, 180, 200, 100, '', 'p:xfrm')
+        + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId41"/></a:graphicData></a:graphic></p:graphicFrame>',
+      { slide: { rels: LOSS_RELS.concat([{ id: 'rId41', type: 'chart', target: '../charts/chart2.xml' }]) }, options: { parts: { 'ppt/charts/chart2.xml': pieChartPartXml() } } }),
     lossCase('graphique masqué : compté comme un graphique, pas comme un objet du masque', { charts: 1 },
       '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="8" name="Graphique" hidden="1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' + xfrm(60, 60, 200, 100, '', 'p:xfrm')
         + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>'),
@@ -2150,19 +2154,33 @@
       const ser = (idx, name, values, color) => `<c:ser><c:idx val="${idx}"/><c:order val="${idx}"/>${str([name], 'tx')}<c:spPr>${color ? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` : ''}</c:spPr>${str(['T1', 'T2', 'T3'], 'cat')}${num(values, 'val')}</c:ser>`;
       return `${'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'}<c:chartSpace ${C}><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Résultats</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${ser(0, 'Ventes', [12, 18.5, 9], '0070C0')}${ser(1, 'Coûts', [7, 10, 4], '')}</c:barChart></c:plotArea></c:chart></c:chartSpace>`;
   }
+  // La partie d'un camembert de PowerPoint : trois parts de trois couleurs (`dPt`), pour la perte « couleur de chaque part » (le module de Grist BI dessine avec ses propres couleurs).
+  function pieChartPartXml() {
+    const C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+    const pts = (list, tag, fmt) => `<c:${tag}><c:${fmt ? 'numRef' : 'strRef'}><c:f>Feuil1!A1</c:f><c:${fmt ? 'numCache><c:formatCode>General</c:formatCode' : 'strCache'}><c:ptCount val="${list.length}"/>${list.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}</c:${fmt ? 'numCache' : 'strCache'}></c:${fmt ? 'numRef' : 'strRef'}></c:${tag}>`;
+    const dPt = (i, hex) => `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></c:spPr></c:dPt>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace ${C}><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/>${pts(['Domaine'], 'tx')}${dPt(0, '998F72')}${dPt(1, 'BFAE8A')}${dPt(2, 'D9CFBF')}${pts(['Vie', 'Physique', 'Société'], 'cat')}${pts([20, 9, 6], 'val', true)}</c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
+  }
   function everyKindOfLoss() {
     const cases = textLosses().concat(objectLosses(), fileLosses()).filter(c => !c.alone);
     const options = { media: { 'p.png': TWO_TONE(), 'q.emf': btoa('EMF') }, slides: cases.map(c => Object.assign({ rels: LOSS_RELS }, c.slide, { shapes: c.shapes })) };
-    cases.forEach((c) => { Object.assign(options, c.options); });
+    // Les parties d'un même nom de dossier (les graphiques) s'additionnent d'un cas à l'autre au lieu de se remplacer.
+    cases.forEach((c) => { const parts = Object.assign({}, options.parts, c.options && c.options.parts); Object.assign(options, c.options); if (Object.keys(parts).length) options.parts = parts; });
     const expect = {};
     cases.forEach((c) => { Object.keys(c.expect).forEach((key) => { expect[key] = (expect[key] || 0) + c.expect[key]; }); });
     return { options, expect };
   }
 
+  // Ici le module de Grist BI n'est pas là : un camembert est « dessiné » par un faux module (le vrai, hébergé par GFS, est celui de dev-tests/verify-pptx-import-chart.mjs) ; les autres graphiques gardent leur tableau.
+  async function withFakeModule(work) {
+    const real = ChartEntry.importChart;
+    ChartEntry.importChart = async (model, ...rest) => (model.kind === 'pie' ? { ok: true, attrs: { alt: 'Graphique', chartSpec: '{"v":2}', chartData: '{}', chartScope: 'all', chartName: 'Camembert' } } : real.call(ChartEntry, model, ...rest));
+    try { return await work(); } finally { ChartEntry.importChart = real; }
+  }
   const runLosses = async (list) => {
     const { bad, expect } = checker();
     for (const c of list) {
-      const got = reportOf(await run1(lossDeck(c)));
+      const got = reportOf(await withFakeModule(() => run1(lossDeck(c))));
       expect(c.label, sameReport(got, c.expect), { got, want: c.expect });
     }
     return result(bad);
@@ -2816,7 +2834,7 @@
     'Un fichier qui demande de tout à la fois (une diapositive par cas) : chaque genre est compté exactement, le rapport suit l\'ordre de PptxImport.REPORT_KEYS, le thème est dit avec les autres lignes ; chaque genre du rapport a son cas ici',
     async () => {
       const { options, expect: want } = everyKindOfLoss();
-      const r = await run1(options);
+      const r = await withFakeModule(() => run1(options));
       const { bad, expect } = checker();
       expect('chaque genre est compté exactement : la somme des cas', sameReport(reportOf(r), want), { got: reportOf(r), want });
       expect('le rapport suit l\'ordre de PptxImport.REPORT_KEYS', JSON.stringify(r.report.map(item => item.key)) === JSON.stringify(PptxImport.REPORT_KEYS.filter(key => want[key])), r.report.map(item => item.key));
