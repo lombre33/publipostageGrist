@@ -16,7 +16,8 @@
 // Les colonnes et les lignes « répétées » (LibreOffice en écrit des milliers pour dire « tout le reste est vide ») ne sont jamais écrites une à une : seules les cases qui ont une valeur, un fond ou un trait comptent, et ce qui
 // n'a qu'une mise en forme au loin n'agrandit pas la feuille.
 // `report` ([{ key, n }], les clés de `xlsx.import.report.<genre>`) dit ce que l'import n'a pas repris tel quel : formules remplacées par leur résultat, mises en forme conditionnelles, images, graphiques, formes, commentaires, lignes et colonnes
-// masquées, traits épais / pointillés / doubles (repris en trait fin uni) et textes tournés (repris à l'horizontale).
+// masquées, traits épais / pointillés / doubles (repris en trait fin uni) et textes tournés (repris à l'horizontale). Les GRAPHIQUES : un graphique que le module de Grist BI dessine est posé sur les cases qu'il recouvre (vides, elles fusionnent en
+// une case qui le porte, à sa place et à sa taille : `chartsOfSheets`, SheetChart dans js/office-chart.js) ; sinon ses chiffres sont redits dans `figures` (le compte rendu : `chartTables`).
 // Dépend de GridTable (js/grid-table.js), GridXlsxImport.shared (js/grid-xlsx-import.js : la même main pour les deux grilles) et ExportCommon.Odf.
 const OdsImport = (function () {
   const { file: MAX_FILE_BYTES, unpacked: MAX_UNPACKED_BYTES } = ExportCommon.Ooxml.LIMITS;
@@ -27,7 +28,7 @@ const OdsImport = (function () {
   const DEFAULT_SIZE_PT = 10;          // la taille de texte de départ de LibreOffice
   const PT_TO_PX = 96 / 72;
   const DEFAULT_LINE = '#777777';      // le trait de départ d'une case de grille (même valeur que GridXlsxImport) : relu comme une couleur choisie, il ferait des traits « colorés » en gris
-  const REPORT_KEYS = ['formulas', 'conditional', 'images', 'charts', 'shapes', 'comments', 'hiddenRows', 'hiddenCols', 'borderStyles', 'rotated'];
+  const REPORT_KEYS = ['formulas', 'conditional', 'images', 'charts', 'chartTables', 'chartColors', 'shapes', 'comments', 'hiddenRows', 'hiddenCols', 'borderStyles', 'rotated'];
   const { fail, kids } = ExportCommon.Ooxml;
   const { NS, name, attr, attrs, children, child, toPoints } = ExportCommon.Odf;
   const { runsToHtml, resolveBorders, mergeLayout, commonSize, commonFont, limits } = GridXlsxImport.shared;
@@ -271,6 +272,7 @@ const OdsImport = (function () {
   function readRows(ctx, table, columns) {
     const rowRuns = [];
     const entries = [];
+    const frameCells = new Map();   // la case (son élément) qui porte un cadre -> sa place : l'ancre d'un graphique posé dans une case
     let position = 1;
     walkLines(table, 'table:table-row', ROW_WRAPPERS, false, (row, byGroup) => {
       const repeat = whole(attr(row, 'table:number-rows-repeated'), 1, MAX_REPEAT_ROWS);
@@ -281,6 +283,7 @@ const OdsImport = (function () {
       let col = 1;
       children(row, ['table:table-cell', 'table:covered-table-cell']).forEach((el) => {
         const colRepeat = whole(attr(el, 'table:number-columns-repeated'), 1, MAX_REPEAT_COLS);
+        if (child(el, FRAME)) frameCells.set(el, { r: position, c: col });
         if (name(el) === 'table:table-cell' && col <= MAX_REPEAT_COLS && position <= MAX_REPEAT_ROWS) {
           const colRun = runAt(columns, col);
           const styleName = attr(el, 'table:style-name') || rowDefault || (colRun && colRun.defaultStyle) || '';
@@ -295,7 +298,7 @@ const OdsImport = (function () {
       });
       position += repeat;
     });
-    return { rowRuns, entries };
+    return { rowRuns, entries, frameCells };
   }
 
   // L'étendue utile : la dernière ligne et la dernière colonne qui ont une valeur (ou une fusion), puis les lignes qui n'ont qu'un fond ou un trait, collées juste dessous (un tableau dessiné jusqu'en bas). Une mise
@@ -310,6 +313,8 @@ const OdsImport = (function () {
     });
     return rows ? withFormattedRows(entries, { rows, cols }) : { rows, cols };
   }
+  // Ce que la feuille a de plus : l'étendue des cases que ses graphiques posés recouvrent (une feuille qui n'a qu'un graphique n'est pas vide).
+  const withCharts = (extent, placed) => placed.reduce((whole, chart) => ({ rows: Math.max(whole.rows, chart.rect.r2), cols: Math.max(whole.cols, chart.rect.c2) }), extent);
   function withFormattedRows(entries, extent) {
     const looks = entries.filter(entry => !entry.value && entry.look && entry.colRepeat <= MAX_COLS && entry.c <= MAX_COLS);
     let rows = extent.rows;
@@ -354,6 +359,25 @@ const OdsImport = (function () {
     return placed;
   }
 
+  // La taille d'une colonne et d'une ligne en px, telle que la grille l'écrit.
+  function colPxOf(columns, c) {
+    const run = runAt(columns, c);
+    return Math.max(MIN_COL_PX, run && run.widthPt ? Math.round(run.widthPt * PT_TO_PX) : DEFAULT_COL_PX);
+  }
+  function rowPxOf(rowRuns, r) {
+    const run = runAt(rowRuns, r);
+    const pt = run && run.heightPt ? (run.optimal ? Math.max(run.heightPt, DEFAULT_ROW_PT) : run.heightPt) : DEFAULT_ROW_PT; // la hauteur « au plus juste » de LibreOffice (0,45 cm) est plus basse que celle d'Excel : la grille garde la sienne
+    return Math.round(pt / 0.75);
+  }
+  // Les colonnes, les lignes et les cases d'une feuille, lues une fois (les graphiques d'une feuille et sa grille en ont besoin).
+  function readSheet(ctx, sheet) {
+    if (!sheet.read) {
+      const columns = readColumns(ctx, sheet.el);
+      sheet.read = Object.assign({ columns }, readRows(ctx, sheet.el, columns));
+    }
+    return sheet.read;
+  }
+
   // Ce que la feuille porte que la grille ne reprend pas : images, graphiques, formes (les objets de plus haut niveau seulement, un groupe compte pour un), commentaires, mises en forme conditionnelles.
   const FRAME = 'draw:frame';
   const SHAPES = new Set(['draw:custom-shape', 'draw:rect', 'draw:ellipse', 'draw:circle', 'draw:line', 'draw:polyline', 'draw:polygon', 'draw:path', 'draw:g', 'draw:connector', 'draw:caption', 'draw:measure', 'draw:control']);
@@ -376,6 +400,68 @@ const OdsImport = (function () {
     return counts;
   }
 
+  // --- Les graphiques d'une feuille, posés sur les cases qu'ils recouvrent ---------------------------------------------------------------------------------------------------------
+  // Même règle que pour Excel (js/grid-xlsx-import.js:chartsOfWorkbook, SheetChart.plan dans js/office-chart.js) : le graphique que le module de Grist BI dessine est posé dans UNE case, la fusion de celles qu'il recouvre, quand elles
+  // sont toutes vides ; sinon ses chiffres vont au compte rendu. Un graphique sans chiffre lisible reste compté « non repris » (`charts`).
+  const CELL_PAD_X_PX = 12;      // les marges à gauche et à droite d'une case de la grille (6 + 6)
+  const CELL_ADDRESS = /\.\$?([A-Z]+)\$?(\d+)$/;
+  const letterColumn = letters => letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const lengthPx = value => { const pt = toPoints(value); return pt ? pt * PT_TO_PX : 0; };
+  // Où le cadre se trouve dans la feuille, en px depuis son coin haut gauche : à sa case de fin (`table:end-cell-address` et le décalage dans cette case) moins sa taille, ce que LibreOffice écrit pour tout objet ancré à une case ;
+  // sinon, à sa case d'ancrage plus son décalage, ou à sa position dans la feuille (`table:shapes`).
+  function frameBox(frame, anchorCell, axes) {
+    const w = lengthPx(attr(frame, 'svg:width'));
+    const h = lengthPx(attr(frame, 'svg:height'));
+    const end = CELL_ADDRESS.exec(attr(frame, 'table:end-cell-address') || '');
+    const at = (edges, index) => edges[Math.max(0, Math.min(index, edges.length - 1))];
+    if (end) return { x: at(axes.colEdges, letterColumn(end[1]) - 1) + lengthPx(attr(frame, 'table:end-x')) - w, y: at(axes.rowEdges, Number(end[2]) - 1) + lengthPx(attr(frame, 'table:end-y')) - h, w, h };
+    if (anchorCell) return { x: at(axes.colEdges, anchorCell.c - 1) + lengthPx(attr(frame, 'svg:x')), y: at(axes.rowEdges, anchorCell.r - 1) + lengthPx(attr(frame, 'svg:y')), w, h };
+    return { x: lengthPx(attr(frame, 'svg:x')), y: lengthPx(attr(frame, 'svg:y')), w, h };
+  }
+  // Les graphiques lus de chaque feuille qui en a : sheet.charts = { placed: [{ rect, html, model }], loose: [{ text }] } ; `sheet.chartCounts` : { read, tables, colors } pour le compte rendu.
+  async function chartsOfSheets(ctx, sheets) {
+    const wanted = sheets.filter(sheet => sheet.el.getElementsByTagNameNS(NS.draw, 'object').length);
+    if (!wanted.length) return;
+    if (typeof OdfChart === 'undefined' && typeof ExportEngines !== 'undefined') await ExportEngines.ensure('chartRead');
+    for (const sheet of wanted) {
+      const { columns, rowRuns, entries, frameCells } = readSheet(ctx, sheet);
+      const axes = { colEdges: SheetChart.edgesOf(MAX_COLS, c => (runAt(columns, c) && runAt(columns, c).hidden ? 0 : colPxOf(columns, c))), rowEdges: SheetChart.edgesOf(MAX_ROWS, r => (runAt(rowRuns, r) && runAt(rowRuns, r).hidden ? 0 : rowPxOf(rowRuns, r))) };
+      const frames = Array.from(sheet.el.getElementsByTagNameNS(NS.draw, 'frame')).filter((frame) => {
+        const parent = name(frame.parentNode);
+        return parent !== FRAME && parent !== 'draw:g' && parent !== 'draw:a' && child(frame, 'draw:object');
+      });
+      const items = [];
+      const apart = [];
+      let read = 0;
+      for (const frame of frames) {
+        const holder = frame.parentNode && name(frame.parentNode) === 'table:table-cell' ? frameCells.get(frame.parentNode) : null;
+        const box = frameBox(frame, holder, axes);
+        const rect = SheetChart.rectOf(box, axes);
+        const scale = box.w > 0 ? Math.min(1, Math.max(1, rect.w - CELL_PAD_X_PX) / box.w) : 1;
+        const size = { w: Math.max(1, Math.round(box.w * scale)), h: Math.max(1, Math.round(box.h * scale)) };
+        let found = null;
+        try { found = await OdfChart.fromObject(ctx.odf, child(frame, 'draw:object'), size, { seriesName: n => I18n.t('pptx.import.chart.series', { n }) }); } catch (e) { found = null; }
+        if (!found) continue;
+        read++;
+        const text = SheetChart.figuresText(found.model, { kindLabel: I18n.t('pptx.import.chart.kind.' + found.model.kind) });
+        const alt = (child(frame, 'svg:title') && child(frame, 'svg:title').textContent) || attr(frame, 'draw:name') || found.model.title || '';
+        if (found.made && found.made.ok) items.push({ rect, model: found.model, text, html: ChartEntry.importedHtml(found.made.attrs, size.w, size.h, alt, '') });
+        else apart.push({ text });
+      }
+      const filled = new Set();
+      entries.forEach((entry) => {
+        if (!entry.value || entry.rowRepeat * entry.colRepeat > MAX_CELLS) return;
+        for (let r = entry.r; r < entry.r + entry.rowRepeat; r++) for (let c = entry.c; c < entry.c + entry.colRepeat; c++) filled.add(r + ',' + c);
+      });
+      const merges = [];
+      entries.forEach((entry) => { if (entry.rowspan > 1 || entry.colspan > 1) merges.push({ r1: entry.r, c1: entry.c, r2: entry.r + entry.rowspan - 1, c2: entry.c + entry.colspan - 1 }); });
+      const plan = SheetChart.plan(items, { extent: usedExtent(entries), filled: (r, c) => filled.has(r + ',' + c), merges, limits: { rows: MAX_ROWS, cols: MAX_COLS, cells: MAX_CELLS } });
+      const loose = apart.concat(plan.loose);
+      sheet.charts = { placed: plan.placed, loose };
+      sheet.chartCounts = { read, tables: loose.length, colors: plan.placed.filter(chart => chart.model.series.some(entry => entry.pointColors)).length };
+    }
+  }
+
   // --- Les feuilles du fichier ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   function sheetsOf(odf, styles) {
     return children(odf.body, 'table:table').map(el => ({
@@ -395,14 +481,20 @@ const OdsImport = (function () {
     const visible = visibleOf(sheets);
     const sheetIndex = Math.max(0, Math.min((options && options.sheetIndex) || 0, visible.length - 1));
     const sheet = visible[sheetIndex];
-    const columns = readColumns(ctx, sheet.el);
-    const { rowRuns, entries } = readRows(ctx, sheet.el, columns);
-    const extent = usedExtent(entries);
+    const { columns, rowRuns, entries } = readSheet(ctx, sheet);
+    const charts = sheet.charts || { placed: [], loose: [] };
+    const extent = withCharts(usedExtent(entries), charts.placed);
     const shown = shownLines(extent, columns, rowRuns);
     const { shownRows, shownCols } = shown;
     const placed = placeEntries(entries, shown);
+    // Les graphiques posés sur les cases qu'ils recouvrent : ces cases n'en font qu'une, qui porte le graphique ; les fusions qu'elles recouvraient en entier s'effacent devant elle.
+    const under = (rect, merge) => merge.r1 >= rect.r1 && merge.r2 <= rect.r2 && merge.c1 >= rect.c1 && merge.c2 <= rect.c2;
     const merges = [];
-    entries.forEach((entry) => { if (entry.rowspan > 1 || entry.colspan > 1) merges.push({ r1: entry.r, c1: entry.c, r2: entry.r + entry.rowspan - 1, c2: entry.c + entry.colspan - 1 }); });
+    entries.forEach((entry) => {
+      const merge = { r1: entry.r, c1: entry.c, r2: entry.r + entry.rowspan - 1, c2: entry.c + entry.colspan - 1 };
+      if ((entry.rowspan > 1 || entry.colspan > 1) && !charts.placed.some(chart => under(chart.rect, merge))) merges.push(merge);
+    });
+    charts.placed.forEach(chart => merges.push(Object.assign({ chart }, chart.rect)));
     const layout = mergeLayout(merges, shownRows, shownCols);
 
     // Première passe : le contenu de chaque case, pour connaître la taille et la police de texte les plus courantes.
@@ -436,10 +528,10 @@ const OdsImport = (function () {
         col,
         colspan: anchor ? anchor.colspan : 1,
         rowspan: anchor ? anchor.rowspan : 1,
-        html: runsToHtml(content.runs, base, baseSize, baseFont),
+        html: anchor && anchor.m.chart ? anchor.m.chart.html : runsToHtml(content.runs, base, baseSize, baseFont),
         align,
         indent: !align ? look.indentPt : 0,
-        valign: look.valign,
+        valign: anchor && anchor.m.chart ? 'top' : look.valign,
         fill: look.fill,
         borders: Object.assign({}, look.borders),
       });
@@ -448,22 +540,21 @@ const OdsImport = (function () {
 
     const model = {
       width: shownCols.length,
-      cols: shownCols.map((c) => { const run = runAt(columns, c); return Math.max(MIN_COL_PX, run && run.widthPt ? Math.round(run.widthPt * PT_TO_PX) : DEFAULT_COL_PX); }),
-      rows: shownRows.map((r, i) => {
-        const run = runAt(rowRuns, r);
-        const pt = run && run.heightPt ? (run.optimal ? Math.max(run.heightPt, DEFAULT_ROW_PT) : run.heightPt) : DEFAULT_ROW_PT; // la hauteur « au plus juste » de LibreOffice (0,45 cm) est plus basse que celle d'Excel : la grille garde la sienne
-        return { height: Math.round(pt / 0.75), cells: grid[i] };
-      }),
+      cols: shownCols.map(c => colPxOf(columns, c)),
+      rows: shownRows.map((r, i) => ({ height: rowPxOf(rowRuns, r), cells: grid[i] })),
     };
     return {
       model, html: GridTable.toHtml(model, { sizes: true }), sheetName: sheet.name, sheetIndex, sheetCount: visible.length || 1, rows: shownRows.length, cols: shownCols.length,
       report: reportOf(sheet, cells, shown),
+      figures: charts.loose.map(chart => ({ sheet: sheet.name, text: chart.text })),
     };
   }
 
   // Ce que l'import n'a pas repris tel quel : [{ key, n }] dans l'ordre de REPORT_KEYS, sans les genres absents du tableur. Les clés sont celles de `xlsx.import.report.<genre>`.
   function reportOf(sheet, cells, shown) {
     const n = Object.assign(Object.fromEntries(REPORT_KEYS.map(key => [key, 0])), objectCounts(sheet.el));
+    // Un graphique lu ne reste pas « non repris » : il est posé, ou ses chiffres sont redits (`chartTables`) ; les couleurs de parts ou de points qu'on ne reprend pas sont dites aussi.
+    if (sheet.chartCounts) { n.charts = Math.max(0, n.charts - sheet.chartCounts.read); n.chartTables = sheet.chartCounts.tables; n.chartColors = sheet.chartCounts.colors; }
     cells.forEach(({ formula, look }) => {
       if (formula) n.formulas++;
       if (look.borderStyles) n.borderStyles++;
@@ -489,8 +580,9 @@ const OdsImport = (function () {
     const styles = readStyles(odf);
     const sheets = sheetsOf(odf, styles);
     if (!sheets.length) throw fail('empty', 'Ce tableur ne contient aucune feuille.');
-    const ctx = { styles, looks: new Map(), spans: new Map() };
+    const ctx = { styles, looks: new Map(), spans: new Map(), odf };
     const visible = visibleOf(sheets);
+    await chartsOfSheets(ctx, visible).catch(() => {});   // un graphique qui ne se lit pas reste compté « non repris », la grille arrive
     return {
       sheets: visible.map((sheet, index) => ({ index, name: sheet.name })),
       build: (index, options) => buildModel(ctx, sheets, Object.assign({}, options, { sheetIndex: index })),

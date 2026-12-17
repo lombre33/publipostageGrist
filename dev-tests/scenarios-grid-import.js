@@ -1628,6 +1628,8 @@
     },
   });
 
+  // Un classeur fabriqué ici, pour les essais qui l'enrichissent d'objets (le banc des graphiques importés, dev-tests/verify-import-charts-bench.mjs).
+  window.GridFixtures = { buildXlsx };
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.gridImport = cases;
 })();

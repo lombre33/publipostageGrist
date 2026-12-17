@@ -26,29 +26,7 @@ const SEED = seedModels();
 const FIXTURES = String.raw`
   window.ChartDecks = (() => {
     const F = window.PptxFixtures;
-    const C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
-    const str = (list, tag) => '<c:' + tag + '><c:strRef><c:f>Feuil1!A1</c:f><c:strCache><c:ptCount val="' + list.length + '"/>' + list.map((v, i) => '<c:pt idx="' + i + '"><c:v>' + v + '</c:v></c:pt>').join('') + '</c:strCache></c:strRef></c:' + tag + '>';
-    const num = (list, tag) => '<c:' + tag + '><c:numRef><c:f>Feuil1!B2</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="' + list.length + '"/>' + list.map((v, i) => v === null ? '' : '<c:pt idx="' + i + '"><c:v>' + v + '</c:v></c:pt>').join('') + '</c:numCache></c:numRef></c:' + tag + '>';
-    const fill = hex => '<c:spPr><a:solidFill><a:srgbClr val="' + hex + '"/></a:solidFill></c:spPr>';
-    const ser = (spec, s, i, xy) => '<c:ser><c:idx val="' + i + '"/><c:order val="' + i + '"/>' + str([s.name], 'tx') + (s.color ? fill(s.color) : '')
-      + (s.points || []).map((hex, at) => '<c:dPt><c:idx val="' + at + '"/><c:bubble3D val="0"/>' + fill(hex) + '</c:dPt>').join('')
-      + (spec.labels ? '<c:dLbls>' + (spec.labels.val ? '<c:showVal val="1"/>' : '') + (spec.labels.pct ? '<c:showPercent val="1"/>' : '') + '</c:dLbls>' : '')
-      + (xy ? num(spec.cats.map((_, k) => k + 1), 'xVal') + num(s.values, 'yVal') : str(spec.cats, 'cat') + num(s.values, 'val')) + '</c:ser>';
-    const group = (spec) => {
-      const sers = spec.series.map((s, i) => ser(spec, s, i, spec.kind === 'scatterChart')).join('');
-      switch (spec.kind) {
-        case 'barChart': return '<c:barChart><c:barDir val="' + (spec.horizontal ? 'bar' : 'col') + '"/><c:grouping val="' + (spec.grouping || 'clustered') + '"/>' + sers + '</c:barChart>';
-        case 'lineChart': return '<c:lineChart><c:grouping val="standard"/>' + sers + '</c:lineChart>';
-        case 'areaChart': return '<c:areaChart><c:grouping val="' + (spec.grouping || 'standard') + '"/>' + sers + '</c:areaChart>';
-        case 'pieChart': return '<c:pieChart><c:varyColors val="1"/>' + sers + '</c:pieChart>';
-        case 'doughnutChart': return '<c:doughnutChart><c:varyColors val="1"/>' + sers + '<c:holeSize val="50"/></c:doughnutChart>';
-        case 'radarChart': return '<c:radarChart><c:radarStyle val="marker"/>' + sers + '</c:radarChart>';
-        case 'scatterChart': return '<c:scatterChart><c:scatterStyle val="lineMarker"/>' + sers + '</c:scatterChart>';
-        default: throw new Error(spec.kind);
-      }
-    };
-    const chartXml = spec => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace ' + C + '><c:chart>' + (spec.title ? '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>' + spec.title + '</a:t></a:r></a:p></c:rich></c:tx></c:title>' : '')
-      + '<c:autoTitleDeleted val="' + (spec.title ? 0 : 1) + '"/><c:plotArea>' + [].concat(spec.groups || [spec]).map(group).join('') + '</c:plotArea></c:chart></c:chartSpace>';
+    const { chartXml, PIE } = window.ChartParts;
     const frame = (id, rid, x, y, w, h, name) => '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="' + id + '" name="' + (name || 'Graphique ' + id) + '"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' + F.xfrm(x, y, w, h, '', 'p:xfrm')
       + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="' + rid + '"/></a:graphicData></a:graphic></p:graphicFrame>';
     // Un fichier : une diapositive, un graphique par spec (celui d'Antoine : un camembert, ses trois parts de couleurs différentes, le nom de chaque part en étiquette).
@@ -63,7 +41,6 @@ const FIXTURES = String.raw`
       });
       return F.pptx({ parts, slides: [{ rels, shapes }] });
     };
-    const PIE = { kind: 'pieChart', cats: ['Life Sciences', 'Physical Sciences and Engineering', 'Social Sciences and Humanities'], series: [{ name: 'Domaine ERC', values: [20, 9, 6], points: ['998F72', 'BFAE8A', 'D9CFBF'] }], labels: { } };
     return { deck, chartXml, PIE };
   })();
 `;
@@ -117,6 +94,7 @@ async function waitDrawn(page, n) {
 async function openApp(hosted, lang = 'fr', colorScheme = 'light') {
   const opened = await t.openPage({ hosted, stub: hosted ? { extensions: ACTIVE } : null, seed: SEED, lang, colorScheme, storage: { pp_autosave_enabled: 'false' } });
   await opened.page.addScriptTag({ url: '/dev-tests/scenarios-pptx-import.js' });
+  await opened.page.addScriptTag({ url: '/dev-tests/chart-fixtures.js' });
   await opened.page.evaluate(FIXTURES);
   await opened.page.evaluate(READ);
   if (hosted) await opened.page.evaluate(async () => { await GfsLink.ready; await Extensions.loadAll(); });
@@ -124,21 +102,8 @@ async function openApp(hosted, lang = 'fr', colorScheme = 'light') {
 }
 
 const PIE = 'D => [D.PIE]';
-const KINDS = {
-  'barres groupées': 'D => [{ kind: "barChart", title: "Ventes", cats: ["T1","T2","T3"], series: [{ name: "A", values: [12, 18, 9], color: "0070C0" }, { name: "B", values: [7, 10, 4], color: "ED7D31" }] }]',
-  'barres empilées': 'D => [{ kind: "barChart", grouping: "stacked", cats: ["T1","T2","T3"], series: [{ name: "A", values: [12, 18, 9] }, { name: "B", values: [7, 10, 4] }] }]',
-  'barres horizontales': 'D => [{ kind: "barChart", horizontal: true, cats: ["T1","T2","T3"], series: [{ name: "A", values: [12, 18, 9] }] }]',
-  'courbe': 'D => [{ kind: "lineChart", cats: ["T1","T2","T3","T4"], series: [{ name: "A", values: [12, 18, 9, 14] }, { name: "B", values: [7, 10, 4, 6] }] }]',
-  'aire': 'D => [{ kind: "areaChart", cats: ["T1","T2","T3"], series: [{ name: "A", values: [12, 18, 9] }] }]',
-  'anneau': 'D => [{ kind: "doughnutChart", cats: ["a","b","c"], series: [{ name: "S", values: [5, 3, 2] }] }]',
-  'barres + courbe': 'D => [{ groups: [{ kind: "barChart", cats: ["T1","T2","T3"], series: [{ name: "Barres", values: [12, 18, 9] }] }, { kind: "lineChart", cats: ["T1","T2","T3"], series: [{ name: "Courbe", values: [7, 10, 4] }] }], cats: ["T1","T2","T3"] }]',
-};
-const REFUSED = {
-  'nuage de points': 'D => [{ kind: "scatterChart", cats: ["1","2","3"], series: [{ name: "Y", values: [3, 5, 4] }] }]',
-  'radar': 'D => [{ kind: "radarChart", cats: ["a","b","c"], series: [{ name: "R", values: [3, 5, 4] }] }]',
-  'empilé à 100 %': 'D => [{ kind: "barChart", grouping: "percentStacked", cats: ["T1","T2"], series: [{ name: "A", values: [1, 2] }, { name: "B", values: [2, 1] }] }]',
-  'neuf séries': 'D => [{ kind: "barChart", cats: ["T1","T2"], series: [1,2,3,4,5,6,7,8,9].map(n => ({ name: "S" + n, values: [n, n + 1] })) }]',
-};
+// Les formes de dev-tests/chart-fixtures.js : celles que le module dessine (FORMS) et celles qu'il refuse (REFUSED).
+const formSource = (list, name) => `D => [window.ChartParts.${list}.find(item => item.name === ${JSON.stringify(name)}).spec]`;
 
 async function hostedRun(lang, colorScheme) {
   const tag = `[${lang} ${colorScheme}] `;
@@ -188,14 +153,15 @@ async function hostedRun(lang, colorScheme) {
     await sleep(300);
 
     // 3) Chaque forme que le module dessine devient un graphique ; chaque forme qu'il refuse garde son tableau.
-    for (const [name, source] of Object.entries(KINDS)) {
-      const r = await importDeck(page, source);
+    const lists = await page.evaluate(() => ({ forms: window.ChartParts.FORMS.map(item => item.name), refused: window.ChartParts.REFUSED.map(item => item.name) }));
+    for (const name of lists.forms) {
+      const r = await importDeck(page, formSource('FORMS', name));
       await waitDrawn(page, 1);
       const shown = await page.evaluate(() => window.ChartProbe.drawn());
       check(tag + `forme « ${name} » : un graphique dessiné (encre, ${'>'} 1 couleur), pas de tableau`, r.drawn === 1 && !r.htmlHasTable && shown.length === 1 && shown[0].ink > 0.01 && shown[0].colors >= 2, { r, shown });
     }
-    for (const [name, source] of Object.entries(REFUSED)) {
-      const r = await importDeck(page, source);
+    for (const name of lists.refused) {
+      const r = await importDeck(page, formSource('REFUSED', name));
       await sleep(300);
       const nodesNow = await page.evaluate(() => window.ChartProbe.nodes());
       check(tag + `forme « ${name} » : le module ne la dessine pas, le tableau de chiffres reste (jamais un cadre vide)`, r.drawn === 0 && r.htmlHasTable && nodesNow.length === 0 && r.report.some(line => line.startsWith('chartTables:1')), { r, nodesNow });

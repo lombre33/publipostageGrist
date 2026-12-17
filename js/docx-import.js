@@ -30,7 +30,7 @@ const DocxImport = (function () {
   const { EDITOR_TEXT, EDITOR_FONTS, IMAGE_TYPES } = ExportCommon.Ooxml;
   const SAME_FAMILY = /^(?:calibri|carlito|arial(?! (?:black|narrow|rounded|unicode))|arimo|helvetica|times|tinos|georgia|gelasio|courier|cousine|roboto)/;
   const REPORT_KEYS = [
-    'sections', 'columns', 'fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'images', 'floatingImages', 'imageEffects', 'textBoxes', 'shapes', 'charts', 'diagrams', 'equations',
+    'sections', 'columns', 'fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'images', 'floatingImages', 'imageEffects', 'textBoxes', 'shapes', 'charts', 'chartTables', 'chartColors', 'diagrams', 'equations',
     'comments', 'trackedChanges', 'hidden', 'fields', 'toc', 'endnotes', 'nestedTables', 'borderStyles', 'pageBorders', 'pageNumbering', 'evenOddHeaders', 'bindingMargins', 'verticalAlign', 'lineNumbers', 'sectionHeaders', 'links', 'mergeFields', 'symbols', 'watermark', 'textEffects',
   ];
 
@@ -390,6 +390,7 @@ const DocxImport = (function () {
     if (look) item.look = look;
     // Une image « haut et bas » (`blockImageOf`) : son paragraphe à part se coupe là (`paragraphItems`).
     if (st.blockImage) { item.block = st.blockImage; st.blockImage = null; }
+    if (st.chartTable) { item.chartTable = st.chartTable; st.chartTable = null; }
     st.items.push(item);
   }
 
@@ -498,7 +499,7 @@ const DocxImport = (function () {
   // ouvre le document (HeaderFooterPreview.settleImportedAnchors) ; un fichier importé en coulisse, inséré dans un document ouvert ou importé quand rien ne se mesure garde ainsi son repère, que `anchors` (la liste du
   // document importé) ne suffisait pas à porter.
   const anchorAttr = spec => ' data-word-anchor="' + escAttr(JSON.stringify(spec)) + '"';
-  const GRAPHIC = { picture: /\/picture$/, chart: /\/chart$/, diagram: /\/diagram$/, shape: /\/wordprocessingShape$/, group: /\/wordprocessingGroup$/, canvas: /\/wordprocessingCanvas$/ };
+  const GRAPHIC = { picture: /\/picture$/, chart: /\/chart(?:ex)?$/, diagram: /\/diagram$/, shape: /\/wordprocessingShape$/, group: /\/wordprocessingGroup$/, canvas: /\/wordprocessingCanvas$/ };
   // Une image de Word rognée (`a:srcRect`), tournée (`rot`) ou retournée (`flipH`, `flipV`) est REDESSINÉE comme Word la montre (ImageIo.reshape, le même redessin que l'import PowerPoint et que les
   // boutons de la barre de l'image) : le balisage ne porte d'abord qu'un repère à sa place (`REDRAW_MARK` + son rang), les images se redessinent ensemble une fois le paquet lu (`settleRedraws`).
   const REDRAW_MARK = 'pp-redraw:';
@@ -515,6 +516,38 @@ const DocxImport = (function () {
     const layer = (placed ? ' data-layer="' + placed.layer + '"' + (placed.zone ? ' data-repeat="true"' : '') : '') + (placed && placed.spec && !placed.zone ? anchorAttr(placed.spec) : '') + (side ? ' data-align="' + side + '"' : '');
     const html = '<img class="editor-image" src="' + (reshape ? redrawMark(st, rId, image.src, reshape, straightPx) : image.src) + '" alt="' + escAttr(alt || '') + '"' + layer + style + '>';
     return placed && placed.zone ? zoneLayerKept(st, html, placed) : html;
+  }
+  // Les graphiques d'une partie. Chaque `c:chart` du dessin se lit dans sa partie (`word/charts/chartN.xml`) par le lecteur commun (js/office-chart.js), puis le module de Grist BI le dessine (ChartEntry.importChart) à la taille que
+  // Word lui donne : tout est prêt avant la lecture du texte, qui se fait d'une traite. Pour chaque lien du graphique : { model, made } (`made` : null sans l'extension « graphique », { ok: false } quand le module ne dessine pas cette
+  // forme) ou null quand la partie ne se lit pas. Les en-têtes et les pieds de page n'en ont pas : leur graphique reste compté.
+  const DEFAULT_CHART_PX = { w: 480, h: 288 };
+  async function loadCharts(ctx, rels, partDoc) {
+    const charts = new Map();
+    const entries = rels.ofType('chart');
+    if (!entries.length) return charts;
+    if (typeof OoxmlChart === 'undefined' && typeof ExportEngines !== 'undefined') await ExportEngines.ensure('chartRead');
+    for (const entry of entries) {
+      let read = null;
+      try {
+        const chartDoc = entry.target ? await ctx.pkg.xml(entry.target) : null;
+        const colorOf = (spPr) => { const hex = dmlColor(ctx, spPr); return hex ? '#' + hex : null; };
+        read = chartDoc ? OoxmlChart.read(chartDoc, { colorOf, seriesName: n => I18n.t('pptx.import.chart.series', { n }) }) : null;
+      } catch (e) {
+        read = null;
+      }
+      if (!read) { charts.set(entry.id, null); continue; }
+      const drawn = descendants(partDoc.documentElement, 'chart').find(el => relAttr(el, 'id') === entry.id);
+      let holder = drawn ? drawn.parentElement : null;
+      while (holder && !/^(inline|anchor)$/.test(holder.localName)) holder = holder.parentElement;
+      const extent = holder ? kid(holder, 'extent') : null;
+      const size = { w: numAttr(extent, 'cx', 0) * PX_PER_EMU || DEFAULT_CHART_PX.w, h: numAttr(extent, 'cy', 0) * PX_PER_EMU || DEFAULT_CHART_PX.h };
+      let made = null;
+      if (typeof ChartEntry !== 'undefined') {
+        try { made = await ChartEntry.importChart(read.model, size.w, size.h); } catch (e) { made = null; }
+      }
+      charts.set(entry.id, { model: read.model, made, size });
+    }
+    return charts;
   }
   // L'image flottante d'une zone n'est pas posée dans la zone : elle part dans `part.layers`, d'où le document la prendra (`zoneLayersHtml`) ; la zone n'en garde rien.
   function zoneLayerKept(st, html, placed) {
@@ -1084,6 +1117,30 @@ const DocxImport = (function () {
     paintShape(g, box, false);
     try { return canvas.toDataURL('image/png'); } catch (e) { return null; }
   }
+  // Le repère d'un tableau de chiffres au rang d'un paragraphe : il remplace un graphique que le module ne dessine pas (`chartHtml`) ; le paragraphe se coupe là et le tableau prend sa place (`paragraphItems`).
+  const CHART_TABLE_MARK = '<!--pp-chart-table-->';
+  // Un graphique de Word : le VRAI graphique (le nœud « image » du module de Grist BI, avec ses chiffres), posé dans le texte comme une image (habillage carré : flotte à droite ou à gauche ; haut et bas : son paragraphe) ; quand
+  // le module ne le dessine pas (le widget seul, nuage de points, radar...), le tableau de ses chiffres à la même place ; null quand sa partie ne se lit pas (le graphique reste compté « non repris »).
+  function chartHtml(st, holder, data, widthPx, heightPx, alt) {
+    const ctx = st.ctx;
+    const chart = st.part.charts && st.part.charts.get(relAttr(descendants(data, 'chart')[0], 'id'));
+    if (!chart) return null;
+    const { model, made, size } = chart;
+    ctx.charts.push(model);
+    if (!(made && made.ok)) {
+      st.chartTable = OoxmlChart.figuresTable(model).html;
+      return CHART_TABLE_MARK;
+    }
+    model.drawn = true;
+    const width = widthPx > 0 ? widthPx : size.w;
+    const height = heightPx > 0 ? heightPx : size.h;
+    const side = holder.localName === 'anchor' ? floatSideOf(st, holder, width) : null;
+    const block = holder.localName === 'anchor' && !side ? blockImageOf(st, holder, width) : null;
+    if (holder.localName === 'anchor' && !side && !block) count(ctx, 'floatingImages');
+    if (model.series.some(entry => entry.pointColors)) count(ctx, 'chartColors');
+    st.blockImage = block;
+    return ChartEntry.importedHtml(made.attrs, width, height, alt, side ? ' data-align="' + side + '"' : '');
+  }
   // Un dessin (`w:drawing`) : une image en ligne ou flottante (posée en ligne, comptée), sinon un objet que l'éditeur ne sait pas reprendre, compté.
   function drawingHtml(st, drawing) {
     const holder = kid(drawing, ['inline', 'anchor']);
@@ -1122,8 +1179,11 @@ const DocxImport = (function () {
         return html;
       }
     }
-    if (GRAPHIC.chart.test(uri)) count(ctx, 'charts');
-    else if (GRAPHIC.diagram.test(uri)) count(ctx, 'diagrams');
+    if (GRAPHIC.chart.test(uri)) {
+      const html = chartHtml(st, holder, data, widthPx, heightPx, attr(docPr, 'descr') || attr(docPr, 'title') || '');
+      if (html) return html;
+      count(ctx, 'charts');
+    } else if (GRAPHIC.diagram.test(uri)) count(ctx, 'diagrams');
     else count(ctx, 'shapes');
     return '';
   }
@@ -2047,17 +2107,22 @@ const DocxImport = (function () {
     // Une image « haut et bas » (`blockImageOf`) a son paragraphe, avant le texte qui la suit ; dans un titre, une liste ou un trait elle reste dans le texte, comptée.
     const splittable = !level && !list && !rule;
     if (!splittable && st.items.some(item => item.block)) count(ctx, 'floatingImages');
+    // Le tableau de chiffres d'un graphique a son bloc, entre le texte d'avant et celui d'après ; dans un titre, une liste ou un trait, il ne peut pas : le graphique reste compté « non repris ».
+    if (!splittable) st.items.filter(item => item.chartTable).forEach(() => count(ctx, 'charts'));
     segments.forEach((segmentItems, index) => {
       if (index > 0) out.push({ raw: '<div class="page-break-marker"></div>' });
       const parts = [];
       let current = [];
       segmentItems.forEach((item) => {
-        if (splittable && item.block) { if (current.length) parts.push({ items: current }); parts.push({ items: [item], block: item.block }); current = []; } else current.push(item);
+        if (splittable && item.block) { if (current.length) parts.push({ items: current }); parts.push({ items: [item], block: item.block }); current = []; }
+        else if (splittable && item.chartTable) { if (current.length) parts.push({ items: current }); parts.push({ chartTable: item.chartTable }); current = []; }
+        else current.push(item);
       });
-      if (current.length || !parts.length || parts[parts.length - 1].block) parts.push({ items: current });
+      if (current.length || !parts.length || parts[parts.length - 1].block || parts[parts.length - 1].chartTable) parts.push({ items: current });
       parts.forEach((part, at) => {
+        if (part.chartTable) { count(ctx, 'chartTables'); out.push({ raw: part.chartTable }); return; }
         const items = part.items;
-        const html = itemsHtml(items);
+        const html = itemsHtml(items).replace(CHART_TABLE_MARK, '');
         const empty = !html;
         if (empty && segments.length > 1 && parts.length === 1) return;
         if (tabTable) { out.push({ raw: tabTable }); return; }
@@ -2720,7 +2785,7 @@ const DocxImport = (function () {
     const rels = await ctx.pkg.rels(entry.target);
     // `sect` (ses marges et ses distances), `footer`, `hasText` (du texte ou un champ à contourner) et `layers` (les images flottantes que la zone ne garde pas : `zoneLayerOf`) ne servent qu'aux zones.
     const hasText = descendants(doc.documentElement, 't').some(t => t.textContent.trim()) || descendants(doc.documentElement, 'instrText').length > 0;
-    const part = { path: entry.target, rels, images: await loadImages(ctx, rels), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [], wraps: [] };
+    const part = { path: entry.target, rels, images: await loadImages(ctx, rels), charts: new Map(), zone: true, sect: sectPr, footer: refName === 'footerReference', hasText, layers: [], wraps: [] };
     const items = blocksOf(ctx, part, doc.documentElement, [], 0);
     const html = assemble(items, ctx);
     // Un en-tête fait de logos ancrés et de lignes vides n'a plus rien à montrer une fois ses logos posés sur la feuille : l'éditeur ne lui donne alors aucune hauteur. Word, lui, compte chaque ligne vide et commence le
@@ -2789,7 +2854,7 @@ const DocxImport = (function () {
       endnotes: await readNotes(pkg, byType('endnotes') || 'word/endnotes.xml', 'endnote'),
       tabStop: null, revisions: new Map(), revisionAnon: 0, suivi: {}, comments: new Map(), threads: [], openComments: new Set(),
       mergeField: (options && options.mergeField) || defaultMergeField,
-      redraws: [], redrawKeys: new Map(), zoneLayers: [],
+      redraws: [], redrawKeys: new Map(), zoneLayers: [], charts: [],
     };
     const tab = settings ? numAttr(descendants(settings.documentElement, 'defaultTabStop')[0], 'val', 0) : 0;
     if (tab > 0) ctx.tabStop = round2(tab * PT_PER_TWIP);
@@ -2802,7 +2867,7 @@ const DocxImport = (function () {
     if (!body) throw fail('empty', 'Ce document Word est vide.');
     ctx.body = body;
     ctx.firstSect = descendants(body, 'sectPr')[0] || null;
-    const part = { path: mainPath, rels: docRels, images: await loadImages(ctx, docRels), body: true };
+    const part = { path: mainPath, rels: docRels, images: await loadImages(ctx, docRels), charts: await loadCharts(ctx, docRels, doc), body: true };
     const items = turnedPages(blocksOf(ctx, part, body, [], 0));
     ctx.openComments.clear();
     countLostRevisions(ctx, body);
@@ -2906,7 +2971,7 @@ const DocxImport = (function () {
     if (unanchored) count(ctx, 'comments', unanchored);
     const comments = ctx.threads.filter(thread => thread.anchored).map(thread => ({ id: thread.id, resolved: thread.resolved, messages: thread.messages }));
     const report = REPORT_KEYS.filter(key => ctx.report.get(key)).map(key => ({ key, n: ctx.report.get(key) }));
-    return { html, page, headerFooter, report, suiviModifications: ctx.revisions.size ? ctx.suivi : null, comments, anchors: ctx.anchors };
+    return { html, page, headerFooter, report, suiviModifications: ctx.revisions.size ? ctx.suivi : null, comments, anchors: ctx.anchors, charts: ctx.charts };
   }
   async function fromFile(file, options) {
     if (!file || file.size > MAX_FILE_BYTES) throw fail('tooBig', 'Ce fichier est trop gros pour être importé.', { size: file ? file.size : 0, max: MAX_FILE_BYTES });

@@ -2393,8 +2393,8 @@ const PptxImport = (function () {
     try {
       const rel = env.slideRels.byId.get(relAttr(descendants(data, 'chart')[0], 'id'));
       const doc = rel && rel.target ? await env.ctx.pkg.xml(rel.target) : null;
-      const plot = doc ? at(doc.documentElement, 'chart/plotArea') : null;
-      return plot ? kids(plot).map(el => el.localName).filter(name => /Chart$/.test(name)).join('+') : '';
+      await ensureChartReader();
+      return doc ? OoxmlChart.kindsOf(doc) : '';
     } catch (e) {
       return '';
     }
@@ -2404,89 +2404,24 @@ const PptxImport = (function () {
   // son genre et le TABLEAU de ses chiffres (ceux que le fichier garde en cache : les séries en colonnes, une ligne par catégorie), qui se lit et se corrige ; (2) son MODÈLE, celui d'extensions/graphique/chart-office.js
   // (`{ v: 1, kind, title, horizontal, stacked, categories, series: [{ name, color, type, values }] }`, plus `slide` et `name`), dans `stats.charts` et au pied du compte rendu : c'est ce que le module de Grist BI reçoit
   // pour tracer le graphique à la place du tableau. Un graphique sans chiffres lisibles reste « non repris ».
-  const CHART_KINDS = { barChart: 'bar', bar3DChart: 'bar', lineChart: 'line', line3DChart: 'line', stockChart: 'line', areaChart: 'area', area3DChart: 'area', pieChart: 'pie', pie3DChart: 'pie', ofPieChart: 'pie', doughnutChart: 'donut', scatterChart: 'scatter', bubbleChart: 'scatter', radarChart: 'radar' };
-  const CHART_SERIES_TYPES = { bar: 'column', line: 'line', area: 'area', radar: 'line' };
   const CHART_ROWS_MAX = 40;      // lignes du tableau d'un graphique (le modèle garde toutes les catégories)
-  const CHART_SERIES_MAX = 8;     // colonnes de chiffres du tableau (le modèle garde toutes les séries, jusqu'à CHART_MODEL_SERIES_MAX)
-  const CHART_MODEL_SERIES_MAX = 24;
-  const CHART_MODEL_POINTS_MAX = 2000;
+  const CHART_SERIES_MAX = 8;     // colonnes de chiffres du tableau (le modèle garde toutes les séries)
   const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  // Les points d'un cache de graphique (`strCache`, `numCache`, ou le niveau le plus bas d'un `multiLvlStrCache`) : un tableau de textes (null où le point manque) et son code de format.
-  function chartCacheOf(holder) {
-    if (!holder) return { points: [], format: '' };
-    const cache = descendants(holder, 'strCache')[0] || descendants(holder, 'numCache')[0] || descendants(holder, 'lvl')[0];
-    const list = cache ? kids(cache, 'pt') : [];
-    let count = cache ? numAttr(kid(cache, 'ptCount'), 'val', 0) : 0;
-    list.forEach((pt) => { count = Math.max(count, numAttr(pt, 'idx', 0) + 1); });
-    const points = new Array(Math.min(count, CHART_MODEL_POINTS_MAX)).fill(null);
-    list.forEach((pt) => { const at = numAttr(pt, 'idx', 0); if (at < points.length) points[at] = (kid(pt, 'v') || { textContent: '' }).textContent; });
-    const literal = kid(holder, 'v');
-    return { points: cache || !literal ? points : [literal.textContent], format: (kid(cache, 'formatCode') || { textContent: '' }).textContent };
+  // La lecture du graphique (js/office-chart.js, commune à PowerPoint, Word et Excel) ne se charge qu'au premier graphique.
+  async function ensureChartReader() {
+    if (typeof OoxmlChart === 'undefined' && typeof ExportEngines !== 'undefined') await ExportEngines.ensure('chartRead');
   }
-  const chartNumber = text => (text === null || text === '' || !isFinite(Number(text)) ? null : Number(text));
   async function chartModelOf(data, env) {
     const rel = env.slideRels.byId.get(relAttr(descendants(data, 'chart')[0], 'id'));
     const doc = rel && rel.target ? await env.ctx.pkg.xml(rel.target) : null;
-    const chart = doc ? kid(doc.documentElement, 'chart') : null;
-    const plot = chart ? kid(chart, 'plotArea') : null;
-    if (!plot) return null;
-    const kinds = [];
-    const series = [];
-    let categories = [];
-    let horizontal = false;
-    let stacked = '';
-    let format = '';
-    let showValues = false;
-    let showPercent = false;
-    kids(plot).filter(el => CHART_KINDS[el.localName]).forEach((group) => {
-      const kind = CHART_KINDS[group.localName];
-      kinds.push(group.localName);
-      if (kid(group, 'barDir') && attr(kid(group, 'barDir'), 'val') === 'bar') horizontal = true;
-      const grouping = attr(kid(group, 'grouping'), 'val') || '';
-      if (/stacked/i.test(grouping)) stacked = /percent/i.test(grouping) ? 'percent' : 'stacked';
-      kids(group, 'ser').forEach((ser) => {
-        if (series.length >= CHART_MODEL_SERIES_MAX) return;
-        const x = chartCacheOf(kid(ser, 'cat') || kid(ser, 'xVal'));
-        const y = chartCacheOf(kid(ser, 'val') || kid(ser, 'yVal'));
-        if (!y.points.length) return;
-        if (x.points.length > categories.length) categories = x.points.map((text, at) => (text === null || text === '' ? String(at + 1) : text));
-        if (!format) format = y.format;
-        const fill = fillIn(kid(ser, 'spPr'), env);
-        const name = chartCacheOf(kid(ser, 'tx')).points[0];
-        const entry = { name: name || (I18n.t('pptx.import.chart.series', { n: series.length + 1 })), values: y.points.map(chartNumber) };
-        if (CHART_SERIES_TYPES[kind]) entry.type = CHART_SERIES_TYPES[kind];
-        if (fill && fill.color && fill.kind !== 'none' && fill.kind !== 'group') entry.color = '#' + flatten(fill.color, env.bgRgb);
-        // La couleur propre à chaque point (`dPt`) : celle de chaque part d'un camembert, de chaque barre qu'on a peinte à part. Gardée sur la série (null où le point suit la série) ; le module de Grist BI n'a que des jeux de
-        // couleurs nommés, il ne la lit pas encore : le rapport la dit (`chartColors`).
-        const own = kids(ser, 'dPt').map((pt) => {
-          const ptFill = fillIn(kid(pt, 'spPr'), env);
-          return { at: numAttr(kid(pt, 'idx'), 'val', -1), color: ptFill && ptFill.color && ptFill.kind !== 'none' && ptFill.kind !== 'group' ? '#' + flatten(ptFill.color, env.bgRgb) : null };
-        }).filter(item => item.at >= 0 && item.color);
-        if (own.length) {
-          entry.pointColors = new Array(y.points.length).fill(null);
-          own.forEach((item) => { if (item.at < entry.pointColors.length) entry.pointColors[item.at] = item.color; });
-        }
-        // Les étiquettes de valeur : sur la série, sinon sur le groupe (`dLbls`). « Afficher la valeur » devient les étiquettes de valeur du module, « afficher le pourcentage » (secteurs) son `showPct`.
-        const labelsOf = kid(ser, 'dLbls') || kid(group, 'dLbls');
-        const flag = (name) => { const on = labelsOf ? attr(kid(labelsOf, name), 'val') : ''; return on === '1' || on === 'true'; };
-        if (flag('showVal')) showValues = true;
-        if (flag('showPercent')) showPercent = true;
-        series.push(entry);
-      });
-    });
-    if (!series.length) return null;
-    const titleNode = kid(chart, 'title');
-    let title = titleNode ? descendants(titleNode, 't').map(t => t.textContent).join('').trim() : '';
-    if (!title && !titleNode && series.length === 1 && attr(kid(chart, 'autoTitleDeleted'), 'val') !== '1' && attr(kid(chart, 'autoTitleDeleted'), 'val') !== 'true') title = series[0].name;
-    const longest = Math.max.apply(null, series.map(entry => entry.values.length));
-    while (categories.length < longest) categories.push(String(categories.length + 1));
-    const model = { v: 1, kind: CHART_KINDS[kinds[0]], title, categories, series };
-    if (horizontal) model.horizontal = true;
-    if (stacked) model.stacked = stacked;
-    if (format && format !== 'General') model.format = format;
-    if (showValues) model.labels = true;
-    if (showPercent) model.showPct = true;
-    return { model, kinds };
+    if (!doc) return null;
+    await ensureChartReader();
+    // Les couleurs se lisent par le thème de la présentation (`fillIn`), mêlées au fond de la diapositive.
+    const colorOf = (spPr) => {
+      const fill = fillIn(spPr, env);
+      return fill && fill.color && fill.kind !== 'none' && fill.kind !== 'group' ? '#' + flatten(fill.color, env.bgRgb) : null;
+    };
+    return OoxmlChart.read(doc, { colorOf, seriesName: n => I18n.t('pptx.import.chart.series', { n }) });
   }
   const chartNumberText = value => (value === null ? '' : value.toLocaleString(I18n.getLang() === 'en' ? 'en' : 'fr', { maximumFractionDigits: 4 }));
   // Le cadre qui porte le graphique de `model` dessiné par le module, ou null quand l'import garde le tableau : l'extension absente, la forme refusée par le module, un dessin raté. Compte la perte des couleurs de chaque part.
@@ -2499,8 +2434,7 @@ const PptxImport = (function () {
     if (!made || !made.ok) return null;
     const alt = altOfObject(node);
     const attrs = made.attrs;
-    const img = '<img class="editor-image" alt="' + escAttr(alt ? AltText.textOf(alt) : attrs.alt) + '" style="width: ' + fixed(widthPx) + 'px; height: ' + fixed(heightPx) + 'px" data-chart-spec="' + escAttr(attrs.chartSpec) + '" data-chart-data="' + escAttr(attrs.chartData)
-      + '" data-chart-scope="' + attrs.chartScope + '" data-chart-name="' + escAttr(attrs.chartName) + '">';
+    const img = ChartEntry.importedHtml(attrs, widthPx, heightPx, alt ? AltText.textOf(alt) : '');
     model.drawn = true;
     ctx.charts.push(model);
     if (model.series.some(entry => entry.pointColors)) { ctx.report.chartColors += 1; noteTo(ctx.report, 'chartColors', I18n.t('pptx.import.chart.kind.' + model.kind)); }

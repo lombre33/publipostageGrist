@@ -134,15 +134,17 @@ const MainImport = (function () {
       if (hasEditsToConfirmBeforeLeaving() && !(await askBeforeLeaving())) { updateSaveStatus(); return false; }
       const name = importedName(file);
       await saveImportedDocument(name, openImportedGrid(imported, undefined, name));
-      await tellXlsxImportReport(imported.report);
+      await tellXlsxImportReport(imported.report, imported.figures);
       return true;
     }
 
     // Ce que l'import n'a pas repris tel quel, une ligne par genre ; rien à dire quand tout est arrivé. Comme celui de l'import PowerPoint (tellPptxImportReport).
-    async function tellXlsxImportReport(report) {
+    async function tellXlsxImportReport(report, figures) {
       if (!report || !report.length) return;
       const lines = report.map(item => '• ' + I18n.t('xlsx.import.report.' + item.key, { n: item.n }));
-      await Dialogs.notice({ title: I18n.t('xlsx.import.reportTitle'), message: I18n.t('xlsx.import.reportIntro') + '\n' + lines.join('\n') });
+      // Les chiffres d'un graphique que la grille n'a pas pu poser (js/grid-xlsx-import.js:chartsOfWorkbook) : rien n'est perdu.
+      const charts = (figures || []).map(figure => '\n' + I18n.t('xlsx.import.chartFigures', { sheet: figure.sheet }) + '\n' + figure.text);
+      await Dialogs.notice({ title: I18n.t('xlsx.import.reportTitle'), message: I18n.t('xlsx.import.reportIntro') + '\n' + lines.join('\n') + charts.join('\n') });
       refocusEditorIfLost();
     }
 
@@ -660,7 +662,7 @@ const MainImport = (function () {
       if (hasEditsToConfirmBeforeLeaving() && !(await askBeforeLeaving())) { updateSaveStatus(); return false; }
       const name = importedName(file);
       await saveImportedDocument(name, openImportedGrid(imported, 'status.odsImported', name));
-      await tellXlsxImportReport(imported.report);
+      await tellXlsxImportReport(imported.report, imported.figures);
       return true;
     }
 

@@ -272,9 +272,11 @@ const ChartHostSource = (function () {
   // traduit en définition de Grist BI et en lignes LITTÉRALES : { ok: true, definition, source } ou { ok: false, raison }. Le graphique n'a pas de table dans Grist : sa source est faite de ses propres chiffres,
   // une ligne par catégorie, une colonne de catégories et une colonne de nombres par série (le module nomme une série d'après l'identifiant de sa colonne : l'identifiant EST le nom de la série). La définition est
   // celle de Grist BI (`type`, `dimension`, `measures` avec leur couleur et leur type), écrite avec « aucun » comme agrégat : un point par ligne, dans l'ordre, deux catégories de même nom ne sont jamais additionnées.
-  // Raisons : `invalide` (pas un modèle), `forme` (nuage, radar, cascade, empilé à 100 % : pas ici), `vide` (aucune catégorie ou aucune série), `series` (plus de huit séries : la définition n'en porte pas plus).
+  // Raisons : `invalide` (pas un modèle), `forme` (empilé à 100 % que le module refuse ; un radar à plusieurs séries, un nuage dont les abscisses ne sont pas des nombres, une forme que le modèle ne nomme pas), `vide` (aucune catégorie ou aucune série), `series` (plus de huit séries : la définition n'en porte pas plus).
   // Ce qui se perd, dit ici pour que personne ne le cherche : la couleur de chaque part d'un secteur ou d'un anneau (la définition ne connaît que des jeux de couleurs nommés), les axes nommés et la mise en page du fichier.
-  const MODEL_TYPES = { bar: 'bar', line: 'line', area: 'line', pie: 'pie', donut: 'pie' };
+  const MODEL_TYPES = { bar: 'bar', line: 'line', area: 'line', pie: 'pie', donut: 'pie', radar: 'radar', scatter: 'scatter', waterfall: 'waterfall', funnel: 'funnel' };
+  // Les formes d'une seule série (une mesure, un point par catégorie dans l'ordre : l'agrégat « aucun »).
+  const SINGLE_SERIES_TYPES = ['pie', 'waterfall', 'funnel'];
   const MODEL_MAX_SERIES = 8;
   const MODEL_SERIES_TYPES = { column: 'bar', line: 'line', area: 'line' };
   const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -287,6 +289,37 @@ const ChartHostSource = (function () {
     return id;
   }
   const modelNumber = value => (typeof value === 'number' && isFinite(value) ? value : null);
+  // Un nuage de points : les abscisses sont les « catégories » du modèle (des nombres), une ligne par point ; plusieurs séries partagent les mêmes abscisses et se distinguent par une colonne de couleur (`seriesColumn`).
+  // Une abscisse qui n'est pas un nombre refuse la forme (le module ne place pas un point sans X).
+  function scatterFromModel(model, categories, series, dimension, taken) {
+    const xs = categories.map(category => (category === '' || category === null || category === undefined ? NaN : Number(category)));
+    if (!xs.some(Number.isFinite)) return { ok: false, raison: 'forme' };
+    const many = series.length > 1;
+    const xId = modelColumnId(I18n.t('chart.host.x'), 'X', taken);
+    const yIds = many ? [modelColumnId(I18n.t('chart.host.y'), 'Y', taken)] : [modelColumnId(series[0].name, I18n.t('chart.host.series', { n: 1 }), taken)];
+    const seriesId = many ? modelColumnId(I18n.t('chart.host.serie'), 'Series', taken) : '';
+    const lignes = [];
+    series.forEach((serie, index) => {
+      xs.forEach((x, row) => {
+        const y = modelNumber(serie.values[row]);
+        if (!Number.isFinite(x) || y === null) return;
+        const line = {};
+        line[dimension] = String(categories[row]);
+        line[xId] = x;
+        line[yIds[0]] = y;
+        if (many) line[seriesId] = typeof serie.name === 'string' && serie.name.trim() ? serie.name.trim() : I18n.t('chart.host.series', { n: index + 1 });
+        lignes.push(line);
+      });
+    });
+    if (!lignes.length) return { ok: false, raison: 'vide' };
+    const colonnes = [{ id: dimension, libelle: dimension, type: 'Text', genre: 'text', format: null }, { id: xId, libelle: xId, type: 'Numeric', genre: 'number', format: null }, { id: yIds[0], libelle: yIds[0], type: 'Numeric', genre: 'number', format: null }]
+      .concat(many ? [{ id: seriesId, libelle: seriesId, type: 'Text', genre: 'text', format: null }] : []);
+    const definition = { v: 2, type: 'scatter', dimension, measure: xId, measureY: yIds[0], aggFn: 'none' };
+    if (many) definition.seriesColumn = seriesId;
+    if (typeof model.title === 'string' && model.title.trim()) definition.title = model.title.trim().slice(0, 200);
+    if (model.labels) definition.valueLabels = true;
+    return { ok: true, definition, source: { lignes, colonnes, reglages: {} } };
+  }
   function definitionFromModel(model) {
     if (!model || typeof model !== 'object') return { ok: false, raison: 'invalide' };
     const type = MODEL_TYPES[model.kind];
@@ -296,9 +329,11 @@ const ChartHostSource = (function () {
     const series = (Array.isArray(model.series) ? model.series : []).filter(serie => serie && Array.isArray(serie.values));
     if (!categories.length || !series.length) return { ok: false, raison: 'vide' };
     if (series.length > MODEL_MAX_SERIES) return { ok: false, raison: 'series' };
+    if (type === 'radar' && series.length > 1) return { ok: false, raison: 'forme' };   // le radar du module trace une série (et, au choix, la moyenne du groupe) : plusieurs séries ne se disent pas, jamais une seule à leur place
     const taken = [];
     const axisName = model.axes && typeof model.axes.category === 'string' ? model.axes.category : '';
     const dimension = modelColumnId(axisName, I18n.t('chart.host.category'), taken);
+    if (type === 'scatter') return scatterFromModel(model, categories, series, dimension, taken);
     const ids = series.map((serie, i) => modelColumnId(serie.name, I18n.t('chart.host.series', { n: i + 1 }), taken));
     const lignes = categories.map((category, row) => {
       const line = {};
@@ -311,9 +346,12 @@ const ChartHostSource = (function () {
     const definition = { v: 2, type, dimension };
     if (typeof model.title === 'string' && model.title.trim()) definition.title = model.title.trim().slice(0, 200);
     if (model.kind === 'donut') definition.donut = true;
-    if (type === 'pie') {
+    if (SINGLE_SERIES_TYPES.indexOf(type) !== -1) {
       definition.measure = ids[0];
       definition.aggFn = 'none';
+    } else if (type === 'radar') {
+      definition.measure = ids[0];
+      definition.aggFn = 'sum';   // « aucun » est refusé par le radar (un axe par ligne ne se compare à rien) : un axe par catégorie, sa valeur
     } else {
       const kinds = series.map(serie => MODEL_SERIES_TYPES[serie.type] || MODEL_SERIES_TYPES.column);
       const mixed = kinds.some(kind => kind !== kinds[0]);

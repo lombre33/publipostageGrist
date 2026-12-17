@@ -11,7 +11,7 @@ const Extensions = (function () {
   const REGISTRY = {
     graphique: {
       nameKey: 'extension.graphique.name',
-      version: '0.21',
+      version: '0.22',
       scripts: ['chart-source.js', 'chart-section.js', 'chart-host.js', 'chart-office.js', 'chart-module.js', 'chart-block.js', 'chart-make-ui.js'],
       styles: ['chart-block.css', 'chart-make.css'],
     },

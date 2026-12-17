@@ -29,7 +29,7 @@ const OdtImport = (function () {
   const { EDITOR_TEXT, EDITOR_FONTS: editorFonts } = ExportCommon.Ooxml;
   const SAME_FAMILY = /^(?:calibri|carlito|arial(?! (?:black|narrow|rounded|unicode))|arimo|helvetica|liberation sans|times|tinos|liberation serif|georgia|gelasio|courier|cousine|liberation mono|roboto)/;
   const REPORT_KEYS = [
-    'sections', 'columns', 'fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'images', 'floatingImages', 'imageEffects', 'shapes', 'headerFooter', 'comments', 'trackedChanges', 'hidden', 'fields', 'mergeFields', 'toc',
+    'sections', 'columns', 'fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'images', 'floatingImages', 'imageEffects', 'shapes', 'chartTables', 'chartColors', 'headerFooter', 'comments', 'trackedChanges', 'hidden', 'fields', 'mergeFields', 'toc',
     'endnotes', 'nestedTables', 'borderStyles', 'links', 'tableCells',
   ];
   const PAGE_BREAK = '<div class="page-break-marker"></div>';
@@ -274,7 +274,7 @@ const OdtImport = (function () {
         case 'text:change-start': changeStart(st, node, props); break;
         case 'text:change-end': changeEnd(st, node); break;
         case 'text:change': pointChange(st, node, props); break;
-        case 'draw:frame': { const html = frameHtml(st.ctx, node); if (html) pushRaw(st, html); break; }
+        case 'draw:frame': { const html = frameHtml(st.ctx, node, st.tail || (st.tail = [])); if (html) pushRaw(st, html); break; }
         case 'text:page-number':
           // Le numéro de la page où l'on est : celui de l'éditeur ; « la page d'avant » ou « d'après » garde sa dernière valeur.
           if (!attr(node, 'text:select-page') || attr(node, 'text:select-page') === 'current') {
@@ -538,6 +538,25 @@ const OdtImport = (function () {
     }
     return images;
   }
+  // Les graphiques du corps : un cadre dont l'objet incorporé est un `office:chart` (js/office-chart.js : OdfChart) se lit dans sa partie `Object N/content.xml`, puis le module de Grist BI le dessine (ChartEntry.importChart) à la
+  // taille du cadre (au plus la largeur du texte) : `draw:frame` -> { model, kinds, made, size }. Un objet qui n'est pas un graphique lisible reste compté comme un objet (`shapes`).
+  async function loadCharts(ctx, odf) {
+    const charts = new Map();
+    const frames = ExportCommon.Odf.descendants(odf.body, 'frame').filter(node => name(node) === 'draw:frame' && child(node, 'draw:object'));
+    if (!frames.length) return charts;
+    if (typeof OdfChart === 'undefined' && typeof ExportEngines !== 'undefined') await ExportEngines.ensure('chartRead');
+    for (const frame of frames) {
+      const width = toPoints(attr(frame, 'svg:width')) * PX_PER_PT;
+      const height = toPoints(attr(frame, 'svg:height')) * PX_PER_PT;
+      const shown = width > 0 ? Math.min(width, ctx.contentWidthPt * PX_PER_PT) : 0;
+      const size = { w: shown || DEFAULT_CHART_PX.w, h: shown && height > 0 ? height * shown / width : DEFAULT_CHART_PX.h };
+      let found = null;
+      try { found = await OdfChart.fromObject(odf, child(frame, 'draw:object'), size, { seriesName: n => I18n.t('pptx.import.chart.series', { n }) }); } catch (e) { found = null; }
+      if (found) charts.set(frame, Object.assign(found, { size }));
+    }
+    return charts;
+  }
+  const DEFAULT_CHART_PX = { w: 480, h: 288 };
   const FRAME_OBJECTS = ['draw:text-box', 'draw:object', 'draw:object-ole', 'draw:plugin', 'draw:floating-frame', 'draw:applet', 'draw:g', 'draw:custom-shape'];
   // Ce que le style d'une image demande et que l'éditeur n'a pas : rognée (`fo:clip`), retournée (`style:mirror`), tournée (`draw:transform`).
   function imageEffects(ctx, frame) {
@@ -548,9 +567,26 @@ const OdtImport = (function () {
     const turned = /rotate/.test(attr(frame, 'draw:transform') || '');
     return clipped || mirrored || turned;
   }
+  // Un graphique : le VRAI graphique (le nœud « image » du module, avec ses chiffres) posé dans le texte comme une image ; quand le module ne le dessine pas (le widget seul, une forme qu'il refuse), le tableau de ses chiffres
+  // vient APRÈS le paragraphe (`tail`) ; sans paragraphe pour le recevoir (un titre, une liste), le graphique reste compté comme un objet non repris.
+  function chartHtml(ctx, frame, chart, tail) {
+    ctx.chartModels.push(chart.model);
+    if (attr(frame, 'text:anchor-type') && attr(frame, 'text:anchor-type') !== 'as-char') count(ctx, 'floatingImages');
+    if (chart.made && chart.made.ok) {
+      chart.model.drawn = true;
+      if (chart.model.series.some(entry => entry.pointColors)) count(ctx, 'chartColors');
+      const alt = String(((child(frame, 'svg:desc') || child(frame, 'svg:title') || {}).textContent) || '').trim();
+      return ChartEntry.importedHtml(chart.made.attrs, chart.size.w, chart.size.h, alt, '');
+    }
+    if (!tail) { count(ctx, 'shapes'); return ''; }
+    tail.push(OdfChart.figuresTable(chart.model).html);
+    return '';
+  }
   // Un cadre (`draw:frame`) en balisage : l'image (en ligne, ou « flottante » posée dans le texte et comptée) ; une zone de texte, un objet incorporé ou un graphique n'est pas repris (compté), une image
   // illisible ou trop lourde non plus. Une image rognée, retournée ou tournée est reprise entière et droite (comptée).
-  function frameHtml(ctx, frame) {
+  function frameHtml(ctx, frame, tail) {
+    const chart = ctx.charts && ctx.charts.get(frame);
+    if (chart) return chartHtml(ctx, frame, chart, tail);
     if (FRAME_OBJECTS.some(tag => child(frame, tag))) { count(ctx, 'shapes'); return ''; }
     const node = child(frame, 'draw:image');
     if (!node) { count(ctx, 'shapes'); return ''; }
@@ -679,6 +715,8 @@ const OdtImport = (function () {
     const out = [];
     if (pageBreakBefore(ctx, para, chain)) out.push(PAGE_BREAK);
     out.push(block);
+    // Le tableau de chiffres d'un graphique que le module ne dessine pas suit son paragraphe ; dans une liste, il n'a pas de place : le graphique est compté comme un objet non repris.
+    if (st.tail && st.tail.length) { if (inList) count(ctx, 'shapes', st.tail.length); else { count(ctx, 'chartTables', st.tail.length); out.push(...st.tail); } }
     if (para['fo:break-after'] === 'page') out.push(PAGE_BREAK);
     return { html: out.join(''), rtl };
   }
@@ -813,7 +851,7 @@ const OdtImport = (function () {
       }
       case 'text:numbered-paragraph': out += blocksOf(ctx, part, depth + 1); break;
       case 'text:tracked-changes': break;
-      case 'draw:frame': { const html = frameHtml(ctx, part); if (html) { out += '<p>' + html + '</p>'; ctx.started = true; } break; }
+      case 'draw:frame': { const tail = []; const html = frameHtml(ctx, part, tail); if (html) { out += '<p>' + html + '</p>'; ctx.started = true; } if (tail.length) { count(ctx, 'chartTables', tail.length); out += tail.join(''); ctx.started = true; } break; }
       default:
         if (INDEXES.indexOf(tag) >= 0) { count(ctx, 'toc'); if (tag === 'text:table-of-content') out += '<div class="toc-marker"></div>'; ctx.started = true; break; }
         if (/^draw:/.test(tag)) count(ctx, 'shapes');
@@ -1044,7 +1082,7 @@ const OdtImport = (function () {
     if (odf.kind !== 'text') throw fail('wrongType', 'Ce fichier OpenDocument n’est pas un document texte.', { kind: odf.kind });
     const styles = readStyles(odf);
     const ctx = {
-      styles, report: new Map(), fontsSeen: new Set(), counters: new Map(), started: false, contentWidthPt: 450, firstStyles: new Set(), usedMasters: new Set(), images: new Map(), imageBytes: 0, noteCounter: 0,
+      styles, report: new Map(), fontsSeen: new Set(), counters: new Map(), started: false, contentWidthPt: 450, firstStyles: new Set(), usedMasters: new Set(), images: new Map(), charts: new Map(), chartModels: [], imageBytes: 0, noteCounter: 0,
       mergeField: (options && options.mergeField) || defaultMergeField,
       changes: new Map(), revisions: new Map(), suivi: {}, countedChanges: new Set(), openInserts: [],
       threads: [], threadOf: new Map(), annotations: new Set(), endNames: new Set(), openThreads: new Map(), pointThreads: [],
@@ -1066,6 +1104,7 @@ const OdtImport = (function () {
       ctx.contentWidthPt = Math.max(100, widthPt - (page.left + page.right) / MM_PER_PT);
     }
     ctx.images = await loadImages(ctx, odf);
+    ctx.charts = await loadCharts(ctx, odf);
     readChanges(ctx, odf);
     readComments(ctx, odf);
     const html = blocksOf(ctx, odf.body, 0).replace(/(?:<div class="page-break-marker"><\/div>)+$/, '');
@@ -1090,7 +1129,7 @@ const OdtImport = (function () {
     if (unanchored) count(ctx, 'comments', unanchored);
     const comments = ctx.threads.filter(thread => thread.anchored).map(thread => ({ id: thread.id, resolved: thread.resolved, messages: thread.messages }));
     const report = REPORT_KEYS.filter(key => ctx.report.get(key)).map(key => ({ key, n: ctx.report.get(key) }));
-    return { html, headerFooter, page, report, suiviModifications: ctx.revisions.size ? ctx.suivi : null, comments };
+    return { html, headerFooter, page, report, suiviModifications: ctx.revisions.size ? ctx.suivi : null, comments, charts: ctx.chartModels };
   }
   const descendants = (el, local) => (el ? Array.from(el.getElementsByTagNameNS('*', local)) : []);
   async function fromFile(file, options) {
@@ -1118,7 +1157,7 @@ const OdtImport = (function () {
   async function presentationReader(odf, options) {
     const styles = readStyles(odf);
     const ctx = {
-      styles, report: new Map(), fontsSeen: new Set(), counters: new Map(), started: false, contentWidthPt: 450, firstStyles: new Set(), usedMasters: new Set(), images: new Map(), imageBytes: 0, noteCounter: 0,
+      styles, report: new Map(), fontsSeen: new Set(), counters: new Map(), started: false, contentWidthPt: 450, firstStyles: new Set(), usedMasters: new Set(), images: new Map(), charts: new Map(), chartModels: [], imageBytes: 0, noteCounter: 0,
       mergeField: (options && options.mergeField) || defaultMergeField,
       changes: new Map(), revisions: new Map(), suivi: {}, countedChanges: new Set(), openInserts: [],
       threads: [], threadOf: new Map(), annotations: new Set(), endNames: new Set(), openThreads: new Map(), pointThreads: [], baseText: null, basePara: null,

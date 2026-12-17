@@ -2,10 +2,10 @@
 // Chargement paresseux des moteurs d'export (js/export-engines.js) dans un VRAI navigateur, à la taille du panneau d'Antoine (700x400), chaque scénario dans une page neuve (un moteur
 // chargé le reste : deux exports dans la même page ne prouveraient rien du second). Le widget est celui d'index.html, avec le faux Grist de dev-tests/grist-stub.js et le miroir hors ligne
 // des CDN (dev-tests/load-lib.mjs) ; les exports se lancent à la vraie souris et les fichiers téléchargés sont relus (en-tête PDF, entrées d'un ZIP, feuille d'un classeur).
-//   - à l'ouverture : aucune des vingt-deux adresses des moteurs n'est demandée (PdfExport, PdfMerge, SheetLayout, DocxExport, PptxExport, PptxImport, XlsxExport, XlsxNumberFormat, MarkdownExport, HtmlExport,
-//     DomRaster et PngExport... n'existent pas) et rien ne les charge ensuite tout seul ; les vingt-deux balises inertes de index.html portent chacune leur version de cache ;
+//   - à l'ouverture : aucune des vingt-trois adresses des moteurs n'est demandée (PdfExport, PdfMerge, SheetLayout, DocxExport, PptxExport, PptxImport, XlsxExport, XlsxNumberFormat, MarkdownExport, HtmlExport,
+//     DomRaster et PngExport... n'existent pas) et rien ne les charge ensuite tout seul ; les vingt-trois balises inertes de index.html portent chacune leur version de cache ;
 //   - ExportEngines : deux demandes d'un même moteur en même temps ne le chargent qu'une fois, une de plus ne fait aucune requête, un nom inconnu est refusé, une liste de noms marche,
-//     `loadAll` charge les vingt-deux, chacun une fois ; un chargement qui échoue (réseau coupé) est repris à l'appel suivant ;
+//     `loadAll` charge les vingt-trois, chacun une fois ; un chargement qui échoue (réseau coupé) est repris à l'appel suivant ;
 //   - chaque export ne charge que ses moteurs, une fois, et produit son fichier : PDF, Word, Excel, Markdown, HTML (fichier à déposer, contenu à coller) et image PNG d'une ligne ; ZIP de
 //     PDF, PDF unique (+ fusion), assemblage (+ fusion et feuilles), ZIP de Word, ZIP d'Excel, classeur Excel unique, ZIP de Markdown, ZIP de HTML, ZIP d'images PNG ; l'import d'un classeur dans une grille (+ format des nombres) ;
 //   - un moteur qui ne se charge pas arrête l'export avec son message, sans fichier ni fenêtre de confirmation ; réseau revenu, le même geste aboutit : une ligne et un lot.
@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 const JSZip = require(join(ROOT, 'dev-tests', '.offline-cache', 'umd', 'jszip.min.js'));
 const ExcelJS = require(join(ROOT, 'dev-tests', '.offline-cache', 'umd', 'exceljs.min.js'));
 
-// Les vingt-deux moteurs : leur nom dans index.html (data-engine), leur fichier, leur variable globale (le dessin d'une page en image, `domRaster`, et l'export en images, `png`, qui s'en sert).
+// Les vingt-trois moteurs : leur nom dans index.html (data-engine), leur fichier, leur variable globale (le dessin d'une page en image, `domRaster`, et l'export en images, `png`, qui s'en sert).
 const ENGINES = {
   pdf: { file: 'pdf-export', global: 'PdfExport' },
   sheets: { file: 'sheet-layout', global: 'SheetLayout' },
@@ -30,6 +30,7 @@ const ENGINES = {
   pptx: { file: 'pptx-export', global: 'PptxExport' },
   pptxImport: { file: 'pptx-import', global: 'PptxImport' },
   metafile: { file: 'metafile-render', global: 'MetafileRender' },
+  chartRead: { file: 'office-chart', global: 'OoxmlChart' },
   docxImport: { file: 'docx-import', global: 'DocxImport' },
   odtImport: { file: 'odt-import', global: 'OdtImport' },
   odsImport: { file: 'ods-import', global: 'OdsImport' },
@@ -82,7 +83,7 @@ async function scenario(title, fn) {
 // Les scripts de moteur demandés, exactement ceux que le scénario attend : ni plus (rien ne charge ce qu'il n'utilise pas), ni moins, chacun une fois.
 function expectEngines(label, requests, loadedNow, expected) {
   check(`${label} : le réseau ne reçoit que ${expected.map(name => ENGINES[name].file + '.js').join(' et ')}, une seule fois chacun`, same(requests, expected), requests);
-  check(`${label} : parmi les vingt-deux moteurs, seuls existent ${expected.map(name => ENGINES[name].global).join(', ')}`, same(loadedNow, expected), loadedNow);
+  check(`${label} : parmi les vingt-trois moteurs, seuls existent ${expected.map(name => ENGINES[name].global).join(', ')}`, same(loadedNow, expected), loadedNow);
 }
 
 const bytesOf = file => readFile(file);
@@ -109,11 +110,11 @@ const exportBatch = (page, kind, name) => saved(exportBatchOf(page, kind, `lazy-
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 await scenario('Ouverture : aucun moteur n\'est chargé', async ({ w, page, requests, loaded }) => {
   await sleep(1500);
-  check('ouverture : aucun des vingt-deux scripts de moteur n\'est demandé au réseau', requests.length === 0, requests);
-  check('ouverture : aucun des vingt-deux moteurs n\'existe (PdfExport, PdfMerge, PdfArchive, SheetLayout, DocxExport, PptxExport, PptxImport, DocxImport, OdtImport, OdsImport, OdpImport, OdtExport, OdsExport, OdpExport, DomRaster, PngExport, XlsxExport, XlsxNumberFormat, XlsxPivot, MarkdownExport, HtmlExport)', (await loaded()).length === 0, await loaded());
+  check('ouverture : aucun des vingt-trois scripts de moteur n\'est demandé au réseau', requests.length === 0, requests);
+  check('ouverture : aucun des vingt-trois moteurs n\'existe (PdfExport, PdfMerge, PdfArchive, SheetLayout, DocxExport, PptxExport, PptxImport, OoxmlChart, DocxImport, OdtImport, OdsImport, OdpImport, OdtExport, OdsExport, OdpExport, DomRaster, PngExport, XlsxExport, XlsxNumberFormat, XlsxPivot, MarkdownExport, HtmlExport)', (await loaded()).length === 0, await loaded());
   check('ouverture : ExportEngines existe, avec ensure et loadAll', await page.evaluate(() => typeof ExportEngines === 'object' && typeof ExportEngines.ensure === 'function' && typeof ExportEngines.loadAll === 'function'));
   const tags = await page.evaluate(() => Array.from(document.querySelectorAll('script[type="text/x-lazy-engine"]'), tag => [tag.dataset.engine, tag.getAttribute('src')]));
-  check('index.html : vingt-deux balises inertes, une par moteur, chacune vers son fichier et avec une version de cache (?v=)',
+  check('index.html : vingt-trois balises inertes, une par moteur, chacune vers son fichier et avec une version de cache (?v=)',
     tags.length === NAMES.length && NAMES.every(name => tags.filter(([engine, src]) => engine === name && new RegExp('^js/' + ENGINES[name].file + '\\.js\\?v=\\d+(\\.\\d+)*$').test(src)).length === 1), tags);
   check('ouverture : les boutons d\'export existent et sont prêts (le clic ne dépend d\'aucun moteur chargé)', await page.evaluate(() => ['btn-export-pdf', 'v2-export-lines-one', 'v2-export-lines-zip', 'v2-export-lines-merged'].every(id => !!document.getElementById(id))));
   check('ouverture : aucune erreur de page', w.errors.length === 0, w.errors);
@@ -134,7 +135,7 @@ await scenario('ExportEngines : une demande, deux demandes, une liste, tout', as
   check('une liste de noms charge chacun d\'eux (fusion, feuilles)', same(await loaded(), ['pdf', 'merge', 'sheets']) && same(requests, ['pdf', 'merge', 'sheets']), { loaded: await loaded(), requests });
   check('ensure() sans nom se résout sans rien charger', (await page.evaluate(() => ExportEngines.ensure().then(() => 'ok', e => e.message))) === 'ok' && requests.length === 3, requests);
   await page.evaluate(() => ExportEngines.loadAll());
-  check('loadAll charge les dix-neuf qui manquaient (PDF/A, Word, PowerPoint, import PowerPoint, dessins Windows, import Word, import OpenDocument texte, import OpenDocument tableur, import OpenDocument présentation, export OpenDocument texte, tableur et présentation, dessin d\'une page en image, export en images PNG, Excel, format des nombres, tableau croisé Excel, Markdown, HTML), les vingt-deux ne sont demandés qu\'une fois chacun', same(await loaded(), NAMES) && same(requests, NAMES), { loaded: await loaded(), requests });
+  check('loadAll charge les vingt qui manquaient (PDF/A, Word, PowerPoint, import PowerPoint, dessins Windows, lecture des graphiques d\'Office, import Word, import OpenDocument texte, import OpenDocument tableur, import OpenDocument présentation, export OpenDocument texte, tableur et présentation, dessin d\'une page en image, export en images PNG, Excel, format des nombres, tableau croisé Excel, Markdown, HTML), les vingt-trois ne sont demandés qu\'une fois chacun', same(await loaded(), NAMES) && same(requests, NAMES), { loaded: await loaded(), requests });
   await page.evaluate(() => ExportEngines.loadAll());
   check('un second loadAll ne fait aucune requête', requests.length === NAMES.length, requests);
   check('aucune erreur de page', w.errors.length === 0, w.errors);

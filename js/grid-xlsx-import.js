@@ -20,7 +20,8 @@
 // `report` (un tableau [{ key, n }]) dit ce que l'import n'a pas repris tel quel : formules remplacées par leur résultat, mise en forme conditionnelle, images, graphiques, formes,
 // commentaires, lignes et colonnes masquées, motifs et dégradés de fond, styles de trait (épais, pointillé, double) et textes tournés. Les feuilles, lignes et colonnes masquées ne sont pas importées. Un classeur qui a plusieurs feuilles visibles demande laquelle devient la grille
 // (une liste avec recherche) : une seule est importée, les autres ne le sont pas. Pas importés : formules (le résultat calculé est écrit), images,
-// graphiques, commentaires, mise en forme conditionnelle, police, retrait, orientation du texte. Dépend de GridTable (js/grid-table.js), TableBorders
+// commentaires, mise en forme conditionnelle, police, retrait, orientation du texte. Les GRAPHIQUES : la grille n'a pas de couche d'objets, un graphique que le module de Grist BI dessine est posé sur les cases qu'il recouvre
+// (vides, elles fusionnent en une case qui le porte, à sa place et à sa taille : `chartsOfWorkbook`, SheetChart dans js/office-chart.js) ; sinon ses chiffres sont redits dans `figures` (le compte rendu : `chartTables`). Dépend de GridTable (js/grid-table.js), TableBorders
 // (js/table-borders.js), XlsxNumberFormat (js/xlsx-number-format.js) et XlsxExport (chargement paresseux d'ExcelJS), deux moteurs que
 // ExportEngines (js/export-engines.js) charge au premier import.
 const GridXlsxImport = (function () {
@@ -246,6 +247,8 @@ const GridXlsxImport = (function () {
     });
     return rows ? withFormattedRows(sheet, palette, { rows, cols }) : { rows, cols };
   }
+  // Ce que la feuille a de plus : l'étendue des cases que ses graphiques posés recouvrent (une feuille qui n'a qu'un graphique n'est pas vide).
+  const withCharts = (extent, placed) => placed.reduce((whole, chart) => ({ rows: Math.max(whole.rows, chart.rect.r2), cols: Math.max(whole.cols, chart.rect.c2) }), extent);
 
   // La suite de lignes sans valeur mais avec un fond ou un trait, juste sous la dernière ligne de valeurs (un tableau dessiné jusqu'en bas) : la
   // première ligne sans mise en forme l'arrête, et ses colonnes élargissent l'étendue au besoin. Qu'elle fasse dépasser les limites d'une grille, elle
@@ -323,8 +326,8 @@ const GridXlsxImport = (function () {
   }
 
   // Les lignes et les colonnes de l'étendue utile qui ne sont pas masquées ; rien à montrer, ou trop grand : l'erreur le dit.
-  function shownLines(sheet, palette) {
-    const extent = usedExtent(sheet, palette);
+  function shownLines(sheet, palette, placed) {
+    const extent = withCharts(usedExtent(sheet, palette), placed || []);
     if (!extent.rows || !extent.cols) throw fail('empty', 'La feuille ne contient aucune case.');
     const shownRows = [];
     const shownCols = [];
@@ -339,7 +342,7 @@ const GridXlsxImport = (function () {
 
   // Ce que l'import n'a pas repris tel quel, pour la fenêtre qui le dit : [{ key, n }] dans l'ordre de REPORT_KEYS, sans les genres absents du classeur. Les clés sont celles de
   // `xlsx.import.report.<genre>` (js/i18n.js). Les objets (images, graphiques, formes, commentaires) sont comptés dans le fichier (objectCounts), le reste case par case.
-  const REPORT_KEYS = ['formulas', 'conditional', 'images', 'charts', 'shapes', 'comments', 'hiddenRows', 'hiddenCols', 'patterns', 'gradients', 'borderStyles', 'rotated'];
+  const REPORT_KEYS = ['formulas', 'conditional', 'images', 'charts', 'chartTables', 'chartColors', 'shapes', 'comments', 'hiddenRows', 'hiddenCols', 'patterns', 'gradients', 'borderStyles', 'rotated'];
   function reportOf(sheet, cells, shown, objects) {
     const n = Object.fromEntries(REPORT_KEYS.map(key => [key, 0]));
     cells.forEach(({ formula, style }) => {
@@ -397,10 +400,10 @@ const GridXlsxImport = (function () {
         col,
         colspan: anchor ? anchor.colspan : 1,
         rowspan: anchor ? anchor.rowspan : 1,
-        html: runsToHtml(content.runs, base, baseSize, baseFont),
+        html: m && m.chart ? m.chart.html : runsToHtml(content.runs, base, baseSize, baseFont),
         align,
         indent: indentOf(style, align),
-        valign: verticalAlign(style),
+        valign: m && m.chart ? 'top' : verticalAlign(style),
         fill: fillOf(style, palette),
         borders: {
           top: sideColor(border.top, palette),
@@ -413,29 +416,44 @@ const GridXlsxImport = (function () {
     return grid;
   }
 
-  function buildModel(workbook, options) {
-    const lang = options && options.lang === 'en' ? 'en' : 'fr';
-    const { sheets, sheetIndex, sheet } = pickSheet(workbook, options);
-    const palette = themePalette(workbook);
-    const shown = shownLines(sheet, palette);
-    const { shownRows, shownCols } = shown;
-    const merges = ((sheet.model && sheet.model.merges) || []).map(rangeOf).filter(Boolean);
-    const cells = readCells(sheet, shown, mergeLayout(merges, shownRows, shownCols), { lang, color: c => colorHex(c, palette) });
-    const grid = buildGrid(sheet, cells, shownRows.length, commonSize(cells), commonFont(cells), palette);
-    resolveBorders(grid, shownCols.length);
-
+  // La taille des colonnes et des lignes d'une feuille en px, telle que la grille l'écrit : une colonne sans largeur écrite prend celle de départ de la feuille, une ligne sans hauteur la sienne.
+  function geometryOf(sheet) {
     const props = sheet.properties || {};
     const widthPx = chars => Math.round(chars * 7 + 5);
     const defaultColPx = props.defaultColWidth ? widthPx(props.defaultColWidth) : DEFAULT_COL_PX;
     const defaultRowPt = props.defaultRowHeight || DEFAULT_ROW_PT;
+    return {
+      colPx: (c) => { const w = sheet.getColumn(c).width; return Math.max(MIN_COL_PX, w ? widthPx(w) : defaultColPx); },
+      rowPx: (r) => { const row = sheet.findRow(r); return Math.round(((row && row.height) || defaultRowPt) / 0.75); },
+    };
+  }
+
+  function buildModel(workbook, options) {
+    const lang = options && options.lang === 'en' ? 'en' : 'fr';
+    const { sheets, sheetIndex, sheet } = pickSheet(workbook, options);
+    const palette = themePalette(workbook);
+    // Les graphiques posés sur les cases qu'ils recouvrent (`chartsOfWorkbook`) : ces cases n'en font qu'une, qui porte le graphique ; les fusions qu'elles recouvraient en entier s'effacent devant elle.
+    const charts = (workbook.ppCharts && workbook.ppCharts[sheet.name]) || { placed: [], loose: [] };
+    const { placed } = charts;
+    const shown = shownLines(sheet, palette, placed);
+    const { shownRows, shownCols } = shown;
+    const under = (rect, merge) => merge.r1 >= rect.r1 && merge.r2 <= rect.r2 && merge.c1 >= rect.c1 && merge.c2 <= rect.c2;
+    const merges = ((sheet.model && sheet.model.merges) || []).map(rangeOf).filter(Boolean).filter(merge => !placed.some(chart => under(chart.rect, merge)));
+    placed.forEach(chart => merges.push(Object.assign({ chart }, chart.rect)));
+    const cells = readCells(sheet, shown, mergeLayout(merges, shownRows, shownCols), { lang, color: c => colorHex(c, palette) });
+    const grid = buildGrid(sheet, cells, shownRows.length, commonSize(cells), commonFont(cells), palette);
+    resolveBorders(grid, shownCols.length);
+
+    const geometry = geometryOf(sheet);
     const model = {
       width: shownCols.length,
-      cols: shownCols.map((c) => { const w = sheet.getColumn(c).width; return Math.max(MIN_COL_PX, w ? widthPx(w) : defaultColPx); }),
-      rows: shownRows.map((r, i) => ({ height: Math.round((sheet.getRow(r).height || defaultRowPt) / 0.75), cells: grid[i] })),
+      cols: shownCols.map(geometry.colPx),
+      rows: shownRows.map((r, i) => ({ height: geometry.rowPx(r), cells: grid[i] })),
     };
     return {
       model, html: GridTable.toHtml(model, { sizes: true }), sheetName: sheet.name, sheetIndex, sheetCount: sheets.length || 1, rows: shownRows.length, cols: shownCols.length,
       report: reportOf(sheet, cells, shown, workbook.ppObjects && workbook.ppObjects[sheet.name]),
+      figures: charts.loose.map(chart => ({ sheet: sheet.name, text: chart.text })),
     };
   }
 
@@ -467,6 +485,7 @@ const GridXlsxImport = (function () {
       sheetNames: names, sheetName: names[0], sheetIndex: 0, sheetCount: count, sheets: built.length, skipped, tabs: true,
       rows: built.reduce((sum, sheet) => sum + sheet.rows, 0), cols: Math.max(...built.map(sheet => sheet.cols)),
       report: REPORT_KEYS.filter(key => totals.has(key)).map(key => ({ key, n: totals.get(key) })),
+      figures: [].concat(...built.map(sheet => sheet.figures)),
     };
   }
 
@@ -485,13 +504,14 @@ const GridXlsxImport = (function () {
     await XlsxExport.ensureExcelLibLoaded();
     const objects = await objectCounts(zip).catch(() => ({})); // comptés dans le fichier lui-même : ExcelJS n'en lit que les images, et rien du tout d'un classeur qu'il refuse
     const workbook = new ExcelJS.Workbook();
-    try { await workbook.xlsx.load(buffer); workbook.ppObjects = objects; return workbook; } catch (e) {
+    try { await workbook.xlsx.load(buffer); workbook.ppObjects = objects; workbook.ppCharts = await chartsOfWorkbook(zip, workbook, objects).catch(() => ({})); return workbook; } catch (e) {
       // Un classeur valide qu'ExcelJS ne sait pas lire parce que son auteur (openpyxl, pandas...) a écrit ses dessins, commentaires ou tableaux autrement qu'Excel :
       // la Grille n'en reprend aucun objet, on relit les cases dans le classeur sans eux.
       try {
         const plain = new ExcelJS.Workbook();
         await plain.xlsx.load(await withoutObjects(buffer));
         plain.ppObjects = objects;
+        plain.ppCharts = await chartsOfWorkbook(zip, plain, objects).catch(() => ({}));
         return plain;
       } catch (_) { throw fail('unreadable', 'Fichier illisible.', { cause: e }); }
     }
@@ -520,20 +540,22 @@ const GridXlsxImport = (function () {
       return { id: attr('Id'), type: attr('Type').replace(/^.*\//, ''), target: /TargetMode="External"/.test(rel) ? '' : attr('Target') };
     });
   }
-  async function objectCounts(zip) {
+  // Les feuilles du classeur avec la partie qui porte chacune : [{ name, part }] (`part` : '' quand le classeur n'a pas de relation pour elle).
+  async function sheetPartsOf(zip) {
     const book = zip.file('xl/workbook.xml');
-    if (!book) return {};
+    if (!book) return [];
     const sheets = ((await book.async('string')).match(/<sheet\b[^>]*?\/>/g) || []).map((tag) => {
       const name = /\bname="([^"]*)"/.exec(tag);
       const id = /\b(?:\w+:)?id="([^"]*)"/.exec(tag);
       return { name: name ? unescapeXml(name[1]) : '', id: id ? id[1] : '' };
     });
     const bookRelations = await relationsOf(zip, 'xl/workbook.xml');
+    return sheets.map(({ name, id }) => { const link = bookRelations.find(rel => rel.id === id && rel.target); return { name, part: link ? resolvePart('xl/workbook.xml', link.target) : '' }; });
+  }
+  async function objectCounts(zip) {
     const counts = {};
     const count = (xml, re) => (xml.match(re) || []).length;
-    for (const sheet of sheets) {
-      const link = bookRelations.find(rel => rel.id === sheet.id && rel.target);
-      const part = link && resolvePart('xl/workbook.xml', link.target);
+    for (const { name, part } of await sheetPartsOf(zip)) {
       const own = { images: 0, charts: 0, shapes: 0, comments: 0 };
       if (part && zip.file(part)) {
         for (const rel of await relationsOf(zip, part)) {
@@ -548,9 +570,125 @@ const GridXlsxImport = (function () {
           } else if (rel.type === 'comments') own.comments += count(await file.async('string'), /<comment\b/g);
         }
       }
-      counts[sheet.name] = own;
+      counts[name] = own;
     }
     return counts;
+  }
+
+  // --- Les graphiques d'une feuille, posés sur les cases qu'ils recouvrent ---------------------------------------------------------------------------------------------------------
+  // La Grille n'a pas de couche d'objets (ni images, ni formes) : un graphique que le module de Grist BI dessine (SheetChart.plan, js/office-chart.js) est posé dans UNE case, la fusion de celles qu'il recouvre, à
+  // sa place et à sa taille, quand elles sont toutes vides. Sinon il n'est pas posé : ses chiffres vont au compte rendu (`figures`), rien ne disparaît. Un graphique sans chiffre lisible (`charts`) reste compté « non repris ».
+  const CELL_PAD_X_PX = 12;                       // les marges à gauche et à droite d'une case de la grille (6 + 6) : un graphique plus large que ce qui reste serait réduit par l'éditeur
+  const SCHEME_COLORS = { lt1: 0, bg1: 0, dk1: 1, tx1: 1, lt2: 2, bg2: 2, dk2: 3, tx2: 3, accent1: 4, accent2: 5, accent3: 6, accent4: 7, accent5: 8, accent6: 9, hlink: 10, folHlink: 11 };
+  // La couleur unie d'un `c:spPr` de graphique : « #rrggbb » ; une couleur du thème prend la teinte de `lumMod` et `lumOff` (la nuance claire ou foncée d'une couleur d'accent).
+  function chartColorOf(spPr, palette) {
+    const { kid, kids } = ExportCommon.Ooxml;
+    const fill = spPr ? kid(spPr, 'solidFill') : null;
+    const color = fill ? kids(fill)[0] : null;
+    if (!color) return null;
+    const value = color.getAttribute('val') || '';
+    if (color.localName === 'srgbClr') return /^[0-9a-f]{6}$/i.test(value) ? '#' + value.toLowerCase() : null;
+    if (color.localName === 'sysClr') return /^[0-9a-f]{6}$/i.test(color.getAttribute('lastClr') || '') ? '#' + color.getAttribute('lastClr').toLowerCase() : null;
+    if (color.localName !== 'schemeClr' || SCHEME_COLORS[value] === undefined) return null;
+    const share = name => { const holder = kid(color, name); return holder ? Number(holder.getAttribute('val')) / 100000 : null; };
+    const mod = share('lumMod');
+    const off = share('lumOff');
+    return colorHex({ theme: SCHEME_COLORS[value], tint: off > 0 ? off : (mod === null ? 0 : mod - 1) }, palette);
+  }
+  // Les cellules d'une plage de classeur (« Feuille1!$B$2:$B$7 ») pour un graphique qui n'a pas gardé ses chiffres en cache : leurs valeurs, ligne après ligne ; null quand la plage ne se lit pas.
+  function rangeValues(workbook, formula) {
+    const found = /^\(?(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?\)?$/.exec(String(formula || '').trim());
+    if (!found) return null;
+    const sheet = workbook.getWorksheet(found[1] ? found[1].replace(/''/g, "'") : found[2]);
+    if (!sheet) return null;
+    const firstCol = columnNumber(found[3]);
+    const lastCol = found[5] ? columnNumber(found[5]) : firstCol;
+    const lastRow = Math.min(found[6] ? Number(found[6]) : Number(found[4]), Number(found[4]) + MAX_ROWS * 4);
+    const values = [];
+    for (let r = Number(found[4]); r <= lastRow; r++) {
+      const row = sheet.findRow(r);
+      for (let col = firstCol; col <= lastCol && col < firstCol + MAX_COLS; col++) {
+        const cell = row ? row.findCell(col) : null;
+        const own = cell && cell.type === T.Merge && cell.master ? cell.master : cell;
+        const value = !own ? null : own.type === T.Formula ? own.result : own.value;
+        if (value instanceof Date) values.push(('0' + value.getUTCDate()).slice(-2) + '/' + ('0' + (value.getUTCMonth() + 1)).slice(-2) + '/' + value.getUTCFullYear());
+        else if (value && typeof value === 'object') values.push(value.richText ? value.richText.map(run => run.text).join('') : value.text !== undefined ? value.text : null);
+        else values.push(value === undefined ? null : value);
+      }
+    }
+    return values;
+  }
+  // Les graphiques lus de chaque feuille qui en a : { nom de la feuille : { placed: [{ rect, html, model, name }], loose: [{ text }] } }. Met à jour `objects` : ce qui est lu ne reste pas « non repris » (`charts`) ; les chiffres
+  // d'un graphique non posé sont comptés (`chartTables`), les couleurs de parts ou de points perdues aussi (`chartColors`).
+  async function chartsOfWorkbook(zip, workbook, objects) {
+    const found = {};
+    const parts = (await sheetPartsOf(zip)).filter(({ name, part }) => part && objects[name] && objects[name].charts > 0);
+    if (!parts.length) return found;
+    await ExportEngines.ensure('chartRead');
+    const palette = themePalette(workbook);
+    const parser = new DOMParser();
+    const parse = async (part) => {
+      const file = part ? zip.file(part) : null;
+      if (!file) return null;
+      const doc = parser.parseFromString(await file.async('string'), 'application/xml');
+      return doc.getElementsByTagName('parsererror').length ? null : doc;
+    };
+    for (const { name, part } of parts) {
+      const sheet = workbook.getWorksheet(name);
+      if (!sheet) continue;
+      const geometry = geometryOf(sheet);
+      const axes = {
+        colEdges: SheetChart.edgesOf(MAX_COLS, c => (sheet.getColumn(c).hidden ? 0 : geometry.colPx(c))),
+        rowEdges: SheetChart.edgesOf(MAX_ROWS, (r) => { const row = sheet.findRow(r); return row && row.hidden ? 0 : geometry.rowPx(r); }),
+      };
+      const items = [];
+      const apart = [];   // lus, mais que le module ne dessine pas
+      for (const rel of await relationsOf(zip, part)) {
+        if (rel.type !== 'drawing' || !rel.target) continue;
+        const drawingPart = resolvePart(part, rel.target);
+        const drawing = await parse(drawingPart);
+        if (!drawing) continue;
+        const drawingRelations = await relationsOf(zip, drawingPart);
+        for (const chart of SheetChart.drawingCharts(drawing)) {
+          const link = drawingRelations.find(other => other.id === chart.id && other.target);
+          let read = null;
+          try {
+            const chartDoc = link ? await parse(resolvePart(drawingPart, link.target)) : null;
+            read = chartDoc ? OoxmlChart.read(chartDoc, { colorOf: spPr => chartColorOf(spPr, palette), seriesName: n => I18n.t('pptx.import.chart.series', { n }), cellsOf: formula => rangeValues(workbook, formula) }) : null;
+          } catch (e) {
+            read = null;
+          }
+          if (!read) continue;
+          const { model } = read;
+          const box = SheetChart.boxOf(chart.anchor, axes);
+          const rect = SheetChart.rectOf(box, axes);
+          // À la taille du fichier, ramenée dans la case fusionnée si elle la dépasse (mêmes proportions) ; les lignes de la grille ne sont jamais plus basses que celles du fichier, le graphique n'est donc jamais coupé en hauteur.
+          const scale = box.w > 0 ? Math.min(1, Math.max(1, rect.w - CELL_PAD_X_PX) / box.w) : 1;
+          const width = Math.max(1, Math.round(box.w * scale));
+          const height = Math.max(1, Math.round(box.h * scale));
+          let made = null;
+          try { made = typeof ChartEntry !== 'undefined' ? await ChartEntry.importChart(model, width, height) : null; } catch (e) { made = null; }
+          const text = SheetChart.figuresText(model, { kindLabel: I18n.t('pptx.import.chart.kind.' + model.kind) });
+          if (made && made.ok) items.push({ rect, model, text, html: ChartEntry.importedHtml(made.attrs, width, height, chart.descr || model.title || chart.name, '') });
+          else apart.push({ text });
+        }
+      }
+      const merges = ((sheet.model && sheet.model.merges) || []).map(rangeOf).filter(Boolean);
+      const filled = (r, c) => {
+        const row = sheet.findRow(r);
+        const cell = row ? row.findCell(c) : null;
+        const own = cell && cell.type === T.Merge && cell.master ? cell.master : cell;
+        return !!own && own.type !== T.Null;
+      };
+      const plan = SheetChart.plan(items, { extent: usedExtent(sheet, palette), filled, merges, limits: { rows: MAX_ROWS, cols: MAX_COLS, cells: MAX_CELLS } });
+      const loose = apart.concat(plan.loose);
+      found[name] = { placed: plan.placed, loose };
+      const own = objects[name];
+      own.charts = Math.max(0, own.charts - plan.placed.length - loose.length);
+      own.chartTables = loose.length;
+      own.chartColors = plan.placed.filter(chart => chart.model.series.some(entry => entry.pointColors)).length;
+    }
+    return found;
   }
 
   function relativeTarget(relsPath, target) {

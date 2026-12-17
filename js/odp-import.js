@@ -35,7 +35,7 @@ const OdpImport = (function () {
   };
   // Les genres du compte rendu, dans l'ordre où la fenêtre les dit : ce qui n'arrive pas ou arrive remplacé, puis les effets, enfin les limites. Les genres que le texte d'un objet compte (js/odt-import.js : polices,
   // tabulations, numérotations...) viennent après, avec les mots de l'import des documents (`scope: 'odt'`).
-  const REPORT_KEYS = ['animations', 'charts', 'embedded', 'media', 'freeDrawings', 'pathEnds', 'objectLinks', 'images', 'shapes', 'imageEffects', 'gradients', 'patterns', 'slidePatterns', 'shadows', 'transitions', 'masterObjects', 'slidesCut', 'unreadable'];
+  const REPORT_KEYS = ['animations', 'charts', 'chartTables', 'chartColors', 'embedded', 'media', 'freeDrawings', 'pathEnds', 'objectLinks', 'images', 'shapes', 'imageEffects', 'gradients', 'patterns', 'slidePatterns', 'shadows', 'transitions', 'masterObjects', 'slidesCut', 'unreadable'];
   const TEXT_KEYS = ['fonts', 'tabs', 'rightIndent', 'paragraphBorders', 'numbering', 'hidden', 'fields', 'nestedTables', 'borderStyles', 'links', 'tableCells', 'images', 'floatingImages', 'imageEffects'];
   const PLACEHOLDER_CLASSES = new Set(['title', 'outline', 'subtitle', 'notes', 'header', 'footer', 'date-time', 'page-number', 'handout', 'page', 'graphic', 'object', 'chart', 'orgchart', 'table', 'text']);
 
@@ -525,9 +525,34 @@ const OdpImport = (function () {
     const image = child(el, 'draw:image');
     if (image) { pictureObject(el, image, env); return; }
     const object = child(el, ['draw:object', 'draw:object-ole']);
-    if (object) { count(ctx, (await isChart(ctx, object)) ? 'charts' : 'embedded'); return; }
+    if (object) { if (await isChart(ctx, object)) await chartObject(el, object, env); else count(ctx, 'embedded'); return; }
     if (child(el, ['draw:plugin', 'draw:floating-frame', 'draw:applet'])) { count(ctx, 'media'); return; }
     if (holder === 'page' || holder === 'handout') return;
+  }
+  // Un graphique : à sa place et à sa taille, le VRAI graphique (le nœud « image » du module de Grist BI, avec ses chiffres, `OdfChart.fromObject`) ; quand le module ne le dessine pas (le widget seul, une forme qu'il refuse), le
+  // cadre du tableau de ses chiffres ; un graphique dont les chiffres ne se lisent pas reste « non repris ».
+  async function chartObject(el, object, env) {
+    const ctx = env.ctx;
+    const box = boxOf(ctx, el);
+    const size = { w: box.w * PX_PER_PT, h: box.h * PX_PER_PT };
+    if (typeof OdfChart === 'undefined' && typeof ExportEngines !== 'undefined') await ExportEngines.ensure('chartRead');
+    let found = null;
+    try { found = await OdfChart.fromObject(ctx.odf, object, size, { seriesName: n => I18n.t('pptx.import.chart.series', { n }) }); } catch (e) { found = null; }
+    if (!found) { count(ctx, 'charts'); return; }
+    const alt = altOf(el);
+    ctx.charts.push(found.model);
+    ctx.objects += 1;
+    const frame = { x: box.x - FRAME_PAD_X_PT, y: box.y - FRAME_PAD_Y_PT, w: box.w + 2 * FRAME_PAD_X_PT, h: box.h + 2 * FRAME_PAD_Y_PT, rot: 0, layer: env.layer || '', alt, link: objectLink(el, env) };
+    if (found.made && found.made.ok) {
+      found.model.drawn = true;
+      if (found.model.series.some(entry => entry.pointColors)) count(ctx, 'chartColors');
+      env.frames.push(FreeFrame.html(frame, '<p>' + ChartEntry.importedHtml(found.made.attrs, size.w, size.h, alt, '') + '</p>'));
+      return;
+    }
+    const figures = OdfChart.figuresTable(found.model);
+    frame.h = Math.max(frame.h, (Math.min(found.model.categories.length, 40) + 3) * 18 + 2 * FRAME_PAD_Y_PT);
+    env.frames.push(FreeFrame.html(frame, figures.html));
+    count(ctx, 'chartTables');
   }
   // Un graphique : l'objet incorporé dont le contenu est un `office:chart`.
   async function isChart(ctx, object) {
@@ -760,7 +785,7 @@ const OdpImport = (function () {
     const dashes = new Map();
     odf.sections('office:styles').forEach((holder) => { children(holder, 'draw:stroke-dash').forEach((dash) => { dashes.set(attr(dash, 'draw:name'), dash); }); });
     const ctx = {
-      odf, reader, styles: reader.styles, masters, firstMaster, k: page.k, report: new Map(), objects: 0, pageNumbers: new Map(), linkedSlides: new Set(), carried: new WeakSet(), carriedN: 0, decor: new Map(), decorBytes: 0, gradients: gradientsOf(odf), dashes, host: null,
+      odf, reader, styles: reader.styles, masters, firstMaster, k: page.k, report: new Map(), objects: 0, charts: [], pageNumbers: new Map(), linkedSlides: new Set(), carried: new WeakSet(), carriedN: 0, decor: new Map(), decorBytes: 0, gradients: gradientsOf(odf), dashes, host: null,
     };
     if (pages.length > MAX_SLIDES) { count(ctx, 'slidesCut', pages.length - MAX_SLIDES); pages.length = MAX_SLIDES; }
     pages.forEach((pageEl, i) => { const pageName = attr(pageEl, 'draw:name'); if (pageName && !ctx.pageNumbers.has(pageName)) ctx.pageNumbers.set(pageName, i + 1); });
@@ -797,7 +822,7 @@ const OdpImport = (function () {
       if (head) texts[n - 1] = SlideProps.html(Object.assign({}, head.props, { anchorId: SLIDE_ANCHOR + n, anchorName: I18n.t('pptx.import.slideAnchor', { n }) })) + texts[n - 1].slice(head.length);
     });
     const images = Array.from(reader.ctx.images.values()).filter(image => image && image.src);
-    const stats = { fileBytes: buffer.byteLength, slides: texts.length, objects: ctx.objects, heavy: buffer.byteLength >= HEAVY_FILE_BYTES, images: images.length, imageBytes: reader.ctx.imageBytes, holders: [], ms: Math.round(performance.now() - startedAt) };
+    const stats = { fileBytes: buffer.byteLength, slides: texts.length, objects: ctx.objects, charts: ctx.charts, heavy: buffer.byteLength >= HEAVY_FILE_BYTES, images: images.length, imageBytes: reader.ctx.imageBytes, holders: [], ms: Math.round(performance.now() - startedAt) };
     const own = REPORT_KEYS.filter(key => ctx.report.get(key) > 0).map(key => ({ key, n: ctx.report.get(key), scope: 'odp' }));
     const text = reader.report().filter(item => TEXT_KEYS.indexOf(item.key) >= 0 && !own.some(entry => entry.key === item.key)).map(item => ({ key: item.key, n: item.n, scope: 'odt' }));
     return importResult(texts, { orientation: page.orientation, format: page.format }, own.concat(text), stats);

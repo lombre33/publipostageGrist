@@ -153,6 +153,15 @@ const ChartEntry = (function () {
     return ChartBlock.importedChart(model, size.width, size.height);
   }
 
+  // Le balisage du nœud « image » d'un graphique que `importChart` vient de rendre (`attrs`), à la taille que Word, PowerPoint ou Excel lui donnait : `alt` (le texte de remplacement du fichier, à défaut celui du module) et `extra`
+  // (des attributs de plus, déjà écrits : le calque ou l'habillage d'un graphique flottant). Le nœud ne porte ni image ni adresse : il est dessiné à l'affichage, en Lecture et à l'export (resolveImage).
+  const attrText = text => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function importedHtml(attrs, widthPx, heightPx, alt, extra) {
+    const px = value => String(Math.round(value * 100) / 100);
+    return '<img class="editor-image" alt="' + attrText(alt || attrs.alt || '') + '"' + (extra || '') + ' style="width: ' + px(widthPx) + 'px; height: ' + px(heightPx) + 'px" data-chart-spec="' + attrText(attrs.chartSpec)
+      + '" data-chart-data="' + attrText(attrs.chartData) + '" data-chart-scope="' + attrText(attrs.chartScope) + '" data-chart-name="' + attrText(attrs.chartName) + '">';
+  }
+
   // Les lignes « Graphique de la page… » et « Créer un graphique… » du menu. Sans l'extension, elles expliquent (Extensions.explain) ; avec elle, elles ouvrent leur fenêtre (faux quand l'éditeur n'est pas
   // modifiable).
   async function openWith(featureKey, openWindow) {
@@ -174,6 +183,6 @@ const ChartEntry = (function () {
 
   return {
     DEFAULT_WIDTH_PX, DEFAULT_HEIGHT_PX, PAINTED_EVENT, isAvailable, reason, onChange: Extensions.onChange, sizeOf, sizeOfAttrs, isChartAttrs, needsImage, selectedNode, isSelected, isMadeSelected, noteInPlaceOf,
-    paintFrame, releaseFrame, refreshFrame, refreshEditor, demand, resolveImage, importChart, open, openMake,
+    paintFrame, releaseFrame, refreshFrame, refreshEditor, demand, resolveImage, importChart, importedHtml, open, openMake,
   };
 })();
