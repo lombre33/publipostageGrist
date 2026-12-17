@@ -380,6 +380,22 @@
     },
   });
   cases.push({
+    id: 'imageio_reshape_fit_trigger_leaves_a_moderately_large_image_alone_and_brings_a_huge_one_down',
+    description: '`fit.trigger` change le seuil : avec 0,4, une image 2 fois trop grande reste telle quelle (aucun recodage), une image 4 fois trop grande est ramenée à la taille utile ; sans `trigger` le seuil reste d\'un quart (0,8)',
+    run: async () => {
+      const bad = [];
+      const twice = await ImageIo.reshape(photo(600, 300), { fit: { w: 300, h: 150, trigger: 0.4 } });
+      if (twice !== null) bad.push('2 fois trop grande, seuil 0,4 : intacte attendue, rendu ' + JSON.stringify(twice && [twice.width, twice.height]));
+      const justOver = await ImageIo.reshape(photo(760, 380), { fit: { w: 300, h: 150, trigger: 0.4 } });
+      if (!justOver || justOver.width !== 300 || justOver.height !== 150) bad.push('2,5 fois trop grande et plus, seuil 0,4 : ramenée à 300 x 150, rendu ' + JSON.stringify(justOver && [justOver.width, justOver.height]));
+      const huge = await ImageIo.reshape(photo(1200, 600, 'image/jpeg'), { fit: { w: 300, h: 150, trigger: 0.4 } });
+      if (!huge || huge.width !== 300 || !/^data:image\/jpeg/.test(huge.src)) bad.push('4 fois trop grande : ramenée à 300 et restée JPEG, rendu ' + JSON.stringify(huge && [huge.width, huge.src.slice(0, 20)]));
+      const sans = await ImageIo.reshape(photo(600, 300), { fit: { w: 300, h: 150 } });
+      if (!sans || sans.width !== 300) bad.push('sans `trigger` le seuil reste d\'un quart : 600 x 300 ramenée à 300, rendu ' + JSON.stringify(sans && [sans.width, sans.height]));
+      return { pass: !bad.length, notes: bad.join(' | ') || 'ok' };
+    },
+  });
+  cases.push({
     id: 'imageio_canvas_data_uri_writes_the_same_bytes_as_to_data_url_without_blocking',
     description: 'canvasDataUri rend la même adresse de données que toDataURL (PNG, JPEG), sans créer d\'adresse temporaire, et la page continue de répondre pendant l\'encodage d\'une grande image',
     run: async () => {

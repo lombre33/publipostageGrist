@@ -50,9 +50,10 @@ const PptxImport = (function () {
   const MAX_SLIDES = 500;
   const MAX_OBJECTS = 20000;
   const MAX_DECOR_OBJECTS = 150;                   // le décor d'un masque ou d'une mise en page (recopié sur chaque diapositive) : au delà, il n'est pas repris
-  const HEAVY_FILE_BYTES = 15 * 1024 * 1024;       // un fichier de cette taille ou plus est « lourd » : ses images sont ramenées à TARGET_PPI et leur poids total est plafonné (un fichier plus léger est lu comme avant, image pour image)
+  const HEAVY_FILE_BYTES = 15 * 1024 * 1024;       // un fichier de cette taille ou plus est « lourd » : ses images sont ramenées à TARGET_PPI et leur poids total est plafonné (un fichier plus léger est lu comme avant, image pour image, sauf une image 2,5 fois trop définie pour sa place : LIGHT_FIT_TRIGGER)
   const METAFILE_MAX_PX = 1600;                    // le grand côté, en pixels, d'un dessin Windows (EMF, WMF) rendu en image
   const TARGET_PPI = 220;                          // la définition utile d'une image : celle que PowerPoint garde par défaut ; au delà, une image d'un fichier lourd est ramenée à deux fois et demie (220 / 96) la taille de sa boîte
+  const LIGHT_FIT_TRIGGER = 0.4;                   // fichier léger : seule une image 2,5 fois plus définie que TARGET_PPI (plus de 550 points par pouce de sa boîte) est ramenée à TARGET_PPI ; les autres gardent leur définition (js/image-io.js : `fit.trigger`)
   const MAX_EMBEDDED_CHARS = 64 * 1024 * 1024;     // fichier lourd : le poids de toutes les images écrites dans le texte (une par objet, même quand deux objets montrent la même) ; au delà, les suivantes ne sont pas reprises (le rapport le dit)
   const MAX_DECOR_IMAGE = 400 * 1024;              // une image du décor (en caractères de son adresse de données) : plus lourde, elle est réduite, puis laissée
   const MAX_DECOR_BYTES = 16 * 1024 * 1024;        // le poids de toutes les images du décor, recopiées sur chaque diapositive
@@ -1287,9 +1288,10 @@ const PptxImport = (function () {
     return data;
   }
   // La plus grande taille utile, en points d'image, d'une image posée dans `box` (en points de la page) : TARGET_PPI points par pouce de la boîte.
-  // Rend la taille utile d'une image posée dans `box`, ou null : un fichier léger (ctx.heavy faux) et le décor d'un masque gardent l'image telle quelle.
-  const fitFor = (ctx, env, box) => (ctx.heavy && !env.decor ? fitOf(box) : null);
-  const fitOf = box => (box && box.w > 0 && box.h > 0 ? { w: Math.max(32, Math.ceil(box.w * TARGET_PPI / 72)), h: Math.max(32, Math.ceil(box.h * TARGET_PPI / 72)) } : null);
+  // Rend la taille utile d'une image posée dans `box`, ou null : le décor d'un masque garde l'image telle quelle ; un fichier lourd ramène toute image plus grande d'un quart que cette taille, un fichier léger seulement
+  // celle qui est 2,5 fois trop définie (une photo d'appareil de 12 millions de points posée dans une vignette : sa définition ne se voit pas, et elle pèse des centaines de mégaoctets une fois décodée).
+  const fitFor = (ctx, env, box) => (env.decor ? null : fitOf(box, ctx.heavy ? 0 : LIGHT_FIT_TRIGGER));
+  const fitOf = (box, trigger) => (box && box.w > 0 && box.h > 0 ? Object.assign({ w: Math.max(32, Math.ceil(box.w * TARGET_PPI / 72)), h: Math.max(32, Math.ceil(box.h * TARGET_PPI / 72)) }, trigger ? { trigger } : {}) : null);
   // L'image rognée, retournée et amenée aux proportions de sa boîte comme le fichier le demande (un canvas), ou telle quelle quand il n'y a rien à faire. L'image de l'éditeur ne se règle que par sa largeur et garde
   // ses proportions, alors qu'une image de PowerPoint est étirée dans sa boîte : l'étirement est fait ici, sur les pixels, dans la dimension qui grandit (rien n'est perdu).
   async function cropped(data, crop, flipH, flipV, ratio, fit) {

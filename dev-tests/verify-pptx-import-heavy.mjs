@@ -3,7 +3,7 @@
 // encode les images hors du fil principal, un fichier de 15 Mo ou plus voit ses images ramenées à 220 points par pouce (HEAVY_FILE_BYTES, TARGET_PPI), js/main-import.js compte les diapositives lues dans le coin
 // d'état, refuse un second import lancé en route et dit la mise en place avant le dernier bloc ; js/perf-trace.js (TEMPORAIRE, à retirer avec lui) enregistre les arrêts de la page, les étapes de l'import et
 // les fonctions lentes, et son rapport sort par Ctrl + Alt + Maj + L.
-// Les fichiers sont fabriqués dans la page avec les briques de dev-tests/scenarios-pptx-import.js (aucun fichier binaire dans le dépôt) : des photos de 12 millions de points rognées (donc redessinées une à une) ;
+// Les fichiers sont fabriqués dans la page avec les briques de dev-tests/scenarios-pptx-import.js (aucun fichier binaire dans le dépôt) : des photos de 24 millions de points rognées (donc redessinées une à une) ;
 // le fichier « lourd » est le même, grossi de 16 Mo d'octets qu'aucune compression ne réduit.
 // Ce que les cas vérifient :
 //  - la page répond pendant la lecture : le battement d'un minuteur de 10 ms ne s'arrête jamais plus de 300 ms (avant : 450 ms, dix arrêts de plus de 200 ms) ; le compteur de progression monte jusqu'au total ;
@@ -29,11 +29,12 @@ const ROW = '#v2-btn-import-pptx';
 const MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const SLIDES = 6;
 const PICS = 3;
-const PHOTO_PX = [4000, 3000];
+const PHOTO_PX = [6000, 4000];   // des photos d'appareil de 24 millions de points : la lecture est assez longue pour qu'on y agisse (le voile, Annuler), même ramenées à 220 points par pouce
 const BOX_PT = [200, 130];
+const ORDINARY_PX = [1200, 800];   // une photo ordinaire : moins de 2,5 fois la définition utile de sa boîte (611 x 397 points), le seuil des fichiers légers
 
 // Fabrique un fichier dans la page et le garde dans `window.__decks[name]` (un ArrayBuffer). `pad` : des Mo d'octets aléatoires de plus (un fichier « lourd »).
-async function makeDeck(page, name, pad) {
+async function makeDeck(page, name, pad, photoPx = PHOTO_PX) {
   return page.evaluate(async ({ name, pad, slidesN, picsPer, photoPx, boxPt }) => {
     const F = window.PptxFixtures;
     const photo = (seed) => {
@@ -68,7 +69,7 @@ async function makeDeck(page, name, pad) {
     window.__decks = window.__decks || {};
     window.__decks[name] = buffer;
     return buffer.byteLength;
-  }, { name, pad, slidesN: SLIDES, picsPer: PICS, photoPx: PHOTO_PX, boxPt: BOX_PT });
+  }, { name, pad, slidesN: SLIDES, picsPer: PICS, photoPx, boxPt: BOX_PT });
 }
 
 // Fabrique un fichier fait de milliers de formes à texte (sans image) et le garde dans `window.__decks[name]` : la lecture n'y attend aucune image, c'est du calcul sans autre pause que celle de pptx-import.js.
@@ -127,10 +128,17 @@ async function run(lang) {
   const lightBytes = await makeDeck(page, 'light', 0);
   check(tag + 'le fichier léger pèse moins de 15 Mo (il est lu comme avant)', lightBytes < 15 * 1024 * 1024, lightBytes);
   const light = await readDeck(page, 'light');
-  check(tag + `pendant la lecture de ${SLIDES} diapositives de photos de 12 millions de points, la page ne s'arrête jamais plus de 300 ms (avant : 450 ms et dix arrêts de plus de 200 ms)`, light.maxGap <= 300 && light.over200 <= 1, { maxGap: light.maxGap, over200: light.over200, ms: light.ms });
+  check(tag + `pendant la lecture de ${SLIDES} diapositives de photos de 24 millions de points, la page ne s'arrête jamais plus de 300 ms (avant : 450 ms et dix arrêts de plus de 200 ms)`, light.maxGap <= 300 && light.over200 <= 1, { maxGap: light.maxGap, over200: light.over200, ms: light.ms });
   check(tag + `la progression monte de 0 à ${SLIDES} sur ${SLIDES}, une fois par diapositive au moins, sans jamais reculer`,
     light.progress.length >= SLIDES && light.progress.every(([done, total], i) => total === SLIDES && (i === 0 || done >= light.progress[i - 1][0])) && light.progress[light.progress.length - 1][0] === SLIDES, light.progress);
-  check(tag + 'un fichier léger garde la définition de ses images : 4 000 points de large et plus, comme avant', light.dims.length === 3 && light.dims.every(d => d && d[0] >= 4000), light.dims);
+  const fitW = Math.ceil(BOX_PT[0] * 220 / 72);
+  const fitH = Math.ceil(BOX_PT[1] * 220 / 72);
+  check(tag + `un fichier léger dont les photos sont démesurées (${PHOTO_PX[0]} points posés dans ${BOX_PT[0]} x ${BOX_PT[1]} points de page, plus de 2 000 points par pouce) les voit ramenées à 220 points par pouce de leur boîte (${fitW} x ${fitH} au plus) : avant, elles gardaient leurs 12 millions de points chacune`,
+    light.dims.length === 3 && light.dims.every(d => d && d[0] <= fitW + 1 && d[1] <= fitH + 1 && d[0] >= fitW * 0.75), light.dims);
+  const ordinaryBytes = await makeDeck(page, 'ordinary', 0, ORDINARY_PX);
+  const ordinary = await readDeck(page, 'ordinary');
+  check(tag + `un fichier léger de photos ordinaires (${ORDINARY_PX[0]} points posés dans ${BOX_PT[0]} points de page, moins de 2,5 fois la définition utile) garde leur définition, rognage compris : au moins ${ORDINARY_PX[0] * 0.9} x ${ORDINARY_PX[1] * 0.9} points, comme avant`,
+    ordinaryBytes < 15 * 1024 * 1024 && ordinary.dims.length === 3 && ordinary.dims.every(d => d && d[0] >= ORDINARY_PX[0] * 0.9 - 1 && d[1] >= ORDINARY_PX[1] * 0.9 - 1), { ordinaryBytes, dims: ordinary.dims });
   check(tag + `les ${SLIDES} diapositives sont là, et le rapport ne dit rien d'une image perdue`, light.slideCount === SLIDES && !/"images"/.test(light.report), { slideCount: light.slideCount, report: light.report });
 
   // 1a) Beaucoup de formes à texte, aucune image : la lecture est du calcul pur, coupé par la seule pause de pptx-import.js. Cette pause passait par `scheduler.yield`, dont la reprise passe devant tous les
@@ -157,13 +165,11 @@ async function run(lang) {
   const heavyBytes = await makeDeck(page, 'heavy', 16);
   check(tag + 'le fichier lourd pèse 15 Mo ou plus', heavyBytes >= 15 * 1024 * 1024, heavyBytes);
   const heavy = await readDeck(page, 'heavy');
-  const fitW = Math.ceil(BOX_PT[0] * 220 / 72);
-  const fitH = Math.ceil(BOX_PT[1] * 220 / 72);
   check(tag + `un fichier lourd ramène chaque image à 220 points par pouce de sa boîte (${BOX_PT[0]} x ${BOX_PT[1]} points : ${fitW} x ${fitH} au plus, sans perdre plus d'un quart)`,
     heavy.dims.length === 3 && heavy.dims.every(d => d && d[0] <= fitW + 1 && d[1] <= fitH + 1 && d[0] >= fitW * 0.75), heavy.dims);
-  check(tag + 'le texte du fichier lourd pèse au moins cinq fois moins que celui du fichier léger', heavy.htmlMb * 5 <= light.htmlMb, { heavy: heavy.htmlMb, light: light.htmlMb });
+  check(tag + 'le texte du fichier lourd est aussi léger que celui du fichier léger de photos démesurées (les deux sont ramenés à 220 points par pouce) et pèse au moins cinq fois moins que celui des mêmes photos laissées entières (environ 2 Mo de texte chacune)', heavy.htmlMb <= light.htmlMb * 1.1 + 0.2 && heavy.htmlMb * 5 <= (PHOTO_PX[0] * PHOTO_PX[1] / 12e6) * SLIDES * PICS * 0.7, { heavy: heavy.htmlMb, light: light.htmlMb });
   check(tag + 'la structure et le rapport sont ceux du fichier léger (mêmes cadres, mêmes images, même rapport) : seules les images sont plus petites', heavy.shape === light.shape && heavy.images === light.images && heavy.report === light.report && heavy.slideCount === SLIDES, { shape: [heavy.shape, light.shape], images: [heavy.images, light.images], report: [heavy.report, light.report] });
-  check(tag + 'le fichier lourd est lu plus vite que le léger (moins d\'octets à encoder) et la page y respire aussi', heavy.ms < light.ms && heavy.maxGap <= 300, { heavy: [heavy.ms, heavy.maxGap], light: [light.ms, light.maxGap] });
+  check(tag + 'la page respire aussi pendant la lecture du fichier lourd', heavy.maxGap <= 300, { heavy: [heavy.ms, heavy.maxGap], light: [light.ms, light.maxGap] });
 
   // 3) À la vraie souris : le fichier léger choisi par le vrai sélecteur ; la page répond en route, un second fichier est refusé, le coin d'état dit les étapes.
   const raw = await page.evaluate(() => { const bytes = new Uint8Array(window.__decks.light); let text = ''; for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)); return btoa(text); });
@@ -202,6 +208,9 @@ async function run(lang) {
   });
   await page.evaluate(() => { window.__textBefore = Editor.getHTML(); window.__idBefore = Templates.getCurrentId(); });
 
+  // Depuis que les photos démesurées d'un fichier léger sont ramenées à 220 points par pouce, ces six diapositives se lisent en moins d'une seconde (4,5 s avant) : trop vite pour qu'on y agisse. Le dessin de chaque image
+  // est ralenti ici (comme l'ajout d'un pas dans slidesOpenHeavy) pour que le voile, « Réglages » et « Annuler l'import » aient le temps d'être essayés ; rendu à la fin du 3b.
+  await page.evaluate(() => { window.__reshapeKept = ImageIo.reshape; ImageIo.reshape = async function (...args) { await new Promise(resolve => setTimeout(resolve, 450)); return window.__reshapeKept.apply(this, args); }; });
   // 3a) Le premier fichier est ANNULÉ en route : le voile est là dès la lecture avec « Annuler l'import », il couvre le panneau (un clic sur « Réglages » tombe sur lui), l'annulation arrête la lecture en moins de
   // 2,5 s et rien n'a changé.
   check(tag + 'le vrai sélecteur s\'ouvre pour le premier fichier', await pick(file));
@@ -259,6 +268,7 @@ async function run(lang) {
     await page.evaluate(() => { const id = Templates.getCurrentId(); const tpl = id == null ? null : Templates.byId(id); const text = document.getElementById('status-msg').textContent; return id != null && !!tpl && tpl.nom === 'photos' && document.getElementById('template-name').value === 'photos' && Templates.verifyStored(id, 'photos') === 'ok' && text.startsWith('Enregistré dans Grist sous « photos ». PowerPoint importé'); }));
   await placingCases(page, tag);
 
+  await page.evaluate(() => { ImageIo.reshape = window.__reshapeKept; });
   // 3c) Un gros fichier (15 Mo ou plus) est enregistré dans Grist dès que sa mise en place est finie, sous le nom du fichier (choix d'Antoine du 10/11, « enregistrer le modèle au fil de l'import »).
   const rawHeavy = await page.evaluate(() => { const bytes = new Uint8Array(window.__decks.heavy); let text = ''; for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)); return btoa(text); });
   await page.evaluate(() => { window.__status.length = 0; });

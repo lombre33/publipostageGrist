@@ -202,7 +202,7 @@ const ImageIo = (function () {
   // boutons « Pivoter », « Retourner » et « Rogner » de la barre de l'image (js/image-reshape.js) aussi.
   const RESHAPE_MAX_PIXELS = 16000000;     // une image redessinée ne dépasse pas 16 millions de points
   const RESHAPE_STRETCH_TOLERANCE = 0.01;  // un écart de proportions sous 1 % n'est pas corrigé
-  const RESHAPE_FIT_TRIGGER = 0.8;         // `fit` : une image qui dépasse sa taille maximale de moins d'un quart est laissée telle quelle (la recoder abîmerait pour quelques octets)
+  const RESHAPE_FIT_TRIGGER = 0.8;         // `fit` : une image qui dépasse sa taille maximale de moins d'un quart est laissée telle quelle (la recoder abîmerait pour quelques octets) ; `fit.trigger` la remplace (une image n'est ramenée que si fit / taille < trigger)
   const RESHAPE_JPEG_QUALITY = 0.92;
   const CLEAR_TOLERANCE = 16;              // `effects.clear` : l'écart par canal sous lequel un point a « la couleur à rendre transparente » (un JPEG ne rend jamais deux fois le même blanc)
   // Le sens horaire en degrés, ramené à [0, 360[ ; un tour entier, ou un écart sous un centième de degré, ne tourne rien.
@@ -268,7 +268,7 @@ const ImageIo = (function () {
   }
   // `source` : l'adresse (data:, blob:), le Blob ou l'image décodée à redessiner ; `spec` : { crop: { l, t, r, b } (parts de 0 à 1 ôtées de chaque bord), flipH, flipV (miroir), turn (degrés, sens
   // horaire, tout angle), ratio (largeur / hauteur voulue de la partie gardée, avant la rotation : l'image est alors étirée dans la dimension qui grandit, rien n'est perdu ; 0 : telle quelle),
-  // effects (les retouches de couleur : voir `effectsOf`), quality (JPEG), fit ({ w, h } : la taille MAXIMALE en points de l'image rendue ; une image plus grande d'au moins un quart y est ramenée, jamais agrandie, sauf un GIF qu'un canvas aplatirait) }. Le miroir se fait avant la rotation, comme dans Word et PowerPoint. Rend { src, width, height } (l'image redessinée en adresse de données et ses points) ou `null`
+  // effects (les retouches de couleur : voir `effectsOf`), quality (JPEG), fit ({ w, h, trigger } : la taille MAXIMALE en points de l'image rendue ; une image plus grande d'au moins un quart y est ramenée (`trigger` : le rapport taille maximale / taille de l'image sous lequel elle l'est, 0,8 par défaut ; 0,4 = seulement une image 2,5 fois trop grande), jamais agrandie, sauf un GIF qu'un canvas aplatirait) }. Le miroir se fait avant la rotation, comme dans Word et PowerPoint. Rend { src, width, height } (l'image redessinée en adresse de données et ses points) ou `null`
   // quand il n'y a rien à faire (aucun réglage, ou une image vectorielle qu'un canvas ne rendrait qu'en perdant son dessin) ; lève une erreur quand l'image ne se décode pas. Un JPEG reste
   // JPEG tant que l'image ne reçoit pas de coins vides (un tour d'un autre angle qu'un quart de tour) ; le reste sort en PNG.
   async function reshape(source, spec) {
@@ -300,7 +300,7 @@ const ImageIo = (function () {
     // des mégaoctets pour rien, en mémoire comme dans le modèle enregistré.
     const fit = options.fit;
     const fitScale = fit && fit.w > 0 && fit.h > 0 && !(typeof source === 'string' && /^data:image\/gif/i.test(source)) ? Math.min(1, fit.w / outW, fit.h / outH) : 1;
-    const resized = fitScale < RESHAPE_FIT_TRIGGER;
+    const resized = fitScale < (fit && fit.trigger > 0 ? fit.trigger : RESHAPE_FIT_TRIGGER);
     if (!cropped && !flipH && !flipV && !turn && !effects && outW === cw && outH === ch && !resized) return null;
     // La taille de l'image tournée : un quart de tour échange la largeur et la hauteur, un autre angle donne la boîte qui enveloppe l'image (ses coins restent vides).
     const radians = turn * Math.PI / 180;

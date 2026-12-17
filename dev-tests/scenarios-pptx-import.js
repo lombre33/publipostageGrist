@@ -3357,7 +3357,7 @@
       const names = Object.keys(media);
       const r = await run1({
         media,
-        slides: [{ rels: names.map((n, i) => IMAGE_REL('rId' + (i + 2), n)), shapes: names.map((n, i) => pic({ id: 10 + i, x: 20 + (i % 4) * 230, y: 20 + Math.floor(i / 4) * 150, w: 200, h: n === 'd.wmf' ? 100 : 100, rid: 'rId' + (i + 2) })).join('') }],
+        slides: [{ rels: names.map((n, i) => IMAGE_REL('rId' + (i + 2), n)), shapes: names.map((n, i) => pic({ id: 10 + i, x: 20 + (i % 2) * 480, y: 20 + Math.floor(i / 2) * 210, w: n === 'd.wmf' ? 200 : 400, h: n === 'd.wmf' ? 100 : 200, rid: 'rId' + (i + 2) })).join('') }],
       });
       const frames = slidesOf(r.html)[0].frames;
       expect('six dessins repris (a, b, c, d, e, h), les deux autres non (sans dessin, illisible)', frames.length === 6, { n: frames.length, report: r.report });
