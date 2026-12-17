@@ -189,7 +189,7 @@ const MainToolbar = (function () {
     const setRowIcon = (id, icon) => { const slot = document.querySelector('#' + id + ' .v2-menu-row-icon'); if (slot) Dom.setMarkup(slot, Icons.svg(icon)); };
     setRowIcon('v2-row-link', 'link'); setRowIcon('v2-row-bookmark', 'bookmark'); setRowIcon('v2-row-cross-ref', 'crossRef'); setRowIcon('v2-btn-citation', 'blockquote'); setRowIcon('v2-btn-code-block', 'codeBlock');
     setRowIcon('v2-btn-callout', 'callout'); setRowIcon('v2-btn-signature', 'signature'); setRowIcon('v2-btn-qr', 'qr'); setRowIcon('v2-btn-chart', 'chart'); setRowIcon('v2-btn-chart-make', 'chartMake'); setRowIcon('v2-btn-video', 'video');
-    setRowIcon('v2-btn-linked-table', 'linkedTable'); setRowIcon('v2-btn-slide-text', 'slideImport');
+    setRowIcon('v2-btn-linked-table', 'linkedTable'); setRowIcon('v2-btn-slide-text', 'slideImport'); setRowIcon('v2-btn-pdf-pages', 'pdfPages');
     // « Aa » (js/character-format.js) : le menu des réglages de caractère, après Barré ; Exposant et Indice (js/script-marks.js) en tête de ce menu.
     set('v2-btn-char-main', 'character');
     set('v2-btn-superscript', 'superscript'); set('v2-btn-subscript', 'subscript');
@@ -411,6 +411,8 @@ const MainToolbar = (function () {
       [inEmailMode, ['v2-btn-qr'], plain],
       // Une vidéo (js/video-frame.js) : un cadre dans une diapositive, un bloc dans un document - une vignette et un lien, sans objet dans un e-mail (texte brut) ni dans un en-tête ou un pied de page.
       [inEmailMode || inEmlMode || inHfMode, ['v2-btn-video'], () => (inEmailMode ? plain() : inEmlMode ? eml() : zone())],
+      // Les pages d'un PDF (js/pdf-pages.js) : des images dans le texte du document (une diapositive par page dans une présentation), sans objet dans un e-mail (texte brut), dans un en-tête ou un pied de page.
+      [inEmailMode || inEmlMode || inHfMode, ['v2-btn-pdf-pages'], () => (inEmailMode ? plain() : inEmlMode ? eml() : zone())],
       // Une diapositive en texte (js/slide-text.js) : des blocs de texte du document, sans objet dans un e-mail (texte brut), dans un en-tête ou un pied de page, ni dans une présentation (son volet
       // « Importer » copie une diapositive entière).
       [inEmailMode || inEmlMode || inHfMode || SlidesEntry.presentationShown(), ['v2-btn-slide-text'], () => (inEmailMode ? plain() : inEmlMode ? eml() : inHfMode ? zone() : I18n.t('lock.slides'))],
@@ -686,6 +688,11 @@ const MainToolbar = (function () {
     const textRow = byId('v2-btn-slide-text');
     if (textRow) setExplained(textRow, SlidesEntry.reason());
   }
+  // Ligne « Pages d'un PDF… » (js/pdf-pages.js) : grisée avec sa raison sans la lecture de PDF de Grist Factory Suite (le widget seul, l'extension éteinte ou sans moteur), jamais retirée ; son clic explique.
+  function syncPdfPagesRow() {
+    const row = byId('v2-btn-pdf-pages');
+    if (row) setExplained(row, PdfPages.canInsert());
+  }
   // Ligne « Graphique de la page… » : « Modifier le graphique… » quand un graphique est sélectionné, comme « QR code… » ci-dessus.
   function relabelChart(selected) {
     const label = byId('v2-btn-chart-label');
@@ -904,6 +911,14 @@ const MainToolbar = (function () {
     syncLiveRow();
     SlidesEntry.onChange(syncPresentationRow);
     syncPresentationRow();
+    // Les pages d'un PDF, posées dans le document comme une diapositive en bloc : le sélecteur de fichiers, puis les pages une à une (js/pdf-pages.js). Le geste fini, le curseur retourne au texte.
+    bind('v2-btn-pdf-pages', async () => {
+      if (!(await PdfPages.openPicker())) return;
+      EditorCore.closeHoverMenu(byId('v2-btn-pdf-pages').closest('.v2-hover-group'));
+      editor.commands.focus();
+    });
+    Extensions.onChange(syncPdfPagesRow);
+    syncPdfPagesRow();
     // Le menu « Objets » (js/objects-menu.js), juste derrière « Image » : GFS qui allume ou éteint l'extension le regrise comme les lignes ci-dessus.
     ObjectsMenu.build();
     SlidesEntry.onChange(ObjectsMenu.sync);

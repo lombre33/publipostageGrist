@@ -250,5 +250,21 @@ const PdfReading = (function () {
     comment: typeof PdfComments !== 'undefined' ? PdfComments.lockReason() : I18n.t('pdf.locked.comment'),
   });
 
-  return { init, open, prefetch, close, render, isActive, info, onChange, reasons, comment, say, onLocksChanged, locksChanged };
+  // LES PAGES D'UN PDF POUR UN DOCUMENT (17/12, « ajouter un PDF dans un doc ou Slides+ comme on ajoute une diapo », js/pdf-pages.js) : le même moteur (pdf.js que GFS porte), mais le PDF ne s'ouvre pas dans la Lecture - ses pages vont être
+  // posées dans le document ouvert. Rien ne change à l'écran ni au modèle ouvert ; le mot de passe d'un PDF protégé se demande par la même fenêtre. Rend `{ doc }` (le document de PdfEngine : `getPage`, `pageCount`, `pdfjs`, `destroy` ; à
+  // fermer par l'appelant) ou `{ reason }` (la clé de sa phrase `pdf.status.<raison>` : `off`, `engine`, `loadFailed`, ou celle de PdfEngine.openFile).
+  async function readPages(file) {
+    const off = unavailable();
+    if (off) return { reason: off };
+    try { await Extensions.ensure(ID); }
+    catch (e) {
+      console.warn('[PdfReading] extension non chargée', e);
+      return { reason: 'loadFailed' };
+    }
+    const name = fileName(file);
+    const result = await PdfEngine.openFile(file, { askPassword: again => askPassword(name, again) });
+    return result.ok ? { doc: result.doc } : { reason: result.reason };
+  }
+
+  return { init, open, prefetch, close, render, isActive, info, onChange, reasons, comment, say, onLocksChanged, locksChanged, readPages };
 })();
