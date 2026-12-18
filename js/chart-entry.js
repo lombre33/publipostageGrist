@@ -138,19 +138,37 @@ const ChartEntry = (function () {
     await ChartBlock.resolveImage(img, tableId, record);
   }
 
+  // Le moteur de graphiques (ECharts, que GFS donne : le CDN, puis sa copie) arrive parfois après la première demande : à froid, le premier graphique d'un fichier le trouvait absent et gardait son tableau, le suivant le trouvait
+  // arrivé (un graphique sur deux restait en tableau). Un échec du MOTEUR (jamais un refus du module : celui-là est définitif) est donc réessayé, après une pause chaque fois plus longue ; quand
+  // tous les essais ont échoué, les graphiques suivants de la même lecture n'en font qu'un (RETRY_AFTER_FAILURE_MS), sans multiplier l'attente.
+  const IMPORT_PAUSES_MS = [0, 600, 1800];
+  let importFailedAt = 0;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function importAttempt(model, size) {
+    try {
+      await Extensions.ensure(ID);
+      return await ChartBlock.importedChart(model, size.width, size.height);
+    } catch (e) {
+      console.warn('[ChartEntry] graphique importé : le moteur ne répond pas', e);
+      return { ok: false, raison: 'moteur' };
+    }
+  }
   // L'import d'un fichier (js/pptx-import.js) pose un VRAI graphique à la place du tableau de chiffres : `model` est celui que l'import a lu dans le fichier (extensions/graphique/chart-office.js), `width` et `height` la taille
   // du cadre en pixels de mise en page. Rend `{ ok: true, attrs }` (les attributs du nœud « image » : `chartSpec`, `chartData`, `chartScope`, `chartName`, `alt` ; la taille est à celui qui pose le nœud) ou `{ ok: false, raison }`
   // quand le module ne le dessine pas (extensions/graphique/chart-block.js : importedChart), et null sans l'extension (GFS absent, extension non activée, ou qui ne se charge pas) : l'import garde alors son tableau.
   async function importChart(model, width, height) {
     await GfsLink.ready;
     if (!isAvailable()) return null;
-    try { await Extensions.ensure(ID); }
-    catch (e) {
-      console.warn('[ChartEntry] extension indisponible', e);
-      return null;
-    }
     const size = sizeFrom(width + 'px', height + 'px');
-    return ChartBlock.importedChart(model, size.width, size.height);
+    const pauses = Date.now() - importFailedAt < RETRY_AFTER_FAILURE_MS ? IMPORT_PAUSES_MS.slice(0, 1) : IMPORT_PAUSES_MS;
+    let made = null;
+    for (const wait of pauses) {
+      if (wait) await pause(wait);
+      made = await importAttempt(model, size);
+      if (made.ok || made.raison !== 'moteur') { importFailedAt = 0; return made; }
+    }
+    importFailedAt = Date.now();
+    return made;
   }
 
   // Le balisage du nœud « image » d'un graphique que `importChart` vient de rendre (`attrs`), à la taille que Word, PowerPoint ou Excel lui donnait : `alt` (le texte de remplacement du fichier, à défaut celui du module) et `extra`

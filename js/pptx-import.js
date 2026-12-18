@@ -2406,6 +2406,8 @@ const PptxImport = (function () {
   // pour tracer le graphique à la place du tableau. Un graphique sans chiffres lisibles reste « non repris ».
   const CHART_ROWS_MAX = 40;      // lignes du tableau d'un graphique (le modèle garde toutes les catégories)
   const CHART_SERIES_MAX = 8;     // colonnes de chiffres du tableau (le modèle garde toutes les séries)
+  // Les raisons pour lesquelles le module ne pose pas un graphique, que le détail du rapport dit (les phrases `chart.refusal.<raison>` du module) ; toute autre est dite « forme pas encore dessinée ».
+  const CHART_REFUSALS = ['forme', 'series', 'vide', 'volume', 'moteur', 'invalide'];
   const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // La lecture du graphique (js/office-chart.js, commune à PowerPoint, Word et Excel) ne se charge qu'au premier graphique.
   async function ensureChartReader() {
@@ -2430,8 +2432,9 @@ const PptxImport = (function () {
     const widthPx = box.w * PX_PER_PT;
     const heightPx = box.h * PX_PER_PT;
     let made = null;
-    try { made = await ChartEntry.importChart(model, widthPx, heightPx); } catch (e) { console.warn('[PptxImport] graphique non repris', e); made = null; }
-    if (!made || !made.ok) return null;
+    try { made = await ChartEntry.importChart(model, widthPx, heightPx); } catch (e) { console.warn('[PptxImport] graphique non repris', e); made = { ok: false, raison: 'moteur' }; }
+    if (!made) return null;   // sans l'extension : le tableau, comme avant, sans raison à dire
+    if (!made.ok) { model.tableWhy = CHART_REFUSALS.includes(made.raison) ? made.raison : 'dessin'; return null; }
     const alt = altOfObject(node);
     const attrs = made.attrs;
     const img = ChartEntry.importedHtml(attrs, widthPx, heightPx, alt ? AltText.textOf(alt) : '');
@@ -2483,7 +2486,7 @@ const PptxImport = (function () {
     const hidden = (model.categories.length - rows) + Math.max(0, model.series.length - shown.length);
     const label = kinds.join('+') + (hidden > 0 ? ' (' + I18n.t('pptx.import.chart.cut', { rows, total: model.categories.length }) + ')' : '');
     report.chartTables += 1;
-    noteTo(report, 'chartTables', label);
+    noteTo(report, 'chartTables', label, 1, model.tableWhy ? I18n.t('chart.refusal.' + model.tableWhy) : undefined);
     ctx.charts.push(model);
     out.push(FreeFrame.html({ x: box.x - FRAME_PAD_X_PT, y: box.y - FRAME_PAD_Y_PT, w: box.w + 2 * FRAME_PAD_X_PT, h: Math.max(box.h, headHeight + natural) + 2 * FRAME_PAD_Y_PT, rot: 0, layer: '' }, head + html));
   }

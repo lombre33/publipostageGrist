@@ -8,6 +8,10 @@
 //    huit séries) gardent leur tableau de chiffres, jamais un cadre vide ; le rapport dit les couleurs de part non reprises (`chartColors`) et ne dit plus « remplacé par un cadre » pour un graphique dessiné ;
 //  - la Lecture montre la même image ; le graphique importé se change dans la fenêtre « Créer un graphique » (qui dit d'où il vient) ;
 //  - SEUL (adresse sans `gfs=`), rien n'est dessiné (le module est à GFS) : le tableau de chiffres reste, comme avant.
+//  - À FROID, le moteur de graphiques (ECharts, que GFS donne) peut arriver après la première demande : un fichier de deux graphiques en gardait le premier en tableau et dessinait le second (retour d'Antoine du 18/12 : « 1/2 est tj
+//    en tableau »). Un échec du moteur est réessayé (js/chart-entry.js : `importChart`) : les deux sont dessinés ; moteur absent pour de bon, les tableaux restent, l'attente est bornée et le rapport DIT pourquoi.
+//  - à la vraie souris, un graphique importé se prend et se reprend (retour d'Antoine du 18/12 : « je ne peux pas clicker du tout sur le graphique ») : un clic le sélectionne, un deuxième clic le garde sélectionné (il
+//    devenait un curseur de texte devant lui, `enterFrameText` de js/free-frame.js), même quand c'est le cadre qui était pris (le groupe `freeFrame` tient, lui, le curseur posé par un clic sur du texte de cadre quand un objet est pris).
 // Lancé par run-headless.mjs (groupe Node « pptxImportChart », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-pptx-import-chart.mjs
 // PPTX_IMPORT_CHART_SHOTS=<dossier> : enregistre aussi des captures (à relire à l'œil) ; sans lui, rien n'est écrit.
 import { mkdir } from 'node:fs/promises';
@@ -30,7 +34,7 @@ const FIXTURES = String.raw`
     const frame = (id, rid, x, y, w, h, name) => '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="' + id + '" name="' + (name || 'Graphique ' + id) + '"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' + F.xfrm(x, y, w, h, '', 'p:xfrm')
       + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="' + rid + '"/></a:graphicData></a:graphic></p:graphicFrame>';
     // Un fichier : une diapositive, un graphique par spec (celui d'Antoine : un camembert, ses trois parts de couleurs différentes, le nom de chaque part en étiquette).
-    const deck = async (specs) => {
+    const deck = async (specs, extraShapes = '') => {
       const parts = {};
       const rels = [];
       let shapes = '';
@@ -39,7 +43,7 @@ const FIXTURES = String.raw`
         rels.push({ id: 'rId' + (10 + n), type: 'chart', target: '../charts/chart' + (n + 1) + '.xml' });
         shapes += frame(30 + n, 'rId' + (10 + n), 60, 60 + n * 220, 420, 200);
       });
-      return F.pptx({ parts, slides: [{ rels, shapes }] });
+      return F.pptx({ parts, slides: [{ rels, shapes: shapes + extraShapes }] });
     };
     return { deck, chartXml, PIE };
   })();
@@ -124,6 +128,29 @@ async function hostedRun(lang, colorScheme) {
       drawn.length === 1 && drawn[0].ink > 0.08 && drawn[0].colors >= 4 && Math.abs(drawn[0].w - 1680) <= 3 && Math.abs(drawn[0].h - 800) <= 3 && Math.abs(drawn[0].boxW / drawn[0].boxH - 560 / 266.67) < 0.03, drawn);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `${lang}-${colorScheme}-camembert.png`) });
 
+    // 1 bis) À la vraie souris : le graphique se prend, se reprend, et se prend encore quand son cadre était pris (avant : le deuxième clic le changeait en curseur de texte, devant lui).
+    const where = await page.evaluate(() => { const img = document.querySelector('.tiptap .editor-image-chart-drawn img.editor-image'); const r = img.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; });
+    const selection = () => page.evaluate(() => { const s = EditorCore.getEditor().state.selection; return s.node ? s.node.type.name : (s.empty ? 'caret' : 'range'); });
+    await page.mouse.click(where.x, where.y); await sleep(250);
+    const firstClick = await selection();
+    await page.mouse.click(where.x, where.y); await sleep(250);
+    const secondClick = await selection();
+    await page.mouse.click(where.x + where.w / 4, where.y - where.h / 5); await sleep(250);
+    const otherPoint = await selection();
+    check(tag + 'à la souris, un clic sur le graphique le sélectionne, un deuxième clic (même point, puis un autre point du dessin) le garde sélectionné : jamais un curseur de texte devant lui',
+      firstClick === 'editorImage' && secondClick === 'editorImage' && otherPoint === 'editorImage', { firstClick, secondClick, otherPoint });
+    await page.evaluate(() => {
+      const ed = EditorCore.getEditor();
+      let at = -1;
+      ed.state.doc.descendants((node, pos) => { if (node.type.name === 'freeFrame' && at < 0) at = pos; });
+      ed.view.dispatch(ed.state.tr.setSelection(ed.view.state.selection.constructor.create(ed.state.doc, at)));
+    });
+    const frameTaken = await selection();
+    await page.mouse.click(where.x, where.y); await sleep(250);
+    const afterFrame = await selection();
+    check(tag + 'le cadre pris (un objet sélectionné), un clic sur le graphique prend le graphique, pas un curseur de texte', frameTaken === 'freeFrame' && afterFrame === 'editorImage', { frameTaken, afterFrame });
+    await page.mouse.click(where.x, where.y - where.h / 2 - 40); await sleep(150);
+
     // 2) Un aller-retour de l'éditeur ne change rien : mêmes attributs, même dessin.
     const again = await page.evaluate(async () => { const before = window.ChartProbe.nodes(); Editor.setHTML(Editor.getHTML(), null); await new Promise(r => setTimeout(r, 300)); return { before, after: window.ChartProbe.nodes() }; });
     await waitDrawn(page, 1);
@@ -170,6 +197,35 @@ async function hostedRun(lang, colorScheme) {
   } finally { await page.context().close(); }
 }
 
+// Le clic d'un cadre de texte reste ce qu'il était : cadre pris, un clic dans son texte y pose le curseur là où l'on clique (js/free-frame.js : `enterFrameText`), à côté d'un graphique que ce même clic ne doit plus défaire.
+async function textClickRun() {
+  const tag = '[clic dans le texte] ';
+  console.log('\n=== Import d\'un graphique PowerPoint, le clic dans le texte d\'un cadre voisin ===');
+  const { page } = await openApp(true, 'fr', 'light');
+  try {
+    await page.evaluate(async () => {
+      const F = window.PptxFixtures;
+      const text = F.textBox(60, 300, 360, 60, F.para(F.run('Bonjour tout le monde, un texte assez long pour y cliquer', 'sz="2000"')));
+      await ExportEngines.ensure('pptxImport');
+      const imported = await PptxImport.fromBuffer(await window.ChartDecks.deck([window.ChartDecks.PIE], text));
+      await Editor.setHTML(imported.html, null);
+    });
+    await waitDrawn(page, 1);
+    const where = await page.evaluate(() => { const frames = Array.from(document.querySelectorAll('.tiptap .pp-free-frame')); const frame = frames.find(item => /Bonjour tout/.test(item.textContent)); const p = frame.querySelector('p'); p.scrollIntoView({ block: 'center' }); const r = p.getBoundingClientRect(); return { x: r.left + 80, y: r.top + r.height / 2 }; });
+    const selection = () => page.evaluate(() => { const s = EditorCore.getEditor().state.selection; return s.node ? s.node.type.name : (s.empty ? 'caret' : 'range'); });
+    await page.evaluate(() => {
+      const ed = EditorCore.getEditor();
+      let at = -1;
+      ed.state.doc.descendants((node, pos) => { if (node.type.name === 'freeFrame' && /Bonjour tout/.test(node.textContent) && at < 0) at = pos; });
+      ed.commands.setNodeSelection(at);
+    });
+    const taken = await selection();
+    await page.mouse.click(where.x, where.y); await sleep(250);
+    const after = await page.evaluate(() => { const s = EditorCore.getEditor().state.selection; return { kind: s.node ? s.node.type.name : (s.empty ? 'caret' : 'range'), text: s.$from.parent.textContent.slice(0, 12) }; });
+    check(tag + 'le cadre de texte pris, un clic dans son texte y pose le curseur (pas une sélection d\'objet, pas le texte d\'en dessous)', taken === 'freeFrame' && after.kind === 'caret' && after.text === 'Bonjour tout', { taken, after });
+  } finally { await page.context().close(); }
+}
+
 async function aloneRun() {
   const tag = '[seul] ';
   console.log('\n=== Import d\'un graphique PowerPoint, widget seul (sans GFS) ===');
@@ -182,7 +238,44 @@ async function aloneRun() {
   } finally { await page.context().close(); }
 }
 
+// Le moteur de graphiques que GFS donne arrive en retard : `Extensions.library` ne rend rien aux `lost` premiers appels (`Infinity` : jamais). Un fichier de deux graphiques.
+async function coldRun(lost, label) {
+  const tag = '[à froid] ';
+  console.log('\n=== Import d\'un graphique PowerPoint, ' + label + ' ===');
+  const { page, natives } = await openApp(true, 'fr', 'light');
+  try {
+    await page.evaluate((count) => {
+      const real = Extensions.library;
+      let calls = 0;
+      window.__libraryCalls = () => calls;
+      Extensions.library = (id) => { calls += 1; return calls <= count ? null : real(id); };
+    }, lost);
+    const started = Date.now();
+    const result = await page.evaluate(async (source) => {
+      const specs = new Function('D', 'return (' + source + ')(D)')(window.ChartDecks);
+      await ExportEngines.ensure('pptxImport');
+      const imported = await PptxImport.fromBuffer(await window.ChartDecks.deck(specs));
+      const tables = imported.report.find(item => item.key === 'chartTables');
+      return { drawn: imported.stats.charts.map(model => !!model.drawn), why: imported.stats.charts.map(model => model.tableWhy || ''), tables: tables ? tables.n : 0, said: tables && tables.labels ? tables.labels.map(item => item.text || '') : [], html: /<table/.test(imported.html) };
+    }, 'D => [D.PIE, D.PIE]');
+    const took = Date.now() - started;
+    const calls = await page.evaluate(() => window.__libraryCalls());
+    if (Number.isFinite(lost)) {
+      check(tag + 'le moteur arrive après la première demande : les DEUX graphiques sont dessinés (le premier ne reste plus en tableau), aucune ligne « remplacé par un cadre » au rapport, le moteur a été redemandé',
+        result.drawn.length === 2 && result.drawn.every(Boolean) && result.tables === 0 && !result.html && calls >= 2, { result, calls });
+    } else {
+      check(tag + 'moteur absent pour de bon : les deux graphiques gardent leur tableau de chiffres (jamais perdus), et le détail du rapport dit pourquoi (la phrase du moteur absent) pour chacun',
+        result.drawn.every(model => !model) && result.tables === 2 && result.html && result.why.every(why => why === 'moteur') && result.said.length === 1 && /moteur de graphiques|chart engine/.test(result.said[0]), { result, calls });
+      check(tag + 'l\'attente reste bornée : trois essais pour le premier graphique, un seul pour le suivant (moins de 8 secondes en tout)', took < 8000 && calls <= 5, { took, calls });
+    }
+    check(tag + 'aucune boîte native du navigateur', natives.length === 0, natives);
+  } finally { await page.context().close(); }
+}
+
 await hostedRun('fr', 'light');
 await hostedRun('en', 'dark');
 await aloneRun();
+await textClickRun();
+await coldRun(1, 'le moteur de graphiques arrive en retard (le premier appel ne le trouve pas)');
+await coldRun(Infinity, 'le moteur de graphiques absent pour de bon');
 await t.finish();

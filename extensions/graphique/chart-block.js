@@ -148,7 +148,7 @@ const ChartBlock = (function () {
   // Un graphique IMPORTÉ d'un fichier (PowerPoint : js/pptx-import.js, par js/chart-entry.js) : le modèle `model` du graphique lu dans le fichier (celui de chart-office.js) devient la définition du module et ses chiffres littéraux
   // (chart-host.js : `definitionFromModel`), vérifiés par le module et RÉELLEMENT dessinés à la taille `width` x `height` (le dessin reste en mémoire : l'éditeur le montre sans le refaire). Rend `{ ok: true, attrs }` (les attributs du nœud
   // « image » : `chartSpec`, `chartData`, `chartScope`, `chartName`, `alt`) ou `{ ok: false, raison }` : la forme que le module ne dessine pas (nuage, radar, empilé à 100 %), plus de huit séries, rien à tracer, des chiffres
-  // trop nombreux pour le nœud (`volume`), ou un dessin qui échoue (`dessin`). L'import garde alors son tableau de chiffres : jamais un cadre grisé à la place des données.
+  // trop nombreux pour le nœud (`volume`), ou un moteur qui ne répond pas (`moteur`). L'import garde alors son tableau de chiffres : jamais un cadre grisé à la place des données.
   async function importedChart(model, width, height) {
     const made = ChartHostSource.definitionFromModel(model);
     if (!made.ok) return { ok: false, raison: made.raison };
@@ -161,7 +161,8 @@ const ChartBlock = (function () {
       const drawn = await drawFrom({ definition: read.definition, source: made.source, count: made.source.lignes.length }, width, height);
       if (drawn.empty) return { ok: false, raison: 'vide' };
     } catch (e) {
-      return { ok: false, raison: e && e.kind === 'module' && e.refusal ? e.refusal.raison : 'dessin' };
+      // Un refus du module est définitif (sa raison) ; tout autre échec est celui du moteur (non chargé, dessin interrompu) : `importChart` (js/chart-entry.js) le réessaie.
+      return { ok: false, raison: e && e.kind === 'module' && e.refusal ? e.refusal.raison : 'moteur' };
     }
     const name = ChartModule.nameOf(read.definition);
     return { ok: true, attrs: { alt: I18n.t('chart.alt', { name }), chartSpec: spec, chartData: figures, chartScope: 'all', chartName: name } };

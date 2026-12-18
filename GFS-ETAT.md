@@ -211,7 +211,7 @@ Ta liste de la consigne 124 (règle 17 du guide des apps) : une ligne par état 
 - mots de stockage du navigateur · 9 · js/i18n.js 2, js/news-page.js 1, js/person-store.js 3, js/schema-renames.js 3
 - politique de contenu d'`index.html` · 10 directives · script-src, object-src, base-uri, frame-src, form-action, default-src, style-src, font-src, img-src, connect-src ; `script-src` : 16 sources dont 3 empreintes `sha256-`, toutes celles de scripts en ligne d'`index.html`
 - carte d'importation d'`index.html` · 46 entrées : 33 vers la copie de l'éditeur (`vendor/editeur`), 13 vers le kit
-- extensions · 6 · champs-a-remplir 3 fichiers, 33929 octets, 34 Ko ; diapositives 31 fichiers, 697033 octets, 697 Ko ; edition 6 fichiers, 102512 octets, 103 Ko ; graphique 9 fichiers, 156461 octets, 156 Ko ; lecture-pdf 5 fichiers, 88235 octets, 88 Ko ; polices 3 fichiers, 29040 octets, 29 Ko
+- extensions · 6 · champs-a-remplir 3 fichiers, 33929 octets, 34 Ko ; diapositives 31 fichiers, 697033 octets, 697 Ko ; edition 6 fichiers, 102512 octets, 103 Ko ; graphique 9 fichiers, 156646 octets, 157 Ko ; lecture-pdf 5 fichiers, 88235 octets, 88 Ko ; polices 3 fichiers, 29040 octets, 29 Ko
 - ce que `js/grist-api.js` rend · 81 noms
 - registre des tables (`js/schema-columns.js`) · 7 tables et 54 colonnes · Publipostage_Templates 20, Publipostage_Comments 11, Publipostage_Versions 5, Publipostage_TemplatePreferences 8, Publipostage_Abbreviations 3, Publipostage_PageFormats 3, Publipostage_TableLinks 4
 - colonnes de la table des documents (`Publipostage_Templates`) · 20 · Name, Content, PdfFileName, ModifiedAt, HeaderFooter, Margins, IsDefault, TemplateType, To, Cc, Bcc, Subject, Attachments, TrackedChanges, Token, ModifiedBy, PdfPassword, LinkedEmail, Notice, Proposals

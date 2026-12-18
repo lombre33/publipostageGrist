@@ -1478,7 +1478,12 @@ const FreeFrame = (function () {
   function enterFrameText(view, event) {
     if (!libs || !view.state.selection.node || event.button !== 0 || Dom.choiceGesture(event)) return false;
     const target = event.target;
-    if (!target || !target.closest || !target.closest('.' + CONTENT) || target.closest('[data-ff-kind]')) return false;
+    const content = target && target.closest ? target.closest('.' + CONTENT) : null;
+    if (!content || target.closest('[data-ff-kind]')) return false;
+    // Un objet du texte (une image, un graphique, une formule : un nœud que l'éditeur pose en `contenteditable="false"`) n'est pas du texte : le clic le prend, il ne s'efface pas devant un curseur. Un graphique déjà
+    // pris se perdait au deuxième clic (le curseur partait avant lui) : on ne pouvait ni le reprendre, ni double-cliquer dessus pour le modifier.
+    const object = target.closest('[contenteditable="false"]');
+    if (object && content.contains(object)) return false;
     let caret = null;
     if (document.caretPositionFromPoint) {
       const hit = document.caretPositionFromPoint(event.clientX, event.clientY);
