@@ -128,7 +128,7 @@ Aucune étape de build : tous les fichiers sont servis tels quels. Les biblioth�
 | pdf-lib 1.17.1 | Un seul PDF pour toutes les lignes, assemblage avant impression | `cdn.jsdelivr.net` | SRI sha384 |
 | JSZip 3.10.1 | Exports en lot (archive ZIP) | `cdn.jsdelivr.net` | SRI sha384 |
 | ExcelJS 4.4.0 | Export Excel | `cdn.jsdelivr.net` | SRI sha384 |
-| qrcode-generator 1.4.4 | QR code | `cdn.jsdelivr.net` | SRI sha384 |
+| qrcode-generator 2.0.4 | QR code | `cdn.jsdelivr.net` | SRI sha384 |
 | marked 15.0.12 | Import Markdown | `cdn.jsdelivr.net` | SRI sha384 |
 | docx 9.15.1 (+ `docx/charts`, le graphique natif de Word, de PowerPoint et d'Excel, chargé au premier graphique créé) | Export Word (et graphiques de PowerPoint et d'Excel) | `cdn.jsdelivr.net` | SRI sha384 |
 

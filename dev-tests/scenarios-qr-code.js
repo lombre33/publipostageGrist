@@ -226,7 +226,7 @@
     run: async () => {
       const lib = NativeLibs.cdnOf('qrcode-generator');
       return {
-        pass: /^https:\/\/cdn\.jsdelivr\.net\/npm\/qrcode-generator@1\.4\.4\/qrcode\.js$/.test(lib.src) && /^sha384-[A-Za-z0-9+/]{64}$/.test(lib.integrity) && window.qrcode.stringToBytes === window.qrcode.stringToBytesFuncs['UTF-8'],
+        pass: /^https:\/\/cdn\.jsdelivr\.net\/npm\/qrcode-generator@2\.0\.4\/dist\/qrcode\.js$/.test(lib.src) && /^sha384-[A-Za-z0-9+/]{64}$/.test(lib.integrity) && window.qrcode.stringToBytes === window.qrcode.stringToBytesFuncs['UTF-8'],
         notes: JSON.stringify(lib),
       };
     },
@@ -254,7 +254,7 @@
       const byClick = modalOpen();
       await closeWindowIfOpen();
       return {
-        pass: JSON.stringify(chain) === JSON.stringify(['v2-row-link', 'v2-row-bookmark', 'v2-row-cross-ref', 'v2-btn-citation', 'v2-btn-code-block', 'v2-btn-callout', 'v2-btn-signature', 'v2-btn-qr', 'v2-btn-chart', 'v2-btn-video', 'v2-btn-slide-text'])
+        pass: JSON.stringify(chain) === JSON.stringify(['v2-row-link', 'v2-row-bookmark', 'v2-row-cross-ref', 'v2-btn-citation', 'v2-btn-code-block', 'v2-btn-callout', 'v2-btn-signature', 'v2-btn-qr', 'v2-btn-chart', 'v2-btn-video', 'v2-btn-pdf-pages', 'v2-btn-slide-text'])
           && JSON.stringify(imageRows) === JSON.stringify(['v2-btn-image-from-variable', 'v2-btn-chart-make'])
           && info.tag === 'BUTTON' && info.type === 'button' && info.label === 'QR code…' && info.aria === 'Insérer un QR code' && info.role === null && info.tabIndex === 0
           && info.flyoutLabel === 'Lien et blocs de contenu' && info.icons === 1 && info.hasIcon && !info.inImageMenu && !info.inToolbar && byClick,

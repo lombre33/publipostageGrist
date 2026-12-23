@@ -41,7 +41,7 @@
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.12.0",
     "prosemirror-view": "1.42.3",
-    "qrcode-generator": "1.4.4",
+    "qrcode-generator": "2.0.4",
     "rope-sequence": "1.3.4",
     "w3c-keyname": "2.2.8"
   },
@@ -111,10 +111,10 @@
       },
       "qrcode-generator": {
         "paquet": "qrcode-generator",
-        "fichier": "qrcode.js",
+        "fichier": "dist/qrcode.js",
         "miroir": {
           "vers": "umd/qrcode.min.js",
-          "depuis": "qrcode.js"
+          "depuis": "dist/qrcode.js"
         }
       }
     },

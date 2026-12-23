@@ -67,10 +67,10 @@
     },
     {
       "id": "qrcode-generator",
-      "version": "1.4.4",
+      "version": "2.0.4",
       "cdn": {
-        "src": "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js",
-        "integrite": "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
+        "src": "https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js",
+        "integrite": "sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA"
       }
     }
   ]

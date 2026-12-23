@@ -32,7 +32,7 @@ const mirrorOf = id => LIST.gfs.bibliotheques[id].miroir.vers;
 // ce que l'essai vérifie : les mêmes demandes, les mêmes empreintes, la bibliothèque doit marcher avec ces octets-là).
 const GFS_VENDOR = process.env.GFS_VENDOR || '';
 const GFS_FILES = { 'pdfmake': 'pdfmake/0.2.7/build/pdfmake.min.js', 'pdfmake-polices': 'pdfmake-polices/0.2.7/build/vfs_fonts.js', 'pdf-lib': 'pdf-lib/1.17.1/dist/pdf-lib.min.js', 'jszip': 'jszip/3.10.1/dist/jszip.min.js',
-  'docx': 'docx/9.15.1/dist/index.iife.js', 'docx-charts': 'docx-charts/9.15.1/dist/charts.iife.js', 'exceljs': 'exceljs/4.4.0/dist/exceljs.min.js', 'marked': 'marked/15.0.12/marked.min.js', 'qrcode-generator': 'qrcode-generator/1.4.4/qrcode.js' };
+  'docx': 'docx/9.15.1/dist/index.iife.js', 'docx-charts': 'docx-charts/9.15.1/dist/charts.iife.js', 'exceljs': 'exceljs/4.4.0/dist/exceljs.min.js', 'marked': 'marked/15.0.12/marked.min.js', 'qrcode-generator': 'qrcode-generator/2.0.4/dist/qrcode.js' };
 const bytesOf = id => (GFS_VENDOR ? readFileSync(join(GFS_VENDOR, GFS_FILES[id])) : readFileSync(join(ROOT, 'dev-tests', '.offline-cache', mirrorOf(id))));
 const sha384 = bytes => 'sha384-' + createHash('sha384').update(bytes).digest('base64');
 const copyUrl = id => `${t.base}/__gfs-copie/${id}/${versionOf(id)}/${mirrorOf(id).split('/').pop()}`;

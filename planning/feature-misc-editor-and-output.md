@@ -159,7 +159,7 @@ l'absence de SRI qui existe déjà pour `esm.sh`). Conception :
   rendu pour ce cas précis.
 
 **Livré le 01/10 (le QR code ; les codes-barres restent à faire)** — demande d'Antoine : « intégration d'un lien présent dans une cellule Grist (variable) ou d'un lien externe qui
-peut être rentré ». Bibliothèque `qrcode-generator` 1.4.4 de cdnjs avec SRI (`LIB` de `js/qr-code.js`), chargée à la demande par `ExportCommon.loadScriptOnce`, texte en UTF-8, correction
+peut être rentré ». Bibliothèque `qrcode-generator` (1.4.4 de cdnjs avec SRI à l'origine ; 2.0.4 de jsDelivr depuis le 23/12, consigne 136 de GFS) (`LIB` de `js/qr-code.js`), chargée à la demande par `ExportCommon.loadScriptOnce`, texte en UTF-8, correction
 d'erreur M. Un QR code est une image de l'éditeur (`editorImage`) qui garde en plus son texte (`data-qr-text`, attribut `qrText`) : sans colonne, l'image PNG (noir sur blanc, 640 px
 de côté environ, quatre modules de marge, modules en pixels entiers) est dessinée à l'insertion et suivie telle quelle par la Lecture, le PDF et le Word ; avec une colonne
 (`#Table.Colonne`, la détection de l'objet d'un e-mail, `Variables.findTextVariables`), le modèle ne stocke pas d'image : un cadre carré la remplace dans l'éditeur et

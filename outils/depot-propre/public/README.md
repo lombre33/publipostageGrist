@@ -261,7 +261,7 @@ Aucune √©tape de build : tous les fichiers sont servis tels quels. Les biblioth√
 | pdf-lib 1.17.1 | Un seul PDF pour toutes les lignes, assemblage avant impression | `cdn.jsdelivr.net` |
 | JSZip 3.10.1 | Export en lot (archive ZIP) | `cdn.jsdelivr.net` |
 | ExcelJS 4.4.0 | Export Excel | `cdn.jsdelivr.net` |
-| qrcode-generator 1.4.4 | QR code | `cdn.jsdelivr.net` |
+| qrcode-generator 2.0.4 | QR code | `cdn.jsdelivr.net` |
 | marked 15.0.12 | Import Markdown | `cdn.jsdelivr.net` |
 | docx 9.15.1 (+ `docx/charts`) | Export Word | `cdn.jsdelivr.net` |
 
@@ -605,7 +605,7 @@ No build step: every file is served as-is. Third-party libraries are loaded at r
 | pdf-lib 1.17.1 | Single PDF for all rows, sheet assembly before printing | `cdn.jsdelivr.net` |
 | JSZip 3.10.1 | Batch export (zip archive) | `cdn.jsdelivr.net` |
 | ExcelJS 4.4.0 | Excel export | `cdn.jsdelivr.net` |
-| qrcode-generator 1.4.4 | QR code | `cdn.jsdelivr.net` |
+| qrcode-generator 2.0.4 | QR code | `cdn.jsdelivr.net` |
 | marked 15.0.12 | Markdown import | `cdn.jsdelivr.net` |
 | docx 9.15.1 (+ `docx/charts`) | Word export | `cdn.jsdelivr.net` |
 
