@@ -148,7 +148,7 @@ const extraSeed = `
 // La recherche en anglais : le champ, la phrase « aucun résultat » (une page qui DÉMARRE en anglais, liste déjà ouverte).
 async function page6EnSearch(pageEn) {
   await pageEn.keyboard.type('zzzz', { delay: 25 }); await pageEn.waitForTimeout(150);
-  const e = await pageEn.evaluate(() => { const n = document.querySelector('.tts-popup .tts-empty'); return { text: n && n.textContent, inField: document.activeElement === document.querySelector('.tts-head .tts-search') }; });
+  const e = await pageEn.evaluate(() => { const n = document.querySelector('.tts-popup .tts-empty .pp-empty-text'); return { text: n && n.textContent, inField: document.activeElement === document.querySelector('.tts-head .tts-search') }; });
   check('anglais : une recherche sans résultat dit « No document matches this search. »', e.text === 'No document matches this search.' && e.inField, e);
   await pageEn.screenshot({ path: SHOTS + '/recherche-aucun-en.png' });
 }
@@ -273,7 +273,7 @@ for (const theme of ['light', 'dark']) {
   const backspaced = await page.evaluate(() => ({ value: document.querySelector('.tts-head .tts-search').value, count: document.querySelectorAll('.tts-popup .tts-row-leaf').length }));
   check(`${T} : Retour arrière efface la saisie et la liste se remplit (${backspaced.count} lignes)`, backspaced.value === 'loyer' && backspaced.count >= 1, backspaced);
   await page.keyboard.type('zzzz', { delay: 25 }); await page.waitForTimeout(150);
-  const none = await page.evaluate(() => { const e = document.querySelector('.tts-popup .tts-empty'); return { text: e && e.textContent, rows: document.querySelectorAll('.tts-popup .tts-row').length }; });
+  const none = await page.evaluate(() => { const e = document.querySelector('.tts-popup .tts-empty .pp-empty-text'); return { text: e && e.textContent, rows: document.querySelectorAll('.tts-popup .tts-row').length }; });
   check(`${T} : sans résultat, « Aucun document ne correspond à cette recherche. » et aucune ligne`, !!none.text && none.text === 'Aucun document ne correspond à cette recherche.' && none.rows === 0, none);
   await page.screenshot({ path: SHOTS + `/recherche-aucun-${theme}.png` });
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);

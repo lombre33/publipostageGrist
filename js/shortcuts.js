@@ -647,5 +647,7 @@ const Shortcuts = (function () {
     reload: () => { custom = readStorage(); changed(); },
     run: id => { const action = actionOf(id); return !!action && action.run(); },
     state,
+    // Un clic de souris pourrait-il atteindre ce contrôle ? Pour qui veut offrir ailleurs le même geste (les écrans vides) sans offrir un bouton mort.
+    usable: el => usable(el),
   };
 })();

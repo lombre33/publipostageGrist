@@ -97,9 +97,9 @@
 .pp-outline-fold:hover { background: var(--surface-sunken); color: var(--text); }
 .pp-outline-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pp-outline-item.is-folded-away { color: var(--text-muted); }
+/* Sans titre, la liste vide ne pousse pas l'écran vide (css/empty-state.css) en bas du volet. */
+.pp-outline-list:empty { display: none; }
 
-.pp-outline-empty { margin: 0; padding: 12px 10px; color: var(--text-muted); line-height: 1.35; }
-.pp-outline-empty[hidden] { display: none; }
 
 /* La languette : une ligne de hauteur nulle dans le flux, juste avant le document (comme celle du panneau du haut, css/bar-fold.css), où elle est accrochée au bord gauche. Hors de la barre d'outils,
    qui reste gelée. Niveau --z-floating-toolbar : au-dessus du document et de la pastille de zoom, sous les menus, le fil de commentaire et les fenêtres. Cachée (hidden) quand le plan est ouvert (le volet porte

@@ -250,6 +250,8 @@ const Icons = (function () {
       closeFind: '<path d="M7 7l10 10M17 7 7 17"/>',
       // Plan du document (js/document-outline.js, languette au bord gauche du texte) : trois lignes de plus en plus décalées, la liste des titres par niveau. Ce n'est pas `toc` (le bloc Sommaire, avec ses points et son numéro de page).
       outline: '<path d="M4 6h16"/><path d="M8 12h12"/><path d="M12 18h8"/>',
+      // La fenêtre « Tables liées » vide (js/variables.js) : deux tables reliées, le dessin du bouton qui l'ouvre (#btn-link-rules, css/toolbar-v2.css).
+      linkedTables: '<rect x="2" y="3" width="8" height="8" rx="1"/><path d="M2 7h8M6 3v8"/><rect x="14" y="13" width="8" height="8" rx="1"/><path d="M14 17h8M18 13v8"/><path d="M10 7h2a2 2 0 0 1 2 2v2"/>',
       // QR code (js/qr-code.js) : ligne du même menu - trois repères d'angle et quelques modules, la même figure que le cadre d'un QR code dont le
       // texte contient une colonne (css/qr-code.css).
       qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20v.01M17 20h4v-3"/>',

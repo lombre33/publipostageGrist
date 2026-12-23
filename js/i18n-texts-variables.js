@@ -89,7 +89,9 @@ const I18nTextsVariables = {
   'linkConfig.scope': { fr: 'Ce lien vaut pour la table « {table} » seulement : les autres tables gardent le leur.', en: 'This link applies to the table “{table}” only: other tables keep their own.' },
 
   // --- Panneau "Tables liées" (js/variables.js:refreshLinkRulesPanel) ---
-  'linkRules.empty': { fr: 'Aucune table liée pour l’instant.', en: 'No linked table yet.' },
+  'linkRules.empty.title': { fr: 'Aucune table liée', en: 'No linked table' },
+  'linkRules.empty.text': { fr: 'Un lien dit quelle ligne d’une autre table va avec la ligne choisie. Il se crée quand vous insérez une variable d’une autre table.', en: 'A link tells which row of another table goes with the selected row. It is created when you insert a variable from another table.' },
+  'linkRules.empty.action': { fr: 'Insérer une variable d’une autre table…', en: 'Insert a variable from another table…' },
   'linkRules.edit': { fr: 'Modifier', en: 'Edit' },
   'linkRules.delete': { fr: 'Supprimer', en: 'Delete' },
   'linkRules.confirmDelete': { fr: 'Supprimer le lien avec « {table} » ?', en: 'Delete the link with “{table}”?' },

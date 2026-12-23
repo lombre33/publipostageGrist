@@ -92,7 +92,10 @@ const I18nTextsTemplates = {
   'templateTree.search': { fr: 'Rechercher un document…', en: 'Search for a document…' },
   'templateTree.noMatch': { fr: 'Aucun document ne correspond à cette recherche.', en: 'No document matches this search.' },
   'templateTree.organize': { fr: 'Organiser', en: 'Organize' },
-  'templateTree.empty': { fr: 'Aucun document enregistré.', en: 'No saved document yet.' },
+  'templateTree.empty': { fr: 'Aucun document enregistré', en: 'No saved document yet' },
+  'templateTree.emptyText': { fr: 'Les documents enregistrés apparaissent dans cette liste.', en: 'Saved documents show up in this list.' },
+  'templateTree.noMatchTitle': { fr: 'Aucun résultat', en: 'No result' },
+  'templateTree.clearSearch': { fr: 'Effacer la recherche', en: 'Clear search' },
   // Le document ouvert s'affiche avant que la liste des autres soit lue (js/early-open.js) : l'arbre le dit, et ce qui a besoin de la liste est grisé avec cette phrase tant qu'elle n'est pas là.
   'templateTree.loading': { fr: 'La liste des autres documents se charge…', en: 'The list of other documents is loading…' },
   'lock.listLoading': { fr: 'Indisponible un instant : la liste des documents est en train de se charger', en: 'Unavailable for a moment: the document list is still loading' },

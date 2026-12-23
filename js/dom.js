@@ -94,5 +94,25 @@ const Dom = (function () {
     return how === 'range' || how === 'rangeadd';
   }
 
-  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup, choiceGesture, isRange };
+  // Un écran vide qui dit quoi faire (audit d'interface du 23/12), le même gabarit partout : une icône, un titre, une phrase qui explique et, quand un geste
+  // répond au vide, le bouton qui le fait (css/empty-state.css). `icon` : un nœud déjà fait ou le balisage d'une icône du widget ; `actionLabel` et `onAction`
+  // vont ensemble, sans eux il n'y a pas de bouton (le geste n'est pas possible ici).
+  function emptyState({ className, icon, title, text, actionLabel, onAction }) {
+    const box = makeElement('div', 'pp-empty' + (className ? ' ' + className : ''));
+    if (icon) {
+      const mark = makeElement('span', 'pp-empty-icon');
+      mark.setAttribute('aria-hidden', 'true');
+      if (typeof icon === 'string') setMarkup(mark, icon); else mark.appendChild(icon);
+      box.appendChild(mark);
+    }
+    box.append(makeElement('p', 'pp-empty-title', title), makeElement('p', 'pp-empty-text', text));
+    if (actionLabel) {
+      const action = button('pp-empty-action', actionLabel);
+      action.addEventListener('click', onAction);
+      box.appendChild(action);
+    }
+    return box;
+  }
+
+  return { el: makeElement, option, button, radioGroup, inertTemplate, setMarkup, choiceGesture, isRange, emptyState };
 })();
