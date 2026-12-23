@@ -13,6 +13,10 @@
 // « Nommer… » (à côté de « Comparer ») donne un nom à la version choisie, que les plafonds n'effacent alors plus : le nom actuel est proposé, un champ laissé vide le retire. Sur « Version actuelle »,
 // l'état enregistré que l'aperçu montre est gardé sous ce nom, en version de plus : ce qui n'est pas encore enregistré n'en fait pas partie.
 //
+// Qui ne fait que LIRE un modèle partagé n'en voit aucune version : elles suivent le fichier en écriture seulement (consigne 137 de GFS, contrats 11.19 point 9), Grist ne lui en donne aucune. Une liste vide laisserait croire qu'il n'y en a
+// pas : quand elle est vide et que GFS dit « lecture » pour ce modèle (`GfsLink.fileRight`, l'appel `origines`), la fenêtre le dit à la place du texte d'avant (« Seuls ceux qui modifient ce modèle voient ses versions ») et « Nommer… »
+// se grise avec la même phrase (Grist refuserait la ligne de plus). Sans réponse de GFS, sans partage, ou avec un autre droit : le texte d'avant, rien ne change.
+//
 // La fenêtre n'écrit rien elle-même : « Restaurer cette version » demande confirmation puis passe l'état choisi à `restore` (js/main.js : enregistrer ce que l'écran
 // montre, Templates.restoreVersion, recharger l'éditeur), « Nommer… » passe à `nameVersion` (js/main.js : les droits, puis VersionsStore). Une version dont les données ne se lisent pas
 // (format inconnu, cellule abîmée à la main) le dit et ne se restaure pas ni ne se nomme.
@@ -21,7 +25,7 @@ const VersionsHistory = (function () {
 
   let win = null;
   let refs = null;
-  let session = null; // le modèle ouvert : { id, name, restore, nameVersion, rows, states, selected, busy, naming, loading, compare }
+  let session = null; // le modèle ouvert : { id, name, restore, nameVersion, rows, states, selected, busy, naming, loading, compare, reader (la personne ne fait que lire ce modèle : aucune version ne lui vient) }
   let openSeq = 0;    // monte à chaque ouverture et fermeture : une lecture qui revient après n'écrit plus dans la fenêtre
   let previewSeq = 0; // monte à chaque version choisie (ou comparaison allumée ou éteinte) : un aperçu qui revient après un autre choix est ignoré
 
@@ -126,7 +130,7 @@ const VersionsHistory = (function () {
     ok.disabled = !session || session.busy || session.naming || session.loading || !row || row.current || row.unreadable || !session.states.has(row.value);
     compare.disabled = ok.disabled;
     // « Nommer… » vaut aussi pour « Version actuelle », et n'attend pas que la version soit décompressée : un nom ne la lit pas.
-    nameButton.disabled = !session || session.busy || session.naming || session.loading || !row || row.unreadable;
+    nameButton.disabled = !session || session.busy || session.naming || session.loading || session.reader || !row || row.unreadable;
     ok.textContent = refs.labels[session && session.busy ? 'restoring' : 'restore'];
   }
 
@@ -405,7 +409,7 @@ const VersionsHistory = (function () {
   // se dit dans la fenêtre, qui reste ouverte.
   async function nameSelected() {
     const row = session && selectedRow();
-    if (!row || row.unreadable || session.busy || session.naming || session.loading) return;
+    if (!row || row.unreadable || session.busy || session.naming || session.loading || session.reader) return;
     const current = session;
     const named = !row.current && !!row.entry.name;
     const asked = await Dialogs.prompt({
@@ -476,12 +480,14 @@ const VersionsHistory = (function () {
     const current = {
       value: 'current', current: true, at: VersionsStore.toMs(tpl.dateModif), author: tpl.modifiePar || '', state: VersionsStore.snapshotOf(tpl), kind: '',
     };
-    session = { id, name, restore, nameVersion, rows: [current], states: new Map(), selected: 'current', busy: false, naming: false, loading: true, compare: false };
+    session = { id, name, restore, nameVersion, rows: [current], states: new Map(), selected: 'current', busy: false, naming: false, loading: true, compare: false, reader: false };
     const { cancel, empty } = refs;
     refs.compare.setAttribute('aria-pressed', 'false');
     win.title.textContent = I18n.t('versions.titleFor', { name: name || tpl.nom });
     refs.listHost.replaceChildren();
     empty.hidden = true;
+    empty.textContent = I18n.t('versions.empty');
+    refs.nameButton.title = I18n.t('versions.name.hint');
     clearPreview();
     refs.headWhen.textContent = '';
     refs.headWho.textContent = '';
@@ -507,12 +513,30 @@ const VersionsHistory = (function () {
     if (seq !== openSeq || !session) return;
     session.loading = false;
     found.entries.forEach(entry => session.rows.push(entryRow(entry)));
+    // Une liste vide sous GFS peut être celle d'une personne qui ne fait que lire le modèle : le texte qui dit « aucune ancienne version » attend la réponse de GFS (explainEmpty), il ne passe pas devant la phrase qui dit pourquoi.
+    const askRight = !failed && !found.entries.length && typeof GfsLink !== 'undefined' && GfsLink.hosted;
     buildList();
+    if (askRight) refs.empty.hidden = true;
     await pick('current');
     // Une lecture qui a échoué laisse la version actuelle seule, et le dit : ce n'est pas « aucune version ».
     if (failed) { refs.empty.hidden = true; say('versions.readError'); }
+    else if (askRight) await explainEmpty(seq);
     // Le focus passe à la liste, sauf si la personne l'a déjà posé ailleurs dans la fenêtre (un Tab sur « Fermer »).
     if (seq === openSeq && win.isOpen() && document.activeElement === refs.cancel) refs.list.buttons[0].focus();
+  }
+
+  // Une liste sans version, sous GFS : GFS dit ce que la personne peut sur ce modèle (`origines`). « lecture » : Grist ne lui donne pas les versions (elles suivent le fichier en écriture seulement), la phrase qui le dit prend la
+  // place de « Aucune ancienne version » et « Nommer… » se grise avec elle. Tout le reste (pas de réponse, pas de partage, écriture ou administration) : le texte d'avant. Ne lève jamais ; ne fait rien si une autre fenêtre s'est ouverte entre-temps.
+  async function explainEmpty(seq) {
+    const target = session;
+    let right = null;
+    try { right = await GfsLink.fileRight(target.id); } catch (e) { right = null; }
+    if (seq !== openSeq || session !== target) return;
+    target.reader = right === 'lecture';
+    refs.empty.textContent = target.reader ? I18n.t('versions.readerOnly') + ' ' + I18n.t('versions.readerOnly.ask') : I18n.t('versions.empty');
+    refs.empty.hidden = target.rows.length > 1;
+    refs.nameButton.title = target.reader ? I18n.t('versions.readerOnly') : I18n.t('versions.name.hint');
+    render();
   }
 
   return { open };

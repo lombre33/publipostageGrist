@@ -23,7 +23,10 @@
 // 13) « Nommer… » : le nom nettoyé (espaces, 80 caractères, un emoji jamais coupé), `renameVersion` (une écriture, la colonne Nom seule, un nom vide le retire, une ligne disparue ou un refus de
 //     Grist remonte), `keepNamed` (une ligne de plus avec le jeton, la date et la personne de l'état gardé, son contenu lisible, la table créée au besoin sans rien lire, un état trop lourd
 //     ou un nom vide refusé sans rien écrire, la pause des copies ignorée) et ce qu'il laisse à la session : l'état nommé n'est pas gardé une seconde fois par l'enregistrement qui le
-//     remplace, et un nom refusé ne marque rien comme gardé.
+//     remplace, et un nom refusé ne marque rien comme gardé ;
+// 14) jamais une version sans jeton (consigne 137 de GFS : le partage de GFS lie les versions à leur modèle par la colonne `Jeton`, qu'il ne vérifie qu'à l'écriture ; une ligne sans jeton ne serait lisible que du
+//     propriétaire du document) : `prepare` et `keepNamed` refusent un jeton vide, absent ou nul sans rien écrire ni créer, un modèle dont le jeton ne s'obtient pas s'enregistre sans version, et le code n'a
+//     que ces deux écrivains de la table, chacun avec le jeton dans ses champs.
 // Lancer : node dev-tests/unit-versions.mjs
 import { randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -1046,6 +1049,54 @@ async function main() {
       json(named.contents) === json(['<p>v1</p>', '<p>v2</p>']) && named.doc.rows(VERSIONS).filter((r) => r.Nom === 'Avant envoi').length === 1 && named.doc.rows(VERSIONS).every((r) => r.Genre === ''), json(named.contents) + ' ' + json(named.doc.rows(VERSIONS).map((r) => r.Nom)));
     const refusedNaming = await run(true, true);
     check('un nom que Grist refuse ne marque rien comme gardé : l\'enregistrement suivant garde l\'état lui-même', json(refusedNaming.contents) === json(['<p>v1</p>', '<p>v2</p>']) && refusedNaming.doc.rows(VERSIONS).every((r) => r.Nom === ''), json(refusedNaming.contents));
+  }
+
+  {
+    // 14) Jamais une version sans jeton. La table des versions ne s'ouvre qu'aux personnes qui écrivent le modèle (consigne 137 de GFS : `partage.liees` sur la colonne `Jeton`) ; une ligne sans jeton ne se rattache à
+    // aucun modèle et resterait lisible du seul propriétaire du document. Les deux écrivains de la table doivent donc refuser un jeton qu'ils n'obtiennent pas, avant de créer la table et avant d'écrire.
+    const missing = ['""', 'null', 'undefined', '0', 'false'];
+    const doc = new Doc();
+    const t = fresh(doc);
+    const failures = [];
+    for (const token of missing) {
+      const before = doc.calls.length;
+      const copy = await t.run(`VersionsStore.prepare({ rowId: 1, stored: { contenu: "<p>x</p>", modifiePar: "", dateModif: null }, next: { contenu: "<p>y</p>" }, author: "", force: true, genre: "", tokenFor: async () => ${token} })`);
+      if (copy !== null) failures.push('prepare ' + token + ' : copie rendue');
+      if (doc.calls.length !== before) failures.push('prepare ' + token + ' : ' + (doc.calls.length - before) + ' écriture(s)');
+      const kept = await t.run(`VersionsStore.keepNamed({ modelRowId: 1, state: { v: 1, contenu: '<p>x</p>' }, at: ${START}, author: '', name: 'Avant', tokenFor: async () => ${token} }).then(() => 'accepté', (e) => e.message)`);
+      if (!/Jeton/.test(kept)) failures.push('keepNamed ' + token + ' : ' + kept);
+      if (doc.calls.length !== before) failures.push('keepNamed ' + token + ' : ' + (doc.calls.length - before) + ' écriture(s)');
+    }
+    check('prepare et keepNamed refusent un jeton vide, absent, nul ou faux (cinq façons de ne pas en avoir) : aucune copie, aucune écriture', failures.length === 0, failures.join(' ; '));
+    check('... et la table des versions n\'est pas créée pour autant', !doc.tables[VERSIONS] && doc.versionAdds() === 0, Object.keys(doc.tables).join(','));
+    check('... une copie refusée faute de jeton ne met pas les copies en pause (le jeton revient au prochain enregistrement)', t.run('VersionsStore.usable()') === true);
+  }
+  {
+    // Un modèle dont le jeton ne s'écrit pas (droits, panne) : l'enregistrement a lieu, sans version.
+    const doc = new Doc({ models: Object.assign({ Jeton: 'Text' }, MODEL_COLUMNS) });
+    const t = fresh(doc);
+    await t.identify({ email: 'moi@exemple.fr', name: 'Moi Même' });
+    const id = await t.create('Contrat', '<p>v1</p>');
+    const original = doc.applyUserActions.bind(doc);
+    doc.applyUserActions = (actions) => (actions.some((a) => a[0] === 'UpdateRecord' && a[1] === MODELS && a[3] && 'Jeton' in a[3]) ? Promise.reject(new Error('Blocked by access rules : jeton du modèle')) : original(actions));
+    t.advance(30 * MIN);
+    let saved = null;
+    let error = null;
+    try { saved = await t.save(id, '<p>v2</p>'); } catch (e) { error = e; }
+    check('le jeton du modèle ne s\'écrit pas : l\'enregistrement a lieu quand même, sans erreur', error === null && saved !== null && doc.row(MODELS, id).Contenu === '<p>v2</p>', error && error.message);
+    check('... sans aucune ligne dans la table des versions, et sans jeton posé sur le modèle', doc.versionAdds() === 0 && !(doc.row(MODELS, id).Jeton), json({ ajouts: doc.versionAdds(), jeton: doc.row(MODELS, id).Jeton }));
+  }
+  {
+    // Le code n'a que deux écrivains de la table des versions, chacun avec le jeton dans ses champs : un troisième (ou un champ sans jeton) se verrait ici avant de s'écrire dans un document partagé.
+    const sources = readdirSync(join(ROOT, 'js')).filter((name) => name.endsWith('.js')).map((name) => [name, readFileSync(join(ROOT, 'js', name), 'utf8')]);
+    const others = sources.filter(([name, text]) => name !== 'versions-store.js' && /VersionsStore\.TABLE_NAME|['"]Publipostage_Versions['"]/.test(text)).map(([name]) => name);
+    check('seul js/versions-store.js nomme la table des versions pour y écrire (js/grist-api.js et js/schema-columns.js ne font que la déclarer)', sameList(others.sort(), ['grist-api.js', 'schema-columns.js']), others.join(','));
+    const own = sources.find(([name]) => name === 'versions-store.js')[1];
+    const adds = own.match(/\['(?:Bulk)?AddRecord', TABLE_NAME/g) || [];
+    const withToken = own.match(/const fields = \{ Token: token,/g) || [];
+    check('js/versions-store.js : exactement deux ajouts de lignes (prepare et keepNamed), chacun avec `Token: token` dans ses champs', adds.length === 2 && withToken.length === 2, adds.length + ' ajout(s), ' + withToken.length + ' avec jeton');
+    const guards = own.match(/if \(!token\) (?:return null|throw new Error\('Jeton du modèle introuvable\.'\));/g) || [];
+    check('... et chacun refuse un jeton vide avant d\'écrire', guards.length === 2, guards.length + ' garde(s)');
   }
 
   summarizeAndExit();

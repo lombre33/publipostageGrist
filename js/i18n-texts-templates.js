@@ -339,6 +339,8 @@ const I18nTextsTemplates = {
   'versions.kind.restore': { fr: 'Avant une restauration', en: 'Before a restore' },
   'versions.loading': { fr: 'Lecture de l’historique…', en: 'Reading the history…' },
   'versions.empty': { fr: 'Aucune ancienne version pour l’instant. À chaque enregistrement, la version remplacée est gardée si elle vient de quelqu’un d’autre ou si elle a plus de 5 minutes. Quand vous écrivez sans pause, une version est gardée toutes les 10 minutes.', en: 'No earlier version yet. Each time you save, the version being replaced is kept if it comes from someone else or is more than 5 minutes old. While you write without a break, a version is kept every 10 minutes.' },
+  'versions.readerOnly': { fr: 'Seuls ceux qui modifient ce modèle voient ses versions.', en: 'Only people who can edit this template see its versions.' },
+  'versions.readerOnly.ask': { fr: 'Pour les voir, demandez le droit de modifier ce modèle à la personne qui le partage.', en: 'To see them, ask the person who shares it for the right to edit this template.' },
   'versions.readError': { fr: 'L’historique n’a pas pu être lu. Réessayez dans un instant.', en: 'The history could not be read. Try again in a moment.' },
   'versions.unreadable': { fr: 'Cette version ne peut pas être lue (format inconnu ou données abîmées) : elle ne se restaure pas.', en: 'This version cannot be read (unknown format or damaged data): it cannot be restored.' },
   'versions.preview.label': { fr: '{label} :', en: '{label}:' },

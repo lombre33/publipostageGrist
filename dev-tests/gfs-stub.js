@@ -71,6 +71,9 @@
 //   window.__gfsStub.montrer : l'appel `montrer { app, fichier: { id, type } }` (contrats 5.4 point 26, consigne 129 ; le kit 0.49.0 l'enveloppe en `GfsLink.showFile`) - null : un GFS d'avant ce geste, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de
 //   réglage : `fichiers` ([{ app, id, type }] : ce que la liste de GFS contient - un fichier qui n'y est plus est `GFS_INTROUVABLE`, et GFS le dit lui-même à la personne ; sans `fichiers`, tout fichier y est), `delai`, `erreur` ({ code, message } : `GFS_ACCES` quand
 //   l'accès complet manque), `reponse` (remplace `{ montre: true }`), `silence`. Il tient la forme d'`ouvrir` : `app` un identifiant, `fichier.id` et `fichier.type` des textes non vides (sinon `GFS_REFUSE`). `montrerAppels` garde ce qu'il a reçu, `{ rang, args }`.
+//   window.__gfsStub.origines : l'appel `origines`, sans argument (contrats 5.4 point 18, consigne 137 de GFS ; le kit 0.51.0 l'enveloppe en `GfsLink.origins`) - null : un GFS d'avant, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de réglage :
+//   `reponse` (ce que GFS rend : `{ partage, fichiers: [{ id, type, origine, droit }] }`, ou `{ partage: false, fichiers: null, raison }` quand GFS ne peut pas le dire ; ou une fonction `(rang, args) => réponse` : une lecture qui change d'un appel à l'autre),
+//   `erreur` ({ code, message }), `delai`, `silence` (vrai : GFS ne répond jamais). `origineAppels` garde ce qu'il a reçu, `{ rang, args }`, dans l'ordre : de quoi compter les demandes.
 //   window.__gfsStub.ranger : l'appel `ranger { fichier, nom, type?, lot?, suivants?, dossier? }` (contrats 5.4 point 9, consigne 043) - null : un GFS d'avant la consigne 043, dont l'appel reçoit `GFS_INCONNU` (par défaut) ; sinon un objet de réglage que le
 //   test pose (`{}` : un GFS qui sait ranger) : `quandPris` ('copie' par défaut, 'remplace' ou 'ignore', ou une fonction `(nom, args, rang) => …` : ce que la personne répond à la fenêtre « Ce nom est déjà pris »), `erreur` ({ code, message } : toutes les
 //   demandes échouent ainsi), `erreurs` ({ rang: { code, message } } : celle-là seule, `rang` compté de 1 dans l'ordre des appels), `delai` (millisecondes avant la réponse : le temps que la personne prend). Il tient le contrat : le nom reçoit « .pdf » s'il lui
@@ -148,6 +151,8 @@
     ouvrirAppAppels: [],
     montrer: null,
     montrerAppels: [],
+    origines: null,
+    origineAppels: [],
     ranger: null,
     section: null,
     sectionAppels: [],
@@ -557,6 +562,13 @@
       if (setting.fichiers && !setting.fichiers.some((one) => one.app === args.app && String(one.id) === file.id && one.type === file.type)) { fail('GFS_INTROUVABLE', 'montrer : ce fichier n\'est plus dans la liste'); return; }
       stub.gestureAnswer(message, setting, rang, { montre: true });
     },
+    // L'appel `origines` (contrats 5.4 point 18) : voir `origines` plus haut. GFS ne lit ici rien dans la page : le stub rend ce que le test a posé.
+    origins(message) {
+      const rang = stub.origineAppels.push({ rang: stub.origineAppels.length + 1, args: message.args });
+      const setting = stub.origines;
+      if (!setting) { stub.post({ type: 'erreur', id: message.id, code: 'GFS_INCONNU', message: 'appel inconnu : origines' }); return; }
+      stub.gestureAnswer(message, setting, rang, { partage: false, fichiers: [] });
+    },
     post(message) { deliver(Object.assign({ gfs: CONTRACT }, message), '*'); },
     // Un appel de GFS vers l'app (contrats 5.1) : la promesse rend la réponse ou l'erreur de l'app.
     call(nom, args) {
@@ -639,6 +651,8 @@
       stub.openApp(message);
     } else if (message.nom === 'montrer') {
       stub.showFile(message);
+    } else if (message.nom === 'origines') {
+      stub.origins(message);
     } else if (message.nom === 'securite') {
       // Sans `id` : GFS n'a rien à répondre ; l'appel est déjà dans `calls`.
     } else if (message.nom === 'installer') {

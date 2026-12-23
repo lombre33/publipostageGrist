@@ -71,6 +71,10 @@
 //    (« la langue se choisit dans GFS », « ouvrez Calendrier+ dans ce document », « déplacez le document depuis la liste ») et qui y ajoutent le bouton : `openSettings({ section })`, `openApp(id)` et `showFile({ app, id, type })`, sans délai (la fenêtre de GFS dure
 //    autant que la personne la garde). Chaque réponse est lue avec méfiance (seul le booléen attendu compte) ; un refus de GFS garde son `code` (`GFS_INCONNU` d'un GFS d'avant, `GFS_REFUSE` quand une autre fenêtre de GFS est ouverte, `GFS_ANNULE`, `GFS_INTROUVABLE`,
 //    `GFS_ACCES`). Seule, chacun rejette `Error('GFS absent')`. js/gfs-gestures.js, le seul à s'en servir, en fait les boutons et leurs phrases.
+//  - l'appel `origines` (consigne 137, contrats 5.4 point 18, kit 0.51.0 : `GfsLink.origins`), sans argument : d'où vient chacun des fichiers de l'app pour la personne et ce que « Partager… » lui y donne, `{ partage, fichiers: [{ id, type, origine, droit }] }`
+//    (`droit` : `admin`, `ecriture` ou `lecture`). Une INDICATION, jamais une décision : Grist reste seul à refuser. `origins()` rend la réponse lue avec méfiance, ou null pour tout le reste (seule, un GFS d'avant, un refus, un délai de 4 secondes, un GFS qui ne peut pas le dire) ;
+//    `fileRight(id)` rend le droit de la personne sur UN fichier (le numéro de ligne du modèle), ou null quand GFS ne le dit pas ou que le partage de GFS ne couvre pas le document (alors Grist décide seul). Rien n'est gardé : un partage donné ou retiré joue à la relecture.
+//    js/versions-history.js, le seul à s'en servir, dit à qui ne fait que LIRE un modèle pourquoi il n'en voit aucune version (les versions suivent le fichier en écriture seulement, consigne 137).
 // Une app sait qu'elle est hébergée par `gfs=<n>` dans sa propre adresse (<n> : le contrat de GFS), pas par une question : seule, il n'y a ni écouteur ni message, `extensions()` est vide,
 // `library()` et `native()` ne rendent rien, `widgetAddress()` rend '', `opening()` rend null, `language()` rend null, `hasStorage()` rend faux, `bar()` rend null, `players()` rend [], `player()` rend faux, `settingsSaved()` rend null, `ambiance()` rend null, `role()` rend `{ owner: null }`, `correcteurs()` rend { coupes: false }, `identity()` rend null, `section()` rend null, `hideBar()` rend faux, `tell()` rend faux, `opensInNewTab()` rend faux et `deposit()` et `attach()` rejettent sans rien envoyer (et rien du kit n'est chargé). Un message n'est lu que s'il vient du cadre parent (`event.source`) et porte le contrat de GFS (le premier de ceux-là dit, par `event.origin`, l'origine que viseront les envois suivants) ; l'écouteur est un addEventListener, jamais `window.onmessage =`,
 // qui remplacerait celui du script d'API de Grist. Le reste du widget passe par js/extensions.js, js/gfs-open.js, js/person-store.js et js/gfs-bar.js, jamais par ce fichier (sauf `opensInNewTab`, que trois liens consultent, consigne 011).
@@ -829,6 +833,44 @@ const GfsLink = (function () {
     return gesture('montrer', { app: target.app, fichier: { id: String(target.id).trim(), type: target.type } }, raw => isObject(raw) && raw.montre === true);
   }
 
+  // L'appel `origines` (consigne 137 de GFS, contrats 5.4 point 18 ; le kit l'enveloppe en `GfsLink.origins`) : d'où vient chacun des fichiers de l'app pour la personne, et ce que « Partager… » lui y donne. Sans argument. GFS rend
+  // `{ partage, fichiers: [{ id, type, origine, droit, espace? }] }` : `partage` est vrai quand le partage de GFS couvre ces fichiers (sinon tout est `moi` et `ecriture` : Grist décide seul), `droit` vaut `admin`, `ecriture` ou `lecture`.
+  // Une INDICATION, jamais une décision : Grist reste seul à refuser ; l'app dit pourquoi, n'empêche rien. Lue avec méfiance (seuls `id`, `type`, `origine` et un `droit` du contrat sont gardés) ; null pour tout le reste, sans rien dire à
+  // la personne : app seule, un délai de ORIGINS_TIMEOUT_MS, un refus, `GFS_INCONNU` d'un GFS d'avant, `{ partage: false, fichiers: null, raison }` (GFS ne peut pas le dire). Rien n'est gardé : un partage donné ou retiré joue à la
+  // relecture (GFS ne garde rien en mémoire non plus) ; les demandes qui arrivent pendant l'attente reçoivent la même promesse. Ne rejette jamais.
+  const ORIGINS_TIMEOUT_MS = 4000;
+  const RIGHTS = ['admin', 'ecriture', 'lecture'];
+  function normalizeOrigins(raw) {
+    if (!isObject(raw) || !Array.isArray(raw.fichiers)) return null;
+    const files = [];
+    raw.fichiers.forEach((one) => {
+      if (!isObject(one)) return;
+      const id = typeof one.id === 'number' ? (Number.isFinite(one.id) ? String(one.id) : '') : asText(one.id).trim();
+      if (id === '') return;
+      files.push({ id, type: asText(one.type).trim(), origine: asText(one.origine).trim(), droit: RIGHTS.includes(one.droit) ? one.droit : '' });
+    });
+    return { partage: raw.partage === true, fichiers: files };
+  }
+  let originsRequest = null;
+  function origins() {
+    if (!hosted) return Promise.resolve(null);
+    if (!originsRequest) {
+      originsRequest = call('origines', undefined, ORIGINS_TIMEOUT_MS).then(normalizeOrigins, () => null);
+      const settled = () => { originsRequest = null; };
+      originsRequest.then(settled, settled);
+    }
+    return originsRequest;
+  }
+
+  // Ce que la personne peut sur le fichier `id` (le numéro de ligne du modèle, en nombre ou en texte) : `admin`, `ecriture` ou `lecture` ; null quand GFS ne le dit pas : app seule, `partage` faux (Grist décide seul), fichier absent de la liste,
+  // réponse illisible. Une question à GFS à chaque appel : à ne poser que quand elle sert (js/versions-history.js, une liste de versions vide).
+  async function fileRight(id) {
+    const answer = await origins();
+    if (!answer || !answer.partage) return null;
+    const mine = answer.fichiers.find(one => one.id === String(id));
+    return mine && mine.droit ? mine.droit : null;
+  }
+
   if (hosted) {
     window.addEventListener('message', onMessage);
     window.addEventListener('focus', markShown);
@@ -837,5 +879,5 @@ const GfsLink = (function () {
     call('contexte', undefined, CONTEXT_TIMEOUT_MS).then(apply, e => console.warn('[GfsLink] contexte indisponible', e)).then(readerIfNeeded).then(settleReady);
   } else settleReady();
 
-  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, onFabriquer, fabricating: isFabricating, install, choosePerson, deposit, attach, openSettings, openApp, showFile };
+  return { hosted, ready, isAnswering, extensions: getExtensions, library, native, secours: spare, widgetAddress, opening: getOpening, language: getLanguage, settingsSaved: getSettingsSaved, hasStorage, storageGet, storageSet, bar: getBar, hideBar, opensInNewTab, ambiance: getAmbiance, correcteurs: getCorrecteurs, identity: getIdentity, role: getRole, section: getSection, players: getPlayers, player, tell, onChange, onLanguage, onSettings, onBar, onAmbiance, onCorrecteurs, onPlayerEvent, onOpen, onEarlyQuiet, behind: isBehind, onShown, onClose, onFabriquer, fabricating: isFabricating, install, choosePerson, deposit, attach, openSettings, openApp, showFile, origins, fileRight };
 })();
