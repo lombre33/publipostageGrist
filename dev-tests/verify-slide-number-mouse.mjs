@@ -3,7 +3,7 @@
 // l'extension « diapositives » active : français clair, puis anglais sombre (demande du 11/11 : « suite à mon import j'ai un # vert à la place des numéros de slides, qui n'est pas résolu en mode Lecture ni quand on
 // lance le diapo »). dev-tests/scenarios-slide-number.js (groupe « slideNumber ») et le cas `pptx_import_slide_number_field_...` du groupe « pptxImport » vérifient, DANS la page, ce que la sortie écrit ; c'est ici qu'on
 // s'assure, comme la personne le fait, que
-//  - le fichier (trois diapositives, un numéro de diapositive blanc de 28 pt sur un trapèze sombre, comme dans le fichier de la demande) s'importe par « + » > « Importer un PowerPoint… » ;
+//  - le fichier (trois diapositives, un numéro de diapositive blanc de 28 pt sur un trapèze sombre, comme dans le fichier de la demande) s'importe par « + » > « Un PowerPoint… » ;
 //  - en MODE LECTURE (le vrai clic sur le bouton) chaque diapositive montre son numéro (1, 2, 3), blanc, gras, à 28 pt, sans la pastille verte : ni « # », ni fond, ni bordure ;
 //  - le DIAPORAMA (le vrai clic sur ▶, puis → au clavier) montre le même numéro sur chaque diapositive, sans pastille, et la touche Échap en sort ;
 //  - l'ÉDITEUR montre lui aussi le numéro de chaque diapositive (1, 2, 3), en vert, depuis le 20/11 (js/header-footer-preview.js:watchPageNumber) ; le texte enregistré garde sa pastille : rien n'est écrit dans le document.
@@ -69,7 +69,7 @@ async function run(lang, scheme) {
   await sleep(250);
   await clickHoverRow(page, PLUS, ROW);
   const chooser = await waiting;
-  check(tag + 'le vrai clic sur « Importer un PowerPoint… » ouvre le vrai sélecteur', !!chooser);
+  check(tag + 'le vrai clic sur « Un PowerPoint… » ouvre le vrai sélecteur', !!chooser);
   if (!chooser) return;
   await chooser.setFiles({ name: 'chapitres.pptx', mimeType: MIME, buffer: await buildDeck(page) });
   await page.waitForFunction(() => document.querySelectorAll('.pp-slide-item').length === 3, null, { timeout: 30000 }).catch(() => {});

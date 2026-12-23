@@ -145,7 +145,8 @@ async function scenario(title, options, fn) {
   console.log('\n' + title);
   let w = null;
   try {
-    w = await open(Object.assign({ spec: SPEC, port: PORT, settleMs: 1200 }, options));
+    // Les deux sections ajoutées à l'onglet Marges sont repliées, comme la personne les voit (le faux Grist les déplie pour les autres essais, dev-tests/grist-stub.js).
+    w = await open(Object.assign({ spec: SPEC, port: PORT, settleMs: 1200, onPage: page => page.addInitScript(() => { window.__settingsFolded = true; }) }, options));
     await fn(w);
     check('aucune erreur de page', realErrors(w).length === 0, realErrors(w));
   } catch (e) {
@@ -176,7 +177,11 @@ async function layoutChecks(page, lang, where, withNote) {
   for (let a = 0; a < things.length; a++) for (let b = a + 1; b < things.length; b++) if (overlap(things[a][1], things[b][1])) clashes.push(things[a][0] + ' / ' + things[b][0]);
   check(where + 'rien ne se recouvre (préréglages, chaîne, étiquettes et champs)', clashes.length === 0, clashes);
   check(where + 'les préréglages sont sous l\'introduction' + (withNote ? ' et sa mention' : '') + ' et au-dessus des champs', g.group.top >= (withNote && g.note ? g.note.bottom : g.intro.bottom) - 0.5 && g.group.bottom <= g.grid.top + 0.5, { intro: g.intro, note: g.note, group: g.group, grid: g.grid });
-  check(where + 'l\'onglet ne défile pas : tout est à l\'écran sans molette', g.scroll.content <= g.scroll.shown + 1 && g.scroll.page <= 0, g.scroll);
+  // Depuis l'audit d'interface du 23/12 l'onglet porte aussi deux sections repliées (format des dates, email lié), sous les marges. Les marges, leurs préréglages et la chaîne restent à l'écran sans molette dans
+  // les deux cas ; pour un modèle simple, tout l'onglet tient. Pour un macro-modèle (sa mention prend une place de plus), seules les deux lignes repliées passent sous le bord.
+  const lowest = Math.max(g.grid.bottom, g.link.bottom, ...g.inputs.map(r => r.bottom));
+  check(where + 'les champs des marges, les préréglages et la chaîne sont à l\'écran sans molette', lowest <= g.body.bottom + 0.5 && g.group.top >= g.body.top - 0.5 && g.scroll.page <= 0, { lowest, body: g.body, scroll: g.scroll });
+  if (!withNote) check(where + 'l\'onglet ne défile pas : tout est à l\'écran sans molette', g.scroll.content <= g.scroll.shown + 1, g.scroll);
   check(where + 'la fenêtre tient dans l\'écran', g.box.top >= 0 && g.box.bottom <= g.view.h, { box: g.box, view: g.view });
   return g;
 }

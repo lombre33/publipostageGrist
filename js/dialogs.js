@@ -2,6 +2,7 @@
 // boutons fixes, Tab et Échap tenus, thème).
 //  Dialogs.prompt({ title, label?, message?, value?, placeholder?, confirmLabel?, secret? }) -> Promise<string | null> (null : annulé ; '' : champ laissé
 //  vide ; `secret` : le champ masque ce qui s'y tape, un mot de passe)
+//  Dialogs.confirm({ title, message, details?, detailsLabel?, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`details` : un texte replié sous le message, derrière « Détails ») ;
 //  Dialogs.confirm({ title, message, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`signal` : un AbortSignal ; qu'il soit interrompu et CETTE fenêtre se ferme comme sous un clic sur Annuler - la question est retirée par celui qui la posait
 //    (js/table-consent.js, quand GFS pose lui-même la sienne pour un import en coulisse) ; sans effet sur une autre fenêtre ouverte depuis)
 //  Dialogs.confirmWithCheckbox({ title, message, confirmLabel?, danger?, checkboxLabel, helpLabel?, onHelp? }) -> Promise<{ confirmed, checked }> (la même confirmation, avec une case sous le message - « Ne plus afficher » - décochée à
@@ -52,9 +53,17 @@ const Dialogs = (function () {
     const help = Dom.button('pp-dialog-help');
     help.id = 'pp-dialog-help';
     help.hidden = true;
-    win.body.append(message, label, input, help, checkRow);
+    // Le détail d'une demande (`details`, facultatif) : replié sous le message, derrière « Détails » (`detailsLabel`). Une demande d'accord tient en trois phrases ; ce qui sert à retrouver une
+    // table ou à comprendre ce qu'elle garde reste à un clic (audit d'interface du 23/12, n° 6). Caché pour toutes les autres demandes ; refermé à chaque ouverture.
+    const details = el('details', 'pp-dialog-details');
+    details.id = 'pp-dialog-details';
+    const detailsSummary = el('summary', 'pp-dialog-details-summary');
+    const detailsText = el('p', 'pp-dialog-details-text');
+    details.append(detailsSummary, detailsText);
+    details.hidden = true;
+    win.body.append(message, details, label, input, help, checkRow);
     const { cancel, ok } = win.addButtons();
-    refs = { message, label, input, help, cancel, ok, choices: [], check: { row: checkRow, box: checkBox, text: checkText } };
+    refs = { message, details: { box: details, summary: detailsSummary, text: detailsText }, label, input, help, cancel, ok, choices: [], check: { row: checkRow, box: checkBox, text: checkText } };
   }
 
   // Les boutons d'une demande `choose` n'existent que le temps de la fenêtre : retirés à la fermeture, « Valider » reprend sa place pour la demande
@@ -66,7 +75,11 @@ const Dialogs = (function () {
 
   // Ce que la fenêtre montre pour cette demande : titre, message, champ (saisie seulement) et libellés des deux boutons de base.
   function fill(opts, isPrompt, hasChoices, withCheckbox) {
-    const { message, label, input, help, cancel, ok, check } = refs;
+    const { message, details, label, input, help, cancel, ok, check } = refs;
+    details.box.hidden = !opts.details;
+    details.box.open = false;
+    details.summary.textContent = opts.details ? (opts.detailsLabel || I18n.t('common.details')) : '';
+    details.text.textContent = opts.details || '';
     help.hidden = !(withCheckbox && opts.helpLabel && typeof opts.onHelp === 'function');
     help.textContent = help.hidden ? '' : opts.helpLabel;
     check.row.hidden = !withCheckbox;

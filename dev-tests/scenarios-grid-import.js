@@ -332,8 +332,8 @@
 
   // Le libellé de la ligne est écrit dans la langue de la page : le cas se joue en français, puis dans une seconde page qui démarre en anglais (la copie `lang: 'en'`).
   const menuRowCase = {
-    id: 'gridImport_menu_row_sits_after_new_grid_and_opens_a_chooser_for_xlsx_files_only',
-    description: 'Le menu « + » a une ligne « Importer un Excel… » juste après « Nouvelle grille » ; un clic ouvre le sélecteur de fichier réduit aux classeurs .xlsx / .xlsm (un seul fichier) ; « Annuler » dans le sélecteur ne change rien et ne laisse aucun champ caché dans la page.',
+    id: 'gridImport_menu_row_sits_in_the_import_column_and_opens_a_chooser_for_xlsx_files_only',
+    description: 'Le menu « + » a une ligne « Un Excel… » dans sa colonne « Importer », juste après « Un Word… » (deux colonnes depuis l\'audit d\'interface du 23/12, n° 8) ; un clic ouvre le sélecteur de fichier réduit aux classeurs .xlsx / .xlsm (un seul fichier) ; « Annuler » dans le sélecteur ne change rien et ne laisse aucun champ caché dans la page.',
     run: async (h) => {
       await h.resetEditor();
       const rows = Array.from(document.querySelectorAll('#v2-new-template-flyout .v2-hover-row')).map(r => r.id);
@@ -345,8 +345,8 @@
       const cancelled = await importThroughMenu(h, null);
       const inputsAfter = document.querySelectorAll('input[type=file]').length;
       const checks = {
-        placed: at > 0 && rows[at - 1] === 'v2-btn-new-grid',
-        labels: label === (I18n.getLang() === 'en' ? 'Import from Excel…' : 'Importer un Excel…'),
+        placed: at > 0 && rows[at - 1] === 'v2-btn-import-docx' && row.parentElement.id === 'v2-new-col-import',
+        labels: label === (I18n.getLang() === 'en' ? 'From Excel…' : 'Un Excel…'),
         chooser: cancelled.opened && /\.xlsx/.test(cancelled.accept) && /\.xlsm/.test(cancelled.accept) && cancelled.accept.includes(XLSX_MIME) && cancelled.multiple === false && cancelled.attached,
         cancelledLeavesNothing: cancelled.removed && inputsAfter === inputsBefore && Editor.getHTML() === htmlBefore && !GridEditor.isActive(),
       };
@@ -355,9 +355,9 @@
   };
   cases.push(menuRowCase);
   cases.push(Object.assign({}, menuRowCase, {
-    id: 'gridImport_menu_row_sits_after_new_grid_and_opens_a_chooser_for_xlsx_files_only_in_english',
+    id: 'gridImport_menu_row_sits_in_the_import_column_and_opens_a_chooser_for_xlsx_files_only_in_english',
     lang: 'en',
-    description: 'Page qui démarre en anglais : la ligne « Import from Excel… » du menu « + » est juste après « Nouvelle grille » et ouvre le même sélecteur de fichier',
+    description: 'Page qui démarre en anglais : la ligne « From Excel… » du menu « + » est dans la colonne « Import », juste après « From Word… », et ouvre le même sélecteur de fichier',
   }));
 
   // --- 2) La lecture -----------------------------------------------------------------------------------------------------------------------------------------------------------

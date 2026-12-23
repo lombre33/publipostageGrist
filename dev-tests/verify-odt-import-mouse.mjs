@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// L'IMPORT d'un fichier OpenDocument texte (js/odt-import.js, ligne « Importer un OpenDocument… » du menu « + », js/main-import.js `onImportOdf`) à la VRAIE souris et avec un VRAI sélecteur de fichier
+// L'IMPORT d'un fichier OpenDocument texte (js/odt-import.js, ligne « Un OpenDocument… » du menu « + », js/main-import.js `onImportOdf`) à la VRAIE souris et avec un VRAI sélecteur de fichier
 // (page.waitForEvent('filechooser') : Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist (~700x400), hébergé par GFS (simulé par dev-tests/gfs-stub.js) :
 // français clair, puis anglais sombre. dev-tests/scenarios-odt-import.js (groupe « odtImport ») vérifie, DANS la page, ce que l'import écrit ; une page.evaluate ne déclenche ni le survol d'un menu, ni un
 // geste « trusted », ni un vrai sélecteur de fichier : c'est ici qu'on s'assure que
-//  - le menu « + » montre « Importer un OpenDocument… » (« Import from OpenDocument… ») après « Importer un PowerPoint… », entière dans le panneau, que rien ne la recouvre, lisible (>= 4,5:1) au repos et
+//  - le menu « + » montre « Un OpenDocument… » (« From OpenDocument… ») après « Un PowerPoint… », entière dans le panneau, que rien ne la recouvre, lisible (>= 4,5:1) au repos et
 //    sous la souris, et active sans aucune extension ;
 //  - un vrai clic ouvre le vrai sélecteur, réduit aux documents OpenDocument texte (.odt, .ott, .fodt), pour un seul fichier ; annuler ne change rien ; le moteur (js/odt-import.js) n'est demandé au réseau qu'au
 //    premier import, une seule fois ;
@@ -33,7 +33,7 @@ const MAX_MIB = 150;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un OpenDocument…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+    row: 'Un OpenDocument…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     savedAs: name => `Enregistré dans Grist sous « ${name} ». `, imported: 'OpenDocument importé.', importedPattern: /OpenDocument importé/,
     reading: /^Lecture du fichier OpenDocument/,
     unreadable: 'Ce fichier n’est pas un document OpenDocument lisible.', unreadablePattern: /n’est pas un document OpenDocument/,
@@ -47,7 +47,7 @@ const TEXTS = {
       '1 commentaire non repris', '1 champ qui se met à jour (date, nombre de pages…) repris avec sa dernière valeur', '1 note de fin reprise comme note de bas de page', '1 lien vers une adresse non sûre, repris comme texte'],
   },
   en: {
-    row: 'Import from OpenDocument…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+    row: 'From OpenDocument…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     savedAs: name => `Saved to Grist as “${name}”. `, imported: 'OpenDocument imported.', importedPattern: /OpenDocument imported/,
     reading: /^Reading the OpenDocument file/,
     unreadable: 'This file is not a readable OpenDocument file.', unreadablePattern: /not a readable OpenDocument/,
@@ -238,10 +238,10 @@ async function run(lang, scheme) {
     await page.addScriptTag({ url: '/dev-tests/scenarios-odt-import.js' });
     const engineRequests = () => requests.filter(url => /js\/odt-import\.js/.test(url)).length;
 
-    // 1) Le menu « + » : la ligne suit « Importer un PowerPoint… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi, active sans extension.
+    // 1) Le menu « + » : la ligne suit « Un PowerPoint… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi, active sans extension.
     await hoverRow(page, PLUS, ROW);
     const [row] = await rowsState(page, [ROW]);
-    check(tag + `le menu « + » montre « ${T.row} » après « Importer un PowerPoint… », entière dans le panneau, atteignable, active sans aucune extension, sans texte coupé`,
+    check(tag + `le menu « + » montre « ${T.row} » après « Un PowerPoint… », entière dans le panneau, atteignable, active sans aucune extension, sans texte coupé`,
       !row.missing && row.text === T.row && row.previous === 'v2-btn-import-pptx' && row.inside && row.reachable && !row.cut && row.live, row);
     check(tag + 'le texte de la ligne tient les contrastes de la charte (>= 4,5:1), au repos et sous la souris', row.contrast >= 4.5, row.contrast);
     const hovered = await hoveredState(page, ROW);

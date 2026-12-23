@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// L'IMPORT d'un fichier PowerPoint (js/pptx-import.js, ligne « Importer un PowerPoint… » du menu « + » ; 6e fonction de la parité PowerPoint, après le fond, les formes, les traits, les notes, la rotation et
+// L'IMPORT d'un fichier PowerPoint (js/pptx-import.js, ligne « Un PowerPoint… » du menu « + » ; 6e fonction de la parité PowerPoint, après le fond, les formes, les traits, les notes, la rotation et
 // l'export) à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') : Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist
 // (~700x400), hébergé par GFS (simulé par dev-tests/gfs-stub.js) avec l'extension « diapositives » active : français clair, puis anglais sombre.
 // dev-tests/scenarios-pptx-import.js (groupe « pptxImport ») vérifie, DANS la page, ce que l'import écrit ; une page.evaluate ne déclenche ni le survol d'un menu, ni un geste « trusted », ni un vrai
 // sélecteur de fichier : c'est ici qu'on s'assure que
-//  - le menu « + » montre « Importer un PowerPoint… » (« Import from PowerPoint… ») juste après « Importer un Word… » (qui suit « Importer un Markdown… »), entière dans le panneau, que rien ne recouvre, lisible (F5), au repos et sous la souris ;
+//  - le menu « + » montre « Un PowerPoint… » (« From PowerPoint… ») juste après « Un Word… » (qui suit « Un Markdown… »), entière dans le panneau, que rien ne recouvre, lisible (F5), au repos et sous la souris ;
 //  - un vrai clic ouvre le vrai sélecteur, réduit aux présentations (.pptx, .ppsx, .potx), pour un seul fichier ; annuler ne change rien ; le moteur (js/pptx-import.js) n'est demandé au réseau qu'au premier
 //    import, une seule fois ;
 //  - le fichier choisi devient une NOUVELLE présentation, sans nom : une miniature par diapositive, la page du fichier (960 x 540 points), le texte, la forme, l'image, le trait et le tableau à leur place et
@@ -39,7 +39,7 @@ const MAX_MIB = 150;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un PowerPoint…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+    row: 'Un PowerPoint…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     savedAs: name => `Enregistré dans Grist sous « ${name} ». `, imported: n => `PowerPoint importé : ${n} ${n === 1 ? 'diapositive' : 'diapositives'}.`, importedPattern: /PowerPoint importé/,
     reading: /^Lecture du fichier PowerPoint/,
     unreadable: 'Ce fichier n’est pas une présentation PowerPoint (.pptx) lisible.', unreadablePattern: /n’est pas une présentation/,
@@ -56,7 +56,7 @@ const TEXTS = {
     offTitle: 'Cette fonction demande Grist Factory Suite', offMessage: /Diapositives/,
   },
   en: {
-    row: 'Import from PowerPoint…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+    row: 'From PowerPoint…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     savedAs: name => `Saved to Grist as “${name}”. `, imported: n => `PowerPoint imported: ${n} ${n === 1 ? 'slide' : 'slides'}.`, importedPattern: /PowerPoint imported/,
     reading: /^Reading the PowerPoint file/,
     unreadable: 'This file is not a readable PowerPoint (.pptx) presentation.', unreadablePattern: /not a readable PowerPoint/,
@@ -332,13 +332,13 @@ async function run(lang, scheme) {
     await page.addScriptTag({ url: '/dev-tests/scenarios-pptx-import.js' });
     const engineRequests = () => requests.filter(url => /js\/pptx-import\.js/.test(url)).length;
 
-    // 1) Le menu « + » : la ligne suit « Importer un Markdown… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi. GFS dit ses extensions un instant après le démarrage :
+    // 1) Le menu « + » : la ligne suit « Un Markdown… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi. GFS dit ses extensions un instant après le démarrage :
     //    la barre a mis la ligne à jour (`aria-disabled="false"`) quand elle devient active.
     await page.waitForFunction(sel => { const el = document.querySelector(sel); return !!el && el.getAttribute('aria-disabled') === 'false'; }, ROW, { timeout: 15000 }).catch(() => {});
     await hoverRow(page, PLUS, ROW);
     const [row] = await rowsState(page, [ROW]);
-    check(tag + `le menu « + » montre « ${T.row} » juste après « Importer un Word… » (qui suit « Importer un Markdown… »), entière dans le panneau, atteignable, active, sans texte coupé`,
-      !row.missing && row.text === T.row && row.previous === 'v2-btn-import-docx' && row.inside && row.reachable && !row.cut && row.live && row.ariaDisabled === 'false', row);
+    check(tag + `le menu « + » montre « ${T.row} » juste après « Un Excel… » (colonne « Importer » : Word, Excel, PowerPoint), entière dans le panneau, atteignable, active, sans texte coupé`,
+      !row.missing && row.text === T.row && row.previous === 'v2-btn-import-xlsx' && row.inside && row.reachable && !row.cut && row.live && row.ariaDisabled === 'false', row);
     check(tag + 'le texte de la ligne tient les contrastes de la charte (>= 4,5:1), au repos et sous la souris', row.contrast >= 4.5, row.contrast);
     const hovered = await hoveredState(page, ROW);
     check(tag + 'sous la souris, la ligne se peint de son fond de survol et reste lisible (>= 4,5:1)', hovered.hovered && hovered.painted && hovered.contrast >= 4.5, hovered);

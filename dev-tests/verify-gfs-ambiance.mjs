@@ -39,7 +39,8 @@ const CHROME = {
   fond: ['body', ['backgroundColor', 'backgroundImage']],
   plan: ['#editor-container', ['backgroundColor', 'backgroundImage']],
   barre: ['#toolbar-top', ['backgroundColor', 'color', 'borderBottomColor']],
-  enregistrer: ['#btn-save', ['backgroundColor', 'backgroundImage', 'color', 'borderTopLeftRadius']],
+  // Le bouton plein de la barre : Exporter (Enregistrer est un bouton d'icône depuis l'audit d'interface du 23/12, sa coche seule prend la couleur de l'ambiance).
+  exporter: ['#btn-export-pdf', ['backgroundColor', 'backgroundImage', 'color', 'borderTopLeftRadius']],
   nom: ['#template-name', ['backgroundColor', 'color', 'borderTopLeftRadius', 'borderTopColor']],
 };
 const PAPER = {
@@ -202,7 +203,7 @@ check('Pop posé : rien d\'autre ne bouge sur <html> (les variables de la barre 
 check('Pop : `data-gfs-ambiance="pop"` et `data-gfs-forme` marquent <html>', popMarks.id === 'pop' && popMarks.forme === true, popMarks);
 const popChrome = flat(await looksOf(pop.app, CHROME));
 check('Pop : le fond de la page et le plan de travail prennent le fond de l\'ambiance (le décor en image)', popChrome['fond.backgroundColor'] === rgb(FIXTURES.pop.clair['--bg']) && popChrome['plan.backgroundColor'] === rgb(FIXTURES.pop.clair['--bg']) && /gradient/.test(popChrome['fond.backgroundImage']), popChrome);
-check('Pop : le bouton Enregistrer prend le bouton plein de l\'ambiance (dégradé, arrondi maximal)', /^linear-gradient\(135deg/.test(popChrome['enregistrer.backgroundImage']) && popChrome['enregistrer.borderTopLeftRadius'] === '999px', popChrome);
+check('Pop : le bouton Exporter prend le bouton plein de l\'ambiance (dégradé, arrondi maximal)', /^linear-gradient\(135deg/.test(popChrome['exporter.backgroundImage']) && popChrome['exporter.borderTopLeftRadius'] === '999px', popChrome);
 check('Pop : un champ prend l\'arrondi des champs de l\'ambiance (13px)', popChrome['nom.borderTopLeftRadius'] === FIXTURES.pop.forme['--radius-input'], popChrome['nom.borderTopLeftRadius']);
 const popPaper = flat(await looksOf(pop.app, PAPER));
 check('Pop posé : le papier (la feuille et son texte) est celui d\'une page sans ambiance', popPosed && diff(popPaper, baseLight.paper).length === 0, diff(popPaper, baseLight.paper));
@@ -226,7 +227,7 @@ await settle(brut.app);
 const brutWindow = await windowOf(brut.page, brut.app);
 check('Brut : angles droits, ombre dure et titre en capitales dans la fenêtre de Réglages (sans filet)', brutWindow.radius === '0px' && brutWindow.shadow === brutWindow.floating && brutWindow.titleCase === 'uppercase' && brutWindow.stripeImage === 'none', brutWindow);
 const brutChrome = flat(await looksOf(brut.app, CHROME));
-check('Brut : le bouton Enregistrer a les angles droits et le jaune de l\'ambiance, sans dégradé', brutChrome['enregistrer.borderTopLeftRadius'] === '0px' && brutChrome['enregistrer.backgroundColor'] === rgb(FIXTURES.brut.clair['--accent-solid']) && brutChrome['enregistrer.backgroundImage'] === 'none', brutChrome);
+check('Brut : le bouton Exporter a les angles droits et le jaune de l\'ambiance, sans dégradé', brutChrome['exporter.borderTopLeftRadius'] === '0px' && brutChrome['exporter.backgroundColor'] === rgb(FIXTURES.brut.clair['--accent-solid']) && brutChrome['exporter.backgroundImage'] === 'none', brutChrome);
 await closeOf(brut);
 
 console.log('— 3) les événements');

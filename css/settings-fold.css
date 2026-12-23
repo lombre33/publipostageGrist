@@ -1,0 +1,35 @@
+/* Réglages : deux groupes d'onglets et des sections repliées (audit d'interface du 23/12, n° 7, validé par le porteur ; js/settings-fold.js).
+   Avant : 9 onglets à la suite, 63 réglages, 37 écrans à faire défiler à 700 x 400 (l'onglet Thème en faisait 8,6, Raccourcis 13,2).
+   Après : chaque section tient en une ligne, un clic l'ouvre ; aucun réglage ne part. Chargée après les autres feuilles des Réglages : à poids
+   égal, ses règles passent. */
+
+/* La fenêtre s'élargit pour porter les deux libellés de groupe à côté des neuf onglets (au plus la largeur du panneau moins ses deux marges :
+   676 px dans un panneau de 700). */
+.settings-modal-content { --pp-modal-w: 720px; }
+
+/* « Pour moi », « Pour ce document » : dans la rangée des onglets, devant le premier onglet de leur groupe. Ils ne se cliquent pas et ne se
+   coupent jamais : ce sont les onglets qui cèdent la place (`min-width: 0` et « … », css/toolbar-v2.css). */
+.settings-tab-group { flex: none; align-self: center; margin: 0 6px 0 14px; white-space: nowrap; font-family: var(--font-ui); font-size: 11px; font-weight: 600; color: var(--text-muted); cursor: default; user-select: none; }
+.settings-tab-group:first-child { margin-left: 0; }
+
+/* Une section repliable : une ligne (son titre, une flèche à droite), un filet dessous. Ouverte, son contenu suit, en retrait de la ligne. Trois classes devant chaque règle : les sections
+   de l'onglet Vue portaient déjà une règle à trois classes (css/row-template.css), que celles-ci remplacent. */
+.settings-body .settings-panel .settings-fold { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--border); }
+.settings-body .settings-panel :not(.settings-fold) + .settings-fold { margin-top: 12px; border-top: 1px solid var(--border); }
+/* Dans Marges, 8 px au lieu de 12 : les champs, les préréglages et les deux lignes repliées tiennent alors sans molette pour un modèle simple. */
+.settings-body .settings-panel[data-settings-panel="pageMargins"] :not(.settings-fold) + .settings-fold { margin-top: 8px; }
+.settings-body .settings-panel .settings-fold-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; min-height: 32px; margin: 0; padding: 4px 8px; cursor: pointer; border-radius: var(--radius-sm); user-select: none; }
+.settings-body .settings-panel .settings-fold-title::after { content: '›'; flex: none; font-family: var(--font-ui); font-size: 16px; font-weight: 400; line-height: 1; color: var(--text-muted); transition: transform .12s ease; }
+.settings-body .settings-panel .settings-fold-title[aria-expanded="true"]::after { transform: rotate(90deg); }
+.settings-body .settings-panel .settings-fold-title:hover { background: var(--surface-sunken); }
+.settings-body .settings-panel .settings-fold-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-body .settings-panel .settings-fold.settings-folded > :not(.settings-fold-title) { display: none !important; }
+.settings-body .settings-panel .settings-fold:not(.settings-folded) { padding: 0 8px 14px; }
+.settings-body .settings-panel .settings-fold:not(.settings-folded) > .settings-fold-title { margin: 0 -8px 8px; }
+
+/* Raccourcis : chaque groupe de touches est une ligne repliable aussi ; sa liste suit son titre (js/shortcuts-panel.js). */
+.settings-body .settings-panel .settings-keys-group.settings-fold-title { border-bottom: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.settings-body .settings-panel .settings-keys-group.settings-fold-title[aria-expanded="false"] + .settings-keys-rows { display: none; }
+.settings-body .settings-panel .settings-keys-group.settings-fold-title[aria-expanded="true"] + .settings-keys-rows { border-top: 0; margin-bottom: 8px; }
+
+@media (prefers-reduced-motion: reduce) { .settings-body .settings-panel .settings-fold-title::after { transition: none; } }

@@ -237,7 +237,7 @@ const waitStored = async (page, wanted) => { for (let i = 0; i < 40; i++) { if (
 async function openLanguageTab(page) {
   await clickCenter(page, '#v2-btn-settings');
   await page.waitForTimeout(500);
-  await clickCenter(page, '#settings-modal .settings-tab[data-settings-tab="language"]');
+  await clickCenter(page, '#settings-modal .settings-tab[data-settings-tab="pageMargins"]');
   await page.waitForTimeout(250);
 }
 async function closeSettings(page) {

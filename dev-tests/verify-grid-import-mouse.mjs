@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Import d'un classeur Excel dans une grille (js/grid-xlsx-import.js, ligne « Importer un Excel… » du menu « + », sujet 18 du 02/10) à la VRAIE souris, au vrai clavier et avec un VRAI
+// Import d'un classeur Excel dans une grille (js/grid-xlsx-import.js, ligne « Un Excel… » du menu « + », sujet 18 du 02/10) à la VRAIE souris, au vrai clavier et avec un VRAI
 // sélecteur de fichier (page.waitForEvent('filechooser') : Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist d'Antoine (~700x400),
 // en thème clair, sombre puis en anglais. dev-tests/scenarios-grid-import.js (groupe « gridImport ») vérifie ce que l'import écrit, DANS la page, avec des évènements synthétiques ;
 // une page.evaluate ne déclenche ni le survol d'un menu, ni un geste « trusted », ni un vrai sélecteur de fichier : c'est ici qu'on s'assure que
-//   - « + » ouvre son menu au survol et la ligne « Importer un Excel… » (« Import from Excel… ») y suit « Nouvelle grille », dans le panneau, que rien ne recouvre, lisible (F5) ;
+//   - « + » ouvre son menu au survol et la ligne « Un Excel… » (« From Excel… ») y suit « Nouvelle grille », dans le panneau, que rien ne recouvre, lisible (F5) ;
 //   - un vrai clic sur la ligne ouvre le vrai sélecteur, réduit aux .xlsx / .xlsm, pour un seul fichier ; « Annuler » dans le sélecteur ne change rien (ni message, ni fenêtre) ;
 //   - un classeur à plusieurs feuilles ouvre la liste avec recherche des feuilles (choix d'Antoine du 02/10, « Oui, une liste ») sous le « + », dans le panneau, lisible (F5), la recherche
 //     sous le focus ; « det » ne garde que « Détails » ; Échap, ou un clic dans le texte, la referme sans rien importer (le focus revient dans le texte) ; un vrai clic sur une ligne
@@ -318,10 +318,10 @@ const statusOf = async page => {
 const stored = page => page.evaluate(() => { const t = window.__gristStub.state.rows.Publipostage_Modeles; return t.id.map((id, i) => ({ id, name: t.Nom[i], length: String(t.Contenu[i] || '').length, type: t.TypeModele ? t.TypeModele[i] : '' })).filter(row => row.type !== 'reglages').map(({ id, name, length }) => ({ id, name, length })); });
 
 const TEXTS = {
-  fr: { untitled: 'Sans titre', row: 'Importer un Excel…', allSheets: 'Toutes les feuilles (onglets)', placeholder: 'Rechercher une feuille…', noMatch: 'Aucune feuille ne correspond.', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+  fr: { untitled: 'Sans titre', row: 'Un Excel…', allSheets: 'Toutes les feuilles (onglets)', placeholder: 'Rechercher une feuille…', noMatch: 'Aucune feuille ne correspond.', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     reportTitle: 'Ce que l’import n’a pas repris tel quel', reportMessage: 'Le classeur est importé. Il avait ceci, que la grille n’a pas pu reprendre tel quel :\n• 1 formule remplacée par son résultat',
     imported: /^Enregistré dans Grist sous « facture »\. Feuille « Facture » \(1 sur 2\) importée : 5 lignes, 5 colonnes\./, importedAgain: /^Enregistré dans Grist sous « facture \(2\) » \(le nom existait déjà\)\. Feuille « Facture » \(1 sur 2\)/, unreadable: 'Ce fichier n’est pas un classeur Excel (.xlsx) lisible.', euro: /^12,50\s€$/, total: /^20,50\s€$/ },
-  en: { untitled: 'Untitled', row: 'Import from Excel…', allSheets: 'All sheets (tabs)', placeholder: 'Search for a sheet…', noMatch: 'No sheet matches.', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+  en: { untitled: 'Untitled', row: 'From Excel…', allSheets: 'All sheets (tabs)', placeholder: 'Search for a sheet…', noMatch: 'No sheet matches.', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     reportTitle: 'What the import did not carry over as is', reportMessage: 'The workbook is imported. It had the following, which the grid could not carry over as is:\n• 1 formula replaced by its result',
     imported: /^Saved to Grist as “facture”\. Sheet “Facture” \(1 of 2\) imported: 5 rows, 5 columns\./, importedAgain: /^Saved to Grist as “facture \(2\)” \(the name was already taken\)\. Sheet “Facture” \(1 of 2\)/, unreadable: 'This file is not a readable Excel (.xlsx) workbook.', euro: /^12\.50\s€$/, total: /^20\.50\s€$/ },
 };
@@ -352,9 +352,12 @@ async function run(theme, lang) {
     });
   }, [CONTRAST_FN, BACKGROUND_FN]);
   const importRow = rows.find(r => r.id === 'v2-btn-import-xlsx');
+  // Deux colonnes depuis l'audit d'interface du 23/12 (n° 8) : « Créer » à gauche (la nouvelle grille y est), « Importer » à droite (Word, puis Excel).
   const gridRow = rows.find(r => r.id === 'v2-btn-new-grid');
-  check(`${label} - le menu « + » montre « ${T.row} » juste après la nouvelle grille, dans le panneau, sans rien par-dessus`,
-    !!importRow && !!gridRow && importRow.text === T.row && importRow.top >= gridRow.bottom - 1 && importRow.inViewport && importRow.reachable && !importRow.clipped, { importRow, gridRow });
+  const wordRow = rows.find(r => r.id === 'v2-btn-import-docx');
+  check(`${label} - le menu « + » montre « ${T.row} » dans la colonne « Importer » (à droite de la nouvelle grille), juste sous la ligne du Word, dans le panneau, sans rien par-dessus`,
+    !!importRow && !!gridRow && !!wordRow && importRow.text === T.row && importRow.left >= gridRow.right - 1 && importRow.top >= wordRow.bottom - 1 && Math.abs(importRow.left - wordRow.left) < 1
+    && importRow.inViewport && importRow.reachable && !importRow.clipped, { importRow, gridRow, wordRow });
   check(`${label} - le texte de la ligne tient les contrastes de la charte (au moins 4,5 : 1)`, !!importRow && importRow.contrast >= 4.5, importRow && importRow.contrast);
   await snap('menu');
   await page.mouse.move(WIDTH - 10, HEIGHT - 10);

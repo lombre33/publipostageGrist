@@ -3,7 +3,7 @@
 // (quatre boutons à icône seule, 34 × 124 px) PAR-DESSUS le cadre de l'app, au bord que la personne a choisi, centrée sur lui ; la zone à laisser libre fait 42 × 132 px (marge de 4 px comprise). Ici, 700x400 (le
 // panneau de Grist) dans le cadre isolé de GFS (sans `allow-same-origin`) que porte une page parente qui joue GFS (dev-tests/gfs-stub.js : `setBarre` change la barre et envoie l'événement `barre`) ; la barre ne se
 // dessine pas dans ces pages, on mesure ce que l'app laisse libre : aucune partie d'un composant ne recouvre la zone, et rien ne bouge sans barre.
-//  1) LES FENÊTRES (voile `.pp-modal`, css/modal-base.css) : la galerie de modèles (grande, 960 px plafonnés), Réglages (moyenne, haute) et une confirmation (petite) aux quatre bords et sans barre. Le voile couvre
+//  1) LES FENÊTRES (voile `.pp-modal`, css/modal-base.css) : la galerie de modèles (grande, 960 px plafonnés), Réglages (720 px, haute) et une confirmation (petite) aux quatre bords et sans barre. Le voile couvre
 //     TOUT le cadre (le fond sombre passe sous la barre), le cadre de la fenêtre se cale sur ce qui reste libre : il ne touche pas la zone, garde sa marge de 12 px dans ce qui reste, s'y centre, titre et boutons
 //     restent dans le cadre (seul le contenu défile) ; sans barre, il est où il était (la référence est celle d'un GFS d'avant la consigne) ; le bouton « Fermer » de la fenêtre se clique à la vraie souris.
 //  2) LA BARRE CHANGE, FENÊTRE OUVERTE : la personne déplace la barre (gauche → haut → droite → bas), l'explorateur de GFS s'ouvre (plus de barre) puis se ferme : la fenêtre se recale toute seule, sans rien rouvrir.
@@ -75,7 +75,7 @@ function hits(rect, bar) {
 // Les trois fenêtres : comment on les ouvre, où est leur voile, comment on les ferme (à la vraie souris pour les deux premières).
 const WINDOWS = [
   { name: 'la galerie de modèles (grande)', overlay: '#template-gallery-modal', size: 'lg', open: ({ app }) => app.evaluate(() => document.getElementById('v2-btn-new-from-template').click()), close: '#tpl-gallery-close' },
-  { name: 'Réglages (moyenne, haute)', overlay: '#settings-modal', size: 'md', open: async ({ page, app }) => { const at = await center(app, '#v2-btn-settings'); await page.mouse.click(at.x, at.y); }, close: '#settings-close' },
+  { name: 'Réglages (720 px, haute)', overlay: '#settings-modal', size: '720 px', wide: 720, open: async ({ page, app }) => { const at = await center(app, '#v2-btn-settings'); await page.mouse.click(at.x, at.y); }, close: '#settings-close' },
   { name: 'une confirmation (petite)', overlay: '#pp-dialog-modal', size: 'sm', open: ({ app }) => app.evaluate(() => { window.__asked = Dialogs.confirm({ title: 'Supprimer ce document ?', message: 'Cette action ne peut pas être annulée.' }); }), close: '#pp-dialog-modal .pp-modal-actions button' },
 ];
 const center = (app, selector) => app.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, selector);
@@ -116,7 +116,8 @@ function judge(label, win, m, bar, [width, height], ref) {
   check(`${label} : titre, contenu et boutons restent dans le cadre de la fenêtre (seul le contenu défile)`, m.header.top >= box.top - 0.5 && m.header.bottom <= box.bottom + 0.5 && m.body.top >= box.top - 0.5 && m.body.bottom <= box.bottom + 0.5 && m.actions.top >= box.top - 0.5 && m.actions.bottom <= box.bottom + 0.5, { header: showRect(m.header), body: showRect(m.body), actions: showRect(m.actions), box: showRect(box) });
   if (bar === null && ref) check(`${label} : sans barre, la fenêtre est où elle était sans la consigne`, sameRect(box, ref.box), { maintenant: showRect(box), avant: showRect(ref.box) });
   if (bar === null) {
-    const wide = win.size === 'lg' ? width - 2 * GAP : win.size === 'sm' ? 400 : 480;
+    // Réglages a sa propre largeur (720 px depuis l'audit d'interface du 23/12 : deux groupes d'onglets sur une ligne, css/settings-fold.css) ; les autres suivent leur taille.
+    const wide = win.wide || (win.size === 'lg' ? width - 2 * GAP : win.size === 'sm' ? 400 : 480);
     check(`${label} : sans barre, sa largeur est celle de sa taille (${win.size}) plafonnée à ${GAP} px du bord`, Math.abs((box.right - box.left) - Math.min(wide, width - 2 * GAP)) < 1, { largeur: round(box.right - box.left) });
   }
 }
@@ -294,8 +295,11 @@ if (wanted(4)) {
   // descendre. Le menu qui descend sous la barre se vérifie donc là où il en a besoin (plus bas, à 800 px) ; ici, ce qui doit rester vrai : menu hors zone et sans écart posé quand rien ne le touche.
   const plusTrigger = plusDown && plusDown.trigger;
   const plusClear = plusTrigger && (plusTrigger.left >= bars.haut.zone.x + bars.haut.zone.largeur - 0.5 || plusTrigger.right <= bars.haut.zone.x + 0.5);
-  check('barre en haut : le menu « + » s\'ouvre plus bas (écart du pont de survol agrandi) quand son bouton est sur la zone, sinon il reste où il était, sans quitter son bouton',
-    plusDown && (plusClear ? plusDown.gap === '' && plusDown.flyout.top >= plusDown.group.bottom - 1 : plusDown.gap !== '' && plusDown.flyout.top >= bars.haut.zone.y + bars.haut.zone.hauteur - 0.5), plusDown && { menu: showRect(plusDown.flyout), ecart: plusDown.gap, bouton: showRect(plusDown.trigger) });
+  // Depuis l'audit d'interface du 23/12 (n° 8) le menu « + » a deux colonnes (322 px) : parti de son bouton il sortirait du cadre à droite, il glisse donc à gauche et passe SOUS la zone, que son bouton ne
+  // touche pas. C'est le menu qui compte : dès qu'il passe sous la zone, il descend.
+  const plusUnder = plusDown && plusDown.flyout.left < bars.haut.zone.x + bars.haut.zone.largeur - 0.5 && plusDown.flyout.right > bars.haut.zone.x + 0.5;
+  check('barre en haut : le menu « + » s\'ouvre plus bas (écart du pont de survol agrandi) quand son bouton ou lui-même est sous la zone, sinon il reste où il était, sans quitter son bouton',
+    plusDown && (plusClear && !plusUnder ? plusDown.gap === '' && plusDown.flyout.top >= plusDown.group.bottom - 1 : plusDown.gap !== '' && plusDown.flyout.top >= bars.haut.zone.y + bars.haut.zone.hauteur - 0.5), plusDown && { menu: showRect(plusDown.flyout), ecart: plusDown.gap, bouton: showRect(plusDown.trigger) });
   {
     // Un cadre de 800 × 400 : la barre en haut (zone de 334 à 466) couvre le dessous de « + » (bouton à 259 px, menu de 259 à 463) : le menu s'ouvre plus bas que la zone, sous son bouton, et se rejoint à la souris.
     const wide = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { barre: null }, width: 800, height: 400 });

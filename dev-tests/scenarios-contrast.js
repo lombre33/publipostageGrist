@@ -135,10 +135,10 @@
 
   cases.push({
     id: 'contrast_solid_buttons_keep_white_text_at_4_5_in_light_and_dark',
-    description: 'Boutons pleins à texte blanc (Enregistrer, Exporter, Créer l’email, Utiliser ce template, Valider une fenêtre…) : 4,5:1 au moins, le fond ne s’éclaircit pas en sombre',
+    description: 'Boutons pleins à texte blanc (Exporter, Créer l’email, Utiliser ce template, Valider une fenêtre…) : 4,5:1 au moins, le fond ne s’éclaircit pas en sombre. Enregistrer n’en est plus un depuis le 23/12 (un bouton d’icône avec sa coche : le cas suivant le mesure)',
     run: async () => {
       const solid = [
-        ['Enregistrer', '#btn-save'], ['Exporter en PDF', '#btn-export-pdf'], ['Créer l’email', '#btn-create-email'], ['Modifier la composition', '#btn-edit-macro'],
+        ['Exporter en PDF', '#btn-export-pdf'], ['Créer l’email', '#btn-create-email'], ['Modifier la composition', '#btn-edit-macro'],
         ['Utiliser ce template', '#tpl-preview-use-empty'], ['Utiliser avec une nouvelle table', '#tpl-preview-use-data'], ['Macro : Enregistrer', '#macro-editor-save'],
         ['Fenêtre de variable : Enregistrer', null, '<div class="var-modal-actions"><button class="var-modal-primary">Enregistrer</button></div>'],
         ['Filtre actif de la galerie', null, '<div class="tpl-gallery-tags"><button class="tpl-gallery-tag is-active">test</button></div>'],
@@ -164,28 +164,35 @@
   });
 
   cases.push({
-    id: 'contrast_save_button_black_and_white_state_keeps_a_white_glyph_at_4_5_at_rest_and_hovered_in_light_and_dark',
-    description: 'Bouton Enregistrer, enregistrement automatique coupé (noir et blanc classique, js/main.js:wireSaveMenu) : glyphe blanc sur le fond noir 4,5:1 au moins, au repos et survolé (jeton --solid-neutral-hover), en clair et en sombre ; le glyphe dessiné est bien de la couleur du texte',
+    id: 'contrast_save_button_glyph_and_its_autosave_tick_reach_4_5_with_autosave_on_and_off_in_light_and_dark',
+    description: 'Bouton Enregistrer (un bouton d’icône, js/main.js:wireSaveMenu) : son glyphe se lit à 4,5:1 au moins sur le fond de la barre, enregistrement automatique allumé comme coupé ; la coche qui dit « automatique allumé » est blanche sur une pastille bleue à 4,5:1 au moins, et la pastille se détache du fond de la barre à 3:1 au moins, en clair et en sombre ; le glyphe dessiné est bien de la couleur du texte',
     run: async () => {
       const btn = document.getElementById('btn-save');
+      const tick = btn.querySelector('.save-auto-tick');
+      if (!tick) return { pass: false, notes: 'la coche de l’enregistrement automatique est absente du bouton' };
       const had = btn.classList.contains('is-autosave-off');
-      btn.classList.add('is-autosave-off');
       try {
         const byTheme = inBothThemes(() => {
-          const text = parseColor(getComputedStyle(btn).color);
           const white = { r: 255, g: 255, b: 255, a: 1 };
-          const fill = parseColor(getComputedStyle(btn).backgroundColor);
-          const hoverFill = parseColor(withProbe('<i style="display:block;background:var(--solid-neutral-hover)"></i>', e => getComputedStyle(e).backgroundColor));
-          return {
-            'glyphe sur le fond noir': round2(ratio(text, over(fill, white))),
-            'glyphe sur le fond survolé': round2(ratio(text, over(hoverFill, white))),
+          const bar = over(parseColor(getComputedStyle(document.getElementById('toolbar-top')).backgroundColor), white);
+          const glyphOn = () => round2(ratio(parseColor(getComputedStyle(btn).color), over(parseColor(getComputedStyle(btn).backgroundColor), bar)));
+          btn.classList.remove('is-autosave-off');
+          const disc = over(parseColor(getComputedStyle(tick).backgroundColor), bar);
+          const out = {
+            'glyphe, automatique allumé': glyphOn(),
+            'coche sur sa pastille': round2(ratio(parseColor(getComputedStyle(tick, '::before').backgroundColor), disc)),
+            // 3:1 suffit à un dessin (WCAG 1.4.11) : ramené à l'échelle du seuil de 4,5 que `failing` applique à toutes les lignes.
+            'pastille sur la barre (seuil 3 ramené à 4,5)': round2(ratio(disc, bar) * 1.5),
           };
+          btn.classList.add('is-autosave-off');
+          out['glyphe, automatique coupé'] = glyphOn();
+          return out;
         });
         const sameGlyph = getComputedStyle(btn).color === getComputedStyle(btn, '::before').backgroundColor;
         const bad = failing(byTheme, 4.5);
         return { pass: bad.length === 0 && sameGlyph, notes: JSON.stringify({ bad, sameGlyph, byTheme }) };
       } finally {
-        if (!had) btn.classList.remove('is-autosave-off');
+        btn.classList.toggle('is-autosave-off', had);
       }
     },
   });

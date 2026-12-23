@@ -120,8 +120,12 @@
     return {
       label: flyout.querySelector('.v2-hover-flyout-label').textContent.trim(),
       aria: document.getElementById('v2-btn-quality').getAttribute('aria-label'),
-      types: Array.from(flyout.querySelectorAll('.v2-hover-row[data-export-type]')).map(row => row.textContent.trim()),
-      qualityLabel: flyout.querySelectorAll('.v2-hover-flyout-label')[1].textContent.trim(),
+      // Le menu est en deux volets (audit d'interface du 23/12, n° 9) : les neuf familles à gauche, la variante de la famille choisie à droite. Les quatorze types gardent chacun leur ligne
+      // `data-export-type`, lue ici dans l'ordre de la liste cachée ; la première des trois lignes PDF s'écrit « PDF simple » dans la colonne « Variante ».
+      families: Array.from(flyout.querySelectorAll('#v2-export-families .v2-hover-row[data-export-family]')).map(row => row.textContent.trim()),
+      types: Array.from(typeSelect().options).map(o => { const row = flyout.querySelector('.v2-hover-row[data-export-type="' + o.value + '"]'); return row ? row.textContent.trim() : null; }),
+      variantLabel: Array.from(new Set(Array.from(flyout.querySelectorAll('.v2-hover-flyout-label[data-i18n="toolbar.exportVariant"]')).map(el => el.textContent.trim()))).join(),
+      qualityLabel: flyout.querySelector('.v2-hover-flyout-label[data-i18n="toolbar.quality.tip"]').textContent.trim(),
       qualities: Array.from(flyout.querySelectorAll('.v2-hover-row[data-quality]')).map(row => row.textContent.trim()),
       options: Array.from(typeSelect().options).map(o => o.textContent.trim()),
     };
@@ -138,31 +142,34 @@
         const flyout = document.querySelector(TYPE_FLYOUT);
         const labels = () => Array.from(flyout.querySelectorAll('.v2-hover-flyout-label')).filter(shown).map(el => el.textContent.trim());
         const fr = readTypeMenu();
-        const wantFr = { label: 'Type d’export', aria: 'Type d’export', types: ['PDF', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)', 'Email (.eml)', 'Image PNG'], qualityLabel: 'Qualité PDF', qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'], options: ['PDF', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)', 'Email (.eml)', 'Image PNG'] };
+        const wantFr = { label: 'Type d’export', aria: 'Type d’export', families: ['PDF', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'HTML', 'Email (.eml)', 'Image PNG'], types: ['PDF simple', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)', 'Email (.eml)', 'Image PNG'], variantLabel: 'Variante', qualityLabel: 'Qualité PDF', qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'], options: ['PDF', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)', 'Email (.eml)', 'Image PNG'] };
         if (JSON.stringify(fr) !== JSON.stringify(wantFr)) bad.push('français=' + JSON.stringify(fr));
-        const order = Array.from(flyout.querySelectorAll('.v2-hover-row')).map(row => row.dataset.exportType || row.dataset.quality).join();
-        if (order !== 'pdf,pdfProtected,pdfArchive,docx,odf,pptx,xlsx,md,mdTemplate,html,htmlFragment,htmlTemplate,eml,png,native,browser-print,light') bad.push('ordre=' + order);
-        const active = Array.from(flyout.querySelectorAll('.v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+        // L'ordre des lignes, volet par volet : les neuf familles (une famille sans variante est aussi son type), puis à droite les trois PDF et les trois qualités, les deux Markdown, les trois HTML.
+        const order = Array.from(flyout.querySelectorAll('.v2-hover-row')).map(row => row.dataset.exportType || row.dataset.quality || ('famille:' + row.dataset.exportFamily)).join();
+        if (order !== 'famille:pdf,docx,odf,pptx,xlsx,famille:md,famille:html,eml,png,pdf,pdfProtected,pdfArchive,native,browser-print,light,md,mdTemplate,html,htmlFragment,htmlTemplate') bad.push('ordre=' + order);
+        const active = Array.from(flyout.querySelectorAll('.v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
         if (active !== 'pdf,native') bad.push('lignes actives=' + active);
         if (!live(typeRow('pdf')) || !live(typeRow('pdfProtected')) || !live(typeRow('docx')) || !live(typeRow('odf')) || !live(typeRow('md')) || !live(typeRow('mdTemplate')) || !live(typeRow('html')) || !live(typeRow('htmlFragment')) || !live(typeRow('htmlTemplate')) || !live(typeRow('png')) || !greyed(typeRow('pptx')) || !greyed(typeRow('xlsx')) || !greyed(typeRow('eml'))) bad.push('grisés dans un document : ' + JSON.stringify(['pdf', 'pdfProtected', 'docx', 'pptx', 'xlsx', 'md', 'mdTemplate', 'html', 'htmlFragment'].map(t => typeRow(t).className)));
         if (!['native', 'browser-print', 'light'].every(q => live(qualityRow(q)))) bad.push('qualités grisées pour le PDF');
         if (document.getElementById('v2-btn-quality').classList.contains('active')) bad.push('bouton allumé pour le PDF');
-        // Pour le PDF : les deux intitulés, le filet et les trois lignes de qualité sont montrés.
-        if (JSON.stringify(labels()) !== JSON.stringify(['Type d’export', 'Qualité PDF'])) bad.push('intitulés montrés pour le PDF=' + JSON.stringify(labels()));
+        // Pour le PDF : les trois intitulés (le type, la variante, la qualité), le filet et les trois lignes de qualité sont montrés.
+        if (JSON.stringify(labels()) !== JSON.stringify(['Type d’export', 'Variante', 'Qualité PDF'])) bad.push('intitulés montrés pour le PDF=' + JSON.stringify(labels()));
         if (!Array.from(flyout.querySelectorAll('.v2-hover-hsep')).every(shown)) bad.push('filet masqué pour le PDF');
-        if (shownRows(TYPE_FLYOUT).length !== 17) bad.push('lignes montrées pour le PDF=' + shownRows(TYPE_FLYOUT).length);
-        // Pour Word : seulement les quatorze types ; la qualité (intitulé, filet, lignes) n'est pas montrée, mais reste dans la page.
+        // Neuf familles à gauche, et à droite les trois PDF et les trois qualités.
+        if (shownRows(TYPE_FLYOUT).length !== 15) bad.push('lignes montrées pour le PDF=' + shownRows(TYPE_FLYOUT).length);
+        // Pour Word, famille sans variante : seulement les neuf familles, le volet de droite est vide ; la qualité (intitulé, filet, lignes) et les variantes ne sont pas montrées, mais restent dans la page.
         await pickType('docx');
         if (JSON.stringify(labels()) !== JSON.stringify(['Type d’export'])) bad.push('intitulés montrés avec Word=' + JSON.stringify(labels()));
         if (Array.from(flyout.querySelectorAll('.v2-hover-hsep')).some(shown)) bad.push('filet montré avec Word');
-        const wordRows = shownRows(TYPE_FLYOUT).map(row => row.dataset.exportType || row.dataset.quality).join();
-        if (wordRows !== 'pdf,pdfProtected,pdfArchive,docx,odf,pptx,xlsx,md,mdTemplate,html,htmlFragment,htmlTemplate,eml,png') bad.push('lignes montrées avec Word=' + wordRows);
+        const wordRows = shownRows(TYPE_FLYOUT).map(row => row.dataset.exportType || row.dataset.quality || ('famille:' + row.dataset.exportFamily)).join();
+        if (wordRows !== 'famille:pdf,docx,odf,pptx,xlsx,famille:md,famille:html,eml,png') bad.push('lignes montrées avec Word=' + wordRows);
+        if (flyout.querySelectorAll('.v2-hover-row[data-export-type]').length !== 14) bad.push('une ligne de type a été retirée de la page');
         if (flyout.querySelectorAll('.v2-hover-row[data-quality]').length !== 3) bad.push('une ligne de qualité a été retirée de la page');
         // Pour Excel (dans une grille) : de même.
         await pickType('pdf');
         await enterGrid(h);
         await pickType('xlsx');
-        if (JSON.stringify(labels()) !== JSON.stringify(['Type d’export']) || shownRows(TYPE_FLYOUT).length !== 14) bad.push('menu avec Excel : ' + JSON.stringify(labels()) + ' / ' + shownRows(TYPE_FLYOUT).length + ' lignes');
+        if (JSON.stringify(labels()) !== JSON.stringify(['Type d’export']) || shownRows(TYPE_FLYOUT).length !== 9) bad.push('menu avec Excel : ' + JSON.stringify(labels()) + ' / ' + shownRows(TYPE_FLYOUT).length + ' lignes');
         // Dans une grille, Word, PowerPoint, les deux Markdown et les deux HTML sont grisés (jamais retirés) ; Excel, OpenDocument (le tableur .ods) et les deux PDF ne le sont pas.
         if (!greyed(typeRow('docx')) || !live(typeRow('odf')) || !greyed(typeRow('pptx')) || !greyed(typeRow('md')) || !greyed(typeRow('mdTemplate')) || !greyed(typeRow('html')) || !greyed(typeRow('htmlFragment')) || !greyed(typeRow('htmlTemplate')) || !greyed(typeRow('eml')) || !live(typeRow('png')) || !live(typeRow('xlsx')) || !live(typeRow('pdf')) || !live(typeRow('pdfProtected'))) bad.push('grisés dans une grille : ' + JSON.stringify(['pdf', 'pdfProtected', 'docx', 'pptx', 'xlsx', 'md', 'mdTemplate', 'html', 'htmlFragment'].map(t => typeRow(t).className)));
         await pickType('md');
@@ -178,7 +185,7 @@
         await pickType('eml');
         if (typeSelect().value !== 'xlsx') bad.push('Email (.eml) grisé a été choisi dans une grille : ' + typeSelect().value);
         await pickType('pdf');
-        if (shownRows(TYPE_FLYOUT).length !== 17 || labels().length !== 2) bad.push('retour au PDF : ' + shownRows(TYPE_FLYOUT).length + ' lignes, ' + labels().length + ' intitulés');
+        if (shownRows(TYPE_FLYOUT).length !== 15 || labels().length !== 3) bad.push('retour au PDF : ' + shownRows(TYPE_FLYOUT).length + ' lignes, ' + labels().length + ' intitulés');
       } finally { await reset(h); }
       return result(bad);
     },
@@ -193,7 +200,7 @@
       await reset(h);
       const bad = [];
       try {
-        const wantEn = { label: 'Export type', aria: 'Export type', types: ['PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)', 'Email (.eml)', 'PNG image'], qualityLabel: 'PDF quality', qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'], options: ['PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)', 'Email (.eml)', 'PNG image'] };
+        const wantEn = { label: 'Export type', aria: 'Export type', families: ['PDF', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'HTML', 'Email (.eml)', 'PNG image'], types: ['Standard PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)', 'Email (.eml)', 'PNG image'], variantLabel: 'Variant', qualityLabel: 'PDF quality', qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'], options: ['PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)', 'Email (.eml)', 'PNG image'] };
         const en = readTypeMenu();
         if (JSON.stringify(en) !== JSON.stringify(wantEn)) bad.push('anglais=' + JSON.stringify(en));
       } finally { await reset(h); }
@@ -216,7 +223,7 @@
         await pickType('docx');
         const button = document.getElementById('v2-btn-quality');
         if (typeSelect().value !== 'docx') bad.push('Word non choisi : ' + typeSelect().value);
-        const active = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+        const active = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
         if (active !== 'docx') bad.push('lignes actives avec Word=' + active);
         if (!button.classList.contains('active')) bad.push('bouton du type non allumé avec Word');
         if (!['native', 'browser-print', 'light'].every(q => !shown(qualityRow(q)) && greyed(qualityRow(q)))) bad.push('qualités encore montrées ou non grisées avec Word');
@@ -224,13 +231,13 @@
         if (qualitySelect().value !== 'light') bad.push('un clic sur une qualité cachée a changé la qualité : ' + qualitySelect().value);
         await pickType('pdf');
         if (typeSelect().value !== 'pdf' || button.classList.contains('active')) bad.push('retour au PDF : ' + typeSelect().value + ' / bouton allumé ' + button.classList.contains('active'));
-        const back = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+        const back = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
         if (back !== 'pdf,light') bad.push('lignes actives au retour=' + back);
         if (!['native', 'browser-print', 'light'].every(q => shown(qualityRow(q)) && live(qualityRow(q)))) bad.push('qualités cachées ou grisées au retour du PDF');
         // Markdown : même chose que Word (ligne active, bouton allumé, qualité du PDF cachée mais gardée).
         await pickType('md');
         if (typeSelect().value !== 'md') bad.push('Markdown non choisi : ' + typeSelect().value);
-        const activeMd = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+        const activeMd = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
         if (activeMd !== 'md') bad.push('lignes actives avec Markdown=' + activeMd);
         if (!button.classList.contains('active')) bad.push('bouton du type non allumé avec Markdown');
         if (!['native', 'browser-print', 'light'].every(q => !shown(qualityRow(q)) && greyed(qualityRow(q)))) bad.push('qualités encore montrées ou non grisées avec Markdown');
@@ -241,7 +248,7 @@
         for (const type of ['html', 'htmlFragment']) {
           await pickType(type);
           if (typeSelect().value !== type) bad.push(type + ' non choisi : ' + typeSelect().value);
-          const activeHtml = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+          const activeHtml = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
           if (activeHtml !== type) bad.push('lignes actives avec ' + type + '=' + activeHtml);
           if (!button.classList.contains('active')) bad.push('bouton du type non allumé avec ' + type);
           if (!['native', 'browser-print', 'light'].every(q => !shown(qualityRow(q)) && greyed(qualityRow(q)))) bad.push('qualités encore montrées ou non grisées avec ' + type);

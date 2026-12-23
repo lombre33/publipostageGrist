@@ -152,16 +152,20 @@ const autoState = (page) => page.evaluate(() => {
     open: getComputedStyle(document.getElementById('v2-save-flyout')).display, focus: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null };
 });
 const names = (page) => page.evaluate(() => window.__gristStub.state.rows.Publipostage_Modeles.Nom.slice());
-// L'aspect du bouton Enregistrer : bleu et blanc enregistrement automatique allumé, noir et blanc classique coupé (retour d'Antoine du 01/10). Les couleurs attendues se lisent sur les
-// jetons du thème en cours (--accent-solid, --solid-neutral), pas en dur : clair et sombre passent par le même contrôle.
+// L'aspect du bouton Enregistrer, depuis l'audit d'interface du 23/12 (n° 3, « un seul bouton bleu plein par écran ») : un bouton d'icône comme les autres, et une coche bleue posée sur le coin de
+// son icône quand l'enregistrement automatique est allumé (choix du porteur du 23/12 ; avant, depuis le 01/10 : fond bleu allumé, fond noir coupé). Les couleurs attendues se lisent sur les jetons du
+// thème en cours, pas en dur : clair et sombre passent par le même contrôle.
 const saveLook = (page) => page.evaluate(() => {
   const b = document.getElementById('btn-save'), cs = getComputedStyle(b), r = b.getBoundingClientRect();
   const token = (v) => { const p = document.createElement('i'); p.style.background = v; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; };
+  const plain = document.getElementById('btn-new'), ps = getComputedStyle(plain);
+  const tick = b.querySelector('.save-auto-tick'), ts = tick ? getComputedStyle(tick) : null, q = tick ? tick.getBoundingClientRect() : null;
   return { off: b.classList.contains('is-autosave-off'), bg: cs.backgroundColor, color: cs.color, glyph: getComputedStyle(b, '::before').backgroundColor, border: cs.borderTopColor,
-    blue: token('var(--accent-solid)'), neutral: token('var(--solid-neutral)'), neutralHover: token('var(--solid-neutral-hover)'), neutralBorder: token('var(--solid-neutral-border)'),
+    blue: token('var(--accent-solid)'), text: token('var(--text)'), sunken: token('var(--surface-sunken)'), onAccent: token('var(--on-accent)'),
+    plainBg: ps.backgroundColor, plainColor: ps.color,
+    tick: tick ? { shown: tick.checkVisibility(), bg: ts.backgroundColor, mark: getComputedStyle(tick, '::before').backgroundColor, w: Math.round(q.width), inside: q.left >= r.left - 0.5 && q.right <= r.right + 0.5 && q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5 } : null,
     w: Math.round(r.width), h: Math.round(r.height) };
 });
-const WHITE = 'rgb(255, 255, 255)';
 const contentOf = (page, name) => page.evaluate((n) => { const m = window.__gristStub.state.rows.Publipostage_Modeles; const i = m.Nom.indexOf(n); return i === -1 ? null : String(m.Contenu[i]); }, name);
 // Les enregistrements du modèle (countSaves), pas l'écriture du jeton qui accompagne la première copie de version (Templates.ensureToken).
 const updates = (page) => page.evaluate(() => window.__gristStub.countSaves('Publipostage_Modeles'));
@@ -216,7 +220,8 @@ for (const theme of ['light', 'dark']) {
   check(`${T} : plus de bouton « Enregistrer sous » ni de bascule dans la barre, et Enregistrer n’a plus d’info-bulle qui se superposerait au menu`, !bar.oldSaveAs && !bar.oldToggle && !bar.tip && bar.saveInGroup === 'v2-save-group', bar);
   check(`${T} : l’enregistrement automatique est coché au départ, sans rien dans localStorage (activé par défaut)`, bar.checked === 'true' && bar.stored === null, bar);
   const onLook = await saveLook(page);
-  check(`${T} : enregistrement automatique allumé, le bouton Enregistrer est bleu et blanc (fond --accent-solid, glyphe blanc), sans la classe du noir et blanc`, !onLook.off && onLook.bg === onLook.blue && onLook.glyph === WHITE && onLook.color === WHITE, onLook);
+  check(`${T} : enregistrement automatique allumé, le bouton Enregistrer est un bouton d’icône comme « + » (plus de fond bleu), et une coche bleue est posée sur son icône (pastille --accent-solid, coche --on-accent, 10 px au moins, dans le bouton)`,
+    !onLook.off && onLook.bg !== onLook.blue && onLook.bg === onLook.plainBg && onLook.glyph === onLook.plainColor && !!onLook.tick && onLook.tick.shown && onLook.tick.bg === onLook.blue && onLook.tick.mark === onLook.onAccent && onLook.tick.w >= 10 && onLook.tick.inside, onLook);
   check(`${T} : au repos le menu est fermé`, !(await flyOpen(page)) && (await expandedOf(page)) !== 'true');
   await hoverSave(page);
   const look = await page.evaluate(() => {
@@ -241,12 +246,12 @@ for (const theme of ['light', 'dark']) {
   check(`${T} : un vrai clic sur « Enregistrement automatique » la décoche : coche disparue, coupure retenue pour ce document seulement, dite dans le coin d’état`, off.checked === 'false' && off.tick === 'hidden' && /\|\d+"\]$/.test(off.stored || '') && /désactivé pour ce document/.test(off.status), off);
   check(`${T} : ... le menu reste ouvert sous la souris et aucune ligne n’a pris le focus`, off.open === 'flex' && !/^v2-btn-|^btn-save$/.test(off.focus || ''), off);
   const offLook = await saveLook(page);
-  check(`${T} : ... le bouton Enregistrer passe au noir et blanc classique (fond --solid-neutral, glyphe blanc, bordure du thème), sans changer de taille`, offLook.off && offLook.bg === offLook.neutral && offLook.bg !== offLook.blue && offLook.glyph === WHITE && offLook.color === WHITE && offLook.border === offLook.neutralBorder && offLook.w === onLook.w && offLook.h === onLook.h, { onLook, offLook });
+  check(`${T} : ... la coche bleue quitte le bouton Enregistrer, qui reste le même bouton d’icône, sans changer de taille`, offLook.off && !!offLook.tick && !offLook.tick.shown && offLook.bg === offLook.plainBg && offLook.bg !== offLook.blue && offLook.glyph === offLook.plainColor && offLook.w === onLook.w && offLook.h === onLook.h, { onLook, offLook });
   await page.screenshot({ path: SHOTS + `/menu-decoche-${theme}.png`, clip: { x: 0, y: 0, width: 700, height: 150 } });
   await away(page);
   await hoverSave(page);
   const offHover = await saveLook(page);
-  check(`${T} : ... survolé, il s’éclaircit (--solid-neutral-hover) et le glyphe reste blanc`, offHover.off && offHover.bg === offHover.neutralHover && offHover.glyph === WHITE, offHover);
+  check(`${T} : ... survolé, il prend le fond de survol des boutons d’icône (--surface-sunken), toujours sans coche`, offHover.off && offHover.bg === offHover.sunken && !offHover.tick.shown, offHover);
   await page.screenshot({ path: SHOTS + `/bouton-noir-${theme}.png`, clip: { x: 0, y: 0, width: 400, height: 60 } });
   await away(page);
 
@@ -292,7 +297,7 @@ for (const theme of ['light', 'dark']) {
   const on = await autoState(page);
   check(`${T} : un second clic la recoche : coche revenue, coupure oubliée`, on.checked === 'true' && on.tick === 'visible' && on.stored === null, on);
   const onAgain = await saveLook(page);
-  check(`${T} : ... et le bouton Enregistrer redevient bleu et blanc`, !onAgain.off && onAgain.bg === onAgain.blue && onAgain.glyph === WHITE, onAgain);
+  check(`${T} : ... et la coche bleue revient sur le bouton Enregistrer`, !onAgain.off && !!onAgain.tick && onAgain.tick.shown && onAgain.tick.bg === onAgain.blue && onAgain.bg !== onAgain.blue, onAgain);
   await away(page);
   await page.waitForTimeout(3400);
   check(`${T} : ... la modification faite pendant la coupure (« beta ») est enregistrée toute seule au tick suivant`, ((await contentOf(page, 'Contrat de vente')) || '').includes('alpha beta'), await contentOf(page, 'Contrat de vente'));
@@ -371,7 +376,9 @@ for (const theme of ['light', 'dark']) {
   //     « Type d'export » de 81, aucune de leurs lignes ne se focalise, et Tab depuis « + » s'arrêtait sur le menu au lieu d'arriver sur Enregistrer (tout le clavier du menu Enregistrer, plus haut, en était décalé). Ces
   //     deux menus portent `tabindex="-1"` (index.html). Un tel menu se focalise pourtant à la souris : un appui sur son titre ou sur une ligne lui donnerait le focus, qui garderait son menu ouvert souris partie
   //     (`:focus-within`) : js/editor-core.js lui reprend aussitôt le focus que l'appui lui donne (sans retenir l'appui : une ligne de menu garde son geste).
-  for (const height of [HEIGHT, 300]) {
+  //     Depuis l'audit d'interface du 23/12 (n° 8 et n° 9) ces deux menus sont en deux colonnes et ne défilent plus à 700×400 ni à 700×300 : c'est vérifié ici, et la preuve « un menu qui
+  //     défile n'est pas un arrêt de Tab » se fait dans un panneau plus bas (700×220), où ils défilent encore.
+  for (const height of [HEIGHT, 300, 220]) {
     await page.setViewportSize({ width: WIDTH, height });
     await page.waitForTimeout(200);
     const groups = await page.evaluate(() => document.querySelectorAll('.v2-hover-group').length);
@@ -394,7 +401,8 @@ for (const theme of ['light', 'dark']) {
       const after = await page.evaluate(() => { const a = document.activeElement; return { onMenu: !!a && a.classList.contains('v2-hover-flyout'), at: a ? (a.id || a.className) : null }; });
       if (after.onMenu) stops.push({ depuis: trigger.id, sur: after.at });
     }
-    check(`${T} : à ${WIDTH}×${height}, les menus « + » et « Type d’export » défilent (sans cela l’essai suivant ne prouverait rien)`, scrolled['v2-new-template-flyout'] === true && scrolled['v2-quality-flyout'] === true, scrolled);
+    if (height >= 300) check(`${T} : à ${WIDTH}×${height}, les menus « + » et « Type d’export », en deux colonnes, ne défilent plus (audit d'interface du 23/12)`, scrolled['v2-new-template-flyout'] === false && scrolled['v2-quality-flyout'] === false, scrolled);
+    else check(`${T} : à ${WIDTH}×${height}, les menus « + » et « Type d’export » défilent (sans cela l’essai suivant ne prouverait rien)`, scrolled['v2-new-template-flyout'] === true && scrolled['v2-quality-flyout'] === true, scrolled);
     check(`${T} : ... et Tab depuis le bouton de chacun des menus au survol (${tried}) n’arrive jamais sur la boîte d’un menu : aucun n’est un arrêt de Tab à lui seul`, tried >= 12 && stops.length === 0, { tried, stops });
   }
   await page.setViewportSize({ width: WIDTH, height: HEIGHT });
@@ -444,10 +452,10 @@ for (const theme of ['light', 'dark']) {
     const asked = await askedBack();
     check('clair : après un rechargement de la page, une fenêtre dit que l’enregistrement automatique était coupé la dernière fois et propose de le réactiver', asked.shown && asked.title === 'Enregistrement automatique coupé', asked);
     const held = await autoState(page);
-    check('clair : ... derrière la fenêtre, le document reste coupé (coche décochée, bouton noir et blanc)', held.checked === 'false' && (await saveLook(page)).off === true, held);
+    check('clair : ... derrière la fenêtre, le document reste coupé (coche décochée, bouton Enregistrer sans sa coche bleue)', held.checked === 'false' && (await saveLook(page)).off === true, held);
     check('clair : « Le réactiver » : la fenêtre se ferme, la coche revient et la coupure est oubliée', (await pressDialogButton('Le réactiver')) && !(await dialogState(page)).shown && (await autoState(page)).checked === 'true' && (await autoState(page)).stored === null, await autoState(page));
     const recheckedLook = await saveLook(page);
-    check('clair : ... et le bouton Enregistrer est de nouveau bleu et blanc', !recheckedLook.off && recheckedLook.bg === recheckedLook.blue, recheckedLook);
+    check('clair : ... et la coche bleue est de nouveau sur le bouton Enregistrer', !recheckedLook.off && !!recheckedLook.tick && recheckedLook.tick.shown && recheckedLook.tick.bg === recheckedLook.blue, recheckedLook);
     // La page ne change plus de langue en route : le script garde l'anglais et recharge, comme Réglages > Langue.
     await page.evaluate(() => I18n.storeLang('en'));
     await page.reload({ waitUntil: 'load' });

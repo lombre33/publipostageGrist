@@ -28,6 +28,22 @@ try {
 // (page.addInitScript) avant le chargement. Chez GFS, c'est l'espace que le test donne (`stub.stockage`) qui dit ce que la personne a vu.
 try { if (!window.__newsUnseen && localStorage.getItem('pp_news_seen') === null) localStorage.setItem('pp_news_seen', '99'); } catch (e) { /* stockage refusé : la fenêtre ne s'ouvre pas toute seule non plus */ }
 
+// Les tests jouent aussi une personne qui a DÉJÀ ouvert les sections des Réglages (js/settings-fold.js, audit d'interface du 23/12, n° 7 : chaque section tient en une ligne, un clic l'ouvre). Les
+// essais des réglages visent un réglage, pas le geste d'ouvrir sa section : dès qu'une section est armée ou refermée, elle est rouverte ici par le MÊME clic que celui de la personne (son titre), si
+// bien que chaque réglage reste à portée de souris comme avant. L'essai du repli lui-même (dev-tests/verify-settings-fold-mouse.mjs) pose `window.__settingsFolded = true` (page.addInitScript) avant
+// le chargement, et voit la fenêtre comme une personne qui l'ouvre pour la première fois.
+if (!window.__settingsFolded && typeof MutationObserver === 'function') {
+  const unfoldSettings = () => {
+    const modal = document.getElementById('settings-modal');
+    if (!modal) return false;
+    const openAll = () => modal.querySelectorAll('.settings-fold-title[aria-expanded="false"]').forEach(title => title.click());
+    new MutationObserver(openAll).observe(modal, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded', 'class'] });
+    openAll();
+    return true;
+  };
+  if (!unfoldSettings()) document.addEventListener('DOMContentLoaded', unfoldSettings);
+}
+
 // Le mode des noms du widget (js/schema-columns.js le lit au chargement) : sans autre mot de la page, les essais jouent un document aux noms d'avant et un widget qui n'y touche pas.
 if (!window.__schemaNames) window.__schemaNames = 'legacy';
 

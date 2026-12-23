@@ -250,7 +250,8 @@ async function run() {
 
   // 5) Le type PDF rend le texte brut du lien, sans toucher au modèle.
   await realHover('#v2-btn-quality');
-  await realClick('#v2-quality-flyout .v2-hover-row[data-export-type="pdf"]', 400);
+  // Le menu est en deux volets : depuis « Email (.eml) », famille sans variante, on revient au PDF par sa famille (volet de gauche), qui choisit le PDF simple.
+  await realClick('#v2-export-families .v2-hover-row[data-export-family="pdf"]', 400);
   const back = await stateOf();
   check('en revenant au PDF, l’éditeur redevient celui du texte brut (gras grisé)', back.type === 'pdf' && back.plain && back.bold, back);
   const kept = await page.evaluate(() => ({ pj: document.getElementById('v2-email-pj').value, subject: document.getElementById('v2-email-subject').value }));

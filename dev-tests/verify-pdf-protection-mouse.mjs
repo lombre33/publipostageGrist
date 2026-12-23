@@ -53,8 +53,8 @@ const FILE_OF = i => MODEL_NAME + ' - ' + ROW_TEXTS[i] + '.pdf';
 const nameModel = page => page.evaluate(name => { document.getElementById('template-name').value = name; }, MODEL_NAME);
 
 const WORDS = {
-  fr: { types: ['PDF', 'PDF protégé', 'Word (bêta)', 'Excel'], qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'], title: 'PDF protégé', ok: 'Exporter', cancel: 'Annuler', cancelled: 'Export annulé.', done: 'PDF protégé généré.', lines: ['Une seule ligne', 'Toutes les lignes de la vue (ZIP)', 'Toutes les lignes de la vue en un seul PDF', 'Assemblage avant impression'] },
-  en: { types: ['PDF', 'Protected PDF', 'Word (beta)', 'Excel'], qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'], title: 'Protected PDF', ok: 'Export', cancel: 'Cancel', cancelled: 'Export canceled.', done: 'Protected PDF generated.', lines: ['A single row', 'All rows of the view (ZIP)', 'All rows of the view as a single PDF', 'Assemble before printing'] },
+  fr: { types: ['PDF simple', 'PDF protégé', 'Word (bêta)', 'Excel'], qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'], title: 'PDF protégé', ok: 'Exporter', cancel: 'Annuler', cancelled: 'Export annulé.', done: 'PDF protégé généré.', lines: ['Une seule ligne', 'Toutes les lignes de la vue (ZIP)', 'Toutes les lignes de la vue en un seul PDF', 'Assemblage avant impression'] },
+  en: { types: ['Standard PDF', 'Protected PDF', 'Word (beta)', 'Excel'], qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'], title: 'Protected PDF', ok: 'Export', cancel: 'Cancel', cancelled: 'Export canceled.', done: 'Protected PDF generated.', lines: ['A single row', 'All rows of the view (ZIP)', 'All rows of the view as a single PDF', 'Assemble before printing'] },
 };
 // Les trois façons de donner le mot de passe : leurs noms, où le mot de passe commun s'écrit, les deux avertissements de risque et la raison d'un « Exporter » grisé.
 const MODE_WORDS = {
@@ -113,7 +113,7 @@ const measure = (page, selectors) => page.evaluate(sels => {
 const entire = rows => rows.every(r => r.shown && r.inside && r.reachable && !r.cut);
 const readable = rows => rows.every(r => r.contrast >= 4.5);
 const wanted = (rows, texts) => rows.length === texts.length && rows.every((r, i) => r.text === texts[i]);
-const labelsOf = (page, flyout) => page.evaluate(sel => Array.from(document.querySelectorAll(sel + ' .v2-hover-flyout-label')).filter(l => l.getBoundingClientRect().width > 0).map(l => l.textContent.trim()), flyout);
+const labelsOf = (page, flyout) => page.evaluate(sel => Array.from(document.querySelectorAll(sel + ' .v2-hover-flyout-label')).filter(l => l.getBoundingClientRect().width > 0 && getComputedStyle(l).visibility !== 'hidden').map(l => l.textContent.trim()), flyout);
 const typeValue = page => page.evaluate(() => document.getElementById('v2-export-type').value);
 const qualityValue = page => page.evaluate(() => document.getElementById('v2-pdf-quality').value);
 const linesValue = page => page.evaluate(() => document.getElementById('v2-export-lines').value);
@@ -272,7 +272,7 @@ async function menus(page, lang, tag) {
   await hoverRow(page, TYPE_MENU, TYPE_ROW('docx'));
   const withProtected = await measure(page, ['pdf', 'pdfProtected', 'docx', 'xlsx'].map(TYPE_ROW).concat(['native', 'browser-print', 'light'].map(QUALITY_ROW)));
   const labels = await labelsOf(page, '#v2-quality-flyout');
-  check(`${tag} : la qualité du PDF reste montrée avec le PDF protégé (deux intitulés, trois lignes)`, labels.length === 2 && withProtected.slice(4).every(r => r.shown), { labels });
+  check(`${tag} : la qualité du PDF reste montrée avec le PDF protégé (trois intitulés : le type, la variante, la qualité ; trois lignes)`, labels.length === 3 && withProtected.slice(4).every(r => r.shown), { labels });
   check(`${tag} : « ${W.types[1]} » et « ${W.qualities[0]} » sont les lignes actives`, withProtected.filter(r => r.active).map(r => r.sel).join() === [TYPE_ROW('pdfProtected'), QUALITY_ROW('native')].join(), withProtected.filter(r => r.active).map(r => r.sel));
   const browser = withProtected[5];
   check(`${tag} : « ${W.qualities[1]} » est grisée, lisible (>= 4,5:1), entière, avec sa raison en info-bulle`, browser.greyed && browser.contrast >= 4.5 && browser.shown && browser.inside && browser.title.length > 20, browser);

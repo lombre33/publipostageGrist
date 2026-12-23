@@ -882,6 +882,17 @@
 .v2-hover-group:hover::after {
   content: ''; position: absolute; left: -8px; right: -8px; top: 100%; height: calc(var(--v2-flyout-gap) + 1px);
 }
+/* Menu large dont des lignes sont À CÔTÉ de son bouton (`data-hover-grace` : « Type d'export » en deux volets, que le bord droit du cadre repousse à gauche du bouton ; « + » en deux colonnes,
+   dont « Importer » est à droite du bouton) : la main y va en biais et sort du bouton par son côté. Le délai de js/editor-core.js (startGrace) garde le menu ouvert pendant ce trajet, et le
+   bouton voisin qu'elle frôle attend avant d'ouvrir le sien (`v2-hover-held`). Ce second pont, mince (5 px au-dessus du menu, sur toute sa largeur : `--v2-flyout-left` et `--v2-flyout-width`,
+   posés par positionFlyout), reprend la souris au plus tôt. Il est troué sous le bouton lui-même (`--v2-group-width`), dont le bas garde ainsi ses clics. Présent menu ouvert seulement. */
+.v2-hover-group[data-hover-grace]:not(.v2-hover-closed):hover::before, .v2-hover-group[data-hover-grace].v2-hover-grace::before {
+  content: ''; position: absolute; left: var(--v2-flyout-left, 0px); width: var(--v2-flyout-width, 0px); top: calc(100% - 5px); height: calc(var(--v2-flyout-gap) + 6px);
+  --v2-hole-start: calc(-1 * var(--v2-flyout-left, 0px)); --v2-hole-end: calc(var(--v2-group-width, 0px) - var(--v2-flyout-left, 0px));
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--v2-hole-start) 0, var(--v2-hole-end) 0, var(--v2-hole-end) 100%, var(--v2-hole-start) 100%, var(--v2-hole-start) 0);
+}
+/* Le bouton voisin qu'une main frôle en rejoignant un menu large, pendant son délai de grâce (js/editor-core.js, `PASS_MS`) : son menu reste fermé, souris dessus. Le clavier garde le sien. */
+.v2-hover-group.v2-hover-held:hover:not(:focus-within) .v2-hover-flyout { display: none; }
 .v2-hover-flyout-v { flex-direction: column; min-width: 168px; }
 /* Réservé aux flyouts dont le contenu peut dépasser une petite fenêtre (aujourd'hui #v2-heading-flyout : niveaux de titre et numérotation). Aucune
    ligne à info-bulle (`[data-tip]`) dedans, donc `overflow-y: auto` (qui force `overflow-x: auto`) ne coupe rien ; sur un flyout dont une ligne
@@ -1004,7 +1015,25 @@
    comme « Titre » (`v2-hover-flyout-scrollable`, aucune ligne à info-bulle) et son écart entre lignes passe de 3 à 1 px : avec les cinq imports il tenait à 700×400 sans barre de défilement ; le sixième (« Importer un OpenDocument… ») le fait défiler de 23 px à 700×400, et plus petit il défile davantage. Comme celui de « Type d'export »
    il porte `tabindex="-1"` (index.html) : aucune de ses lignes ne se focalise, et Tab depuis « + » s'arrêtait sur le menu au lieu d'arriver sur Enregistrer (js/editor-core.js, essai saveMenuMouse § 5b). */
 #v2-new-template-flyout { gap: 1px; }
+/* Menu « + » en deux colonnes, « Créer » et « Importer » (audit d'interface du 23/12, n° 8) : douze lignes en une colonne faisaient 374 px, la dernière sous le bord d'un panneau de 400 ; six et
+   six, le menu fait la hauteur de six lignes et ne défile plus. La colonne « Créer » reste sous le bouton, « Importer » s'ouvre à sa droite. */
+#v2-new-template-flyout { flex-direction: row; align-items: stretch; gap: 0; width: max-content; }
+#v2-new-template-flyout .v2-menu-col { display: flex; flex-direction: column; flex: none; gap: 1px; }
+#v2-new-template-flyout .v2-menu-col + .v2-menu-col { border-left: 1px solid var(--border, #dde2ea); margin-left: 4px; padding-left: 4px; }
 #v2-quality-flyout { gap: 0; padding-top: 2px; padding-bottom: 2px; }
+/* « Type d'export » en deux volets (audit d'interface du 23/12, n° 9) : les neuf familles à gauche, la colonne « Variante » de la famille choisie à droite. Le menu tenait 14 types et 3 qualités
+   en une colonne de 452 px, qui défilait dans un panneau de 400 ; en deux volets il fait la hauteur de ses neuf familles et ne défile plus. Les groupes de variantes sont empilés dans la même case
+   de grille : le volet de droite garde la taille du plus grand (celui du PDF) quelle que soit la famille, de sorte que le menu ne change ni de largeur ni de place sous la souris quand on passe
+   d'une famille à l'autre. Un groupe ou une ligne `hidden` de ce volet est donc invisible sans rendre sa place ; une famille sans variante laisse le volet vide. */
+#v2-quality-flyout { flex-direction: row; align-items: stretch; width: max-content; }
+#v2-quality-flyout .v2-export-pane { display: flex; flex-direction: column; flex: none; }
+#v2-quality-flyout #v2-export-variants { display: grid; border-left: 1px solid var(--border, #dde2ea); margin-left: 4px; padding-left: 4px; }
+/* La ligne choisie est en gras, donc plus large : chaque ligne réserve sa largeur en gras (son texte, repris dans `data-label` par syncExportMenus), sinon le menu s'élargirait de quelques
+   pixels selon la ligne choisie et glisserait sous la souris. */
+#v2-quality-flyout .v2-hover-row::after { content: attr(data-label); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
+#v2-export-variants > .v2-export-variant-group { grid-area: 1 / 1; display: flex; flex-direction: column; }
+#v2-export-variants > .v2-export-variant-group[hidden] { visibility: hidden; }
+#v2-export-variants .v2-hover-row[hidden], #v2-export-variants .v2-hover-flyout-label[hidden], #v2-export-variants .v2-hover-hsep[hidden] { display: block; }
 #v2-quality-flyout .v2-hover-row { padding: 4px 9px; line-height: 16px; }
 #v2-quality-flyout .v2-hover-flyout-label { line-height: 14px; padding-top: 4px; padding-bottom: 2px; }
 #v2-quality-flyout .v2-hover-hsep { margin-top: 0; margin-bottom: 0; }

@@ -58,7 +58,11 @@ async function toRow(page, groupSelector, rowSelector) {
   const r = await boxOf(page, rowSelector);
   if (!r || !r.w || !r.h) throw new Error('ligne introuvable ou masquée : ' + rowSelector);
   const x = Math.min(Math.max(g.x, r.left + 6), r.right - 6);
-  await page.mouse.move(x, g.y + 12, { steps: 2 });
+  // Un menu large qui s'étend à côté de son bouton (`data-hover-grace` : « Type d'export » en deux volets, ses familles sont à gauche du bouton) : on descend d'abord dans le menu, sous le
+  // bouton, puis on va à la ligne sans en sortir. Aller à l'aplomb de la ligne à hauteur du bouton ferait passer la souris sur les boutons voisins, dont le menu fermerait celui-ci.
+  const wide = await page.evaluate((sel) => !!document.querySelector(sel).closest('.v2-hover-group[data-hover-grace]'), rowSelector);
+  if (wide) await page.mouse.move(g.x, r.top + r.h / 2, { steps: 5 });
+  else await page.mouse.move(x, g.y + 12, { steps: 2 });
   await page.mouse.move(x, r.y, { steps: 6 });
   await page.mouse.move(r.x, r.y, { steps: 3 });
   await pause(250);

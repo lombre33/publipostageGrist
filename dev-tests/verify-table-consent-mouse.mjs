@@ -3,7 +3,7 @@
 // VRAIE souris (page.mouse) et au VRAI clavier (Entrée, Échap, Ctrl+S), en français et en anglais, en clair et en sombre. Choix d'Antoine du 05/10 : « demander une
 // fois, mais si la personne refuse, lui redemander à chaque action de sa part sur le widget ».
 // Ce que le script établit, sur un document dont le faux Grist ne porte AUCUNE table du widget (stub.state.tables vidé avant le démarrage) :
-//  - le démarrage s'arrête sur la question « Créer les tables du widget dans ce document ? » (titre, message, « Ne pas créer » / « Créer les tables », focus sur
+//  - le démarrage s'arrête sur la question « Enregistrer vos modèles dans ce document ? » (titre, message en trois phrases, « Détails » replié, « Ne pas créer » / « Créer les tables », focus sur
 //    « Créer les tables ») : entière dans le panneau, rien n'est écrit tant que la personne n'a pas répondu, le widget n'annonce pas « prêt » ;
 //  - « Ne pas créer » : le widget démarre quand même, sans modèle, aucune action n'est écrite, aucune erreur dans la console ; sans geste de la personne, la question
 //    ne revient pas (les passages de l'enregistrement automatique n'en posent aucune) ; un clic ailleurs, qui ne demande aucune table, n'en pose pas non plus ; la PREMIÈRE FRAPPE dans le
@@ -154,6 +154,18 @@ const modalInfo = s => s.page.evaluate(() => {
   const body = m.querySelector('.pp-modal-body, .modal-body') || message.parentElement;
   return {
     shown: true, title: title && title.textContent, message: message && message.textContent, buttons: buttons.map(b => b.textContent),
+    // Le détail replié sous le message (audit d'interface du 23/12, n° 6) : « Détails », fermé à l'ouverture ; le nom des tables y est écrit.
+    details: (() => {
+      const d = m.querySelector('#pp-dialog-details');
+      if (!d || d.hidden) return null;
+      const summary = d.querySelector('summary'), text = d.querySelector('.pp-dialog-details-text');
+      // Un <details> fermé garde la boîte de son contenu (le navigateur ne le peint pas, il ne le retire pas de la mise en page) : `checkVisibility` dit s'il se voit.
+      const q = summary.getBoundingClientRect();
+      return { open: d.open, label: summary.textContent, text: text.textContent, textShown: text.checkVisibility(), seen: seen(summary), contrast: Math.round(contrast(summary) * 100) / 100,
+        textContrast: Math.round(contrast(text) * 100) / 100, at: [q.left + q.width / 2, q.top + q.height / 2], height: Math.round(q.height) };
+    })(),
+    words: (message && message.textContent.trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length) || 0,
+    sentences: (message && message.textContent.split(/[.?!](?:\s|$)/).filter(x => x.trim()).length) || 0,
     focused: document.activeElement && document.activeElement.textContent,
     inPanel: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5,
     allSeen: [title, message, ...buttons].every(el => el && seen(el)),
@@ -193,11 +205,13 @@ const shot = async (s, name) => { if (SHOTS) await s.page.screenshot({ path: joi
 
 const TEXTS = {
   fr: {
-    title: 'Créer les tables du widget dans ce document ?', decline: 'Ne pas créer', create: 'Créer les tables', head: 'Publipostage+ range vos modèles',
+    title: 'Enregistrer vos modèles dans ce document ?', decline: 'Ne pas créer', create: 'Créer les tables', head: 'Publipostage+ a besoin de créer ses tables',
+    detailsLabel: 'Détails', detailsHead: 'Ces tables gardent vos modèles, vos commentaires et vos réglages.',
     notSaved: 'Non enregistré : les tables du widget n’ont pas été créées dans ce document Grist.', saved: /Enregistré à/,
   },
   en: {
-    title: 'Create the widget’s tables in this document?', decline: 'Don’t create', create: 'Create the tables', head: 'Publipostage+ keeps your templates',
+    title: 'Save your templates in this document?', decline: 'Don’t create', create: 'Create the tables', head: 'Publipostage+ needs to create its tables',
+    detailsLabel: 'Details', detailsHead: 'These tables keep your templates, comments and settings.',
     notSaved: 'Not saved: the widget’s tables were not created in this Grist document.', saved: /Saved at/,
   },
 };
@@ -240,7 +254,22 @@ async function scenarioFrench() {
   check('le démarrage s\'arrête sur la question : titre, message, deux boutons', info.shown && info.title === T.title && info.message.startsWith(T.head) && JSON.stringify(info.buttons) === JSON.stringify([T.decline, T.create]), info);
   check('« Créer les tables » a le focus', info.focused === T.create, info.focused);
   check('la fenêtre est entière dans le panneau de 700x400, rien à faire défiler, tout se voit au premier plan', info.inPanel && info.allSeen && info.noScroll, info);
-  check('le message dit ce que sont les tables et ce que vaut un refus', /Publipostage_…/.test(info.message) && /Sans elles, rien ne peut être enregistré/.test(info.message) && /reposée à votre prochaine action/.test(info.message), info.message);
+  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : la demande tient en trois phrases (26 mots, avant 45), le titre est en mots de tous les jours (ni « widget » ni nom de table), et
+  // ce que les tables gardent, avec leur nom, est replié sous « Détails ».
+  check('le message dit en trois phrases courtes (35 mots au plus) pourquoi les tables, et ce que vaut un refus ; ni le titre ni le message ne portent un nom de table ou le mot « widget »',
+    info.sentences === 3 && info.words <= 35 && /Sans elles, rien n’est gardé/.test(info.message) && /la question reviendra à votre prochain geste/.test(info.message) && !/Publipostage_|widget/i.test(info.title + ' ' + info.message),
+    { words: info.words, sentences: info.sentences, message: info.message });
+  check('« Détails » est sous le message, replié à l\'ouverture, visible, lisible (>= 4,5:1), haut de 24 px au moins', !!info.details && info.details.label === T.detailsLabel && !info.details.open && !info.details.textShown && info.details.seen && info.details.contrast >= 4.5 && info.details.height >= 24, info.details);
+  await s.page.mouse.move(info.details.at[0] - 15, info.details.at[1]);
+  await s.page.mouse.click(info.details.at[0], info.details.at[1]);
+  await s.page.waitForTimeout(250);
+  const opened = await modalInfo(s);
+  check('un vrai clic sur « Détails » le déplie : ce que les tables gardent et leur nom « Publipostage_… », écrit une fois pour les retrouver dans Grist ; la fenêtre reste entière dans le panneau, sans rien à faire défiler, et « Créer les tables » garde le focus',
+    !!opened.details && opened.details.open && opened.details.textShown && opened.details.text.startsWith(T.detailsHead) && (opened.details.text.match(/Publipostage_…/g) || []).length === 1 && opened.details.textContrast >= 4.5
+    && opened.inPanel && opened.allSeen && opened.noScroll, { details: opened.details, inPanel: opened.inPanel, allSeen: opened.allSeen, noScroll: opened.noScroll, focused: opened.focused });
+  await s.page.mouse.click(info.details.at[0], info.details.at[1]);
+  await s.page.waitForTimeout(200);
+  await s.page.evaluate(() => { const ok = Array.from(document.querySelectorAll('#pp-dialog-modal .pp-modal-actions button')).filter(b => !b.hidden).pop(); if (ok) ok.focus(); });
   await shot(s, '1-question-fr-clair');
   await s.page.waitForTimeout(1200);
   check('rien n\'est écrit tant que la personne n\'a pas répondu', (await written(s)).length === 0 && !/prêt|ready/i.test(await statusText(s)), { written: await written(s), status: await statusText(s) });

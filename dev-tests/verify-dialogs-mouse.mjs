@@ -509,7 +509,15 @@ async function openSaveAs() {
 // Le type d'export se choisit dans le menu du bouton à gauche d'« Exporter » (« Type d'export ») ; le menu « Exporter » liste ensuite les lignes de ce type (Word : son ZIP).
 async function pickExportType(type) {
   await realHover('#v2-btn-quality');
-  await realClick('#v2-quality-flyout .v2-hover-row[data-export-type="' + type + '"]', 250);
+  const row = '#v2-quality-flyout .v2-hover-row[data-export-type="' + type + '"]';
+  // Le menu est en deux volets (audit d'interface du 23/12, n° 9) : une variante (PDF simple, PDF protégé, Markdown…) n'est montrée que quand sa famille est choisie à gauche. Le geste est
+  // celui de la personne : un vrai clic sur la famille d'abord, puis la variante.
+  const family = await page.evaluate((sel) => {
+    const group = (document.querySelector(sel) || document.body).closest('#v2-export-variants > .v2-export-variant-group[hidden]');
+    return group ? '#v2-export-families .v2-hover-row[data-export-family="' + group.dataset.exportFor.split(' ')[0] + '"]' : null;
+  }, row);
+  if (family) await realClick(family, 250);
+  await realClick(row, 250);
 }
 // Un export en lot se lance comme la personne le fait : le type au menu « Type d'export », l'option de lignes au menu « Exporter » (une coche, rien ne s'exporte), puis le bouton Exporter.
 // Les neuf lignes d'export d'avant ne sont plus montrées. Le choix de lignes est remis à « une seule ligne » aussitôt après (la liste cachée), pour que les exports suivants exportent la ligne affichée.

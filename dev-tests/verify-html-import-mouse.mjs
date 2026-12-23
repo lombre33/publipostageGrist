@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Import d'un fichier HTML (js/html-import.js, ligne « Importer un HTML… » du menu « + », et dépôt d'un .html sur la page) à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') :
+// Import d'un fichier HTML (js/html-import.js, ligne « Un HTML… » du menu « + », et dépôt d'un .html sur la page) à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') :
 // Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist d'Antoine (~700x400), en thème clair, sombre puis en anglais.
 // dev-tests/scenarios-html-import.js (groupe « htmlImport ») vérifie ce que l'import écrit, DANS la page ; une page.evaluate ne déclenche ni le survol d'un menu, ni un geste « trusted », ni un vrai sélecteur de
 // fichier : c'est ici qu'on s'assure que
-//   - « + » ouvre son menu au survol et la ligne « Importer un HTML… » (« Import from HTML… ») y suit « Importer un Markdown… » et précède « Importer un Word… », entière dans le panneau, que rien ne recouvre, lisible ;
+//   - « + » ouvre son menu au survol et la ligne « Un HTML… » (« From HTML… ») y suit « Un Markdown… » et précède « Un Word… », entière dans le panneau, que rien ne recouvre, lisible ;
 //   - un vrai clic sur la ligne ouvre le vrai sélecteur, réduit aux fichiers HTML, pour un seul fichier ; annuler dans le sélecteur ne change rien ;
 //   - le fichier choisi (une page enregistrée : feuille de style, menu, colonne, pied, image à côté, image en données, lien relatif, élément caché, programme) devient un document ENREGISTRÉ dans Grist sous le nom
 //     de son fichier (une ligne de plus dans la table, relue ; « nom (2) » si le nom est pris), visible et atteignable à la souris (titre en couleur, chapeau en gras, listes, tableau à fond de case, image) ; le menu et le pied du site sont gardés comme du texte ; l'élément caché n'y est pas ; la fenêtre du compte rendu dit, en entier,
@@ -30,7 +30,7 @@ const HEIGHT = 400;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un HTML…', md: 'Importer un Markdown…', word: 'Importer un Word…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler',
+    row: 'Un HTML…', md: 'Un Markdown…', word: 'Un Word…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler',
     reading: /^Lecture du fichier HTML/, savedAs: name => `Enregistré dans Grist sous « ${name} ». `, savedTwice: name => `Enregistré dans Grist sous « ${name} » (le nom existait déjà). `, imported: 'HTML importé.', reportTitle: 'Ce que l’import n’a pas repris tel quel',
     reportIntro: 'La page est importée. Elle avait ceci, que l’éditeur n’a pas pu reprendre tel quel :',
     reportLines: ['• 1 image rangée à côté du fichier (adresse relative), remplacée par un mot', '• 1 lien vers une autre page du site (adresse relative), repris comme texte', '• 1 programme (script) retiré',
@@ -41,7 +41,7 @@ const TEXTS = {
     drop: { nw: 'Nouveau document', after: 'Ajouter après' },
   },
   en: {
-    row: 'Import from HTML…', md: 'Import from Markdown…', word: 'Import from Word…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel',
+    row: 'From HTML…', md: 'From Markdown…', word: 'From Word…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel',
     reading: /^Reading the HTML file/, savedAs: name => `Saved to Grist as “${name}”. `, savedTwice: name => `Saved to Grist as “${name}” (the name was already taken). `, imported: 'HTML imported.', reportTitle: 'What the import did not carry over as is',
     reportIntro: 'The page is imported. It had the following, which the editor could not carry over as is:',
     reportLines: ['• 1 image stored next to the file (relative address), replaced by a word', '• 1 link to another page of the site (relative address) kept as text', '• 1 script removed',
@@ -241,8 +241,8 @@ async function run(theme, lang) {
     // 1) Le menu « + » : la ligne est entre Markdown et Word, dans le panneau, rien ne la recouvre, texte lisible.
     await hoverRow(page, PLUS, ROW);
     const [md, html, word] = await rowsState(page, ['#v2-btn-import-md', ROW, '#v2-btn-import-docx']);
-    check(`${label} - le menu « + » montre « ${T.row} » entre « ${T.md} » et « ${T.word} », entière dans le panneau, atteignable, sans texte coupé`,
-      !!html && html.text === T.row && md.text === T.md && word.text === T.word && html.top >= md.bottom - 1 && word.top >= html.bottom - 1 && html.inside && html.reachable && !html.cut && html.live, { md, html, word });
+    check(`${label} - le menu « + » montre « ${T.row} » au bas de la colonne « Importer », juste sous « ${T.md} » (« ${T.word} » ouvre la colonne), entière dans le panneau, atteignable, sans texte coupé`,
+      !!html && html.text === T.row && md.text === T.md && word.text === T.word && html.top >= md.bottom - 1 && md.top >= word.bottom - 1 && html.inside && html.reachable && !html.cut && html.live, { md, html, word });
     check(`${label} - le texte de la ligne tient les contrastes de la charte (>= 4,5:1)`, html.contrast >= 4.5, html.contrast);
     await snap('menu');
     await parkMouse(page);

@@ -130,8 +130,9 @@
       const before = I18n.getLang();
       try { ['fr', 'en'].forEach(lang => { I18n.setLang(lang); names[lang] = I18n.t('exportType.pdfArchive'); }); } finally { I18n.setLang(before); }
       if (names.fr !== 'PDF/A (archivage)' || names.en !== 'PDF/A (archiving)') problems.push('noms : ' + JSON.stringify(names));
-      const rows = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row[data-export-type]')).map(r => r.dataset.exportType).slice(0, 3).join();
-      if (rows !== 'pdf,pdfProtected,pdfArchive') problems.push('ordre des trois premiers types : ' + rows);
+      // Le menu est en deux volets (audit d'interface du 23/12, n° 9) : les types à gauche, les variantes du type choisi à droite. Les trois PDF se suivent dans le volet des variantes.
+      const rows = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' #v2-export-variants .v2-hover-row[data-export-type]')).map(r => r.dataset.exportType).slice(0, 3).join();
+      if (rows !== 'pdf,pdfProtected,pdfArchive') problems.push('ordre des trois variantes du PDF : ' + rows);
       if (!live(row)) problems.push('la ligne est grisée dans un document');
       await pick(qualityRow('browser-print'));
       await pick(row);

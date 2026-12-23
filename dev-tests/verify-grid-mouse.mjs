@@ -649,7 +649,8 @@ async function runTheme(theme) {
   };
   const TYPE_MENU = '#v2-btn-quality';
   const ROW = {
-    typePdf: '#v2-quality-flyout .v2-hover-row[data-export-type="pdf"]', typeWord: '#v2-quality-flyout .v2-hover-row[data-export-type="docx"]', typeExcel: '#v2-quality-flyout .v2-hover-row[data-export-type="xlsx"]',
+    // Le menu « Type d'export » est en deux volets (audit d'interface du 23/12, n° 9) : depuis Excel, famille sans variante, on revient au PDF par sa famille (volet de gauche), qui choisit le PDF simple.
+    typePdf: '#v2-export-families .v2-hover-row[data-export-family="pdf"]', typeWord: '#v2-quality-flyout .v2-hover-row[data-export-type="docx"]', typeExcel: '#v2-quality-flyout .v2-hover-row[data-export-type="xlsx"]',
     // Les options du menu « Exporter » (une coche chacune) ; les neuf lignes « Exporter en… » d'avant sont masquées pour de bon, leur grisé seul est vérifié plus bas.
     linesOne: '#v2-export-pdf-flyout .v2-hover-row[data-export-lines="one"]', linesZip: '#v2-export-pdf-flyout .v2-hover-row[data-export-lines="zip"]',
     linesMerged: '#v2-export-pdf-flyout .v2-hover-row[data-export-lines="merged"]', linesSheets: '#v2-export-pdf-flyout .v2-hover-row[data-export-lines="sheets"]',

@@ -751,12 +751,13 @@
     }),
   });
 
-  // Aspect du bouton Enregistrer (retour d'Antoine du 01/10) : bleu et blanc enregistrement automatique allumé, noir et blanc classique coupé (js/main.js:wireSaveMenu pose la classe
-  // `is-autosave-off`, css/style.css les couleurs). Le choix est celui du DOCUMENT de l'écran (js/autosave-cut.js, demande du 04/12) : un autre document est allumé, le retour sur le document coupé le tient coupé
+  // Aspect du bouton Enregistrer (choix du porteur du 23/12, qui remplace celui du 01/10 « bleu = automatique allumé ») : un bouton d'icône comme ses voisins, jamais bleu plein ; une coche bleue
+  // posée sur le coin de l'icône dit « enregistrement automatique allumé » (`.save-auto-tick`, css/style.css), et s'en va quand il est coupé (js/main.js:wireSaveMenu pose la classe
+  // `is-autosave-off`). Le choix est celui du DOCUMENT de l'écran (js/autosave-cut.js, demande du 04/12) : un autre document est allumé, le retour sur le document coupé le tient coupé
   // derrière la fenêtre qui propose de le réactiver. Les couleurs attendues se lisent sur les jetons du thème en cours, clair puis sombre ; les transitions du bouton sont coupées le temps de la mesure.
   cases.push({
-    id: 'autosave_save_button_is_blue_and_white_with_autosave_on_black_and_white_with_it_off_in_both_themes_and_follows_the_document',
-    description: "Le bouton Enregistrer est bleu et blanc (fond --accent-solid, glyphe blanc) enregistrement automatique allumé, noir et blanc classique (fond --solid-neutral, glyphe blanc) coupé, sans changer de taille, en clair et en sombre ; le choix suit le document : un autre document est allumé (ligne cochée, bouton bleu), le retour sur le document coupé le tient coupé derrière la fenêtre qui propose de le réactiver (« Le réactiver » le rallume), et la coupure faite avec une modification en attente le dit tout de suite au coin d'état",
+    id: 'autosave_save_button_wears_a_blue_tick_with_autosave_on_and_none_with_it_off_in_both_themes_and_follows_the_document',
+    description: "Le bouton Enregistrer est un bouton d'icône comme « Nouveau » (jamais bleu plein) ; enregistrement automatique allumé, une coche blanche sur une pastille bleue (fond --accent-solid) est posée sur son coin ; coupé, la coche s'en va, sans changer la taille du bouton, en clair et en sombre ; le choix suit le document : un autre document est allumé (ligne cochée, coche bleue), le retour sur le document coupé le tient coupé derrière la fenêtre qui propose de le réactiver, « Le réactiver » le rallume ; une modification en attente au moment de couper se dit dans le coin d'état",
     run: async (h) => {
       await clearConflictIfAny(h);
       const id = await saveTemplate(h, 'Bouton noir', '<p>Contenu</p>');
@@ -768,20 +769,31 @@
       document.head.appendChild(noMotion);
       const btn = document.getElementById('btn-save');
       const token = (v) => { const p = document.createElement('i'); p.style.background = v; document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; };
-      const look = () => { const cs = getComputedStyle(btn), r = btn.getBoundingClientRect(); return { off: btn.classList.contains('is-autosave-off'), bg: cs.backgroundColor, color: cs.color, glyph: getComputedStyle(btn, '::before').backgroundColor, w: Math.round(r.width), h: Math.round(r.height) }; };
-      const WHITE = 'rgb(255, 255, 255)';
+      const tick = btn.querySelector('.save-auto-tick');
+      const plain = document.getElementById('btn-new');
+      const look = () => {
+        const cs = getComputedStyle(btn), r = btn.getBoundingClientRect(), ts = tick ? getComputedStyle(tick) : null, tr = tick ? tick.getBoundingClientRect() : null;
+        return {
+          off: btn.classList.contains('is-autosave-off'), bg: cs.backgroundColor, color: cs.color, glyph: getComputedStyle(btn, '::before').backgroundColor, w: Math.round(r.width), h: Math.round(r.height),
+          plainBg: getComputedStyle(plain).backgroundColor, plainColor: getComputedStyle(plain).color,
+          tickShown: !!tick && ts.display !== 'none' && tr.width > 0, tickBg: ts ? ts.backgroundColor : null, tickMark: tick ? getComputedStyle(tick, '::before').backgroundColor : null,
+          tickInside: !!tr && tr.left >= r.left && tr.right <= r.right && tr.top >= r.top && tr.bottom <= r.bottom,
+        };
+      };
       const idsToForget = [id];
       try {
         const themes = {};
         for (const theme of ['light', 'dark']) {
           html.setAttribute('data-theme', theme);
           await ensureAutosave(h, true);
-          const on = look(), blue = token('var(--accent-solid)');
+          const on = look(), blue = token('var(--accent-solid)'), white = token('var(--on-accent)');
           await ensureAutosave(h, false);
-          const off = look(), neutral = token('var(--solid-neutral)');
+          const off = look();
           themes[theme] = {
-            on, off, blue, neutral,
-            ok: !on.off && on.bg === blue && on.glyph === WHITE && on.color === WHITE && off.off && off.bg === neutral && off.bg !== blue && off.glyph === WHITE && off.color === WHITE && off.w === on.w && off.h === on.h,
+            on, off, blue, white,
+            // Allumé : un bouton d'icône comme « Nouveau » (même fond, même encre, glyphe de la couleur du texte), la coche blanche sur sa pastille bleue, dans le bouton. Coupé : le même bouton, sans la coche.
+            ok: !on.off && on.bg === on.plainBg && on.bg !== blue && on.color === on.plainColor && on.glyph === on.color && on.tickShown && on.tickBg === blue && on.tickMark === white && on.tickInside
+              && off.off && off.bg === off.plainBg && off.bg !== blue && off.color === off.plainColor && off.glyph === off.color && !off.tickShown && off.w === on.w && off.h === on.h,
           };
           await ensureAutosave(h, true);
         }

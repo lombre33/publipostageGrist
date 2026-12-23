@@ -31,6 +31,7 @@ const TableConsent = (function () {
         const answer = await Dialogs.confirm({
           title: I18n.t('tableConsent.title'),
           message: I18n.t('tableConsent.message'),
+          details: I18n.t('tableConsent.details'),
           confirmLabel: I18n.t('tableConsent.create'),
           cancelLabel: I18n.t('tableConsent.decline'),
           signal: controller.signal,

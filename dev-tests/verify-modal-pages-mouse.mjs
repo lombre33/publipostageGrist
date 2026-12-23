@@ -283,7 +283,7 @@ const openWindows = () => page.evaluate(() => ['#settings-modal', '#link-rules-m
 const openFlyout = async row => { await realHover('#v2-new-template-group #btn-new'); await realClick(row, 0); };
 const WINDOWS = [
   {
-    key: 'settings', label: 'Réglages', id: '#settings-modal', width: 480, back: 'v2-btn-settings', scrolls: true,
+    key: 'settings', label: 'Réglages', id: '#settings-modal', width: 'settings', back: 'v2-btn-settings', scrolls: true,
     fixed: ['#settings-modal h3', '#settings-tabs', '#settings-close'],
     open: async () => { await realClick('#v2-btn-settings', 0); },
     grow: async () => { await realClick('#settings-modal .settings-tab[data-settings-tab="access"]', 250); },
@@ -368,7 +368,8 @@ for (const theme of ['light', 'dark']) {
       d0.box.left >= 0 && d0.box.right <= WIDTH && d0.box.top >= 0 && d0.box.bottom <= HEIGHT && hiddenAtOpen.length === 0, { box: d0.box, hiddenAtOpen });
     check(`${T} : role="dialog" aria-modal sur le cadre, nommé par son titre affiché`, d0.dialogIsBox && d0.modal === 'true' && d0.labelledText !== '' && d0.labelledText === d0.titleText.trim(), d0);
     check(`${T} : le voile prend la couleur du thème (--pp-scrim) et couvre le panneau`, d0.overlayBg === d0.scrim && d0.position === 'fixed', { overlay: d0.overlayBg, scrim: d0.scrim, position: d0.position });
-    const expectedWidth = win.width === 'large' ? LARGE : win.width;
+    // Réglages a sa largeur à lui depuis l'audit d'interface du 23/12 (deux groupes d'onglets sur une ligne, css/settings-fold.css) : 720 px, plafonnés à 12 px des bords du panneau.
+    const expectedWidth = win.width === 'large' ? LARGE : win.width === 'settings' ? Math.min(720, WIDTH - 24) : win.width;
     check(`${T} : ${expectedWidth} px de large`, Math.abs(d0.box.width - expectedWidth) <= 1, Math.round(d0.box.width));
     widths[`${theme}/${win.key}`] = Math.round(d0.box.width);
     scrims[theme] = d0.scrim;
@@ -555,8 +556,8 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
-// Trois largeurs pour les sept fenêtres (« Organiser mes documents » est passée en grande le 08/12 : elle reprend l'explorateur de GFS) (elles en avaient six : 380, 400, 420, 480, 520, 960), en clair comme en sombre, et le voile change avec le thème.
-const bySize = { 400: ['linkRules', 'linkConfig'], 480: ['settings', 'macro'], large: ['gallery', 'preview', 'organize'] };
+// Quatre largeurs pour les sept fenêtres (« Organiser mes documents » est passée en grande le 08/12 : elle reprend l'explorateur de GFS ; Réglages a la sienne, 720 px, depuis le 23/12) (elles en avaient six : 380, 400, 420, 480, 520, 960), en clair comme en sombre, et le voile change avec le thème.
+const bySize = { 400: ['linkRules', 'linkConfig'], 480: ['macro'], 720: ['settings'], large: ['gallery', 'preview', 'organize'] };
 for (const [size, keys] of Object.entries(bySize)) {
   const seenWidths = Array.from(new Set(['light', 'dark'].flatMap(theme => keys.map(k => widths[`${theme}/${k}`]))));
   check(`les fenêtres de largeur ${size} (${keys.join(', ')}) ont toutes la même largeur, en clair comme en sombre`, seenWidths.length === 1, seenWidths);

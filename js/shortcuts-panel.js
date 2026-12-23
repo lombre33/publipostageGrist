@@ -52,6 +52,8 @@ const ShortcutsPanel = (function () {
   function showKeys() {
     showView('keys');
     const first = listEl && listEl.querySelector('.settings-key-btn');
+    // Les groupes de touches sont repliés (js/settings-fold.js) : celui de la première touche s'ouvre pour qu'elle reçoive le focus.
+    if (first) SettingsFold.reveal(first);
     if (first) first.focus();
   }
 

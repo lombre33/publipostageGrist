@@ -5,11 +5,11 @@
    un texte clair du thème sombre y serait à 1,2:1. Les règles portent l'identifiant des deux conteneurs (`:is()` garde la spécificité d'un
    identifiant) : `#reader-container p { margin: 0 }` (css/editor-v2.css) l'emporterait sur les marges d'une simple classe. Le court message d'une
    Lecture déjà reliée garde ses règles de css/style.css (.reader-empty). */
-:is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide { box-sizing: border-box; max-width: 640px; margin: 0 auto; padding: 16px 18px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-card); font-family: var(--font-ui); color: var(--text); }
+:is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide { box-sizing: border-box; max-width: 640px; margin: 0 auto; padding: 12px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-card); font-family: var(--font-ui); color: var(--text); }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-title { margin: 0 0 6px; font-size: 16px; line-height: 1.3; font-weight: 700; color: var(--text); }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-intro { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text); }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-steps { list-style: none; margin: 0; padding: 0; }
-:is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-step { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; margin: 14px 0 0; padding: 14px 0 0; border-top: 1px solid var(--border); }
+:is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-step { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-step-body { flex: 1 1 240px; min-width: 0; }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-eyebrow { margin: 0 0 2px; font-size: 11px; line-height: 1.3; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
 :is(#reader-container, #access-guide-container, #pp-reader-guide-modal) .reader-guide-step-title { margin: 0 0 4px; font-size: 14px; line-height: 1.35; font-weight: 700; color: var(--text); }
@@ -32,3 +32,11 @@
    l'aperçu A4 de l'éditeur, clair ou sombre) ; le conteneur défile comme celui de la Lecture quand le panneau est bas. La hauteur de ligne reprend celle
    de #reader-container, dont la carte hérite en Lecture. */
 #access-guide-container { box-sizing: border-box; flex: 1; min-height: 0; padding: 18px 22px; overflow: auto; background: var(--pp-page-gutter); line-height: 1.45; }
+/* Tant que le widget n'a pas l'accès complet (`pp-access-missing`, js/main.js:syncEditorVisibilityForMode), la barre de mise en forme - deux rangées à 700 px, toutes grisées pour la
+   raison que la carte explique - se replie : la carte de l'accès tient alors en entier dans un panneau de 400 px de haut, capture du bouton « Accepter » comprise. La première rangée
+   (modèle, modes, export, Réglages) et le coin d'état ne bougent pas. La barre revient dès que l'accès est donné. Rien d'autre ne se cache ainsi : partout ailleurs on grise. */
+body.pp-access-missing #toolbar-top #v2-toolbar { display: none; }
+/* Pour la même raison, la carte est un peu plus serrée qu'avant (12 px de marge intérieure, 10 px autour du trait de chaque étape : les règles du haut de cette feuille, les mêmes en
+   Lecture et dans l'éditeur) et le conteneur de l'éditeur aussi : sous la première rangée et le coin d'état (76 px), il reste 324 px à un panneau de 400 px, et la carte en prenait 351
+   avec ses marges. En haut, 16 px : la languette du panneau (14 px, css/bar-fold.css) pend au milieu du bord sans toucher la carte. */
+#access-guide-container { padding: 16px 22px 8px; }

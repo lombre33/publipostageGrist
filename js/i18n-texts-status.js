@@ -15,13 +15,20 @@ const I18nTextsStatus = {
   'common.generate': { fr: 'Générer', en: 'Generate' },
   'common.move': { fr: 'Déplacer', en: 'Move' },
 
-  // Fenêtre « Créer les tables du widget dans ce document ? » (js/table-consent.js) : posée avant la première création d'une table interne, reposée à
+  // Fenêtre « Enregistrer vos modèles dans ce document ? » (js/table-consent.js) : posée avant la première création d'une table interne, reposée à
   // chaque action de la personne tant qu'elle refuse. Le widget range ses données dans des tables du document, et Grist ajoute une page par table.
-  'tableConsent.title': { fr: 'Créer les tables du widget dans ce document ?', en: 'Create the widget’s tables in this document?' },
+  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : un titre en mots de tous les jours, trois phrases courtes (26 mots au lieu de 45) ; ce que les tables gardent et leur nom,
+  // écrit une fois pour les retrouver dans Grist, sont repliés sous « Détails ».
+  'tableConsent.title': { fr: 'Enregistrer vos modèles dans ce document ?', en: 'Save your templates in this document?' },
   'tableConsent.message': {
-    fr: 'Publipostage+ range vos modèles, vos commentaires et vos réglages dans des tables de ce document, nommées « Publipostage_… » et visibles dans la liste des pages de Grist. Sans elles, rien ne peut être enregistré. Si vous refusez, la question vous sera reposée à votre prochaine action.',
-    en: 'Publipostage+ keeps your templates, comments and settings in tables of this document, named “Publipostage_…” and shown in Grist’s page list. Without them, nothing can be saved. If you decline, you will be asked again at your next action.',
+    fr: 'Publipostage+ a besoin de créer ses tables dans ce document Grist. Sans elles, rien n’est gardé. Si vous refusez, la question reviendra à votre prochain geste.',
+    en: 'Publipostage+ needs to create its tables in this Grist document. Without them, nothing is kept. If you decline, the question will come back at your next action.',
   },
+  'tableConsent.details': {
+    fr: 'Ces tables gardent vos modèles, vos commentaires et vos réglages. Elles sont nommées « Publipostage_… » et se voient dans la liste des pages de Grist.',
+    en: 'These tables keep your templates, comments and settings. They are named “Publipostage_…” and show in Grist’s page list.',
+  },
+  'common.details': { fr: 'Détails', en: 'Details' },
   'tableConsent.create': { fr: 'Créer les tables', en: 'Create the tables' },
   'tableConsent.decline': { fr: 'Ne pas créer', en: 'Don’t create' },
 

@@ -381,8 +381,14 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   check('vocabulaire : le document de Grist s\'écrit « document Grist » dans les textes de la liste, d\'« Organiser » et de l\'enregistrement (français et anglais)',
     gristDocument.every(e => !!e && /document Grist/.test(e.fr) && /Grist document/.test(e.en)), gristDocument.filter(e => !e || !/document Grist/.test(e.fr) || !/Grist document/.test(e.en)).map(e => e && e.key).join(', '));
   const headingEntry = entries.find(e => e.key === 'toolbar.newHeading');
-  check('vocabulaire : le titre du menu « + » est « Nouveau » (sa première ligne est déjà « Nouveau document »)',
-    !!headingEntry && headingEntry.fr === 'Nouveau' && headingEntry.en === 'New' && /data-i18n="toolbar\.newHeading"/.test(htmlText));
+  // Audit d'interface du 23/12 (n° 8, validé par le porteur) : le menu « + » est en deux colonnes, titrées « Créer » et « Importer » ; ni l'une ni l'autre ne dit « modèle », et une ligne
+  // d'import ne redit pas « Importer ».
+  const importHeading = entries.find(e => e.key === 'toolbar.importHeading');
+  const importRows = ['toolbar.importDocx', 'toolbar.importXlsx', 'toolbar.importPptx', 'toolbar.importOdf', 'toolbar.importMd', 'toolbar.importHtml'].map(k => entries.find(e => e.key === k));
+  check('vocabulaire : les deux colonnes du menu « + » sont titrées « Créer » et « Importer » (« Create », « Import »), et aucune ligne d\'import ne redit « Importer »',
+    !!headingEntry && headingEntry.fr === 'Créer' && headingEntry.en === 'Create' && /data-i18n="toolbar\.newHeading"/.test(htmlText)
+    && !!importHeading && importHeading.fr === 'Importer' && importHeading.en === 'Import' && /data-i18n="toolbar\.importHeading"/.test(htmlText)
+    && importRows.every(e => !!e && /^Une? /.test(e.fr) && /^From /.test(e.en)), importRows.filter(e => !e || !/^Une? /.test(e.fr) || !/^From /.test(e.en)).map(e => e && e.key).join(', '));
   // Demande d'Antoine du 25/11 : la ligne « Enregistrer sous » du menu Enregistrer dit ce qu'elle fait, une copie (« dupliquer »), en français comme en anglais ; le texte de secours d'index.html est le même que le français.
   const saveAsEntry = entries.find(e => e.key === 'toolbar.saveAsRow');
   const saveAsFallback = (htmlText.match(/id="v2-btn-save-as"[^>]*data-i18n="toolbar\.saveAsRow">([^<]*)</) || [])[1];

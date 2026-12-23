@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// L'IMPORT d'un tableur OpenDocument (js/ods-import.js, ligne « Importer un OpenDocument… » du menu « + », js/main-import.js `importOdsFile`) à la VRAIE souris et avec un VRAI sélecteur de fichier
+// L'IMPORT d'un tableur OpenDocument (js/ods-import.js, ligne « Un OpenDocument… » du menu « + », js/main-import.js `importOdsFile`) à la VRAIE souris et avec un VRAI sélecteur de fichier
 // (page.waitForEvent('filechooser') : Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist (~700x400), hébergé par GFS (simulé par dev-tests/gfs-stub.js) :
 // français clair, puis anglais sombre. dev-tests/scenarios-ods-import.js (groupe « odsImport ») vérifie, DANS la page, ce que l'import écrit ; une page.evaluate ne déclenche ni un geste « trusted », ni
 // un vrai sélecteur de fichier : c'est ici qu'on s'assure que
-//  - le sélecteur de la ligne « Importer un OpenDocument… » accepte aussi les tableurs (.ods, .ots, .fods) à côté des documents texte, toujours pour un seul fichier, sans Word, Excel ni PowerPoint ;
+//  - le sélecteur de la ligne « Un OpenDocument… » accepte aussi les tableurs (.ods, .ots, .fods) à côté des documents texte, toujours pour un seul fichier, sans Word, Excel ni PowerPoint ;
 //  - un tableur à trois feuilles dont une masquée ouvre la VRAIE liste des feuilles (deux lignes, dans l'ordre, la masquée absente), sous le « + », atteignable et lisible ; Échap la referme sans rien importer ;
 //  - le clic sur une feuille fait une NOUVELLE grille sans nom : le coin d'état dit laquelle (« Feuille « Détail » (2 sur 2) importée : 3 lignes, 2 colonnes »), le texte est celui que le tableur affiche,
 //    la ligne masquée n'est pas là, et la fenêtre du rapport dit ce qui n'est pas repris (une formule, une ligne masquée) puis rend la main à la grille ;
@@ -28,7 +28,7 @@ const SHEET_MIME = 'application/vnd.oasis.opendocument.spreadsheet';
 
 const TEXTS = {
   fr: {
-    row: 'Importer un OpenDocument…', placeholder: 'Rechercher une feuille…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+    row: 'Un OpenDocument…', placeholder: 'Rechercher une feuille…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     savedAs: name => `Enregistré dans Grist sous « ${name} ». `, importedSheet: /^Enregistré dans Grist sous « ventes ». Feuille « Détail » \(2 sur 2\) importée : 3 lignes, 2 colonnes\./, imported: 'OpenDocument importé : 2 lignes, 2 colonnes.', importedPattern: /importé/,
     reportTitle: 'Ce que l’import n’a pas repris tel quel', reportIntro: 'Le classeur est importé. Il avait ceci, que la grille n’a pas pu reprendre tel quel :', report: ['1 formule remplacée par son résultat', '1 ligne masquée non reprise'],
     drawing: 'Ce fichier OpenDocument est un dessin : seuls les textes, tableurs et présentations sont lus.', drawingPattern: /est un dessin/,
@@ -37,7 +37,7 @@ const TEXTS = {
     unreadable: 'Ce fichier n’est pas un document OpenDocument lisible.', unreadablePattern: /n’est pas un document OpenDocument/,
   },
   en: {
-    row: 'Import from OpenDocument…', placeholder: 'Search for a sheet…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+    row: 'From OpenDocument…', placeholder: 'Search for a sheet…', unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     savedAs: name => `Saved to Grist as “${name}”. `, importedSheet: /^Saved to Grist as “ventes”\. Sheet “Détail” \(2 of 2\) imported: 3 rows, 2 columns\./, imported: 'OpenDocument imported: 2 rows, 2 columns.', importedPattern: /imported/,
     reportTitle: 'What the import did not carry over as is', reportIntro: 'The workbook is imported. It had the following, which the grid could not carry over as is:', report: ['1 formula replaced by its result', '1 hidden row not imported'],
     drawing: 'This OpenDocument file is a drawing: only texts, spreadsheets and presentations are read.', drawingPattern: /is a drawing/,

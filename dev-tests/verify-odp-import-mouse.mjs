@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// L'IMPORT d'une présentation OpenDocument (js/odp-import.js, ligne « Importer un OpenDocument… » du menu « + », js/main-import.js `importOdpFile`) à la VRAIE souris et avec un VRAI sélecteur de fichier
+// L'IMPORT d'une présentation OpenDocument (js/odp-import.js, ligne « Un OpenDocument… » du menu « + », js/main-import.js `importOdpFile`) à la VRAIE souris et avec un VRAI sélecteur de fichier
 // (page.waitForEvent('filechooser') : Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist (~700x400), hébergé par GFS (simulé par dev-tests/gfs-stub.js) avec
 // l'extension « diapositives » active : français clair, puis anglais sombre. dev-tests/scenarios-odp-import.js (groupe « odpImport ») vérifie, DANS la page, ce que l'import écrit ; une page.evaluate ne
 // déclenche ni un geste « trusted », ni un vrai sélecteur de fichier : c'est ici qu'on s'assure que
-//  - le sélecteur de la ligne « Importer un OpenDocument… » accepte aussi les présentations (.odp, .otp, .fodp) à côté des textes et des tableurs, toujours pour un seul fichier ; annuler ne change rien ;
+//  - le sélecteur de la ligne « Un OpenDocument… » accepte aussi les présentations (.odp, .otp, .fodp) à côté des textes et des tableurs, toujours pour un seul fichier ; annuler ne change rien ;
 //    le moteur des présentations n'est demandé au réseau qu'au premier import, une seule fois ;
 //  - le fichier choisi devient une NOUVELLE présentation, sans nom : une miniature par diapositive, la page du fichier (28 x 15,75 cm), le texte, la forme, le tableau, l'image et le trait à leur place et
 //    visibles ; rien à dire : aucune fenêtre, et le coin d'état dit combien de diapositives sont arrivées ;

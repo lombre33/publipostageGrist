@@ -188,13 +188,38 @@ export async function hoverRow(page, parentSel, rowSel) {
   await page.evaluate((sel) => { const el = document.querySelector(sel); if (el && el.closest('.v2-hover-flyout-scrollable')) el.scrollIntoView({ block: 'nearest' }); }, rowSel);
   const r = await center(page, rowSel);
   if (!r || !r.w) throw new Error('ligne introuvable ou masquée : ' + rowSel); // une ligne masquée (type d'export autre) a un cadre vide : jamais cliquer en (0, 0)
+  const hiddenStill = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).visibility === 'hidden', rowSel);
+  if (hiddenStill) throw new Error('ligne introuvable ou masquée : ' + rowSel);
+  // Un menu large qui s'étend à côté de son bouton (`data-hover-grace`) : on descend d'abord dans le menu, sous le bouton, puis on va à la ligne sans en sortir.
+  const wide = await page.evaluate((sel) => !!document.querySelector(sel).closest('.v2-hover-group[data-hover-grace]'), rowSel);
+  if (wide) {
+    await page.mouse.move(p.x, r.y, { steps: 6 });
+    await page.mouse.move(r.x, r.y, { steps: 6 }); await sleep(200);
+    return r;
+  }
   const inRow = Math.min(Math.max(p.x, r.x - r.w / 2 + 6), r.x + r.w / 2 - 6);
   await page.mouse.move(inRow, p.y + 10, { steps: 2 });
   await page.mouse.move(inRow, r.y, { steps: 6 });
   await page.mouse.move(r.x, r.y, { steps: 4 }); await sleep(200);
   return r;
 }
+// Le menu « Type d'export » en deux volets (audit d'interface du 23/12, n° 9) : une variante (PDF protégé, Markdown (modèle), HTML (contenu à coller)…) n'est montrée que quand sa famille est
+// choisie dans le volet de gauche. Le geste de la personne est en deux temps, et l'essai le fait comme elle : un vrai clic sur la famille, puis la variante. Une ligne invisible garde sa place
+// (`visibility: hidden`) : sans ce premier clic, la souris tomberait sur la variante d'une autre famille. Rend le sélecteur de la famille à cliquer d'abord, ou null.
+export const exportFamilyToOpen = (page, rowSel) => page.evaluate((sel) => {
+  const el = document.querySelector(sel);
+  const group = el && el.closest('#v2-export-variants > .v2-export-variant-group[hidden]');
+  return group ? '#v2-export-families .v2-hover-row[data-export-family="' + group.dataset.exportFor.split(' ')[0] + '"]' : null;
+}, rowSel);
 export async function clickHoverRow(page, parentSel, rowSel) {
+  const family = await exportFamilyToOpen(page, rowSel);
+  if (family) {
+    const f = await hoverRow(page, parentSel, family);
+    await page.mouse.click(f.x, f.y);
+    await sleep(250);
+    // Une famille grisée (Markdown ou HTML dans une grille) ne s'ouvre pas : le geste de la personne s'arrête là, sur la ligne grisée, et rien n'est choisi.
+    if (await exportFamilyToOpen(page, rowSel)) return;
+  }
   const r = await hoverRow(page, parentSel, rowSel);
   await page.mouse.click(r.x, r.y);
 }

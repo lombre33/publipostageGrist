@@ -380,15 +380,16 @@
   // zone de contenu (.settings-body, celle de la base commune des fenêtres, qui contient le panneau affiché) et non par la fenêtre ni par les onglets, « Fermer »
   // sous cette zone et dans la fenêtre. Français et anglais : les libellés d'onglet sont dans les deux langues.
   const settingsWindowCase = {
-    id: 'settings_window_holds_seven_tabs_on_one_row_and_only_the_panel_scrolls',
-    description: 'La fenêtre Réglages fait 480 px, ses sept onglets tiennent sur une ligne sans être coupés (en français ; en anglais dans la page qui démarre en anglais, juste après), un seul panneau s\'affiche à la fois, le défilement est porté par la zone de contenu (le titre et les onglets n\'y sont pas) et « Fermer » reste sous elle, dans la fenêtre (audit du 2026-09-29, défaut F2)',
+    id: 'settings_window_holds_its_tabs_and_two_group_names_on_one_row_and_only_the_panel_scrolls',
+    description: 'La fenêtre Réglages fait 720 px (audit d\'interface du 23/12 : deux groupes d\'onglets, « Pour moi » et « Pour ce document »), ses onglets et les deux noms de groupe tiennent sur une ligne sans être coupés (en français ; en anglais dans la page qui démarre en anglais, juste après), un seul panneau s\'affiche à la fois, le défilement est porté par la zone de contenu (le titre et les onglets n\'y sont pas) et « Fermer » reste sous elle, dans la fenêtre (audit du 2026-09-29, défaut F2)',
     run: async (h) => {
       const modal = document.getElementById('settings-modal');
       const content = modal.querySelector('.settings-modal-content');
       const tabs = Array.from(modal.querySelectorAll('.settings-tab'));
       const panels = Array.from(modal.querySelectorAll('.settings-panel'));
       const closeBtn = document.getElementById('settings-close');
-      const expectedWidth = Math.min(480, window.innerWidth - 24);
+      const groups = Array.from(modal.querySelectorAll('.settings-tab-group'));
+      const expectedWidth = Math.min(720, window.innerWidth - 24);
       const problems = [];
       const checked = [];
       try {
@@ -405,12 +406,16 @@
             const panel = panels.find(p => p.getAttribute('data-settings-panel') === name);
             const panelBox = panel.getBoundingClientRect();
             const scroller = panel.closest('.settings-body');
+            // Les deux noms de groupe sont sur la ligne des onglets : leur milieu est à la hauteur de celui des onglets.
+            const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
             const tops = tabs.map(t => t.getBoundingClientRect().top);
+            const groupsOff = groups.filter(g => Math.abs(mid(g) - mid(tabs[0])) > 6 || g.scrollWidth > g.clientWidth + 1).map(g => g.id);
             const row = { lang, name, width: Math.round(box.width), tabsSpread: Math.round(Math.max(...tops) - Math.min(...tops)), clippedTabs: tabs.filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.getAttribute('data-settings-tab')), shown: shown.join(','), scrollerOverflowY: scroller ? getComputedStyle(scroller).overflowY : 'aucune zone de contenu', tabsInScroller: !!scroller && tabs.some(t => scroller.contains(t)), windowOverflow: content.scrollHeight - content.clientHeight, closeOutside: closeBox.top < box.top - 1 || closeBox.bottom > box.bottom + 1 || closeBox.bottom > window.innerHeight + 1, closeUnderPanel: Math.min(panelBox.bottom, scroller ? scroller.getBoundingClientRect().bottom : Infinity) <= closeBox.top + 1, maxHeight: getComputedStyle(content).maxHeight };
             checked.push(row);
             if (Math.abs(box.width - expectedWidth) > 1) problems.push(lang + '/' + name + ' : largeur ' + row.width + ' au lieu de ' + expectedWidth);
             if (row.tabsSpread > 4) problems.push(lang + '/' + name + ' : les onglets passent sur plusieurs lignes (écart ' + row.tabsSpread + ' px)');
             if (row.clippedTabs.length) problems.push(lang + '/' + name + ' : onglet coupé (' + row.clippedTabs.join(',') + ')');
+            if (groups.length !== 2 || groupsOff.length) problems.push(lang + '/' + name + ' : ' + groups.length + ' nom(s) de groupe, hors de la ligne ou coupé(s) : ' + groupsOff.join(','));
             if (row.shown !== name) problems.push(lang + '/' + name + ' : panneaux affichés « ' + row.shown + ' »');
             if (row.scrollerOverflowY !== 'auto') problems.push(lang + '/' + name + ' : la zone de contenu ne défile pas (overflow-y ' + row.scrollerOverflowY + ')');
             if (row.tabsInScroller) problems.push(lang + '/' + name + ' : les onglets défilent avec le contenu');
@@ -431,9 +436,9 @@
   };
   // Le même parcours dans la langue de la page : en français, puis dans une page qui démarre en anglais (les libellés d'onglet de l'anglais sont plus longs ou plus courts).
   cases.push(settingsWindowCase, Object.assign({}, settingsWindowCase, {
-    id: 'settings_window_holds_seven_tabs_on_one_row_on_a_page_that_starts_in_english',
+    id: 'settings_window_holds_its_tabs_and_two_group_names_on_one_row_on_a_page_that_starts_in_english',
     lang: 'en',
-    description: 'Page qui démarre en anglais : la fenêtre Réglages fait 480 px, ses sept onglets tiennent sur une ligne sans être coupés, un seul panneau s\'affiche à la fois et « Close » reste sous la zone de contenu',
+    description: 'Page qui démarre en anglais : la fenêtre Réglages fait 720 px, ses onglets et les deux noms de groupe tiennent sur une ligne sans être coupés, un seul panneau s\'affiche à la fois et « Close » reste sous la zone de contenu',
   }));
 
   // Même hauteur pour tous les onglets de Réglages (audit UI/UX du 04/11, carte « Garder la même hauteur pour tous les onglets de Réglages ? », réponse « Oui, même hauteur pour

@@ -229,7 +229,8 @@ const CommandPalette = (function () {
     live.setAttribute('role', 'status');
     win.body.append(list, empty, live);
     const hint = el('span', 'pp-palette-hint');
-    const closeButton = Dom.button('var-modal-primary');
+    // « Fermer » est neutre (audit d'interface du 23/12, n° 3) : le bleu plein est pour le geste attendu, et ici c'est la commande choisie dans la liste.
+    const closeButton = Dom.button('pp-palette-close');
     win.actions.append(hint, closeButton);
     refs = { input, list, empty, live, hint, closeButton };
     input.addEventListener('input', () => { shown = filter(input.value); renderList(input.value); });

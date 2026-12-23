@@ -251,7 +251,15 @@ export async function createKit({ port, viewW = 1100, viewH = 1100, now = new Da
 
   // Le type d'export (« pdf », « docx », « odf »…) se choisit dans le menu du type, comme le fait un utilisateur ; le bouton Exporter garde ensuite ce type.
   async function chooseExportType(page, type) {
-    await clickMenuRow(page, '#v2-btn-quality', '#v2-quality-flyout .v2-hover-row[data-export-type="' + type + '"]');
+    const row = '#v2-quality-flyout .v2-hover-row[data-export-type="' + type + '"]';
+    // Le menu est en deux volets (audit d'interface du 23/12, n° 9) : une variante (PDF simple, PDF protégé, Markdown…) n'est montrée que quand sa famille est choisie à gauche. Le geste est
+    // celui de la personne : un vrai clic sur la famille d'abord, puis la variante.
+    const family = await page.evaluate((sel) => {
+      const group = (document.querySelector(sel) || document.body).closest('#v2-export-variants > .v2-export-variant-group[hidden]');
+      return group ? '#v2-export-families .v2-hover-row[data-export-family="' + group.dataset.exportFor.split(' ')[0] + '"]' : null;
+    }, row);
+    if (family) await clickMenuRow(page, '#v2-btn-quality', family);
+    await clickMenuRow(page, '#v2-btn-quality', row);
     await sleep(250);
   }
   async function exportAs(page, type, file) {

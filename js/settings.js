@@ -542,6 +542,8 @@ const Settings = (function () {
     wireMarginPresets(marginInputs);
     wireMarginLink();
     wireTabs();
+    // Chaque section tient en une ligne, un clic l'ouvre (js/settings-fold.js, audit d'interface du 23/12, n° 7).
+    SettingsFold.wire(modal);
     wireRadios('settings-lang', value => changeLanguage(value, leave));
     wireRadios('settings-theme', value => SettingsHistory.track(THEME_SETTING, () => setTheme(value)));
     wireRadios('settings-palette', value => SettingsHistory.track(PALETTE_SETTING, () => setPalette(value)));

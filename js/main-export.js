@@ -327,6 +327,10 @@ const MainExport = (function () {
       if (type === 'htmlTemplate' && getCurrentTypeModele() === 'macro') return I18n.t('lock.exportMacroHtml');
       return GridEditor.isGridType(getCurrentTypeModele()) ? I18n.t('lock.exportNotGrid') : '';
     }
+    // La famille d'un type d'export (volet de gauche du menu « Type d'export ») : les trois PDF, les deux Markdown et les trois HTML se rangent sous leur premier type ; tout autre
+    // type est sa propre famille, sans variante.
+    const EXPORT_FAMILY = { pdfProtected: 'pdf', pdfArchive: 'pdf', mdTemplate: 'md', htmlFragment: 'html', htmlTemplate: 'html' };
+    function exportFamilyOf(type) { return EXPORT_FAMILY[type] || type; }
     function selectedExportType() {
       const select = document.getElementById('v2-export-type');
       const type = select ? select.value : 'pdf';
@@ -544,7 +548,8 @@ const MainExport = (function () {
 
     // Les deux menus d'export d'accord avec le type choisi, l'option de lignes cochée et le genre du modèle ouvert (on grise ou on masque ce qui ne s'applique
     // pas, les lignes restent dans la page) :
-    // - menu « Type d'export » (#v2-quality-flyout) : la ligne du type choisi est active ; Word ou Excel, que le modèle ne sait pas faire, est grisé ; la qualité du
+    // - menu « Type d'export » (#v2-quality-flyout), en deux volets : à gauche les neuf familles, à droite la colonne « Variante » de la famille choisie (rien pour une famille sans variante ;
+    //   les groupes de droite portent `data-export-for`, comme la qualité du PDF) ; la ligne du type choisi est active, celle de sa famille aussi ; Word ou Excel, que le modèle ne sait pas faire, est grisé ; la qualité du
     //   PDF (intitulé, filet et trois lignes : `data-export-for="pdf pdfProtected pdfArchive"`) n'est montrée que pour les trois PDF - demande du 12/10 -, la qualité choisie est gardée
     //   et revient avec le PDF (hors des PDF ses lignes sont aussi grisées : un clic dessus ne choisit rien). En PDF protégé et en PDF/A, « Impression navigateur » reste montrée mais grisée
     //   (`data-export-grey-for` : le navigateur imprime, il ne chiffre pas et ne fait pas de PDF/A) et la ligne active est celle qui s'applique, « Vectoriel » si c'était l'impression ;
@@ -573,6 +578,15 @@ const MainExport = (function () {
       typeFlyout.querySelectorAll('.v2-hover-row[data-export-type]').forEach(row => {
         row.classList.toggle('is-active', row.dataset.exportType === type);
         grey(row, !exportTypeAvailable(row.dataset.exportType), exportTypeReason(row.dataset.exportType));
+      });
+      // Le volet de gauche : une famille à variantes (PDF, Markdown, HTML) n'est pas un type, sa ligne porte le nom de son premier type (`data-export-family`). Elle est active quand le
+      // type choisi est l'une de ses variantes, et grisée, avec la même raison, quand son premier type l'est (ses autres variantes demandent toujours plus que lui).
+      // Chaque ligne réserve sa largeur en gras (css/editor-v2.css) : le menu garde la même largeur quelle que soit la ligne choisie.
+      typeFlyout.querySelectorAll('.v2-hover-row').forEach(row => { if (row.dataset.label !== row.textContent) row.dataset.label = row.textContent; });
+      typeFlyout.querySelectorAll('.v2-hover-row[data-export-family]:not([data-export-type])').forEach(row => {
+        const head = row.dataset.exportFamily;
+        row.classList.toggle('is-active', exportFamilyOf(type) === head);
+        grey(row, !exportTypeAvailable(head), exportTypeReason(head));
       });
       // `reasons` : pour chaque type que la ligne grise (`data-export-grey-for`), la clé de la phrase qui dit pourquoi.
       const greyedFor = (row, reasons) => ((row.dataset.exportGreyFor || '').split(' ').indexOf(type) !== -1 && reasons[type] ? I18n.t(reasons[type]) : '');

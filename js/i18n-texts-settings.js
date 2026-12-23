@@ -5,6 +5,9 @@ const I18nTextsSettings = {
   // --- Panneau Réglages ---
   'settings.tooltip': { fr: 'Réglages', en: 'Settings' },
   'settings.title': { fr: 'Réglages', en: 'Settings' },
+  // Les deux groupes d'onglets (audit d'interface du 23/12, n° 7) : ce que la personne ou son navigateur garde, puis ce que le document, le modèle ou la vue garde.
+  'settings.group.me': { fr: 'Pour moi', en: 'For me' },
+  'settings.group.document': { fr: 'Pour ce document', en: 'For this document' },
   'settings.tab.language': { fr: 'Langue', en: 'Language' },
   'settings.tab.triggerKey': { fr: 'Insertion', en: 'Insert' },
   'settings.tab.pageMargins': { fr: 'Marges', en: 'Margins' },

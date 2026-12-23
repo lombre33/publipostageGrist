@@ -318,7 +318,8 @@ async function runPass(theme, lang) {
   // Elle change de place en grandissant : le panneau la suit, elle remplit l'écran autant qu'elle le peut au lieu de partir sous le bord du panneau.
   const zs = zoomed.steps[1].shot;
   const visibleH = Math.min(zs.bottom, zoomed.clientH) - Math.max(zs.top, 0);
-  check(`${label} - la capture agrandie reste à l'écran après le clic (le panneau la suit)`, visibleH >= Math.min(zs.h, zoomed.clientH) - 4, { zoomed: zs, clientH: zoomed.clientH, visibleH });
+  // Plus haute que le panneau, elle se cale sous la marge que le défilement garde à la languette du panneau du haut (22 px, `scroll-padding-top` de css/bar-fold.css) : c'est toute la place qu'il y a.
+  check(`${label} - la capture agrandie reste à l'écran après le clic (le panneau la suit)`, visibleH >= Math.min(zs.h, zoomed.clientH - 22) - 4, { zoomed: zs, clientH: zoomed.clientH, visibleH });
   await realClick(page, '.reader-guide-step:nth-child(2) .reader-guide-shot');
   await page.waitForTimeout(200);
   const shrunk = await view(page);
@@ -437,6 +438,9 @@ const accessView = page => page.evaluate(() => {
   const editor = document.getElementById('editor-container');
   const tiptap = document.querySelector('#editor-container .tiptap');
   const bar = Array.from(document.querySelectorAll('#v2-toolbar > *')).filter(e => e.id !== 'v2-btn-comment');
+  // La barre de mise en forme repliée (sans l'accès complet) : aucune de ses icônes n'a de boîte à l'écran. La première rangée et le coin d'état, eux, restent.
+  const onScreen = (e) => { if (!e || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(e).visibility !== 'hidden'; };
+  const panel = document.getElementById('toolbar-top');
   const txt = sel => { const e = c.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
   return {
     shown: getComputedStyle(c).display !== 'none', clientW: c.clientWidth, clientH: c.clientHeight, scrollW: c.scrollWidth, scrollH: c.scrollHeight, scrollTop: Math.round(c.scrollTop),
@@ -448,6 +452,9 @@ const accessView = page => page.evaluate(() => {
     img: c.querySelector('.reader-guide-shot img') ? c.querySelector('.reader-guide-shot img').getAttribute('src').replace(/\?.*$/, '') : null,
     editorShown: !!editor && getComputedStyle(editor).display !== 'none', tiptapW: tiptap ? Math.round(tiptap.getBoundingClientRect().width) : 0, tiptapH: tiptap ? Math.round(tiptap.getBoundingClientRect().height) : 0,
     barLocked: bar.length > 0 && bar.every(e => e.classList.contains('pp-access-locked')), barFree: bar.length > 0 && bar.every(e => !e.classList.contains('pp-access-locked')),
+    barIcons: Array.from(document.querySelectorAll('#v2-toolbar > *')).filter(onScreen).length, panelH: panel ? Math.round(panel.getBoundingClientRect().height) : 0,
+    kept: ['btn-save', 'btn-mode-edit', 'btn-mode-read', 'btn-export-pdf', 'v2-btn-settings', 'status-msg', 'v2-bar-fold-tab'].filter(id => !onScreen(document.getElementById(id))),
+    cardWhole: !!card && rel(card).top >= 0 && rel(card).bottom <= c.clientHeight, shotWhole: inView(shotBtn),
     html: typeof Editor !== 'undefined' ? Editor.getHTML() : null,
   };
 });
@@ -475,15 +482,21 @@ async function runEditorAccess(theme, lang) {
   check(`${label} - la capture ${lang}-1 est à droite du texte, à 66 % de sa taille`, first.img === `img/reader-guide/${lang}-1.png` && first.shot.left >= first.body.right - 1 && first.shot.w < 175, { img: first.img, shot: first.shot, body: first.body });
   const blue = await blueOf(page, '#access-guide-container .reader-guide-shot img');
   check(`${label} - la capture est réellement peinte à l'écran (repères bleus visibles)`, blue > 40, { blue });
-  check(`${label} - la barre de mise en forme est grisée, le document n'est pas à l'écran`, first.barLocked && !first.barFree && first.tiptapH === 0, { barLocked: first.barLocked, tiptapH: first.tiptapH });
+  // Sans l'accès complet, les deux rangées de mise en forme (toutes grisées, pour la raison que la carte explique) se replient : aucune de leurs icônes n'est à l'écran, et la carte
+  // tient en entier dans le panneau de 400 px, capture du bouton « Accepter » comprise. La première rangée et le coin d'état ne bougent pas.
+  check(`${label} - la barre de mise en forme est repliée (aucune de ses icônes à l'écran) et reste verrouillée, le document n'est pas à l'écran`,
+    first.barIcons === 0 && first.barLocked && !first.barFree && first.tiptapH === 0, { barIcons: first.barIcons, barLocked: first.barLocked, tiptapH: first.tiptapH });
+  check(`${label} - la carte se voit en entier sans défiler, capture du bouton « Accepter » comprise`,
+    first.cardWhole && first.shotWhole && first.scrollH <= first.clientH, { card: first.card, shot: first.shot, clientH: first.clientH, scrollH: first.scrollH });
+  check(`${label} - la première rangée et le coin d'état restent à l'écran (Enregistrer, les deux modes, Exporter, Réglages, la languette), le panneau du haut fait moins de 90 px`,
+    first.kept.length === 0 && first.panelH > 60 && first.panelH < 90, { absents: first.kept, panelH: first.panelH });
 
-  // Un vrai clic sur « Tableau » (la barre est grisée, l'éditeur masqué) n'insère rien dans le document caché.
-  const tableBox = await boxOf(page, '#v2-btn-table');
+  // La barre repliée reste verrouillée : un clic envoyé à « Tableau » (ce que ferait un raccourci du clavier) n'insère rien dans le document caché.
   const htmlBefore = first.html;
-  if (tableBox) { await page.mouse.move(tableBox.x - 4, tableBox.y, { steps: 2 }); await page.mouse.click(tableBox.x, tableBox.y); }
+  await page.evaluate(() => { const b = document.getElementById('v2-btn-table'); if (b) b.click(); });
   await page.waitForTimeout(250);
   const afterTable = await accessView(page);
-  check(`${label} - un vrai clic sur « Tableau » n'insère rien dans le document masqué`, !!tableBox && afterTable.html === htmlBefore && !/<table/.test(afterTable.html || ''), { before: htmlBefore, after: afterTable.html });
+  check(`${label} - un clic envoyé à « Tableau », replié avec sa barre, n'insère rien dans le document masqué`, afterTable.html === htmlBefore && !/<table/.test(afterTable.html || ''), { before: htmlBefore, after: afterTable.html });
 
   // La molette (la souris revient sur la carte : le clic sur « Tableau » l'a laissée sur la barre) : jusqu'au bas de la carte, les trois repères et la capture se lisent dans le panneau.
   await page.mouse.move(WIDTH / 2, HEIGHT - 60, { steps: 3 });
@@ -522,19 +535,22 @@ async function runEditorAccess(theme, lang) {
     readerShown: getComputedStyle(document.getElementById('reader-container')).display !== 'none',
     readerTitle: (document.querySelector('#reader-container .reader-guide-title') || {}).textContent || null,
     hostShown: getComputedStyle(document.getElementById('access-guide-container')).display !== 'none', hostEmpty: document.getElementById('access-guide-container').childElementCount === 0,
+    barIcons: Array.from(document.querySelectorAll('#v2-toolbar > *')).filter(e => e.getClientRects().length > 0).length,
   }));
   check(`${label} - vrai clic sur Mode lecture : la Lecture montre son guide « ${T.readTitle} », la carte de l'éditeur n'est plus là`, reading.readerShown && reading.readerTitle === T.readTitle && !reading.hostShown && reading.hostEmpty, reading);
+  check(`${label} - en Lecture sans l'accès complet, la barre de mise en forme reste repliée`, reading.barIcons === 0, { barIcons: reading.barIcons });
   await realClick(page, '#btn-mode-edit');
   await page.waitForFunction(() => !!document.querySelector('#access-guide-container > .reader-guide'), null, { timeout: 4000 }).catch(() => {});
   await page.mouse.move(WIDTH / 2, HEIGHT - 60, { steps: 3 });
   await page.waitForTimeout(300);
   const backToEdit = await accessView(page);
-  check(`${label} - vrai clic sur Mode édition : la carte de l'accès revient à la place du document`, backToEdit.shown && backToEdit.title === T.title && !backToEdit.editorShown && backToEdit.barLocked, { shown: backToEdit.shown, title: backToEdit.title, editorShown: backToEdit.editorShown });
+  check(`${label} - vrai clic sur Mode édition : la carte de l'accès revient à la place du document`, backToEdit.shown && backToEdit.title === T.title && !backToEdit.editorShown && backToEdit.barLocked && backToEdit.barIcons === 0, { shown: backToEdit.shown, title: backToEdit.title, editorShown: backToEdit.editorShown, barIcons: backToEdit.barIcons });
 
   // L'accès accordé (Grist renvoie les options) : le document revient, la barre se dégrise, on peut écrire dedans ; retiré, la carte revient.
   await setAccess(page, 'full');
   await page.waitForTimeout(500);
   const granted = await accessView(page);
+  check(`${label} - l'accès complet accordé : les deux rangées de mise en forme reviennent à l'écran, toutes leurs icônes avec`, granted.barIcons >= 20 && granted.panelH > 120, { barIcons: granted.barIcons, panelH: granted.panelH });
   check(`${label} - l'accès complet accordé : la carte s'en va, le document revient (page entière à l'écran) et la barre se dégrise`, !granted.shown && granted.steps === 0 && granted.editorShown && granted.tiptapW > 200 && granted.tiptapH > 30 && granted.barFree && !granted.barLocked, { shown: granted.shown, editorShown: granted.editorShown, tiptapW: granted.tiptapW, tiptapH: granted.tiptapH, barFree: granted.barFree });
   const tip = await boxOf(page, '#editor-container .tiptap');
   if (tip) { await page.mouse.move(tip.left + 80, tip.top + 40, { steps: 3 }); await page.mouse.click(tip.left + 80, tip.top + 40); await page.keyboard.type('Bonjour'); }
@@ -544,7 +560,7 @@ async function runEditorAccess(theme, lang) {
   await setAccess(page, 'none');
   await page.waitForTimeout(400);
   const again = await accessView(page);
-  check(`${label} - l'accès retiré : la carte revient et masque le document`, again.shown && again.title === T.title && !again.editorShown && again.barLocked, { shown: again.shown, title: again.title, editorShown: again.editorShown });
+  check(`${label} - l'accès retiré : la carte revient et masque le document`, again.shown && again.title === T.title && !again.editorShown && again.barLocked && again.barIcons === 0, { shown: again.shown, title: again.title, editorShown: again.editorShown, barIcons: again.barIcons });
   await setAccess(page, 'full');
   await context.close();
 }

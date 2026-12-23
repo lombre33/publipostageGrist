@@ -19,13 +19,16 @@
 //      repart de l'origine ; un compte Lecteur choisit sans rien écrire et garde son choix pour la session.
 // Lancé par run-headless.mjs (groupe Node « exportTypeMouse », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-export-type-mouse.mjs
 import { readFile } from 'node:fs/promises';
-import { open, stopServer, sleep, click, clickHoverRow, hoverRow, fire, chooseExportLines, pickTemplate, status } from './load-lib.mjs';
+import { open, stopServer, sleep, click, center, clickHoverRow, hoverRow, fire, chooseExportLines, pickTemplate, status } from './load-lib.mjs';
 
 const PORT = Number(process.env.EXPORT_TYPE_PORT || 9010);
 const SPEC = { tables: [{ id: 'PbClients', rows: 2, columns: [{ id: 'Nom', type: 'Text' }] }] };
 const TYPE_MENU = '#v2-btn-quality';
 const EXPORT_MENU = '#btn-export-pdf';
 const TYPE_ROW = name => '#v2-quality-flyout .v2-hover-row[data-export-type="' + name + '"]';
+// Le volet de gauche du menu « Type d'export » : une ligne par famille (audit d'interface du 23/12, n° 9).
+const FAMILY_ROW = name => '#v2-export-families .v2-hover-row[data-export-family="' + name + '"]';
+const FAMILIES = ['pdf', 'docx', 'odf', 'pptx', 'xlsx', 'md', 'html', 'eml', 'png'];
 const QUALITY_ROW = name => '#v2-quality-flyout .v2-hover-row[data-quality="' + name + '"]';
 const LINES_ROW = name => '#v2-export-pdf-flyout .v2-hover-row[data-export-lines="' + name + '"]';
 const TEMPLATE_NOTE = '#v2-export-pdf-flyout .v2-hover-flyout-label[data-export-for~="mdTemplate"]';
@@ -43,9 +46,10 @@ const NO_HF = { enabled: false, differentFirstPage: false, header: { default: ''
 // Les mots de chaque langue : le titre des deux menus, les quatre types, les trois qualités et les options du menu « Exporter » selon le type et le modèle.
 const WORDS = {
   fr: {
-    typeLabel: 'Type d’export', qualityLabel: 'Qualité PDF', exportLabel: 'Exporter', destinationLabel: 'Destination du PDF', types: ['PDF', 'Word (bêta)', 'Excel', 'Markdown'], qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'],
+    typeLabel: 'Type d’export', variantLabel: 'Variante', families: ['PDF', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'HTML', 'Email (.eml)', 'Image PNG'],
+    qualityLabel: 'Qualité PDF', exportLabel: 'Exporter', destinationLabel: 'Destination du PDF', types: ['PDF simple', 'Word (bêta)', 'Excel', 'Markdown'], qualities: ['Vectoriel (par défaut)', 'Impression navigateur', 'Léger (images réduites)'],
     mdTemplate: 'Markdown (modèle)', mdTemplateNote: 'Un seul fichier : le modèle', templateExported: 'Modèle exporté en Markdown, variables comprises.',
-    allTypes: ['PDF', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)'],
+    allTypes: ['PDF simple', 'PDF protégé', 'PDF/A (archivage)', 'Word (bêta)', 'OpenDocument (bêta)', 'PowerPoint (bêta)', 'Excel', 'Markdown', 'Markdown (modèle)', 'HTML (fichier à déposer)', 'HTML (contenu à coller)', 'HTML (modèle)'],
     html: 'HTML (fichier à déposer)', htmlFragment: 'HTML (contenu à coller)', htmlTemplate: 'HTML (modèle)', htmlTemplateNote: 'Un seul fichier : le modèle', htmlTemplateExported: 'Modèle exporté en HTML, éléments de fusion compris.', htmlGenerated: 'HTML généré.',
     pdf: ['Une seule ligne', 'Toutes les lignes de la vue (ZIP)', 'Toutes les lignes de la vue en un seul PDF', 'Assemblage avant impression'],
     pdfGrid: ['Une seule ligne', 'Toutes les valeurs de la vue (ZIP)', 'Toutes les valeurs de la vue en un seul PDF', 'Assemblage avant impression'],
@@ -53,9 +57,10 @@ const WORDS = {
     excel: ['Une seule ligne', 'Toutes les valeurs de la vue (ZIP)', 'Toutes les valeurs de la vue dans un seul classeur'],
   },
   en: {
-    typeLabel: 'Export type', qualityLabel: 'PDF quality', exportLabel: 'Export', destinationLabel: 'PDF destination', types: ['PDF', 'Word (beta)', 'Excel', 'Markdown'], qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'],
+    typeLabel: 'Export type', variantLabel: 'Variant', families: ['PDF', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'HTML', 'Email (.eml)', 'PNG image'],
+    qualityLabel: 'PDF quality', exportLabel: 'Export', destinationLabel: 'PDF destination', types: ['Standard PDF', 'Word (beta)', 'Excel', 'Markdown'], qualities: ['Vector (default)', 'Browser print', 'Light (smaller images)'],
     mdTemplate: 'Markdown (template)', mdTemplateNote: 'One file: the template', templateExported: 'Template exported to Markdown, variables included.',
-    allTypes: ['PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)'],
+    allTypes: ['Standard PDF', 'Protected PDF', 'PDF/A (archiving)', 'Word (beta)', 'OpenDocument (beta)', 'PowerPoint (beta)', 'Excel', 'Markdown', 'Markdown (template)', 'HTML (file to upload)', 'HTML (content to paste)', 'HTML (template)'],
     html: 'HTML (file to upload)', htmlFragment: 'HTML (content to paste)', htmlTemplate: 'HTML (template)', htmlTemplateNote: 'One file: the template', htmlTemplateExported: 'Template exported to HTML, merge elements included.', htmlGenerated: 'HTML generated.',
     pdf: ['A single row', 'All rows of the view (ZIP)', 'All rows of the view as a single PDF', 'Assemble before printing'],
     pdfGrid: ['A single row', 'All values of the view (ZIP)', 'All values of the view as a single PDF', 'Assemble before printing'],
@@ -84,6 +89,13 @@ const stateOf = (page, selectors) => page.evaluate(sels => {
   return sels.map(sel => {
     const el = document.querySelector(sel);
     if (!el) return { sel, missing: true };
+    // Le menu « Type d'export » en deux volets : une variante (PDF protégé, Markdown (modèle)…) n'est montrée que quand sa famille est choisie à gauche. Sa ligne de TYPE se mesure à la place
+    // qu'elle prend alors (son groupe montré à la place de celui de l'écran, le temps de la mesure : les groupes sont empilés dans la même case), pour que « entière, atteignable, lisible » se
+    // vérifie pour les quatorze types sans changer le type choisi. Une ligne de qualité ne se montre jamais ainsi : elle n'est mesurée que si l'écran la montre.
+    const ownGroup = el.hasAttribute('data-export-type') ? el.closest('#v2-export-variants > .v2-export-variant-group[hidden]') : null;
+    const groups = ownGroup ? Array.from(ownGroup.parentElement.children).map(g => [g, g.hidden]) : [];
+    groups.forEach(([g]) => { g.hidden = g !== ownGroup; });
+    try {
     // Le menu « Type d'export » défile (`.v2-hover-flyout-scrollable`, sa hauteur est la place sous son bouton) : une ligne se mesure une fois amenée dans sa boîte, comme la molette le ferait, et sa
     // place dans le menu (`flowTop`, `flowBottom`) ne dépend pas du défilement.
     const box = el.closest('.v2-hover-flyout-scrollable');
@@ -91,7 +103,8 @@ const stateOf = (page, selectors) => page.evaluate(sels => {
     const r = el.getBoundingClientRect();
     const boxRect = box ? box.getBoundingClientRect() : { top: 0 };
     const flowTop = r.top - boxRect.top + (box ? box.scrollTop : 0);
-    const shown = r.width > 0 && r.height > 0;
+    // Une variante dont la famille n'est pas choisie garde sa place dans le volet de droite sans être montrée (`visibility: hidden`).
+    const shown = r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
     const top = shown ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
     let tick = null;
     if (shown && el.hasAttribute('aria-checked')) {
@@ -107,6 +120,7 @@ const stateOf = (page, selectors) => page.evaluate(sels => {
       inside: shown && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, reachable: !!top && el.contains(top), cut: el.scrollWidth > el.clientWidth + 1,
       contrast: Math.round(ratio(getComputedStyle(el).color, opaque(el)) * 100) / 100,
     };
+    } finally { groups.forEach(([g, was]) => { g.hidden = was; }); }
   });
 }, selectors);
 // Une ligne sous la VRAIE souris : survolée (:hover), peinte de son fond de survol (le contraste de son texte se mesure sur ce fond, jamais sur celui du menu derrière) et, quand elle est
@@ -129,7 +143,7 @@ const hoveredRow = async (page, menu, row) => {
 };
 const chosenReadable = s => s.hovered && s.active && s.painted && s.blue && s.bold && s.contrast >= 4.5;
 // Les intitulés que le menu montre (un intitulé masqué n'a pas de cadre) : le menu doit être ouvert (survolé) pour que la mise en page existe.
-const labelsOf = (page, flyout) => page.evaluate(sel => Array.from(document.querySelectorAll(sel + ' .v2-hover-flyout-label')).filter(l => l.getBoundingClientRect().width > 0).map(l => l.textContent.trim()), flyout);
+const labelsOf = (page, flyout) => page.evaluate(sel => Array.from(document.querySelectorAll(sel + ' .v2-hover-flyout-label')).filter(l => l.getBoundingClientRect().width > 0 && getComputedStyle(l).visibility !== 'hidden').map(l => l.textContent.trim()), flyout);
 const typeValue = page => page.evaluate(() => document.getElementById('v2-export-type').value);
 const qualityValue = page => page.evaluate(() => document.getElementById('v2-pdf-quality').value);
 const linesValue = page => page.evaluate(() => document.getElementById('v2-export-lines').value);
@@ -166,6 +180,95 @@ async function newModel(page, which) {
   await parkMouse(page);
 }
 
+// Le menu « Type d'export » en deux volets (audit d'interface du 23/12, changement n° 9, demande du porteur : « colonne "variante" affichée dynamiquement en fonction du type choisi volet de
+// gauche, et rien si pas de sujet »). Avant : 14 types et 3 qualités dans une seule colonne de 452 px, qui défilait dans un panneau de 400 (quatre lignes sous le bord). Au vrai clic :
+// neuf familles à gauche ; à droite la variante de la famille choisie (et la qualité pour le PDF), rien pour une famille sans variante ; le menu ne défile plus, ne change ni de place ni de
+// taille d'une famille à l'autre, et reste ouvert quand la main va du bouton à une famille EN BIAIS (les familles sont à gauche du bouton, que le bord droit du cadre repousse).
+// Part du PDF et y revient.
+async function twoPanes(page, lang, tag) {
+  const W = WORDS[lang];
+  console.log(`\n[${tag}] Le menu « ${W.typeLabel} » en deux volets : les familles à gauche, la variante de la famille choisie à droite`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const paneState = () => page.evaluate(() => {
+    const menu = document.getElementById('v2-quality-flyout');
+    const seen = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+    const rowsOf = id => Array.from(document.querySelectorAll('#' + id + ' .v2-hover-row')).filter(seen);
+    const left = rowsOf('v2-export-families'), right = rowsOf('v2-export-variants');
+    const leftEdge = left.length ? Math.max(...left.map(l => l.getBoundingClientRect().right)) : 0;
+    return {
+      type: document.getElementById('v2-export-type').value, open: seen(menu), menu: box(menu), scrolls: menu.scrollHeight > menu.clientHeight + 1,
+      left: left.map(r => r.textContent.trim()), leftActive: left.filter(r => r.classList.contains('is-active')).map(r => r.dataset.exportFamily), leftBoxes: left.map(box),
+      right: right.map(r => r.textContent.trim()), rightActive: right.filter(r => r.classList.contains('is-active')).map(r => r.dataset.exportType || r.dataset.quality),
+      rightOfLeft: right.every(r => r.getBoundingClientRect().left >= leftEdge - 1),
+      labels: Array.from(menu.querySelectorAll('.v2-hover-flyout-label')).filter(seen).map(l => l.textContent.trim()),
+      outside: left.concat(right).filter(r => { const b = r.getBoundingClientRect(); return b.bottom > innerHeight - 4 || b.right > innerWidth || b.left < 0; }).length,
+    };
+  });
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('docx'));
+  const start = await paneState();
+  const families = await stateOf(page, FAMILIES.map(FAMILY_ROW));
+  check(`${tag} : le volet de gauche porte les neuf familles (${W.families.join(', ')}), dans cet ordre de haut en bas, entières, atteignables, sans texte coupé, lisibles (>= 4,5:1)`,
+    same(families.map(r => r.text), W.families) && families.every((r, i) => (i === 0 || r.flowTop >= families[i - 1].flowBottom - 1) && r.shown && r.inside && r.reachable && !r.cut && r.contrast >= 4.5),
+    families.map(r => ({ text: r.text, shown: r.shown, inside: r.inside, reachable: r.reachable, cut: r.cut, contrast: r.contrast })));
+  check(`${tag} : le menu tient dans le panneau 700x400 SANS défiler : aucune ligne sous le bord, aucune molette (avant : une colonne de 452 px qui défilait, quatre lignes cachées)`,
+    start.open && !start.scrolls && start.outside === 0, { menu: start.menu, scrolls: start.scrolls, outside: start.outside });
+  check(`${tag} : pour le PDF, le volet de droite porte « ${W.variantLabel} » (${W.allTypes.slice(0, 3).join(', ')}) puis « ${W.qualityLabel} » (${W.qualities.join(', ')}), à droite des familles ; la famille PDF et « ${W.allTypes[0]} » sont actifs`,
+    start.type === 'pdf' && same(start.right, [...W.allTypes.slice(0, 3), ...W.qualities]) && same(start.labels, [W.typeLabel, W.variantLabel, W.qualityLabel]) && start.rightOfLeft && same(start.leftActive, ['pdf']) && start.rightActive[0] === 'pdf', start);
+
+  await clickHoverRow(page, TYPE_MENU, FAMILY_ROW('docx'));
+  await sleep(250);
+  const word = await paneState();
+  check(`${tag} : une famille sans variante (Word) : un vrai clic la choisit et le volet de droite est VIDE (ni ligne ni intitulé « ${W.variantLabel} »)`,
+    word.type === 'docx' && word.right.length === 0 && same(word.labels, [W.typeLabel]) && same(word.leftActive, ['docx']), { type: word.type, right: word.right, labels: word.labels, leftActive: word.leftActive });
+  check(`${tag} : d'une famille à l'autre le menu reste ouvert, à la même place et de la même taille, et le volet de gauche ne bouge pas sous la souris`,
+    word.open && same(word.menu, start.menu) && same(word.leftBoxes, start.leftBoxes), { before: start.menu, after: word.menu });
+
+  await clickHoverRow(page, TYPE_MENU, FAMILY_ROW('md'));
+  await sleep(250);
+  const markdown = await paneState();
+  check(`${tag} : la famille Markdown choisit son premier type (« md ») et montre ses deux variantes à droite (${W.allTypes.slice(7, 9).join(', ')}), la première active ; pas de qualité`,
+    markdown.type === 'md' && same(markdown.right, W.allTypes.slice(7, 9)) && same(markdown.rightActive, ['md']) && same(markdown.labels, [W.typeLabel, W.variantLabel]) && same(markdown.menu, start.menu), markdown);
+  await clickHoverRow(page, TYPE_MENU, TYPE_ROW('mdTemplate'));
+  await sleep(250);
+  const template = await paneState();
+  check(`${tag} : un vrai clic sur la variante « ${W.mdTemplate} » la choisit : elle est active à droite, la famille Markdown reste active à gauche`,
+    template.type === 'mdTemplate' && same(template.rightActive, ['mdTemplate']) && same(template.leftActive, ['md']), { type: template.type, rightActive: template.rightActive, leftActive: template.leftActive });
+  await clickHoverRow(page, TYPE_MENU, FAMILY_ROW('md'));
+  await sleep(250);
+  check(`${tag} : un clic sur la famille déjà choisie ne change pas la variante (« mdTemplate » reste)`, (await typeValue(page)) === 'mdTemplate', await typeValue(page));
+
+  await clickHoverRow(page, TYPE_MENU, FAMILY_ROW('html'));
+  await sleep(250);
+  const html = await paneState();
+  check(`${tag} : la famille HTML choisit « html » et montre ses trois variantes (${W.allTypes.slice(9, 12).join(', ')}), entières dans le panneau`,
+    html.type === 'html' && same(html.right, W.allTypes.slice(9, 12)) && same(html.rightActive, ['html']) && html.outside === 0 && same(html.menu, start.menu), html);
+  await clickHoverRow(page, TYPE_MENU, TYPE_ROW('htmlFragment'));
+  await sleep(250);
+  check(`${tag} : un vrai clic sur « ${W.htmlFragment} » la choisit`, (await typeValue(page)) === 'htmlFragment', await typeValue(page));
+
+  // En biais : du bouton droit vers une famille, en ligne droite, à la vitesse d'une main. Le chemin sort du bouton par son côté gauche ; le plus plat (vers « PDF », la première ligne) frôle le
+  // bouton voisin. Le menu doit être encore là à l'arrivée, bien après le délai de grâce (il tient alors par le survol), et le clic choisit.
+  const diagonal = async (rowSel) => {
+    await parkMouse(page);
+    const from = await center(page, TYPE_MENU);
+    await page.mouse.move(from.x - 25, from.y); await page.mouse.move(from.x, from.y, { steps: 4 }); await sleep(600);
+    const to = await center(page, rowSel);
+    for (let i = 1; i <= 16; i++) { await page.mouse.move(from.x + (to.x - from.x) * i / 16, from.y + (to.y - from.y) * i / 16); await sleep(18); }
+    await sleep(550);
+    const open = (await paneState()).open;
+    await page.mouse.click(to.x, to.y);
+    await sleep(250);
+    return { open, type: await typeValue(page), left: Math.round(from.x - to.x) };
+  };
+  const toPng = await diagonal(FAMILY_ROW('png'));
+  check(`${tag} : en biais du bouton à « ${W.families[8]} » (dernière famille, ${toPng.left} px à gauche du bouton) : le menu est resté ouvert et le clic la choisit`, toPng.open && toPng.type === 'png', toPng);
+  const toPdf = await diagonal(FAMILY_ROW('pdf'));
+  check(`${tag} : en biais du bouton à « ${W.families[0]} » (première famille, le chemin le plus plat) : le menu est resté ouvert et le clic revient au PDF simple (« pdf »)`, toPdf.open && toPdf.type === 'pdf', toPdf);
+  await parkMouse(page);
+  check(`${tag} : la souris partie pour de bon, le menu se referme`, !(await paneState()).open);
+}
+
 // Les deux menus, dans une langue et un thème : le menu « Type d'export » puis le menu « Exporter », dans un document (PDF, puis Word) et dans une grille (PDF, puis Excel).
 async function menus(page, lang, tag) {
   const W = WORDS[lang];
@@ -175,12 +278,14 @@ async function menus(page, lang, tag) {
   const contrasts = rows => rows.map(r => r.contrast);
   const typeSels = ['pdf', 'pdfProtected', 'pdfArchive', 'docx', 'odf', 'pptx', 'xlsx', 'md', 'mdTemplate', 'html', 'htmlFragment', 'htmlTemplate'].map(TYPE_ROW);
 
+  await twoPanes(page, lang, tag);
+
   console.log(`\n[${tag}] Le menu « ${W.typeLabel} » dans un document, type PDF`);
   await hoverRow(page, TYPE_MENU, TYPE_ROW('docx'));
   const typeLabels = await labelsOf(page, '#v2-quality-flyout');
   const types = await stateOf(page, [TYPE_ROW('pdf'), TYPE_ROW('docx'), TYPE_ROW('xlsx'), TYPE_ROW('md')]);
   const qualities = await stateOf(page, [QUALITY_ROW('native'), QUALITY_ROW('browser-print'), QUALITY_ROW('light')]);
-  check(`${tag} : titres « ${W.typeLabel} » et « ${W.qualityLabel} » (la qualité est montrée pour le PDF)`, JSON.stringify(typeLabels) === JSON.stringify([W.typeLabel, W.qualityLabel]), typeLabels);
+  check(`${tag} : titres « ${W.typeLabel} », « ${W.variantLabel} » et « ${W.qualityLabel} » (la variante et la qualité sont montrées pour le PDF)`, JSON.stringify(typeLabels) === JSON.stringify([W.typeLabel, W.variantLabel, W.qualityLabel]), typeLabels);
   check(`${tag} : quatre types (${W.types.join(', ')}) puis trois qualités (${W.qualities.join(', ')})`, wanted(types, W.types) && wanted(qualities, W.qualities), { types: types.map(r => r.text), qualities: qualities.map(r => r.text) });
   check(`${tag} : les sept lignes sont entières dans le panneau 700x400, sans texte coupé, atteignables à la souris`, entire([...types, ...qualities]), [...types, ...qualities].filter(r => !(r.shown && r.inside && r.reachable && !r.cut)));
   check(`${tag} : le texte des sept lignes (Excel grisé compris) est lisible, >= 4,5:1`, readable([...types, ...qualities]), contrasts([...types, ...qualities]));
@@ -189,8 +294,8 @@ async function menus(page, lang, tag) {
   // l'a poussé à 412 px, sous le bas du panneau : ses marges ont été reprises, il finit vers 396 px.
   const fifteen = await stateOf(page, [...typeSels, ...['native', 'browser-print', 'light'].map(QUALITY_ROW)]);
   const innerHeight = await page.evaluate(() => window.innerHeight);
-  check(`${tag} : douze types (${W.allTypes.join(', ')}) puis trois qualités, dans cet ordre, de haut en bas`,
-    wanted(fifteen.slice(0, 12), W.allTypes) && wanted(fifteen.slice(12), W.qualities) && fifteen.every((r, i) => i === 0 || r.flowTop >= fifteen[i - 1].flowBottom - 1), fifteen.map(r => r.text));
+  check(`${tag} : douze types (${W.allTypes.join(', ')}) puis trois qualités, dans cet ordre de haut en bas dans leur volet (les trois PDF puis les qualités ; Word, OpenDocument, PowerPoint, Excel ; les deux Markdown ; les trois HTML)`,
+    wanted(fifteen.slice(0, 12), W.allTypes) && wanted(fifteen.slice(12), W.qualities) && [[0, 1, 2, 12, 13, 14], [3, 4, 5, 6], [7, 8], [9, 10, 11]].every(col => col.every((at, i) => i === 0 || fifteen[at].flowTop >= fifteen[col[i - 1]].flowBottom - 1)), fifteen.map(r => r.text));
   check(`${tag} : les quinze lignes sont entières dans le panneau 700x400 (menu amené par la molette ; la dernière finit avant le bas, avec 4 px de marge au moins), sans texte coupé, atteignables à la souris, lisibles (>= 4,5:1)`,
     entire(fifteen) && readable(fifteen) && fifteen[14].bottom <= innerHeight - 4, { bottom: fifteen[14].bottom, panel: innerHeight, failing: fifteen.filter(r => !(r.shown && r.inside && r.reachable && !r.cut) || r.contrast < 4.5).map(r => ({ text: r.text, top: r.top, bottom: r.bottom, reachable: r.reachable })) });
   check(`${tag} : dans un document, « ${W.allTypes[5]} » (qu'un modèle de diapositives seul sait faire) est grisé comme Excel : il reste dans le menu, entier et lisible (>= 4,5:1)`,
@@ -246,7 +351,7 @@ async function menus(page, lang, tag) {
   await sleep(300);
   check(`${tag} : après un clic sur Word : le type vaut « docx » et le bouton du type est allumé`, (await typeValue(page)) === 'docx' && (await typeButtonLit(page)), { type: await typeValue(page), lit: await typeButtonLit(page) });
   // Le menu est survolé sur la ligne PDF : la ligne Word, active, se mesure au repos (survolée, son bleu passe sur le fond du survol).
-  await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
   const withWord = await stateOf(page, [TYPE_ROW('pdf'), TYPE_ROW('docx'), TYPE_ROW('xlsx'), TYPE_ROW('md'), QUALITY_ROW('native'), QUALITY_ROW('browser-print'), QUALITY_ROW('light')]);
   const wordLabels = await labelsOf(page, '#v2-quality-flyout');
   check(`${tag} : avec Word, seule la ligne Word est active et les quatre types sont entiers et lisibles`, withWord.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW('docx') && entire(withWord.slice(0, 4)) && readable(withWord.slice(0, 4)), withWord.slice(0, 4));
@@ -266,10 +371,10 @@ async function menus(page, lang, tag) {
   await clickHoverRow(page, TYPE_MENU, TYPE_ROW('md'));
   await sleep(300);
   check(`${tag} : après un clic sur Markdown : le type vaut « md » et le bouton du type est allumé`, (await typeValue(page)) === 'md' && (await typeButtonLit(page)), { type: await typeValue(page), lit: await typeButtonLit(page) });
-  await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
   const withMarkdown = await stateOf(page, [TYPE_ROW('pdf'), TYPE_ROW('docx'), TYPE_ROW('xlsx'), TYPE_ROW('md')]);
   check(`${tag} : avec Markdown, seule la ligne Markdown est active, les quatre types sont entiers et lisibles, la qualité du PDF n'est pas montrée`,
-    withMarkdown.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW('md') && entire(withMarkdown) && readable(withMarkdown) && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel]), withMarkdown);
+    withMarkdown.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW('md') && entire(withMarkdown) && readable(withMarkdown) && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel, W.variantLabel]), withMarkdown);
   await hoverRow(page, EXPORT_MENU, LINES_ROW('one'));
   const markdownRows = await stateOf(page, MARKDOWN_LINES);
   const notMarkdown = await stateOf(page, [LINES_ROW('merged'), LINES_ROW('sheets'), LINES_ROW('workbook')]);
@@ -281,11 +386,11 @@ async function menus(page, lang, tag) {
   await clickHoverRow(page, TYPE_MENU, TYPE_ROW('mdTemplate'));
   await sleep(300);
   check(`${tag} : après un clic sur « ${W.mdTemplate} » : le type vaut « mdTemplate » et le bouton du type est allumé`, (await typeValue(page)) === 'mdTemplate' && (await typeButtonLit(page)), { type: await typeValue(page), lit: await typeButtonLit(page) });
-  await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
   const withTemplate = await stateOf(page, [TYPE_ROW('pdf'), TYPE_ROW('docx'), TYPE_ROW('xlsx'), TYPE_ROW('md'), TYPE_ROW('mdTemplate')]);
   check(`${tag} : avec « ${W.mdTemplate} », seule sa ligne est active, juste après « ${W.types[3]} » ; les cinq types sont entiers et lisibles, la qualité du PDF n'est pas montrée`,
     withTemplate.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW('mdTemplate') && withTemplate[4].text === W.mdTemplate && withTemplate[4].flowTop >= withTemplate[3].flowBottom - 1 && entire(withTemplate) && readable(withTemplate)
-      && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel]), withTemplate);
+      && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel, W.variantLabel]), withTemplate);
   await hoverRow(page, EXPORT_MENU, TEMPLATE_NOTE);
   const templateNote = (await stateOf(page, [TEMPLATE_NOTE]))[0];
   const noLines = await stateOf(page, ['one', 'zip', 'merged', 'sheets', 'workbook'].map(LINES_ROW));
@@ -305,10 +410,10 @@ async function menus(page, lang, tag) {
     await clickHoverRow(page, TYPE_MENU, TYPE_ROW(type));
     await sleep(300);
     check(`${tag} : après un clic sur « ${label} » : le type vaut « ${type} » et le bouton du type est allumé`, (await typeValue(page)) === type && (await typeButtonLit(page)), { type: await typeValue(page), lit: await typeButtonLit(page) });
-    await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+    await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
     const withHtml = await stateOf(page, typeSels);
     check(`${tag} : avec « ${label} », seule sa ligne est active, les douze types sont entiers et lisibles, la qualité du PDF n'est pas montrée`,
-      withHtml.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW(type) && entire(withHtml) && readable(withHtml) && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel]), withHtml);
+      withHtml.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW(type) && entire(withHtml) && readable(withHtml) && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel, W.variantLabel]), withHtml);
     await hoverRow(page, EXPORT_MENU, LINES_ROW('one'));
     const htmlRows = await stateOf(page, HTML_LINES);
     const notHtml = await stateOf(page, [LINES_ROW('merged'), LINES_ROW('sheets'), LINES_ROW('workbook')]);
@@ -324,7 +429,7 @@ async function menus(page, lang, tag) {
   const kept = await stateOf(page, [QUALITY_ROW('native'), QUALITY_ROW('browser-print'), QUALITY_ROW('light')]);
   const keptLabels = await labelsOf(page, '#v2-quality-flyout');
   check(`${tag} : retour au PDF : la qualité « ${W.qualities[2]} » choisie avant est gardée (ligne active, les trois qualités montrées et actives, avec leur intitulé)`,
-    JSON.stringify(keptLabels) === JSON.stringify([W.typeLabel, W.qualityLabel]) && kept.filter(r => r.active).map(r => r.sel).join() === QUALITY_ROW('light') && kept.every(r => r.live && r.shown), { keptLabels, kept });
+    JSON.stringify(keptLabels) === JSON.stringify([W.typeLabel, W.variantLabel, W.qualityLabel]) && kept.filter(r => r.active).map(r => r.sel).join() === QUALITY_ROW('light') && kept.every(r => r.live && r.shown), { keptLabels, kept });
   await hoverRow(page, EXPORT_MENU, LINES_ROW('one'));
   const backToPdf = await stateOf(page, PDF_LINES);
   check(`${tag} : le menu « ${W.exportLabel} » retrouve « ${W.pdf[2]} » cochée (le choix gardé revient avec le PDF)`, wanted(backToPdf, W.pdf) && backToPdf.filter(r => r.ticked).map(r => r.sel).join() === LINES_ROW('merged'), backToPdf.map(r => ({ text: r.text, ticked: r.ticked })));
@@ -336,11 +441,11 @@ async function menus(page, lang, tag) {
   await clickHoverRow(page, TYPE_MENU, TYPE_ROW('htmlTemplate'));
   await sleep(300);
   check(`${tag} : après un clic sur « ${W.htmlTemplate} » : le type vaut « htmlTemplate » et le bouton du type est allumé`, (await typeValue(page)) === 'htmlTemplate' && (await typeButtonLit(page)), { type: await typeValue(page), lit: await typeButtonLit(page) });
-  await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
   const withHtmlTemplate = await stateOf(page, typeSels);
   check(`${tag} : avec « ${W.htmlTemplate} », seule sa ligne est active, juste après « ${W.htmlFragment} » ; les douze types sont entiers et lisibles, la qualité du PDF n'est pas montrée`,
     withHtmlTemplate.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW('htmlTemplate') && withHtmlTemplate[11].text === W.htmlTemplate && withHtmlTemplate[11].flowTop >= withHtmlTemplate[10].flowBottom - 1 && entire(withHtmlTemplate) && readable(withHtmlTemplate)
-      && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel]), withHtmlTemplate.map(r => ({ text: r.text, active: r.active, top: r.top, bottom: r.bottom })));
+      && JSON.stringify(await labelsOf(page, '#v2-quality-flyout')) === JSON.stringify([W.typeLabel, W.variantLabel]), withHtmlTemplate.map(r => ({ text: r.text, active: r.active, top: r.top, bottom: r.bottom })));
   await hoverRow(page, EXPORT_MENU, TEMPLATE_NOTE);
   const htmlTemplateNote = (await stateOf(page, [TEMPLATE_NOTE]))[0];
   const htmlNoLines = await stateOf(page, ['one', 'zip', 'merged', 'sheets', 'workbook'].map(LINES_ROW));
@@ -365,7 +470,7 @@ async function menus(page, lang, tag) {
   await clickHoverRow(page, TYPE_MENU, TYPE_ROW('odf'));
   await sleep(300);
   check(`${tag} : un vrai clic sur « ${W.allTypes[4]} » dans une grille le choisit (le tableur .ods)`, (await typeValue(page)) === 'odf', { type: await typeValue(page) });
-  await hoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW('pdf'));
   await clickHoverRow(page, TYPE_MENU, TYPE_ROW('pdf'));
   await sleep(300);
   check(`${tag} : le PDF se rechoisit`, (await typeValue(page)) === 'pdf', { type: await typeValue(page) });
@@ -425,7 +530,7 @@ async function menusShow(page, tag, want) {
   const got = await choicesOf(page);
   check(`${tag} : les listes cachées disent ${want.join(' | ')}`, got === want.join('|'), got);
   check(`${tag} : le bouton du type est ${type === 'pdf' ? 'éteint' : 'allumé'}`, (await typeButtonLit(page)) === (type !== 'pdf'), { lit: await typeButtonLit(page) });
-  await hoverRow(page, TYPE_MENU, TYPE_ROW(type === 'pdf' ? 'docx' : 'pdf'));
+  await hoverRow(page, TYPE_MENU, FAMILY_ROW(type === 'pdf' ? 'docx' : 'pdf'));
   const typeRows = await stateOf(page, [TYPE_ROW('pdf'), TYPE_ROW('docx'), TYPE_ROW('xlsx'), TYPE_ROW('md')]);
   check(`${tag} : dans le menu du type, seule la ligne « ${type} » est active ; les quatre sont entières et lisibles`,
     typeRows.filter(r => r.active).map(r => r.sel).join() === TYPE_ROW(type) && typeRows.every(r => r.shown && r.inside && r.contrast >= 4.5), typeRows);

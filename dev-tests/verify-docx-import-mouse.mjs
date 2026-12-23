@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// L'IMPORT d'un fichier Word (js/docx-import.js, ligne « Importer un Word… » du menu « + ») à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') : Chromium n'ouvre le
+// L'IMPORT d'un fichier Word (js/docx-import.js, ligne « Un Word… » du menu « + ») à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') : Chromium n'ouvre le
 // sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist (~700x400), hébergé par GFS (simulé par dev-tests/gfs-stub.js) : français clair, puis anglais sombre.
 // dev-tests/scenarios-docx-import.js (groupe « docxImport ») vérifie, DANS la page, ce que l'import écrit ; une page.evaluate ne déclenche ni le survol d'un menu, ni un geste « trusted », ni un vrai
 // sélecteur de fichier : c'est ici qu'on s'assure que
-//  - le menu « + » montre « Importer un Word… » (« Import from Word… ») entre « Importer un Markdown… » et « Importer un PowerPoint… », entière dans le panneau, que rien ne la recouvre, lisible (>= 4,5:1),
+//  - le menu « + » montre « Un Word… » (« From Word… ») entre « Un Markdown… » et « Un PowerPoint… », entière dans le panneau, que rien ne la recouvre, lisible (>= 4,5:1),
 //    au repos et sous la souris, et active sans aucune extension ;
 //  - un vrai clic ouvre le vrai sélecteur, réduit aux documents Word (.docx, .docm, .dotx, .dotm), pour un seul fichier ; annuler ne change rien ; le moteur (js/docx-import.js) n'est demandé au réseau qu'au
 //    premier import, une seule fois ;
@@ -34,7 +34,7 @@ const MAX_MIB = 150;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un Word…', adoptTitle: 'Discussions du Word non enregistrées', adoptReason: /Grist refuse d’écrire/, unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
+    row: 'Un Word…', adoptTitle: 'Discussions du Word non enregistrées', adoptReason: /Grist refuse d’écrire/, unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', cancel: 'Annuler', close: 'Fermer',
     savedAs: name => `Enregistré dans Grist sous « ${name} ». `, imported: 'Word importé.', importedPattern: /Word importé/,
     reading: /^Lecture du fichier Word/,
     unreadable: 'Ce fichier n’est pas un document Word (.docx) lisible.', unreadablePattern: /n’est pas un document Word/,
@@ -48,7 +48,7 @@ const TEXTS = {
     samples: ['1 police que l’éditeur n’a pas, remplacée par la plus proche', '1 note de fin reprise comme note de bas de page', '2 modifications suivies de mise en forme ou de structure acceptées telles quelles (l’éditeur ne suit que les ajouts et les suppressions de texte)'],
   },
   en: {
-    row: 'Import from Word…', adoptTitle: 'Word discussions not saved', adoptReason: /Grist refuses to write/, unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
+    row: 'From Word…', adoptTitle: 'Word discussions not saved', adoptReason: /Grist refuses to write/, unsaved: 'Unsaved changes', discard: 'Don’t save', cancel: 'Cancel', close: 'Close',
     savedAs: name => `Saved to Grist as “${name}”. `, imported: 'Word imported.', importedPattern: /Word imported/,
     reading: /^Reading the Word file/,
     unreadable: 'This file is not a readable Word (.docx) document.', unreadablePattern: /not a readable Word/,
@@ -161,7 +161,7 @@ const rowsState = (page, selectors) => page.evaluate(sels => {
     return {
       sel, text: el.textContent.trim(), shown, inside: shown && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       reachable: !!top && el.contains(top), cut: el.scrollWidth > el.clientWidth + 1, live: !el.classList.contains('v2-hover-row-disabled') && el.getAttribute('aria-disabled') !== 'true',
-      previous: (el.previousElementSibling || {}).id || '', next: (el.nextElementSibling || {}).id || '', contrast: Math.round(ratio(getComputedStyle(el).color, opaque(el)) * 100) / 100,
+      previous: (el.previousElementSibling || {}).id || '', next: (el.nextElementSibling || {}).id || '', column: (el.parentElement || {}).id || '', contrast: Math.round(ratio(getComputedStyle(el).color, opaque(el)) * 100) / 100,
     };
   });
 }, selectors);
@@ -282,11 +282,11 @@ async function run(lang, scheme) {
     await page.addScriptTag({ url: '/dev-tests/scenarios-docx-import.js' });
     const engineRequests = () => requests.filter(url => /js\/docx-import\.js/.test(url)).length;
 
-    // 1) Le menu « + » : la ligne est entre « Importer un Markdown… » et « Importer un PowerPoint… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi, active sans extension.
+    // 1) Le menu « + » (deux colonnes depuis l'audit d'interface du 23/12, n° 8) : la ligne ouvre la colonne « Importer », avant « Un Excel… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi, active sans extension.
     await hoverRow(page, PLUS, ROW);
     const [row] = await rowsState(page, [ROW]);
-    check(tag + `le menu « + » montre « ${T.row} » entre « Importer un Markdown… » et « Importer un PowerPoint… », entière dans le panneau, atteignable, active sans aucune extension, sans texte coupé`,
-      !row.missing && row.text === T.row && row.previous === 'v2-btn-import-html' && row.next === 'v2-btn-import-pptx' && row.inside && row.reachable && !row.cut && row.live, row);
+    check(tag + `le menu « + » montre « ${T.row} » en tête de la colonne « Importer », avant « Un Excel… », entière dans le panneau, atteignable, active sans aucune extension, sans texte coupé`,
+      !row.missing && row.text === T.row && row.column === 'v2-new-col-import' && row.previous === '' && row.next === 'v2-btn-import-xlsx' && row.inside && row.reachable && !row.cut && row.live, row);
     check(tag + 'le texte de la ligne tient les contrastes de la charte (>= 4,5:1), au repos et sous la souris', row.contrast >= 4.5, row.contrast);
     const hovered = await hoveredState(page, ROW);
     check(tag + 'sous la souris, la ligne se peint de son fond de survol et reste lisible (>= 4,5:1)', hovered.hovered && hovered.painted && hovered.contrast >= 4.5, hovered);

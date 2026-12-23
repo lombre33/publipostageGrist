@@ -57,11 +57,17 @@ const MainEmailLink = (function () {
       return true;
     }
 
+    // Réglages, à la section de l'e-mail lié : elle est dans l'onglet « Marges » (le groupe « pour ce document ») depuis l'audit d'interface du 23/12 (n° 7), ouverte à l'arrivée et amenée à l'écran.
     function openSettings() {
       const openBtn = byId('v2-btn-settings');
-      const tab = document.querySelector('[data-settings-tab="mailClient"]');
+      const tab = document.querySelector('[data-settings-tab="pageMargins"]');
+      const section = byId('settings-emaillink-section');
       if (openBtn) openBtn.click();
       if (tab) tab.click();
+      if (section) {
+        SettingsFold.reveal(section);
+        if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+      }
     }
 
     // Le clic du bouton : le compagnon quand il y en a un, sinon la suite que dit la raison (régler le lien, choisir dans le menu).

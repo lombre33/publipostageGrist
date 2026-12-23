@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Import d'un fichier Markdown (js/markdown-import.js, ligne « Importer un Markdown… » du menu « + ») à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') :
+// Import d'un fichier Markdown (js/markdown-import.js, ligne « Un Markdown… » du menu « + ») à la VRAIE souris et avec un VRAI sélecteur de fichier (page.waitForEvent('filechooser') :
 // Chromium n'ouvre le sélecteur que pour le clic réel d'une personne), à la taille du panneau Grist d'Antoine (~700x400), en thème clair, sombre puis en anglais.
 // dev-tests/scenarios-markdown-import.js (groupe « markdownImport ») vérifie ce que l'import écrit, DANS la page ; une page.evaluate ne déclenche ni le survol d'un menu, ni un geste « trusted »,
 // ni un vrai sélecteur de fichier : c'est ici qu'on s'assure que
-//   - « + » ouvre son menu au survol et la ligne « Importer un Markdown… » (« Import from Markdown… ») y suit « Importer un Excel… », entière dans le panneau, que rien ne recouvre, lisible (F5) ;
+//   - « + » ouvre son menu au survol et la ligne « Un Markdown… » (« From Markdown… ») y suit « Un Excel… », entière dans le panneau, que rien ne recouvre, lisible (F5) ;
 //   - un vrai clic sur la ligne ouvre le vrai sélecteur, réduit aux fichiers Markdown, pour un seul fichier ; annuler dans le sélecteur ne change rien (ni message, ni fenêtre, rien ne reste dans la page) ;
 //   - le fichier choisi devient un document visible dans l'éditeur ET enregistré dans Grist sous le nom de son fichier (une ligne de plus dans la table, relue) : titre, encadré, liste à cases, tableau, note de
 //     bas de page, image, atteignables à la souris ; son en-tête et son pied de page (ceux que l'export écrit entre commentaires) sont ceux du document ; le coin d'état commence par « Enregistré dans Grist sous
@@ -34,7 +34,7 @@ const HEIGHT = 400;
 
 const TEXTS = {
   fr: {
-    row: 'Importer un Markdown…', excel: 'Importer un Excel…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', retry: 'Réessayer', leave: 'Quitter sans enregistrer', cancel: 'Annuler',
+    row: 'Un Markdown…', excel: 'Un Excel…', unsaved: 'Modifications non enregistrées', discard: 'Ne pas enregistrer', retry: 'Réessayer', leave: 'Quitter sans enregistrer', cancel: 'Annuler',
     reading: /^Lecture du fichier Markdown/, savedAs: name => `Enregistré dans Grist sous « ${name} ». `, savedTwice: name => `Enregistré dans Grist sous « ${name} » (le nom existait déjà). `, imported: 'Markdown importé.',
     importedImages: 'Markdown importé ; 1 image non reprise (fichier à côté ou adresse web).',
     unreadable: 'Ce fichier n’est pas un texte Markdown lisible.', empty: 'Ce fichier Markdown est vide : il n’y a rien à importer.',
@@ -44,7 +44,7 @@ const TEXTS = {
     importedImageVariables: 'Markdown importé ; 1 image non reprise, 2 variables inconnues.',
   },
   en: {
-    row: 'Import from Markdown…', excel: 'Import from Excel…', unsaved: 'Unsaved changes', discard: 'Don’t save', retry: 'Try again', leave: 'Leave without saving', cancel: 'Cancel',
+    row: 'From Markdown…', excel: 'From Excel…', unsaved: 'Unsaved changes', discard: 'Don’t save', retry: 'Try again', leave: 'Leave without saving', cancel: 'Cancel',
     reading: /^Reading the Markdown file/, savedAs: name => `Saved to Grist as “${name}”. `, savedTwice: name => `Saved to Grist as “${name}” (the name was already taken). `, imported: 'Markdown imported.',
     importedImages: 'Markdown imported; 1 image not imported (file alongside or web address).',
     unreadable: 'This file is not readable Markdown text.', empty: 'This Markdown file is empty: there is nothing to import.',
@@ -210,10 +210,10 @@ async function run(theme, lang) {
   try {
     await fire(page, 'PbClients', 1);
 
-    // 1) Le menu « + » : la ligne suit « Importer un Excel… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi.
+    // 1) Le menu « + » : la ligne suit « Un Excel… », dans le panneau, rien ne la recouvre, texte lisible, sur son fond de survol aussi.
     await hoverRow(page, PLUS, ROW);
     const [excel, md] = await rowsState(page, ['#v2-btn-import-xlsx', ROW]);
-    check(`${label} - le menu « + » montre « ${T.row} » juste après « ${T.excel} », entière dans le panneau, atteignable, sans texte coupé`,
+    check(`${label} - le menu « + » montre « ${T.row} » dans la colonne « Importer », sous « ${T.excel} », entière dans le panneau, atteignable, sans texte coupé`,
       !!md && md.text === T.row && excel.text === T.excel && md.top >= excel.bottom - 1 && md.inside && md.reachable && !md.cut && md.live, { excel, md });
     check(`${label} - le texte de la ligne tient les contrastes de la charte (>= 4,5:1), au repos et sous la souris`, md.contrast >= 4.5, md.contrast);
     const hovered = await hoveredState(page, ROW);

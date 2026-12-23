@@ -276,6 +276,7 @@
     Editor.refreshPaginationPreview();
     MainToolbar.syncToolbarState();
     if (btnCreateEmail) btnCreateEmail.hidden = true;
+    document.documentElement.classList.remove('pp-type-email');
     if (btnCreateEmails) btnCreateEmails.hidden = true;
     if (btnMailHelp) btnMailHelp.hidden = true;
     Templates.setCurrentId(tpl ? tpl.id : null);
@@ -322,6 +323,9 @@
     editorContainer.style.display = showEditor ? 'block' : 'none';
     // La bande de la barre de la case d'une grille (css/grid.css) disparaît avec l'éditeur : Lecture, résumé d'un macro-modèle, carte de l'accès.
     document.body.classList.toggle('pp-editor-hidden', !showEditor);
+    // Sans l'accès complet, toute la barre de mise en forme est grisée pour une raison que la carte de l'accès explique déjà : ses deux rangées se replient (css/reader-guide.css), en
+    // Édition comme en Lecture, pour que la marche à suivre tienne dans le panneau. Elles reviennent avec l'accès (accord du porteur le 23/12, seule entorse à « rien ne disparaît »).
+    document.body.classList.toggle('pp-access-missing', ReaderGuide.editorLacksAccess());
     if (macroSummaryContainer) macroSummaryContainer.style.display = showMacroSummary ? 'block' : 'none';
     syncAccessGuide(accessGuide);
     // Les barres flottantes d'une bulle, d'un tableau ou d'une image sont ancrées dans l'éditeur : masqué, elles n'ont plus rien à montrer. Sans
@@ -471,6 +475,8 @@
     Editor.refreshPaginationPreview();
     MainToolbar.syncToolbarState();
     if (btnCreateEmail) btnCreateEmail.hidden = currentTypeModele !== 'email';
+    // Dans un email, le bouton bleu plein est « Créer l'email » ; Exporter y devient neutre (css/style.css, audit d'interface du 23/12, n° 3 : un seul bouton bleu plein par écran).
+    document.documentElement.classList.toggle('pp-type-email', currentTypeModele === 'email');
     if (btnCreateEmails) btnCreateEmails.hidden = currentTypeModele !== 'email';
     if (btnMailHelp) btnMailHelp.hidden = currentTypeModele !== 'email';
     setCurrentTemplate(tpl);
@@ -1125,6 +1131,11 @@
     const onRow = (row, select, value) => row.addEventListener('click', () => { if (!row.classList.contains('v2-hover-row-disabled')) choose(select, value); });
     flyout.querySelectorAll('.v2-hover-row[data-export-type]').forEach(row => onRow(row, typeSelect, row.dataset.exportType));
     flyout.querySelectorAll('.v2-hover-row[data-quality]').forEach(row => onRow(row, qualitySelect, row.dataset.quality));
+    // Une famille à variantes (PDF, Markdown, HTML : volet de gauche) choisit son premier type, celui que sa ligne choisissait avant les deux volets ; déjà dans la famille
+    // (ligne active), le clic ne change rien : la variante se choisit à droite.
+    flyout.querySelectorAll('.v2-hover-row[data-export-family]:not([data-export-type])').forEach(row => row.addEventListener('click', () => {
+      if (!row.classList.contains('v2-hover-row-disabled') && !row.classList.contains('is-active')) choose(typeSelect, row.dataset.exportFamily);
+    }));
     // La destination du PDF est un réglage de la personne (PersonStore), pas du modèle : son pas d'Annuler est celui de SettingsHistory, et le rangement dit au coin d'état où il en est.
     PdfDelivery.wire(exportFlyout, syncExportMenus);
     PdfDelivery.onProgress((current, total) => setStatus(I18n.t(total > 1 ? 'shelve.progress' : 'shelve.progressOne', { current, total })));
@@ -1376,7 +1387,15 @@
     wireExportMenus();
     Settings.wireSettingsModal({ hasEditsToConfirmBeforeLeaving, askBeforeLeaving }); // changer de langue recharge la page : la question « Enregistrer / Abandonner / Annuler » d'abord
     // L'aide des emails (js/mail-help.js) : son encadré « Zimbra » mène à Réglages > Email (le même geste que le lien de l'email lié, js/main-email-link.js).
-    MailHelp.wire({ openSettings: () => { const open = document.getElementById('v2-btn-settings'); const tab = document.querySelector('[data-settings-tab="mailClient"]'); if (open) open.click(); if (tab) tab.click(); } });
+    MailHelp.wire({ openSettings: () => {
+      const open = document.getElementById('v2-btn-settings');
+      const tab = document.querySelector('[data-settings-tab="mailClient"]');
+      if (open) open.click();
+      if (tab) tab.click();
+      // La section « Messagerie » est repliée comme les autres (js/settings-fold.js) : on arrive devant elle ouverte.
+      const section = document.getElementById('settings-mailclient-section');
+      if (section) SettingsFold.reveal(section);
+    } });
     RowTemplatePanel.wire();
     ViewTemplate.wirePanel();
     EmailLinkPanel.wire({ setStatus });

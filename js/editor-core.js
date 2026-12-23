@@ -592,7 +592,9 @@ const EditorCore = (function () {
   function startGrace(group, event) {
     const trigger = group.querySelector(':scope > button');
     const flyout = group.querySelector(':scope > .v2-hover-flyout');
-    if (!trigger || (flyout && flyout.contains(event.target)) || !group.classList.contains(OFFSET) || trigger.getAttribute('aria-expanded') !== 'true') return false;
+    // `data-hover-grace` (index.html) : un menu large dont des lignes sont à côté de son bouton (« Type d'export » en deux volets : les familles sont à gauche du bouton, que le bord du cadre
+    // empêche de recouvrir ; « + » en deux colonnes : « Importer » est à droite du bouton) garde le même délai, pour la même raison : on y va en biais.
+    if (!trigger || (flyout && flyout.contains(event.target)) || !(group.classList.contains(OFFSET) || group.hasAttribute('data-hover-grace')) || trigger.getAttribute('aria-expanded') !== 'true') return false;
     if (group.classList.contains(CLOSED_BY_CLICK) || group.closest('[data-pp-lock-blocks]')) return false;
     endGrace(group, false);
     group.classList.add(GRACE);
@@ -653,6 +655,12 @@ const EditorCore = (function () {
     // Le menu qui ne recouvre plus son bouton que sur un trait (moins de 16 px, ou de la largeur du bouton s'il est plus étroit) : voir `OFFSET`. Posé et retiré à chaque calcul : sans décalage, aucune trace.
     // Un menu sans boîte (`display: none`, pas encore survolé : l'ouverture n'est pas celle de la souris) n'est pas décalé, il n'a pas de place.
     group.classList.toggle(OFFSET, rect.width > 0 && Math.min(groupRect.right, rect.right) - Math.max(groupRect.left, rect.left) < Math.min(groupRect.width, 16));
+    // Un menu large (`data-hover-grace`) dit où il est par rapport à son bouton : le second pont de survol de ce groupe (css/editor-v2.css) longe tout son bord du haut, sauf sous le bouton.
+    if (group.hasAttribute('data-hover-grace')) {
+      group.style.setProperty('--v2-flyout-left', Math.round(rect.left - groupRect.left) + 'px');
+      group.style.setProperty('--v2-flyout-width', Math.round(rect.width) + 'px');
+      group.style.setProperty('--v2-group-width', Math.round(groupRect.width) + 'px');
+    }
     const gap = parseFloat(getComputedStyle(group).getPropertyValue('--v2-flyout-gap')) || 0;
     let dropped = 0;
     if (room.top > 0 && rect.top < room.top) {
@@ -696,18 +704,44 @@ const EditorCore = (function () {
     if (open) { trigger.setAttribute('aria-haspopup', 'true'); positionFlyout(group, trigger.getAttribute('aria-expanded') !== 'true'); }
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
-  document.addEventListener('mouseover', (event) => {
-    const group = groupOf(event.target);
-    if (!group || !realCrossing(event, group)) return;
+  // La main qui va du bouton d'un menu large (`data-hover-grace`) à l'une de ses lignes, en biais, frôle le bouton voisin (« + » puis Enregistrer, « Type d'export » puis le bouton d'à côté) : si
+  // ce voisin ouvrait son menu aussitôt, il fermerait celui qu'on est en train de rejoindre. Tant que le menu large est dans son délai de grâce, le voisin attend `PASS_MS` avant de s'ouvrir
+  // (classe `v2-hover-held`, css/editor-v2.css : son menu reste fermé, souris dessus) : la souris repartie avant, il ne s'est rien passé ; encore là, il s'ouvre et le menu large se ferme, comme
+  // sans attente. Hors de ce délai de grâce, aucun menu n'attend.
+  const HELD = 'v2-hover-held';
+  const PASS_MS = 160;
+  const holdTimers = new Map();
+  function wideGraceRunning(group) { return Array.from(graceTimers.keys()).some(other => other !== group && other.hasAttribute('data-hover-grace')); }
+  function endHold(group) {
+    if (!holdTimers.has(group)) return false;
+    clearTimeout(holdTimers.get(group));
+    holdTimers.delete(group);
+    group.classList.remove(HELD);
+    return true;
+  }
+  function enterGroup(group) {
     // La souris entre dans un menu : celui qui attendait encore son délai se ferme tout de suite (pas deux menus ouverts), et ce groupe-ci reprend la main (`:hover`).
     endOtherGraces(group);
     endGrace(group, false);
     if (group.classList.contains(CLOSED_AWAY)) group.classList.remove(CLOSED_BY_CLICK, CLOSED_AWAY);
     setGroupExpanded(group, true);
+  }
+  document.addEventListener('mouseover', (event) => {
+    const group = groupOf(event.target);
+    if (!group || !realCrossing(event, group)) return;
+    if (!graceTimers.has(group) && wideGraceRunning(group)) {
+      endHold(group);
+      group.classList.add(HELD);
+      holdTimers.set(group, setTimeout(() => { endHold(group); if (group.matches(':hover')) enterGroup(group); }, PASS_MS));
+      return;
+    }
+    enterGroup(group);
   });
   document.addEventListener('mouseout', (event) => {
     const group = groupOf(event.target);
     if (!group || !realCrossing(event, group)) return;
+    // Le voisin qu'on n'a fait que frôler : il n'a rien ouvert, il n'a rien à fermer.
+    if (endHold(group)) return;
     if (startGrace(group, event)) return;
     setGroupExpanded(group, false);
   });

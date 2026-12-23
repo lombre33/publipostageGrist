@@ -395,6 +395,8 @@ const RowAttachment = (function () {
     tab.click();
     renderPanel(true);
     const section = el('settings-rowattachment-section');
+    // La section est repliée comme les autres (js/settings-fold.js) : on arrive devant elle ouverte.
+    if (section) SettingsFold.reveal(section);
     if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
     const select = el(COLUMN_SELECT_ID);
     if (search) search.focus(); else if (select && !select.disabled) select.focus();

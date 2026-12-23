@@ -203,6 +203,9 @@ const settings = (page) => page.evaluate(() => {
 });
 // La liste native d'un champ de Réglages : le navigateur sans écran n'en dessine pas la fenêtre, le choix se pose donc par `selectOption` (UN évènement change, comme un choix à la souris ; les flèches en poseraient un par ligne traversée).
 async function pickInSelect(page, selectSel, text) {
+  // L'onglet Marges, où la section est rangée depuis le 23/12, est plus long que le panneau : le champ est d'abord ramené à l'écran, comme « Retirer » plus haut.
+  await page.evaluate((s) => { const e = document.querySelector(s); if (e) e.scrollIntoView({ block: 'nearest' }); }, selectSel);
+  await page.waitForTimeout(150);
   const c = await rectOf(page, selectSel);
   if (!c || !c.onTop) throw new Error('champ introuvable ou recouvert : ' + selectSel);
   await page.mouse.move(c.x, c.y, { steps: 3 });
@@ -238,7 +241,7 @@ await page.waitForTimeout(250);
 // Un clic sans email lié mène à Réglages > Email, où le choix se pose (un geste de plus : « deux clics si on veut choisir un autre modèle »).
 await realClick(page, '#btn-linked-email', 600);
 let s = await settings(page);
-check('un clic sur le bouton sans email lié ouvre Réglages sur l\'onglet Email, dans le panneau', s.open && s.inPanel && s.activeTab === 'mailClient' && s.chooseShown && !s.docsShown, s);
+check('un clic sur le bouton sans email lié ouvre Réglages sur l\'onglet Marges (« pour ce document », où l\'e-mail lié est rangé depuis l\'audit d\'interface du 23/12, n° 7), dans le panneau', s.open && s.inPanel && s.activeTab === 'pageMargins' && s.chooseShown && !s.docsShown, s);
 check('la section dit « Email lié à ce document », propose « — Aucun — » puis les emails, et rien n\'est grisé', s.title === 'Email lié à ce document' && s.selectValue === '— Aucun —' && JSON.stringify(s.options) === JSON.stringify(['— Aucun —', 'Email de relance', 'Email du bail']) && !s.selectDisabled && s.reason === '', s);
 await page.screenshot({ path: SHOTS + '/3-reglages-document.png', clip: { x: 0, y: 0, width: 700, height: 400 } });
 await markStatus(page);
@@ -318,7 +321,7 @@ check('son email lié est « Email du bail » : le bouton y mène', b.toEmail &&
 console.log('\n== Réglages côté email ==');
 await openByPicker(page, 'Email du bail');
 await realClick(page, '#v2-btn-settings', 400);
-await realClick(page, '[data-settings-tab="mailClient"]', 400);
+await realClick(page, '[data-settings-tab="pageMargins"]', 400);
 s = await settings(page);
 check('côté email : « Documents liés à cet email », la liste de ses trois documents, la liste « Lier un document » et rien de grisé', s.open && s.inPanel && s.title === 'Documents liés à cet email' && s.docsShown && !s.chooseShown && JSON.stringify(s.items) === JSON.stringify(['Avenant loyer', 'Bail habitation', 'Contrat de vente']) && !s.addDisabled && s.reason === '', s);
 await page.screenshot({ path: SHOTS + '/6-reglages-email.png', clip: { x: 0, y: 0, width: 700, height: 400 } });
@@ -355,7 +358,7 @@ await hoverButton(page);
 check('grisé : le menu ne s\'ouvre pas', !(await flyoutShown(page)) || (await flyoutRows(page)).length === 0);
 await away(page);
 await realClick(page, '#v2-btn-settings', 400);
-await realClick(page, '[data-settings-tab="mailClient"]', 400);
+await realClick(page, '[data-settings-tab="pageMargins"]', 400);
 s = await settings(page);
 check('Réglages > Email d\'un macro-modèle : le contrôle est grisé et une phrase visible dit pourquoi', s.open && s.reason !== '' && !s.docsShown && !s.chooseShown, s);
 await closeSettings(page);
@@ -378,7 +381,7 @@ check('anglais : le menu dit « Open an email », l\'email lié en premier et «
 await page.screenshot({ path: SHOTS + '/9-sombre-anglais-menu.png', clip: { x: 0, y: 0, width: 700, height: 220 } });
 await away(page);
 await realClick(page, '#v2-btn-settings', 400);
-await realClick(page, '[data-settings-tab="mailClient"]', 400);
+await realClick(page, '[data-settings-tab="pageMargins"]', 400);
 s = await settings(page);
 check('anglais : Réglages > Email dit « Email linked to this document » et propose « — None — »', s.title === 'Email linked to this document' && s.selectValue === 'Email du bail' && s.options[0] === '— None —', s);
 await page.screenshot({ path: SHOTS + '/10-sombre-anglais-reglages.png', clip: { x: 0, y: 0, width: 700, height: 400 } });

@@ -478,7 +478,8 @@ body.pp-clean-reading #gfs-folder-bar { display: none; }
 /* Trois étages : titre et onglets fixes en haut (l'en-tête de la base commune des fenêtres, css/modal-base.css), « Fermer » fixe en bas, et seul
    le contenu de l'onglet visible défile. Sans cela, dans 360 px, les onglets passeraient sur plusieurs lignes (« Touche de déclenchement » sur
    deux, « Marges de page » sur trois, « Crédits » rogné) et la fenêtre entière défilerait, avec « Fermer » sous le bas visible d'un panneau de 400
-   px. Taille « md » de la base : 480 px, marges intérieures comprises (au plus la largeur du panneau moins 24 px). */
+   px. Largeur : 720 px depuis l'audit d'interface du 23/12 (css/settings-fold.css : deux libellés de groupe à côté des neuf onglets), marges intérieures comprises (au plus la largeur du panneau
+   moins 24 px) ; avant, la taille « md » de la base, 480 px. */
 .settings-modal-content { --pp-modal-title-gap: 0px; }
 /* Même hauteur pour les neuf onglets (audit UI/UX du 04/11, carte « Garder la même hauteur pour tous les onglets de Réglages ? », réponse « Oui, même hauteur pour les neuf ») : la
    fenêtre, centrée, prenait la hauteur de son onglet (207 px pour Langue, 376 px pour Thème), et la rangée des onglets montait ou descendait d'environ 85 px quand on changeait

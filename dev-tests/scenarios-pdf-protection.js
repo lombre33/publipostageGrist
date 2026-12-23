@@ -59,7 +59,7 @@
   const shownRows = flyout => Array.from(document.querySelectorAll(flyout + ' .v2-hover-row')).filter(shown);
   const shownLines = () => shownRows(EXPORT_FLYOUT).filter(row => row.dataset.exportLines).map(row => row.dataset.exportLines).join();
   const tickedLines = () => Array.from(document.querySelectorAll(EXPORT_FLYOUT + ' .v2-hover-row[data-export-lines][aria-checked="true"]')).map(row => row.dataset.exportLines).join();
-  const activeRows = () => Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active')).map(row => row.dataset.exportType || row.dataset.quality).join();
+  const activeRows = () => Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-row.is-active:is([data-export-type], [data-quality])')).map(row => row.dataset.exportType || row.dataset.quality).join();
   const pickType = async type => { typeRow(type).click(); await sleep(20); };
   const pickQuality = async quality => { qualityRow(quality).click(); await sleep(20); };
   const pickLines = async lines => { linesRow(lines).click(); await sleep(20); };
@@ -360,7 +360,7 @@
         if (typeSelect().value !== 'pdfProtected' || !typeRow('pdfProtected').classList.contains('is-active') || !document.getElementById('v2-btn-quality').classList.contains('active')) bad.push('« PDF protégé » non choisi : ' + typeSelect().value);
         // La qualité du PDF est montrée (intitulé, filet, trois lignes) ; l'impression navigateur est grisée avec sa raison, la ligne active est celle qui s'applique, « Vectoriel ».
         const labels = Array.from(document.querySelectorAll(TYPE_FLYOUT + ' .v2-hover-flyout-label')).filter(shown).map(el => el.textContent.trim());
-        if (!same(labels, ['Type d’export', 'Qualité PDF'])) bad.push('intitulés montrés=' + JSON.stringify(labels));
+        if (!same(labels, ['Type d’export', 'Variante', 'Qualité PDF'])) bad.push('intitulés montrés=' + JSON.stringify(labels));
         if (!['native', 'browser-print', 'light'].every(q => shown(qualityRow(q)))) bad.push('une ligne de qualité n\'est pas montrée avec le PDF protégé');
         if (!greyed(qualityRow('browser-print')) || !qualityRow('browser-print').title || qualityRow('browser-print').title !== I18n.t('quality.protectedOff')) bad.push('« Impression navigateur » non grisée avec sa raison : ' + qualityRow('browser-print').className + ' / ' + qualityRow('browser-print').title);
         if (!live(qualityRow('native')) || !live(qualityRow('light')) || qualityRow('native').title || qualityRow('light').title) bad.push('« Vectoriel » ou « Léger » grisé ou porte une info-bulle');

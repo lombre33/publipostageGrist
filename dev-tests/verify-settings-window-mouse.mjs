@@ -2,7 +2,7 @@
 // Fenêtre Réglages à la VRAIE souris (page.mouse, Node/Playwright) et à la taille du panneau Grist d'Antoine (~700x400), en thème clair puis sombre, en
 // français puis en anglais - audit UX/UI du 2026-09-29, F2 : 360px pour six onglets (« Touche de déclenchement » sur deux lignes, « Marges de page » sur
 // trois, « Crédits » rogné) et, dans Accès, un contenu de 529px pour une fenêtre de 376px qui emportait « Fermer » 93px sous le bas du panneau.
-// Cible : 480px, neuf onglets (six avant « Raccourcis », huit avant « Email ») sur UNE ligne aux libellés courts, titre et onglets fixes, SEUL le contenu de l'onglet défile, « Fermer » fixe en bas.
+// Cible : 720px, plafonnés à la largeur du panneau moins ses marges (676px dans 700 ; avant l'audit d'interface du 23/12, n° 7 : 480px), neuf onglets (six avant « Raccourcis », huit avant « Email ») sur UNE ligne aux libellés courts, titre et onglets fixes, SEUL le contenu de l'onglet défile, « Fermer » fixe en bas.
 // Onglet « Email » (13/10, la messagerie qui ouvre le lien du mode Email) : ses deux choix à la vraie souris, sa note lisible en entier, le choix gardé après un rechargement.
 // Onglet « Thème » > « Bulles et puces dans l'éditeur » (22/10, un seul choix pour les bulles de variable et de calcul, les puces, les fiches « @ », le numéro de page, la note de bas de page et la case conditionnelle) : ses deux choix à la vraie souris, ses notes
 // lisibles en entier, « Par défaut » au départ (les bulles gardent leur aspect pâle), « Mise en forme » les montre en blanc sur rouge, souligné et barré à l'instant, le choix gardé après un rechargement.
@@ -253,14 +253,14 @@ async function runTheme(theme) {
       const m = await measure(page);
       if (name === 'access') accessMeasure = m;
       if (m.panel && m.panel.name !== name) bad.size.push({ name, shown: m.panel.name });
-      if (Math.round(m.box.width) !== 480) bad.size.push({ name, width: Math.round(m.box.width) });
+      if (Math.round(m.box.width) !== 676) bad.size.push({ name, width: Math.round(m.box.width) });
       const t = tabsProblem(m);
       if (t) bad.tabs.push({ name, t });
       if (!(m.box.left >= 0 && m.box.top >= 0 && m.box.right <= m.vw && m.box.bottom <= m.vh) || m.pageScrolls) bad.fits.push({ name, box: m.box, vw: m.vw, vh: m.vh, pageScrolls: m.pageScrolls });
       if (m.boxScroll.scrollHeight > m.boxScroll.clientHeight + 1) bad.boxScroll.push({ name, boxScroll: m.boxScroll });
       if (!(m.close.top >= m.box.top && m.close.bottom <= m.box.bottom && m.close.bottom <= m.vh && m.closeTouched)) bad.close.push({ name, close: m.close, box: m.box, vh: m.vh, touched: m.closeTouched });
     }
-    check(`${tag} - la fenêtre fait 480px de large sur les neuf onglets`, bad.size.length === 0, bad.size);
+    check(`${tag} - la fenêtre fait 676px de large (720 plafonnés au panneau de 700 moins ses marges) sur les neuf onglets`, bad.size.length === 0, bad.size);
     check(`${tag} - les neuf onglets tiennent sur une ligne, aucun libellé coupé, « Crédits » dans la fenêtre`, bad.tabs.length === 0, bad.tabs);
     check(`${tag} - la fenêtre tient dans le panneau (ni la page ni la fenêtre ne défilent)`, bad.fits.length === 0 && bad.boxScroll.length === 0, { fits: bad.fits, boxScroll: bad.boxScroll });
     check(`${tag} - « Fermer » reste entier dans la fenêtre et dans le panneau, et reçoit un vrai point de contact, sur chaque onglet`, bad.close.length === 0, bad.close);

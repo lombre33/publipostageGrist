@@ -82,7 +82,7 @@ window.EditorTestSuites.emailLink = (function () {
   async function click(h) { button().click(); await h.sleep(900); }
   function openSettingsEmail() {
     byId('v2-btn-settings').click();
-    document.querySelector('[data-settings-tab="mailClient"]').click();
+    document.querySelector('[data-settings-tab="pageMargins"]').click();
   }
 
   cases.push({
@@ -302,7 +302,7 @@ window.EditorTestSuites.emailLink = (function () {
         await h.sleep(300);
         const modal = byId('settings-modal');
         check(problems, 'Réglages s\'ouvre', modal.style.display !== 'none', true);
-        check(problems, 'sur l\'onglet Email', !document.querySelector('[data-settings-panel="mailClient"]').hidden, true);
+        check(problems, 'sur l\'onglet Marges (« pour ce document »), la section de l\'e-mail lié ouverte', !document.querySelector('[data-settings-panel="pageMargins"]').hidden && document.getElementById('settings-emaillink-title').getAttribute('aria-expanded') === 'true', true);
         check(problems, 'le modèle ouvert n\'a pas changé', String(Templates.getCurrentId()), String(f.D2));
         return verdict(problems, { state });
       } finally { await leave(h); }

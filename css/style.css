@@ -54,8 +54,6 @@
      l'enregistrement automatique actif le garde bleu. En sombre le fond reste noir, plus foncé que la barre, cerné par la bordure des boutons.
      Survol : plus clair, le glyphe reste à plus de 9:1. */
   --solid-neutral: #1b2430;
-  --solid-neutral-hover: #3b4558;
-  --solid-neutral-border: #1b2430;
   --accent-soft: #e8f0fe;
   --accent-soft-border: #c7dbfd;
   --danger: #d84343;
@@ -148,8 +146,6 @@
   --warn-soft-border: #6b5320;
   --warn-dot: #f2a33a;
   --solid-neutral: #0b0f16;
-  --solid-neutral-hover: #262e3c;
-  --solid-neutral-border: #465166;
   --danger: #f08a8a;
   --danger-soft: #3a2426;
   --danger-ink: #f08a8a;
@@ -191,8 +187,6 @@
     --warn-soft-border: #6b5320;
     --warn-dot: #f2a33a;
     --solid-neutral: #0b0f16;
-    --solid-neutral-hover: #262e3c;
-    --solid-neutral-border: #465166;
     --danger: #f08a8a;
     --danger-soft: #3a2426;
     --danger-ink: #f08a8a;
@@ -395,17 +389,21 @@ input, select, textarea, button { font-family: var(--font-ui); }
 #btn-mode-read::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
 /* Préfixées par #toolbar-top pour l'emporter sans ambiguïté sur la règle générique `#toolbar-top button` ci-dessus (même compte d'ID et type
    `button` : sinon égalité de spécificité). */
-#toolbar-top #btn-save { background: var(--fill, var(--accent-solid)) border-box; border-color: var(--fill-line, var(--accent-solid)); color: var(--on-accent); box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-solid) 35%, transparent); }
-#toolbar-top #btn-save:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; border-color: var(--fill-line, var(--accent-solid-hover)); }
-/* Enregistrement automatique coupé (js/main.js:wireSaveMenu) : noir et blanc classique ; le bleu dit « enregistrement automatique actif ». Deux
-   classes disent la même chose : celle du bouton, et celle de `<html>`, posée par le `<head>` d'index.html avant le premier affichage (le bouton
-   n'est jamais peint en bleu puis en fondu vers le noir). */
-#toolbar-top #btn-save.is-autosave-off, html.pp-autosave-off #toolbar-top #btn-save { background: var(--solid-neutral); border-color: var(--solid-neutral-border); color: #fff; box-shadow: 0 1px 2px rgba(20,28,46,.35); }
-#toolbar-top #btn-save.is-autosave-off:hover, html.pp-autosave-off #toolbar-top #btn-save:hover { background: var(--solid-neutral-hover); border-color: var(--solid-neutral-hover); }
+/* Enregistrer est un bouton d'icône comme les autres (audit d'interface du 23/12, n° 3, validé par le porteur) : un seul bouton bleu plein par écran, celui du geste attendu (Exporter dans un document,
+   « Créer l'email » dans un email) ; avant, Enregistrer et Exporter étaient bleus tous les deux, et trois boutons l'étaient dans un email. Ce que son fond bleu disait depuis le 01/10,
+   « enregistrement automatique allumé », une coche bleue posée sur le coin de l'icône le dit (choix du porteur du 23/12 : « un tick bleu par-dessus ») : `.save-auto-tick`, dans le bouton
+   (index.html). Coupé pour ce document (js/main-autosave.js:syncSaveButtonLook), la coche part ; deux classes le disent, celle du bouton et celle de `<html>`. */
+#toolbar-top #btn-save { position: relative; }
+#toolbar-top #btn-save .save-auto-tick { position: absolute; right: 1px; bottom: 1px; box-sizing: border-box; width: 13px; height: 13px; border-radius: 50%; background: var(--fill, var(--accent-solid)); border: 1.5px solid var(--surface); pointer-events: none; }
+#toolbar-top #btn-save .save-auto-tick::before { content: ""; position: absolute; inset: 1px; background-color: var(--on-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+#toolbar-top #btn-save.is-autosave-off .save-auto-tick, html.pp-autosave-off #toolbar-top #btn-save .save-auto-tick { display: none; }
 #toolbar-top #btn-delete { color: var(--danger); }
 #toolbar-top #btn-delete:hover { background: var(--danger-soft); border-color: var(--danger); }
 #toolbar-top #btn-export-pdf { background: var(--fill, var(--accent-solid)) border-box; border-color: var(--fill-line, var(--accent-solid)); color: var(--on-accent); box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-solid) 35%, transparent); }
 #toolbar-top #btn-export-pdf:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; border-color: var(--fill-line, var(--accent-solid-hover)); }
+/* Dans un email (`pp-type-email` sur `<html>`, js/main.js), le geste attendu est « Créer l'email », bleu plein : Exporter y devient un bouton neutre, cerné (audit d'interface du 23/12, n° 3). */
+html.pp-type-email #toolbar-top #btn-export-pdf { background: var(--surface); border-color: var(--border-strong); color: var(--text); box-shadow: none; }
+html.pp-type-email #toolbar-top #btn-export-pdf:hover { background: var(--surface-sunken); border-color: var(--border-strong); }
 /* Les deux boutons de mode sont fusionnés visuellement en un sélecteur segmenté ; ils gardent leurs id et leur classe `.active`, basculée par
    js/main.js. */
 .mode-toggle { display:inline-flex; }

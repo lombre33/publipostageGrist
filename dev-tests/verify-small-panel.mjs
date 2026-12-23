@@ -508,6 +508,8 @@ async function hoverMenus(width, height) {
     if (o.scrollW > o.clientW) overflowing.push({ name, scrollW: o.scrollW, clientW: o.clientW });
     await page.mouse.move(width - 4, height - 4);
     await page.waitForTimeout(60);
+    // Un menu large à deux colonnes (« + », Type d'export : `data-hover-grace`, js/editor-core.js) laisse à la souris 0,4 s pour le rejoindre en diagonale : il se referme juste après.
+    if (await isOpen(sel) && await page.evaluate(s => document.querySelector(s).hasAttribute('data-hover-grace'), sel)) await page.waitForTimeout(600);
     if (await isOpen(sel)) stayedOpen.push(name);
   }
   // Souris partie, au repos : le coin bas-droit de chaque bouton à menu ne porte plus de point bleu (retiré à la demande d'Antoine le 29/09 : un rond de 4px
@@ -520,7 +522,10 @@ async function hoverMenus(width, height) {
     const rightCorner = await meanColor(page, Math.round(c.right) - 6, y, 4, 4);
     const leftCorner = await meanColor(page, Math.round(c.left) + 2, y, 4, 4);
     const ecart = Math.round(Math.max(...rightCorner.map((v, i) => Math.abs(v - leftCorner[i]))));
-    if (ecart > 24) dotted.push({ name, ecart });
+    // Une seule marque de coin existe, voulue (choix du porteur du 23/12) : la coche bleue d'Enregistrer, qui dit « enregistrement automatique allumé » (`.save-auto-tick`, css/style.css).
+    // Ce n'est pas le rond d'avant : le bouton n'a toujours pas de `::after`.
+    const tick = await page.evaluate(sel => { const b = document.querySelector(sel + ' > button'), t = b.querySelector('.save-auto-tick'); return !!t && getComputedStyle(t).display !== 'none' && getComputedStyle(b, '::after').content === 'none'; }, `[data-sp-group="${name}"]`);
+    if (ecart > 24 && !tick) dotted.push({ name, ecart });
   }
   const label = `${width}x${height} - menus au survol`;
   check(`${label} : tous les menus s'ouvrent au survol du bouton (${names.length} menus, dont Exporter en PDF, Image et Numéro de page)`, names.length >= 8 && notOpened.length === 0, { names, notOpened });
@@ -528,7 +533,7 @@ async function hoverMenus(width, height) {
   check(`${label} : remontée lente du menu au bouton, le menu reste ouvert de bout en bout`, Object.keys(ascentClosed).length === 0, ascentClosed);
   check(`${label} : souris partie ailleurs, chaque menu se referme`, stayedOpen.length === 0, stayedOpen);
   check(`${label} : menu ouvert, le bas du bouton reste cliquable et la page ne déborde pas`, stolenClick.length === 0 && overflowing.length === 0, { stolenClick, overflowing });
-  check(`${label} : au repos, aucun point bleu dans le coin des boutons à menu (${names.length} boutons)`, dotted.length === 0, dotted);
+  check(`${label} : au repos, aucun point bleu dans le coin des boutons à menu (${names.length} boutons ; seule la coche d'Enregistrer, automatique allumé, s'y pose)`, dotted.length === 0, dotted);
   await browser.close();
 }
 
