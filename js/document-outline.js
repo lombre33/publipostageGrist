@@ -192,6 +192,8 @@ const DocumentOutline = (function () {
     if (!refs) return;
     if (!same) render();
     refs.empty.hidden = items.length > 0;
+    // « Passer en Titre 1 » écrit dans le texte : ni en Lecture, ni quand le texte ne s'écrit pas.
+    refs.emptyAction.hidden = source !== 'edit' || !currentEditor().isEditable;
   }
 
   function render() {
@@ -342,7 +344,7 @@ const DocumentOutline = (function () {
     tools.addEventListener('mousedown', event => { event.preventDefault(); });
     const list = el('ul', 'pp-outline-list');
     list.setAttribute('aria-label', t('outline.list.label'));
-    const empty = el('p', 'pp-outline-empty', t('outline.empty'));
+    const empty = Dom.emptyState({ className: 'pp-outline-empty', icon: Icons.svg('outline'), title: t('outline.empty.title'), text: t('outline.empty.text'), actionLabel: t('outline.empty.action'), onAction: makeHeading });
     empty.hidden = true;
     pane.append(head, tools, list, empty);
     // Une souris qui appuie sur un titre ne prend pas le focus : le curseur reste dans le texte, ou y arrive par le saut.
@@ -355,8 +357,14 @@ const DocumentOutline = (function () {
     });
     list.addEventListener('keydown', onListKeydown);
     pane.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); setOpen(false); } });
-    refs = { head, title, close, tools, foldAll, unfoldAll, list, empty };
+    refs = { head, title, close, tools, foldAll, unfoldAll, list, empty, emptyAction: empty.querySelector('.pp-empty-action') };
     document.body.append(pane);
+  }
+
+  // Le plan vide : le paragraphe du curseur devient un Titre 1 (le même effet que le menu « Titre » de la barre), et la frappe continue dans le texte.
+  function makeHeading() {
+    const ed = currentEditor();
+    if (ed) ed.chain().focus().setHeading({ level: 1 }).run();
   }
 
   // Flèches, Début et Fin passent d'un titre à l'autre (un seul arrêt de Tab pour toute la liste : le titre courant).

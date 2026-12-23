@@ -198,6 +198,19 @@ const TemplateTreeSelect = (function () {
     return row;
   }
 
+  // La liste sans rien à montrer dit quoi faire : effacer la recherche qui ne trouve rien, ou créer un document (« Nouveau document » du menu « + », absent
+  // quand ce geste n'est pas possible).
+  function emptyList(searching) {
+    const newDocument = document.getElementById('v2-btn-new-document');
+    const state = searching
+      ? { title: 'templateTree.noMatchTitle', text: 'templateTree.noMatch', action: 'templateTree.clearSearch', icon: 'search', run: () => { setSearch(''); searchInput.focus({ preventScroll: true }); } }
+      : { title: 'templateTree.empty', text: 'templateTree.emptyText', action: Shortcuts.usable(newDocument) ? 'toolbar.newDocument' : null, icon: 'doc', run: () => { closePopup(); newDocument.click(); } };
+    return Dom.emptyState({
+      className: 'tts-empty', icon: ExplorerIcons.icon(state.icon), title: I18n.t(state.title), text: I18n.t(state.text),
+      actionLabel: state.action ? I18n.t(state.action) : null, onAction: state.run,
+    });
+  }
+
   function render() {
     // Un ré-affichage pendant que le popup est ouvert (clic sur une épingle) reconstruit tout popup.innerHTML : sans ceci, la ligne qui avait le
     // focus clavier roulant disparaîtrait et le focus retomberait sur <body>, cassant la navigation clavier.
@@ -225,7 +238,7 @@ const TemplateTreeSelect = (function () {
     const view = TemplateOrganizer.buildView(templates, TemplatePreferences.getCached(), searching ? [] : TemplatePreferences.listStateFolders());
 
     const listLoading = !Templates.isComplete();
-    if (!view.pinned.length && !view.tree.length && !listLoading) popup.appendChild(el('div', 'tts-empty', I18n.t(searching ? 'templateTree.noMatch' : 'templateTree.empty')));
+    if (!view.pinned.length && !view.tree.length && !listLoading) popup.appendChild(emptyList(searching));
     appendSections(popup, view, p => makeLeafRow(p, 0), n => makeRow(n, 0));
     // Le document ouvert s'affiche avant que la liste des autres soit lue (js/early-open.js) : l'arbre le dit, et se redessine à son arrivée.
     if (listLoading) { const waiting = el('div', 'tts-empty tts-loading', I18n.t('templateTree.loading')); waiting.setAttribute('role', 'status'); popup.appendChild(waiting); }
@@ -430,10 +443,18 @@ const TemplateTreeSelect = (function () {
   const keepKey = e => e.preventDefault();
   const leaveKey = () => {};
   const toSearch = e => { e.preventDefault(); searchInput.focus({ preventScroll: true }); };
+  const emptyAction = () => popup.querySelector('.pp-empty-action');
   const ORGANIZE_KEYS = {
     ArrowDown: ROW_KEYS.Home, End: ROW_KEYS.End,
     ArrowUp: keepKey, Home: keepKey, ArrowLeft: toSearch, ArrowRight: keepKey,
-    Tab: e => (e.shiftKey ? toSearch(e) : leaveForTrigger()),
+    Tab: e => { if (e.shiftKey) toSearch(e); else if (!emptyAction()) leaveForTrigger(); },
+    Enter: leaveKey, ' ': leaveKey,
+  };
+  // Le bouton de l'écran vide vient après « Organiser » dans le parcours : Tab y mène (ordre du document), Maj + Tab en revient, Flèche haut remonte au champ ;
+  // Entrée et Espace au clic natif du bouton, Échap referme comme depuis une ligne.
+  const EMPTY_KEYS = {
+    Escape: ROW_KEYS.Escape, ArrowUp: toSearch, ArrowDown: keepKey,
+    Tab: e => { if (e.shiftKey) { e.preventDefault(); organizeBtn.focus({ preventScroll: true }); } else leaveForTrigger(); },
     Enter: leaveKey, ' ': leaveKey,
   };
 
@@ -454,7 +475,7 @@ const TemplateTreeSelect = (function () {
   const SEARCH_KEYS = {
     Escape: (e) => { if (searchInput.value) { e.preventDefault(); setSearch(''); } else { ROW_KEYS.Escape(e); } },
     Tab: (e) => { if (e.shiftKey) leaveForTrigger(); else { e.preventDefault(); organizeBtn.focus({ preventScroll: true }); } },
-    ArrowDown: (e) => { e.preventDefault(); const first = visibleRows()[0]; if (first) setRovingFocus(first); },
+    ArrowDown: (e) => { e.preventDefault(); const first = visibleRows()[0]; if (first) setRovingFocus(first); else { const action = emptyAction(); if (action) action.focus({ preventScroll: true }); } },
     Enter: (e) => { e.preventDefault(); openedByEnter(); },
   };
   // Une lettre tapée alors qu'une ligne a le focus (le panneau s'ouvre sur le document ouvert) part dans le champ : « ouvrir la liste puis taper » suffit. Les touches
@@ -473,6 +494,11 @@ const TemplateTreeSelect = (function () {
       setSearch(searchInput.value + e.key);
       searchInput.focus({ preventScroll: true });
       searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+      return;
+    }
+    if (active && active.classList.contains('pp-empty-action')) {
+      const emptyKey = EMPTY_KEYS[e.key];
+      if (emptyKey) emptyKey(e);
       return;
     }
     const action = (organizeBtn && document.activeElement === organizeBtn && ORGANIZE_KEYS[e.key]) || ROW_KEYS[e.key];

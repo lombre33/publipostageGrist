@@ -390,7 +390,9 @@
       await load(h, rowTable + `<p>${badge(TABLE, 'Titre')}</p>`);
       let reads = 0;
       const original = window.grist.docApi.fetchTable;
-      window.grist.docApi.fetchTable = function () { reads++; return original.apply(this, arguments); };
+      // Ce qui se compte : les lectures des tables DU DOCUMENT, celles que la valeur d'une bulle demande. Les tables internes du widget (Publipostage_*, _grist_*) sont lues par l'enregistrement automatique que
+      // la frappe déclenche (js/templates.js : lecture des dates, liste des modèles, commentaires, identification) : ce n'est pas la valeur d'une bulle, et d'autres groupes (autosave*) les mesurent.
+      window.grist.docApi.fetchTable = function (tableId) { if (!/^(Publipostage_|_grist_)/.test(String(tableId))) reads++; return original.apply(this, arguments); };
       let peeks = 0;
       const peekOriginal = ReaderMode.peek;
       ReaderMode.peek = function () { peeks++; return peekOriginal.apply(this, arguments); };

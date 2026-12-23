@@ -77,6 +77,9 @@ const barState = app => app.evaluate(() => {
     pickShown: !!pick && !pick.hidden && pick.getClientRects().length > 0, pickText: pick ? pick.textContent : null, pickTitle: pick ? pick.title : null,
     columnShown: !!column && !column.hidden && column.getClientRects().length > 0,
     bar: box(bar), rowBox: box(row), nameBox: box(text), pickBox: box(pick), nameOverflows: !!text && text.scrollWidth > text.clientWidth + 1,
+    // La rangée des actions (tout ce qui n'est pas la ligne du nom) : sa hauteur, et la place de chacun de ses boutons - une seule ligne de 36 px, la ligne du nom est AU-DESSUS (choix d'Antoine du 15/12 : « 2 lignes à 700 px »).
+    actionsHeight: row && !row.hidden ? Math.round(bar.getBoundingClientRect().height - (row.getBoundingClientRect().height + (parseFloat(getComputedStyle(row).marginBottom) || 0) + (parseFloat(getComputedStyle(bar).rowGap) || 0))) : null,
+    actionTops: Array.from(new Set(Array.from(bar.querySelectorAll('button, select')).filter(el => !el.closest('[data-var-name]') && el.getClientRects().length > 0).map(el => Math.round(el.getBoundingClientRect().top)))),
   };
 });
 // Ce qui se trouve vraiment au premier plan au centre d'un bouton de la barre.
@@ -115,6 +118,7 @@ await setHtml(app, DOC);
   check('1) le nom accessible dit « Variable : … » en français', !!s && s.nameLabel === 'Variable : #' + TABLE + '.Taux_d_avancement', s && s.nameLabel);
   check('1) « Autre colonne… » est là, avec son info-bulle', !!s && s.pickShown && s.pickText === 'Autre colonne…' && /autre colonne/i.test(s.pickTitle || ''), s);
   check('1) la barre reste dans le panneau de 700 x 400', !!s && inFrame(s.bar), s && s.bar);
+  check('1) la rangée des actions garde UNE seule ligne de 36 px sous la ligne du nom', !!s && s.actionsHeight === 36 && s.actionTops.length === 1 && s.rowBox.bottom <= s.actionTops[0], s && { actionsHeight: s.actionsHeight, actionTops: s.actionTops, rowBottom: s.rowBox && s.rowBox.bottom });
   check('1) le nom tient dans sa ligne (rien ne déborde sur le côté)', !!s && !!s.nameBox && !s.nameOverflows && s.nameBox.left >= s.bar.left - 0.5 && s.nameBox.right <= s.bar.right + 0.5, s);
   const after = await geometry(app);
   check('1) rien ne bouge dans le tableau : cases et pastilles gardent leur place et leur taille', JSON.stringify(before) === JSON.stringify(after), { before, after });

@@ -1944,11 +1944,28 @@ const Variables = (function () {
     }
     // Le panneau de gestion (#link-rules-modal) : les liens déjà configurés, par table liée puis par table de la page (le lien commun en tête), avec un
     // bouton pour modifier ou supprimer chacun. Appelé au démarrage et à chaque ouverture de la fenêtre (js/main.js).
-    function refreshLinkRulesPanel() {
+    // Aucune table liée : ce qu'est un lien et le geste qui en crée un (même chemin que le bouton « # » de la barre, absent quand il ne peut rien faire). La
+  // fenêtre se ferme d'abord, et rend le focus à son bouton, puis la liste des variables s'ouvre dans le texte.
+  function linkRulesEmpty() {
+    const insert = document.getElementById('v2-btn-insert-variable');
+    return Dom.emptyState({
+      className: 'link-rules-empty',
+      icon: Icons.svg('linkedTables'),
+      title: I18n.t('linkRules.empty.title'),
+      text: I18n.t('linkRules.empty.text'),
+      actionLabel: Shortcuts.usable(insert) ? I18n.t('linkRules.empty.action') : null,
+      onAction: () => {
+        document.getElementById('link-rules-modal').style.display = 'none';
+        setTimeout(() => insert.click(), 0);
+      },
+    });
+  }
+
+  function refreshLinkRulesPanel() {
       const list = document.getElementById('link-rules-list');
       if (!list) return;
       const rules = GristAPI.getAllLinkRules().sort((a, b) => a.tableCible.localeCompare(b.tableCible) || a.tableSource.localeCompare(b.tableSource));
-      list.replaceChildren(...(rules.length ? rules.map(linkRuleRow) : [Dom.el('p', 'link-rules-empty', I18n.t('linkRules.empty'))]));
+      list.replaceChildren(...(rules.length ? rules.map(linkRuleRow) : [linkRulesEmpty()]));
     }
     return { ensureLinkConfigured, editLinkRule, describeLinkVia, refreshLinkRulesPanel };
   })();

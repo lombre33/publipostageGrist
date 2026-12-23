@@ -184,8 +184,18 @@ const openPanelRows = (page, panelSelector) => page.evaluate(sel => {
     rows: Array.from(panel.querySelectorAll('button')).map(b => { const cs = getComputedStyle(b); return { t: b.textContent.trim(), ff: cs.fontFamily, fs: cs.fontSize, h: Math.round(b.getBoundingClientRect().height * 10) / 10 }; }),
   };
 }, panelSelector);
+// La barre d'une variable du document = la ligne du nom en tête (js/floating-toolbars.js:syncNameRow, choix d'Antoine du 15/12) + la rangée des actions et des réglages : `actions` est la hauteur de cette seule rangée,
+// qui doit rester sur UNE ligne (36 px) ; `height` est celle de la barre entière.
+const actionsRowHeight = page => page.evaluate(() => {
+  const bar = Array.from(document.querySelectorAll('.v2-varfmt-toolbar')).find(el => el.getClientRects().length > 0);
+  if (!bar) return null;
+  const row = bar.querySelector('[data-var-name]');
+  const named = row && !row.hidden ? row.getBoundingClientRect().height + (parseFloat(getComputedStyle(row).marginBottom) || 0) + (parseFloat(getComputedStyle(bar).rowGap) || 0) : 0;
+  return Math.round(bar.getBoundingClientRect().height - named);
+});
 // Les boutons à texte de la barre d'une variable affichée (FR, US, J, M, A, Lettres, vrai / faux...) et sa boîte.
-const openVarBar = page => page.evaluate(() => {
+const openVarBar = async page => { const bar = await readVarBar(page); if (bar) bar.box.actions = await actionsRowHeight(page); return bar; };
+const readVarBar = page => page.evaluate(() => {
   const bar = Array.from(document.querySelectorAll('.v2-varfmt-toolbar')).find(el => el.getClientRects().length > 0);
   if (!bar) return null;
   const r = bar.getBoundingClientRect();
@@ -292,7 +302,7 @@ for (const [index, kind, expected] of BARS) {
   await closeMenus();
   const opened = await clickBadge(page, index);
   const bar = await openVarBar(page);
-  check(`barre d'une variable ${kind} : elle s'ouvre à la souris, dans le panneau (700 px), et garde sa hauteur de 36 px`, opened && !!bar && bar.box.left >= 0 && bar.box.right <= WIDTH && bar.box.height === 36, bar);
+  check(`barre d'une variable ${kind} : elle s'ouvre à la souris, dans le panneau (700 px), et sa rangée d'actions garde sa hauteur de 36 px (la ligne du nom est au-dessus)`, opened && !!bar && bar.box.left >= 0 && bar.box.right <= WIDTH && bar.box.actions === 36, bar);
   const texts = bar ? bar.buttons.map(b => b.t) : [];
   check(`barre d'une variable ${kind} : ${expected ? expected.join(', ') : 'ses boutons à texte'} ont la police des boutons, sans changer de taille de police (11,5 ou 12 px) ni de hauteur (26 px)`,
     !!bar && bar.buttons.length >= (expected ? expected.length : 1) && (!expected || expected.every(t => texts.includes(t))) && bar.buttons.every(b => b.ff === ref && (b.fs === '11.5px' || b.fs === '12px') && b.h === 26), bar && bar.buttons.map(b => `${b.t} : ${b.ff} ${b.fs} ${b.h}`));
@@ -401,7 +411,8 @@ check('bande de couture, en-tête de la page 2 (visible dans le panneau) : le te
 // « Oui, D M Y » d'Antoine du 12/10, à la carte « Traduire les boutons J, M, A de la date en anglais ? ». Ils s'écrivaient J, M, A quelle que soit la langue, alors que leur info-bulle était traduite. La barre est bâtie à
 // la première ouverture, dans la langue de la page : ici en anglais d'emblée.
 const ref2 = await p2.evaluate(() => getComputedStyle(document.getElementById('btn-save')).fontFamily);
-const dateParts = pg => pg.evaluate(() => {
+const dateParts = async pg => { const bar = await readDateParts(pg); if (bar) bar.box.actions = await actionsRowHeight(pg); return bar; };
+const readDateParts = pg => pg.evaluate(() => {
   const bar = Array.from(document.querySelectorAll('.v2-varfmt-toolbar')).find(el => el.getClientRects().length > 0);
   if (!bar) return null;
   const r = bar.getBoundingClientRect();
@@ -413,7 +424,7 @@ const letters = d => d ? d.parts.map(x => x.t).join(' ') : null;
 const titles = d => d ? d.parts.map(x => x.title).join(' | ') : null;
 const dbar = await openDateBar();
 check('barre d\'une date, interface en anglais dès la première ouverture : les boutons s\'écrivent D, M, Y, avec leur info-bulle en anglais', !!dbar && letters(dbar) === 'D M Y' && titles(dbar) === 'Show/hide day | Show/hide month | Show/hide year', dbar);
-check('barre d\'une date en anglais : elle tient dans le panneau (700 px), garde sa hauteur de 36 px, et D, M, Y ont la police des boutons, 26 px de haut', !!dbar && dbar.box.left >= 0 && dbar.box.right <= WIDTH && dbar.box.height === 36 && dbar.parts.every(x => x.shown && x.ff === ref2 && x.h === 26), dbar);
+check('barre d\'une date en anglais : elle tient dans le panneau (700 px), sa rangée d\'actions garde sa hauteur de 36 px, et D, M, Y ont la police des boutons, 26 px de haut', !!dbar && dbar.box.left >= 0 && dbar.box.right <= WIDTH && dbar.box.actions === 36 && dbar.parts.every(x => x.shown && x.ff === ref2 && x.h === 26), dbar);
 // Un vrai clic sur « D » éteint le jour, un second le rallume : les boutons marchent comme avant.
 await realClick(p2, '.v2-varfmt-toolbar.visible button[data-action="date-part:day"]', 400);
 const afterD = await dateParts(p2);

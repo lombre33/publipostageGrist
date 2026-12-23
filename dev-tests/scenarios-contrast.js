@@ -310,7 +310,7 @@
             'invite du champ de recherche': round2(textRatio(search, '::placeholder')),
             'texte tapé dans le champ de recherche': round2(textRatio(search)),
             'bouton Organiser': round2(textRatio(organize.querySelector('.tts-organize-label') || organize)),
-            'phrase « aucun modèle »': withProbe('<div class="tts-popup is-open" style="position:static;"><div class="tts-empty">x</div></div>', p => round2(textRatio(p.querySelector('.tts-empty')))),
+            'écran vide de la liste, titre et phrase': withProbe('<div class="tts-popup is-open" style="position:static;"><div class="pp-empty tts-empty"><p class="pp-empty-title">x</p><p class="pp-empty-text">x</p></div></div>', p => round2(Math.min(textRatio(p.querySelector('.pp-empty-title')), textRatio(p.querySelector('.pp-empty-text'))))),
           };
           organize.focus();
           const cs = getComputedStyle(organize);

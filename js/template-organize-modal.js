@@ -573,14 +573,31 @@ const TemplateOrganizeModal = (function () {
     return tile;
   }
 
+  // La liste sans rien à montrer : une recherche qui ne trouve rien et une liste sans document offrent le geste qui répond ; un dossier vide et « Épinglés »
+  // sans épingle gardent leur phrase, qui dit le geste (glisser, épingler).
+  function emptyPlace() {
+    if (!isSearching() && (place.view === 'pinned' || place.path)) {
+      return el('div', 'tom-empty-state', I18n.t(place.view === 'pinned' ? 'organize.modal.noPinned' : 'organize.modal.emptyFolder'));
+    }
+    const newDocument = document.getElementById('v2-btn-new-document');
+    const state = isSearching()
+      ? { title: 'templateTree.noMatchTitle', text: 'organize.modal.noMatch', action: 'templateTree.clearSearch', icon: 'search', run: () => { searchInput.value = ''; searchInput.dispatchEvent(new Event('input', { bubbles: true })); searchInput.focus(); } }
+      : { title: 'templateTree.empty', text: 'templateTree.emptyText', action: Shortcuts.usable(newDocument) ? 'toolbar.newDocument' : null, icon: 'doc', run: () => { close(); newDocument.click(); } };
+    return Dom.emptyState({
+      className: 'tom-empty-state', icon: ExplorerIcons.icon(state.icon), title: I18n.t(state.title), text: I18n.t(state.text),
+      actionLabel: state.action ? I18n.t(state.action) : null, onAction: state.run,
+    });
+  }
+
   function renderList() {
     list.textContent = '';
     list.setAttribute('role', display === 'list' ? 'grid' : 'listbox');
     list.setAttribute('aria-label', I18n.t('organize.modal.listAria'));
     list.setAttribute('aria-multiselectable', 'true');
     if (!ctx.entries.length) {
-      const key = isSearching() ? 'organize.modal.noMatch' : (place.view === 'pinned' ? 'organize.modal.noPinned' : (place.path ? 'organize.modal.emptyFolder' : 'templateTree.empty'));
-      list.appendChild(el('div', 'tom-empty-state', I18n.t(key)));
+      list.setAttribute('role', 'group');          // ni liste à choisir ni grille : un message et son bouton
+      list.removeAttribute('aria-multiselectable');
+      list.appendChild(emptyPlace());
       return;
     }
     if (display === 'list') {

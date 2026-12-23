@@ -1144,7 +1144,7 @@
         const focusOnOrganize = document.activeElement === document.getElementById('btn-organize-templates');
         popup().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         await h.sleep(30);
-        result = { empty: !!empty && empty.textContent === I18n.t('templateTree.empty'), rows, focusOnOrganize, closed: !popupOpen() };
+        result = { empty: !!empty && empty.querySelector('.pp-empty-title').textContent === I18n.t('templateTree.empty') && !!empty.querySelector('.pp-empty-action'), rows, focusOnOrganize, closed: !popupOpen() };
       } finally {
         Templates.getCached = original;
         TemplateTreeSelect.refresh();
@@ -1472,7 +1472,7 @@
         // Rien ne correspond : la phrase, aucune ligne de document.
         typeInSearch('zorgzorgzorg');
         const empty = popup().querySelector('.tts-empty');
-        checks.noMatchSentence = !!empty && empty.textContent === 'Aucun document ne correspond à cette recherche.' && !popup().querySelector('.tts-row') && !popup().querySelector('.tts-section-label');
+        checks.noMatchSentence = !!empty && empty.querySelector('.pp-empty-text').textContent === 'Aucun document ne correspond à cette recherche.' && !popup().querySelector('.tts-row') && !popup().querySelector('.tts-section-label');
         // Sans lettre ni chiffre : aucun filtre (comme partout, SearchSelect.searchWords).
         typeInSearch('  - _ . ');
         checks.noLetterNoFilter = !!rowFor(idVisa) && !!rowFor(idBudget) && !!rowFor(idRegles) && !popup().querySelector('.tts-empty');

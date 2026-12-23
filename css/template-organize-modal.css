@@ -14,6 +14,8 @@
 #template-organize-modal .ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #template-organize-modal button, #template-organize-modal input { font: inherit; color: inherit; }
 #template-organize-modal button { cursor: pointer; }
+/* « color » et « font : inherit » ci-dessus valent aussi pour le bouton de l'écran vide : il garde ceux de l'action principale (css/empty-state.css). */
+#template-organize-modal button.pp-empty-action { color: var(--on-accent); font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 1.3; }
 #template-organize-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- l'en-tête : titre et bascule, puis fil d'Ariane, recherche et « Nouveau dossier » ---------- */
@@ -120,7 +122,7 @@
 #template-organize-modal .rb.tts-star-btn.is-default { color: var(--accent); background: var(--accent-soft); }
 #template-organize-modal .ls-row[aria-selected="true"] .rb.tts-star-btn.is-default { background: var(--surface); }
 #template-organize-modal .tts-pin-btn::before, #template-organize-modal .tts-star-btn::before { width: 15px; height: 15px; }
-.tom-empty-state { padding: 22px 16px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
+.tom-empty-state:not(.pp-empty) { padding: 22px 16px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
 
 /* Une ligne grisée (type que le widget n'ouvre pas) : cadenas, texte atténué (le jeton tient 4,5:1), jamais retirée ; elle garde sa pastille, sans couleur. */
 #template-organize-modal .ls-row.lk .t, #template-organize-modal .ls-row.lk .nm .ic, #template-organize-modal .ls-row.lk .ty, #template-organize-modal .th.lk .tn { color: var(--text-muted); }
