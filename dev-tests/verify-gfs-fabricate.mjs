@@ -20,7 +20,8 @@
 //     l'Excel d'une grille, le PowerPoint d'une présentation (l'extension « diapositives » allumée), le .eml d'un email - de vrais fichiers, que la vérification de GFS accepterait (1 octet à 50 Mo, `PK\x03\x04`, un en-tête de courrier) -, leur texte lu dans l'archive ;
 //     les valeurs que l'app envoie en texte y entrent ; un document ou un email dont un champ lit une ligne de Grist sort aussi, le champ VIDE (le choix du porteur, 11/12 : « Champs vides », comme « Exporter » sans ligne choisie) ;
 //     AUCUNE fenêtre (le rappel des images sans texte alternatif allumé non plus), aucun focus, aucune table ni ligne écrite ; deux appels ensemble sont servis l'un après l'autre ; les refus ont leur code et leur phrase :
-//     un macro-modèle, un format qui n'est pas celui du modèle, un numéro inconnu ou un nom de catalogue (GFS_INTROUVABLE) ; sans le droit « Export » GFS_ACCES (en anglais aussi) ;
+//     un macro-modèle, un format qui n'est pas celui du modèle, un numéro inconnu ou un nom de catalogue (GFS_INTROUVABLE) ; sans le droit « Export » GFS_ACCES (en anglais aussi), pour ces quatre formats comme pour le PNG et le PDF
+//     de Calendrier+ (consigne GFS 133, point 5 : le refus passe avant toute lecture, aucune copie du modèle n'est rangée) ;
 //     une présentation sans l'extension « diapositives » est dite fermée, comme pour un PNG.
 // Lancé par run-headless.mjs (groupe Node « gfsFabricate », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-gfs-fabricate.mjs
 // GFS_FABRICATE_PORT : le port du petit serveur (9812 par défaut) ; GFS_FABRICATE_ONLY=A : ne joue que les scénarios dont le libellé commence par cette lettre (H : H, H2, H3, H4...) ; GFS_FABRICATE_SHOTS=<dossier> garde les fichiers rendus (à regarder à l'œil) ; GFS_FABRICATE_DEBUG=1 écrit chaque erreur rendue et sa phrase.
@@ -636,6 +637,13 @@ for (const [lang, sentence] of [['fr', /export n’est pas autorisé pour vous/i
       const other = await call(page, tag, fileCall(id, format));
       check(`le ${format} est refusé de même : GFS_ACCES`, other.type === 'erreur' && other.code === 'GFS_ACCES' && looksLikeSentence(other.message), other);
     }
+    // Le PNG et le PDF qu'une autre app demande (Calendrier+) sortent de l'app comme les quatre autres : le même refus, la même phrase, AVANT toute lecture (consigne GFS 133, point 5).
+    for (const format of ['png', 'pdf']) {
+      const other = await call(page, 'month-' + format, monthCall({ format }));
+      check(`le ${format.toUpperCase()} demandé par une autre app est refusé de même : GFS_ACCES, la même phrase, aucun fichier`, other.type === 'erreur' && other.code === 'GFS_ACCES' && looksLikeSentence(other.message) && sentence.test(other.message) && !other.file, other);
+    }
+    const log = await actionLog(app);
+    check('ces refus n\'écrivent rien dans le document : aucune copie du modèle du catalogue rangée, aucune table ni ligne créée', dataWrites(log).length === 0 && (await documentRows(app)).length === STORED.length, { writes: dataWrites(log), models: (await documentRows(app)).length, stored: STORED.length });
     const state = await appState(app);
     check('aucune fenêtre, aucun focus, aucune boîte du navigateur', state.seen === 0 && state.focus.length === 0 && state.natives.length === 0, state);
     await context.close();

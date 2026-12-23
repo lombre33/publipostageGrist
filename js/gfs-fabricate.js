@@ -9,6 +9,9 @@
 //     -> le fichier du modèle dans son format, sans table ni ligne : un format par genre de modèle (document : docx, grille : xlsx, présentation : pptx, email : eml), jamais un macro-modèle. Aucune ligne n'est lue : un champ lié à une ligne de Grist
 //        sort VIDE, comme « Exporter » sans ligne choisie (le choix du porteur, 11/12) ; la personne a le droit d'exporter (GFS_ACCES, `fab.err.noExportRight`), aucune fenêtre ne s'ouvre (le rappel des images sans texte alternatif non plus) et aucune table n'est créée.
 //
+// Le droit « Export » de la personne (Réglages > Accès) est demandé avant tout, pour les six formats, PNG et PDF compris (consigne GFS 133, point 5) : un fichier fabriqué est un fichier qui sort de l'app. Sans lui, GFS_ACCES et la phrase `fab.err.noExportRight`, rien n'est lu,
+// rien n'est rangé dans le document (pas même la copie d'un modèle du catalogue), aucun fichier n'est rendu.
+//
 // Rien ne vient avec l'appel que des numéros de ligne : la table se lit ici, dans Grist (GristAPI.fetchTableRows), et rien n'est lu qui ne soit pas celle de l'appel, les tables que le modèle met en page et celles de ses liens.
 //
 // Le modèle (`modele`) : un nombre est une ligne de la table des documents de CETTE app (la copie que la personne a pu modifier, et que la réponse a nommée la première fois : `modele.id`) ; sinon c'est l'identifiant d'un modèle du catalogue de la galerie
@@ -55,6 +58,12 @@ const GfsFabricate = (function () {
     return Object.assign(new Error(I18n.t(key, params)), { code });
   }
   const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
+
+  // Le droit « Export » de la personne (Réglages > Accès), demandé AVANT tout le reste, pour tout fichier que l'appel fabrique - un PNG ou un PDF qu'une autre app demande aussi bien que le Word, l'Excel, le PowerPoint ou le .eml de la 130 : c'est un fichier
+  // qui sort de l'app (consigne GFS 133, point 5). Refusé, rien n'est lu, rien n'est rangé dans le document, aucun fichier n'est rendu.
+  function requireExportRight() {
+    if (!AccessRights.get().canExport) throw failure('GFS_ACCES', 'fab.err.noExportRight');
+  }
 
   // La demande telle que GFS la donne, lue sans rien supposer (un champ de plus ne casse rien ; une forme hors règle est refusée avec sa phrase). Les lignes sont des entiers d'au moins 1, une fois chacun, dans l'ordre demandé.
   // Un fichier dans le format du modèle (`docx`, `xlsx`, `pptx`, `eml`) ne demande que le modèle : GFS ne donne alors ni table ni lignes (le kit les rend vides, `table` et `lignes` sont ignorés), `file` est vrai et `table` vaut ''.
@@ -253,7 +262,6 @@ const GfsFabricate = (function () {
 
   // Le fichier d'un modèle ENREGISTRÉ dans son format, sans table ni ligne (consigne 130) : GFS ne désigne le modèle que par le numéro de sa ligne, la personne doit pouvoir exporter, et le modèle est du genre que ce format écrit.
   async function fileOf(call) {
-    if (!AccessRights.get().canExport) throw failure('GFS_ACCES', 'fab.err.noExportRight');
     if (!/^\d+$/.test(call.modele)) throw failure('GFS_INTROUVABLE', 'fab.err.modelMissing', { modele: call.modele });
     await Templates.whenComplete();
     const tpl = await storedModel(call.modele);
@@ -273,6 +281,7 @@ const GfsFabricate = (function () {
     if (!(await startedPage())) throw failure('GFS_ECHEC', 'fab.err.notStarted');
     await whenHooked;
     try {
+      requireExportRight();
       if (call.file) return await fileOf(call);
       const rows = await readCallRows(call);
       // La liste entière des documents : le nom d'une copie déjà rangée ne se cherche pas dans une liste partielle (lecture légère).
