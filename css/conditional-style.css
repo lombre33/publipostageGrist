@@ -34,7 +34,7 @@
 .cond-style-mark-underline { text-decoration: underline; }
 .cond-style-mark-strike { text-decoration: line-through; }
 .cond-style-add { margin-top: 8px; }
-.cond-style-add:disabled { opacity: .45; cursor: default; }
+.cond-style-add:disabled { cursor: default; }
 .cond-style-ignored { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
 .cond-style-ignored[hidden] { display: none; }
 @media (max-width: 480px) {

@@ -26,7 +26,7 @@
 .pp-find-text-btn:hover { background: var(--surface-sunken); }
 /* Grisé, jamais retiré, et toujours atteignable au clavier (aria-disabled) : le bouton qui vient de remplacer le dernier résultat ne doit pas
    faire perdre le focus. */
-.pp-find-bar [aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-find-bar [aria-disabled="true"] { cursor: default; }
 .pp-find-bar [aria-disabled="true"]:hover { background: transparent; border-color: transparent; }
 .pp-find-bar .pp-find-text-btn[aria-disabled="true"]:hover { background: var(--surface); border-color: var(--border-strong); }
 

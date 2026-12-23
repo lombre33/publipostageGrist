@@ -95,7 +95,7 @@ const sectionState = page => page.evaluate(`(() => {
     inTheme: !!button.closest('[data-settings-panel="theme"]'),
     inside: br.left >= boxRect.left - 1 && br.right <= boxRect.right + 1 && br.top >= boxRect.top - 1 && br.bottom <= boxRect.bottom + 1,
     reachable: !!top && button.contains(top), text: button.textContent.trim(), kind: button.dataset.kind, ariaDisabled: button.getAttribute('aria-disabled'), disabledProp: button.disabled,
-    opacity: Number(getComputedStyle(button).opacity), state: document.getElementById('settings-etat-state').textContent, hint: document.getElementById('settings-etat-hint').textContent, title: button.title,
+    greyed: window.ppGreyed(button), state: document.getElementById('settings-etat-state').textContent, hint: document.getElementById('settings-etat-hint').textContent, title: button.title,
     lowest: texts.map(el => ({ t: el.textContent.trim().slice(0, 30), c: ratio(getComputedStyle(el).color, opaque(el)) })).filter(x => x.c < 4.5),
   };
 })()`);
@@ -160,7 +160,7 @@ async function run(lang, theme) {
     await openThemeTab(page);
     let s = await sectionState(page);
     check(tag + ' : sans l\'extension, la section est dans l\'onglet Thème, entière dans Réglages, son bouton atteignable', s.inTheme && s.inside && s.reachable, { inTheme: s.inTheme, inside: s.inside, reachable: s.reachable });
-    check(tag + ' : le bouton est grisé (aria-disabled, opacité réduite, jamais retiré ni `disabled`) et dit « ' + words.activate + ' »', s.ariaDisabled === 'true' && !s.disabledProp && s.opacity < 0.9 && s.text === words.activate && s.kind === 'unavailable', s);
+    check(tag + ' : le bouton est grisé (aria-disabled, gris moyen, jamais retiré ni `disabled`) et dit « ' + words.activate + ' »', s.ariaDisabled === 'true' && !s.disabledProp && s.greyed && s.text === words.activate && s.kind === 'unavailable', s);
     check(tag + ' : l\'état dit « ' + words.unavailable + ' », la phrase nomme l\'extension et la raison est au survol', s.state === words.unavailable && s.hint.includes(words.needsExt) && s.title === s.hint, { state: s.state, hint: s.hint, title: s.title });
     check(tag + ' : tous les textes de la section sont lisibles (>= 4,5:1)', s.lowest.length === 0, s.lowest);
     await shot(page, tag.replace(' ', '-') + '-1-grise');
@@ -173,7 +173,7 @@ async function run(lang, theme) {
     // ---- 2) L'extension cochée chez GFS pendant que Réglages est ouvert ----
     await setExtensions(page, ['graphique', 'etat']);
     s = await sectionState(page);
-    check(tag + ' : l\'extension cochée chez GFS dégrise le bouton sans fermer Réglages (« ' + words.off + ' », « ' + words.activate + ' »)', s.ariaDisabled === 'false' && s.opacity === 1 && s.state === words.off && s.text === words.activate && s.kind === 'off' && s.title === '', s);
+    check(tag + ' : l\'extension cochée chez GFS dégrise le bouton sans fermer Réglages (« ' + words.off + ' », « ' + words.activate + ' »)', s.ariaDisabled === 'false' && !s.greyed && s.state === words.off && s.text === words.activate && s.kind === 'off' && s.title === '', s);
     check(tag + ' : tous les textes de la section restent lisibles', s.lowest.length === 0, s.lowest);
 
     // ---- 3) Cas A : instance et adresse en .gouv.fr ----

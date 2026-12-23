@@ -18,7 +18,7 @@
 }
 /* Un compagnon trouvé : l'icône prend la couleur d'accent, comme l'étoile du document par défaut ; sans compagnon, elle reste discrète. */
 #toolbar-top #btn-linked-email.has-target { color: var(--accent); }
-#toolbar-top #btn-linked-email:disabled, #toolbar-top #btn-linked-email[data-pp-lock-soft] { opacity: .4; cursor: default; }
+#toolbar-top #btn-linked-email:disabled, #toolbar-top #btn-linked-email[data-pp-lock-soft] { cursor: default; }
 /* Le menu au survol : les noms longs sont coupés par « … » (le nom entier est dans l'info-bulle de la ligne). */
 #v2-linked-email-flyout { min-width: 200px; max-width: 320px; }
 #v2-linked-email-flyout .v2-hover-row { overflow: hidden; text-overflow: ellipsis; }
@@ -27,13 +27,12 @@
 .settings-emaillink .settings-section-title { margin: 0 0 6px; }
 .settings-emaillink label { display: block; font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; color: var(--text); margin: 8px 0 4px; }
 .settings-emaillink select { min-width: 0; width: 100%; height: 28px; border: 1px solid var(--border-strong); border-radius: var(--radius-input, var(--radius-sm)); padding: 0 6px; font-family: var(--font-ui); font-size: 13px; background: var(--surface); color: var(--text); }
-.settings-emaillink select:disabled { opacity: .55; }
 .settings-emaillink-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .settings-emaillink-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 0 0 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .settings-emaillink-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
 .settings-emaillink-remove { flex: none; font-family: var(--font-ui); font-weight: 600; font-size: 12.5px; height: 26px; padding: 0 10px; border: none; border-left: 1px solid var(--border); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: transparent; color: var(--text); cursor: pointer; }
 .settings-emaillink-remove:hover:not(:disabled) { background: var(--surface-sunken); }
-.settings-emaillink-remove:disabled { opacity: .55; cursor: default; }
+.settings-emaillink-remove:disabled { cursor: default; }
 .settings-emaillink-reason, .settings-emaillink-gone { font-size: 12.5px; color: var(--text-muted); margin: 8px 0 0; overflow-wrap: anywhere; }
 .settings-emaillink-gone { color: var(--danger-ink); }
 /* « Messagerie » et « Email trop long » : les titres de ce qui suit la section du lien dans l'onglet ; la marge du dessus le sépare de la section du lien (css/text-expansion.css remet à 0 celle de tous les titres de section, d'où le sélecteur plus précis). */

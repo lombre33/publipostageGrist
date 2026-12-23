@@ -1218,9 +1218,9 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     reload !== '' && /catch \(e\) \{ if \(asked\) return false; \}/.test(reload) && /const carried = asked \? language : GfsLink\.language\(\);/.test(reload) && reload.indexOf("'pp-lang=' + carried") !== -1, reload);
   const page = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
   const noteTag = (page.match(/<p [^>]*id="settings-language-gfs-note"[^>]*>/) || [''])[0];
-  check('langue de GFS : la phrase des cases grisées est dans index.html, cachée au départ et traduite (français et anglais), après les deux cases ; une case grisée a son style (opacité, curseur) dans css/toolbar-v2.css',
+  check('langue de GFS : la phrase des cases grisées est dans index.html, cachée au départ et traduite (français et anglais), après les deux cases ; une case grisée a son style : le curseur dans css/toolbar-v2.css, le gris dans css/greyed.css',
     /\bhidden\b/.test(noteTag) && noteTag.indexOf('data-i18n="settings.language.gfsNote"') !== -1 && page.indexOf('id="settings-language-gfs-note"') > page.indexOf('name="settings-lang" value="en"')
-      && /'settings\.language\.gfsNote': \{ fr: '[^']+', en: '[^']+' \}/.test(i18nTexts) && /\.settings-radio-row label\.is-disabled \{[^}]*opacity: \.45;[^}]*cursor: default;/.test(read('css/toolbar-v2.css')), noteTag);
+      && /'settings\.language\.gfsNote': \{ fr: '[^']+', en: '[^']+' \}/.test(i18nTexts) && /\.settings-radio-row label\.is-disabled \{[^}]*cursor: default;/.test(read('css/toolbar-v2.css')) && /\.settings-radio-row label\.is-disabled/.test(read('css/greyed.css')), noteTag);
   // Consigne GFS 049 : l'explorateur de GFS n'a plus de bouton « Langue » (un seul bouton « Réglages », puis la ligne « Langue »). Les trois textes de la phrase (français et anglais de js/i18n.js, repli
   // d'index.html) disent le même chemin, et aucun ne nomme un bouton « Langue ».
   const noteFallback = ((page.match(/<p [^>]*id="settings-language-gfs-note"[^>]*>([^<]*)<\/p>/) || [])[1] || '').trim();
@@ -2049,6 +2049,11 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   check('fenêtre des noms : index.html charge la feuille du kit `kit/css/names-update.css` au ?v= du gitlink (sept premiers caractères) et le script js/names-update.js, dont la feuille s\'aligne sur la carte d\'importation (une seule empreinte du kit dans la page)',
     pin7 !== '' && !!sheetLink && sheetLink[1] === pin7 && /<script src="js\/names-update\.js\?v=[^"]+"><\/script>/.test(index) && /<link rel="preload" as="script" href="js\/names-update\.js\?v=[^"]+">/.test(index),
     JSON.stringify({ pin7, sheet: sheetLink && sheetLink[1] }));
+
+  // Les composants communs (consigne 134 de GFS) : la feuille du kit, chargée après les jetons de l'app (css/style.css), au ?v= du gitlink comme celle de la fenêtre des noms.
+  const componentsLink = /<link rel="stylesheet" href="kit\/css\/composants\.css\?v=([0-9a-f]+)">/.exec(index);
+  check('composants communs : index.html charge `kit/css/composants.css` au ?v= du gitlink, après css/style.css (les jetons)',
+    pin7 !== '' && !!componentsLink && componentsLink[1] === pin7 && componentsLink.index > index.indexOf('href="css/style.css'), JSON.stringify({ pin7, sheet: componentsLink && componentsLink[1] }));
 
   // (3) la feuille de l'ambiance n'agit que sous ses deux marques de <html>
   const unscoped = [];

@@ -548,7 +548,7 @@
 /* Mode email (js/header-footer-preview.js:setEmailMode) : un en-tête ou un pied n'a pas de sens dans un mailto: (texte brut, pas de pages,
    js/mailto-export.js). La règle couvre les deux sortes de zones (bords dans `.v2-page-sheet` et coutures dans `.v2-pagination-overlay`, toutes
    deux sous `#editor-container.a4-preview`) : elles restent visibles, comme le reste de la barre, mais inertes et grisées plutôt que retirées. */
-#editor-container.a4-preview .v2-hf-zone.v2-hf-locked { pointer-events: none; opacity: .45; cursor: default; }
+#editor-container.a4-preview .v2-hf-zone.v2-hf-locked { pointer-events: none; cursor: default; }
 /* Les zones de bord (dans `.v2-page-sheet`) n'ont pas leur propre carte : la feuille porte déjà le fond et le liseré « page ». Seules les coutures
    intermédiaires (`.v2-page-band` dans `.v2-pagination-overlay`) gardent la règle générique, qui représente le vrai saut entre deux pages
    physiques. */
@@ -838,13 +838,13 @@
 /* État actif (par exemple le gras là où est le curseur), voir MainToolbar.syncToolbarState (js/main-toolbar.js). */
 #v2-toolbar button.is-active { background: var(--accent-soft, #e8f0fe); border-color: var(--accent-soft-border, #c7dbfd); color: var(--accent, #2f6fed); }
 /* Indenter et désindenter : sans effet hors d'une liste, donc grisés plutôt que masqués quand ils ne s'appliquent pas (syncToolbarState), et un
-   peu plus petits pour ne pas concurrencer gras, italique, etc. */
-#v2-toolbar button.v2-btn-discreet { width: 26px; height: 26px; color: var(--text-muted, #6b7684); }
+   peu plus petits pour ne pas concurrencer gras, italique, etc. Actifs, ils ont la couleur des autres : le gris moyen est celui du grisé (css/greyed.css). */
+#v2-toolbar button.v2-btn-discreet { width: 26px; height: 26px; }
 /* Bouton #Variable : identique à un « is-active » permanent (mêmes jetons), pour le distinguer des boutons de mise en forme voisins sans nouvelle
    couleur ; actif dans les deux modes (document et email), jamais grisé. */
 #v2-toolbar button.v2-btn-variable { border-color: var(--accent-soft-border, #c7dbfd); color: var(--accent, #2f6fed); }
 #v2-toolbar button.v2-btn-variable:hover { background: var(--accent-soft, #e8f0fe); }
-#v2-toolbar button:disabled, #v2-toolbar button:disabled:hover, #v2-toolbar button[data-pp-lock-soft], #v2-toolbar button[data-pp-lock-soft]:hover { opacity: .35; cursor: default; background: transparent; border-color: transparent; }
+#v2-toolbar button:disabled, #v2-toolbar button:disabled:hover, #v2-toolbar button[data-pp-lock-soft], #v2-toolbar button[data-pp-lock-soft]:hover { cursor: default; background: transparent; border-color: transparent; }
 #v2-toolbar select { border: 1px solid transparent; border-radius: var(--radius-xs, 4px); padding: 3px 6px; font-size: 12.5px; background: transparent; }
 #v2-toolbar select:hover, #v2-toolbar select:focus-visible { border-color: var(--border, #d7dde3); background: var(--surface, #fff); }
 #v2-toolbar .v2-sep { width: 1px; align-self: stretch; background: var(--border, #d7dde3); margin: 0 4px; }
@@ -975,7 +975,7 @@
 #v2-page-flyout .v2-segmented-btn.is-disabled { color: var(--text-muted); cursor: not-allowed; }
 #v2-page-flyout .v2-segmented-btn.is-disabled:hover { background: transparent; }
 /* Le choix retenu quand le menu est grisé (un export en cours) garde son fond et son texte blanc : seul son opacité baisse. */
-#v2-page-flyout .v2-segmented-btn.active.is-disabled, #v2-page-flyout .v2-segmented-btn.active.is-disabled:hover { background: var(--fill, var(--accent-solid)) border-box; color: var(--on-accent); opacity: .55; }
+#v2-page-flyout .v2-segmented-btn.active.is-disabled, #v2-page-flyout .v2-segmented-btn.active.is-disabled:hover { background: var(--fill, var(--accent-solid)) border-box; color: var(--on-accent); }
 /* Le menu Page d'une présentation (rapports de la diapositive, sens, formats, « Format libre… », « Thème… », « Filigrane… ») : neuf lignes sous deux blocs, 401 px de haut à 27 px par ligne et 3 px d'écart, sous le bas d'un panneau
    de 700 x 400 (celui de Grist), et plus encore avec une police du système aux lignes hautes. Dans un panneau bas il se resserre comme le menu « Type d'export » plus bas : lignes de 24 px (la taille minimale d'une cible,
    WCAG 2.5.8) dont la hauteur de texte est fixée, pour que la police du système ne la fasse pas varier d'un ordinateur à l'autre, et 2 px d'écart ; il finit vers 360 px et garde toutes ses lignes, sans défilement. Le menu

@@ -105,7 +105,7 @@ const languagePanel = app => app.evaluate(() => {
     radios: radios.map(r => r.value + ':' + (r.checked ? 'coché' : 'décoché') + ':' + (r.disabled ? 'grisé' : 'actif')).join(' '),
     labelsShown: radios.every(r => shown(r) && shown(r.parentElement)),
     labelsGreyed: radios.map(r => r.parentElement.classList.contains('is-disabled')),
-    opacity: radios.map(r => parseFloat(getComputedStyle(r.parentElement).opacity)),
+    muted: radios.map(r => window.ppGreyed(r.parentElement)),
     describedBy: radios.map(r => r.getAttribute('aria-describedby')),
     note: note ? { hidden: note.hidden, shown: shown(note), text: note.textContent.trim(), inBody: shown(note) && within(note, body) } : null,
     noScroll: body.scrollHeight <= body.clientHeight + 1,
@@ -125,7 +125,7 @@ console.log('\n1) Au départ, la page prend la langue de GFS (avant le navigateu
   await openLanguageTab(page, app);
   const panel = await languagePanel(app);
   check('Réglages en anglais, thème sombre : « English » est coché, les deux cases sont GRISÉES, leurs libellés restent affichés (grisés, jamais masqués)',
-    panel.radios === 'fr:décoché:grisé en:coché:grisé' && panel.labelsShown && panel.labelsGreyed.every(Boolean) && panel.opacity.every(o => o > 0.3 && o < 0.7), panel);
+    panel.radios === 'fr:décoché:grisé en:coché:grisé' && panel.labelsShown && panel.labelsGreyed.every(Boolean) && panel.muted.every(Boolean), panel);
   check('la phrase qui dit où choisir la langue est là, en anglais, et chaque case la désigne (aria-describedby)',
     !!panel.note && !panel.note.hidden && panel.note.shown && panel.note.text === NOTE.en && panel.describedBy.every(id => id === 'settings-language-gfs-note'), panel.note);
   check('la phrase nomme le bouton « Settings » de l’explorateur et sa ligne « Language », et plus un bouton « Language » (consigne GFS 049 : l’explorateur n’a plus qu’un bouton « Réglages »)',

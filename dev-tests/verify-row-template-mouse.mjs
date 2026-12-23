@@ -397,8 +397,8 @@ async function run() {
   // Le vrai survol : le grisé reçoit :hover mais ne s'éclaire pas, curseur par défaut.
   const bg0 = await page.evaluate(() => getComputedStyle(document.getElementById('settings-viewtemplate-set')).backgroundColor);
   await realHover('#settings-viewtemplate-set');
-  const hover = await page.evaluate(() => { const b = document.getElementById('settings-viewtemplate-set'); const cs = getComputedStyle(b); return { hovered: b.matches(':hover'), bg: cs.backgroundColor, cursor: cs.cursor, opacity: cs.opacity }; });
-  check('survolé à la vraie souris, « Utiliser… » grisé reçoit le survol (son info-bulle peut s’afficher) sans s’éclaircir, curseur par défaut', hover.hovered && hover.bg === bg0 && hover.cursor === 'default' && Number(hover.opacity) < 1, { bg0, hover });
+  const hover = await page.evaluate(() => { const b = document.getElementById('settings-viewtemplate-set'); const cs = getComputedStyle(b); return { hovered: b.matches(':hover'), bg: cs.backgroundColor, cursor: cs.cursor, greyed: window.ppGreyed(b) }; });
+  check('survolé à la vraie souris, « Utiliser… » grisé reçoit le survol (son info-bulle peut s’afficher) sans s’éclaircir, curseur par défaut', hover.hovered && hover.bg === bg0 && hover.cursor === 'default' && hover.greyed, { bg0, hover });
   // Ni un vrai clic, ni Entrée, ni Espace sur un bouton grisé n'écrit.
   await realClick('#settings-viewtemplate-set', 250);
   await realClick('#settings-viewtemplate-clear', 250);

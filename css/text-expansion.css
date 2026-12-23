@@ -50,7 +50,7 @@
 .settings-expansion-actions button[hidden] { display: none; }
 .settings-expansion-actions button[type="submit"] { color: var(--on-accent); background: var(--fill, var(--accent-solid)) border-box; border-color: var(--fill-line, var(--accent-solid)); }
 .settings-expansion-actions button[type="submit"]:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; border-color: var(--fill-line, var(--accent-solid-hover)); }
-.settings-expansion-actions button:disabled { opacity: .55; cursor: default; }
+.settings-expansion-actions button:disabled { cursor: default; }
 .settings-expansion-actions button:not([type="submit"]):hover, .settings-expansion-row button:hover { background: var(--surface-sunken); }
 .settings-expansion-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .settings-expansion-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text); }

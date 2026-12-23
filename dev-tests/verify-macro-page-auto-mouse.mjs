@@ -364,11 +364,11 @@ async function runSlides(w, lang) {
   // Le stylo : celui du document est vivant, ceux des présentations sont grisés (extension éteinte) avec la raison ; un vrai clic sur l'un d'eux laisse le macro-modèle ouvert.
   const pencils = await page.evaluate(() => Array.from(document.querySelectorAll('#macro-summary-parts .macro-summary-model')).map(entry => {
     const edit = entry.querySelector('.macro-summary-edit');
-    return { name: entry.querySelector('.macro-summary-model-name').textContent, disabled: edit.disabled, title: edit.title, opacity: parseFloat(getComputedStyle(edit).opacity), cursor: getComputedStyle(edit).cursor };
+    return { name: entry.querySelector('.macro-summary-model-name').textContent, disabled: edit.disabled, title: edit.title, off: window.ppGreyed(edit), cursor: getComputedStyle(edit).cursor };
   }));
   const reason = await page.evaluate(() => Templates.unavailableText('presentation'));
   check(where + 'le stylo du document est vivant, ceux des présentations sont grisés et disent pourquoi (« ' + reason + ' »)',
-    !!reason && !pencils[0].disabled && pencils.slice(1).every(p => p.disabled && p.title === reason && p.opacity < 1), pencils);
+    !!reason && !pencils[0].disabled && pencils.slice(1).every(p => p.disabled && p.title === reason && p.off), pencils);
   const before = await page.evaluate(() => ({ id: Templates.getCurrentId(), macro: !!document.getElementById('macro-summary-container') && getComputedStyle(document.getElementById('macro-summary-container')).display !== 'none' }));
   const target = await page.evaluate(() => { const edit = document.querySelectorAll('#macro-summary-parts .macro-summary-edit')[2]; edit.scrollIntoView({ block: 'center' }); const r = edit.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await page.mouse.move(target.x - 20, target.y); await page.mouse.move(target.x, target.y, { steps: 3 }); await sleep(100);

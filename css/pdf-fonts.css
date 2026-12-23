@@ -49,7 +49,7 @@ body.pp-editor-hidden #pdf-fonts-bar, body.pp-clean-reading #pdf-fonts-bar { dis
 .pp-fontswap-select:focus-visible, .pp-fontswap-apply:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pp-fontswap-apply { flex: none; height: 28px; padding: 0 12px; border: 1px solid var(--fill-line, var(--accent-solid)); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--fill, var(--accent-solid)); color: var(--on-accent); font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .pp-fontswap-apply:hover { background: var(--fill-hover, var(--accent-solid-hover)); border-color: var(--fill-line, var(--accent-solid-hover)); }
-.pp-fontswap-apply[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.pp-fontswap-apply[aria-disabled="true"] { cursor: not-allowed; }
 .pp-fontswap-apply[aria-disabled="true"]:hover { background: var(--fill, var(--accent-solid)); }
 .pp-fontswap-status { color: var(--text); }
 

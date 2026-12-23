@@ -236,7 +236,7 @@ const barState = page => page.evaluate((barSel) => {
     if (shown) order.push([Math.round(r.top / 12), r.left, b.dataset.action]);
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     buttons[b.dataset.action] = {
-      shown, disabled: b.classList.contains('is-disabled'), locked: b.classList.contains('v2-hf-locked'), aria: b.getAttribute('aria-disabled'), title: b.title, opacity: Number(cs.opacity), color: cs.color,
+      shown, disabled: b.classList.contains('is-disabled'), locked: b.classList.contains('v2-hf-locked'), aria: b.getAttribute('aria-disabled'), title: b.title, greyed: window.ppGreyed(b), color: cs.color,
       inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, hit: !!top && (top === b || b.contains(top)), svg: b.querySelectorAll('svg').length, w: r.width, h: r.height,
     };
   });
@@ -277,8 +277,8 @@ const EN = {
   rows: 'Make rows the same height (average)', rowsNeed: 'Make rows the same height: select at least two, by dragging across the table',
   cols: 'Make columns the same width (average)', colsNeed: 'Make columns the same width: select at least two, by dragging across the table',
 };
-const free = (b, title) => !!b && b.shown && !b.disabled && b.aria === 'false' && b.opacity > 0.9 && b.title === title;
-const grey = (b, title) => !!b && b.shown && b.disabled && b.aria === 'true' && b.opacity < 0.6 && b.title === title;
+const free = (b, title) => !!b && b.shown && !b.disabled && b.aria === 'false' && !b.greyed && b.title === title;
+const grey = (b, title) => !!b && b.shown && b.disabled && b.aria === 'true' && b.greyed && b.title === title;
 
 async function runTheme(theme, size, tag) {
   const label = tag || (theme === 'dark' ? 'sombre' : 'clair');

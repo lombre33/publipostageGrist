@@ -14,7 +14,7 @@
 .pp-ov-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 28px; height: 26px; margin: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 6px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); font: inherit; line-height: 1; cursor: pointer; }
 .pp-ov-btn:hover { background: var(--surface-sunken); }
 .pp-ov-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-ov-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.pp-ov-btn[aria-disabled="true"] { cursor: default; }
 .pp-ov-size { padding: 0; }
 .pp-ov-size svg { width: 16px; height: 16px; }
 

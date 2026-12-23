@@ -14,8 +14,9 @@
 #template-organize-modal .ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #template-organize-modal button, #template-organize-modal input { font: inherit; color: inherit; }
 #template-organize-modal button { cursor: pointer; }
-/* « color » et « font : inherit » ci-dessus valent aussi pour le bouton de l'écran vide : il garde ceux de l'action principale (css/empty-state.css). */
-#template-organize-modal button.pp-empty-action { color: var(--on-accent); font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 1.3; }
+/* « color » et « font : inherit » et la taille de « .ic » ci-dessus valent aussi pour l'écran vide : son bouton et son icône gardent ceux du kit (.gf-btn, .gf-empty-icon). */
+#template-organize-modal button.pp-empty-action { color: var(--text); font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 1.3; }
+#template-organize-modal .gf-empty-icon .ic { width: 100%; height: 100%; }
 #template-organize-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- l'en-tête : titre et bascule, puis fil d'Ariane, recherche et « Nouveau dossier » ---------- */
@@ -111,10 +112,10 @@
 #template-organize-modal .rb.tts-star-btn.is-disabled { opacity: 0; }
 #template-organize-modal .ls-row:hover .rb.tts-star-btn.is-disabled, #template-organize-modal .ls-row:focus-within .rb.tts-star-btn.is-disabled, #template-organize-modal .ls-row[aria-selected="true"] .rb.tts-star-btn.is-disabled,
 #template-organize-modal .th:hover .rb.tts-star-btn.is-disabled, #template-organize-modal .th:focus-within .rb.tts-star-btn.is-disabled, #template-organize-modal .th[aria-selected="true"] .rb.tts-star-btn.is-disabled,
-#template-organize-modal .rb.tts-star-btn.is-default.is-disabled { opacity: .45; }
+#template-organize-modal .rb.tts-star-btn.is-default.is-disabled { opacity: 1; }
 @media (hover: none) {
   #template-organize-modal .rb { opacity: 1; }
-  #template-organize-modal .rb.tts-star-btn.is-disabled { opacity: .45; }
+  #template-organize-modal .rb.tts-star-btn.is-disabled { opacity: 1; }
 }
 /* L'épingle et l'étoile gardent leur tracé en masque (css/template-tree-select.css : `.tts-pin-btn::before`, `.tts-star-btn::before`, le même que la liste déroulante) ; ici seul leur gabarit est celui d'un geste de GFS. */
 #template-organize-modal .rb.tts-pin-btn, #template-organize-modal .rb.tts-star-btn { width: 24px; height: 24px; border-radius: 6px; }

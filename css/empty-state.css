@@ -1,19 +1,5 @@
-/* Un écran vide qui dit quoi faire (audit d'interface du 23/12) : le même gabarit partout, une icône, un titre, une phrase et un bouton (Dom.emptyState, js/dom.js).
-   Sert la fenêtre « Tables liées », le plan du document, la liste des documents du haut et « Organiser ». Dans une fenêtre, le bouton est l'action principale ; dans un
-   volet ou une liste posés sur l'écran il reste cerné, sans second bouton bleu à côté de « Exporter ». */
-.pp-empty { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 14px 12px; text-align: center; font-family: var(--font-ui); }
-.pp-empty[hidden] { display: none; }
-.pp-empty-icon { display: inline-flex; color: var(--text-muted); }
-/* Les icônes de l'explorateur (js/explorer-icons.js) n'ont pas leurs traits d'elles-mêmes : sans ces règles, la loupe est un disque noir. */
-.pp-empty-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pp-empty-title { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--text); }
-.pp-empty-text { margin: 0; max-width: 40ch; font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--text-muted); }
-.pp-empty-action {
-  max-width: 100%; min-height: 30px; margin-top: 4px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text);
-  font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 1.3; cursor: pointer;
-}
-.pp-empty-action:hover { background: var(--surface-sunken); }
-.pp-empty-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pp-empty-action[hidden] { display: none; }
-.pp-modal .pp-empty-action { border-color: var(--fill-line, var(--accent-solid)); background: var(--fill, var(--accent-solid)) border-box; color: var(--on-accent); }
-.pp-modal .pp-empty-action:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; }
+/* Les écrans vides sont ceux du kit (`.gf-empty`, `.gf-btn`, kit/css/composants.css : consigne 134 de GFS), posés par Dom.emptyState (js/dom.js). Il n'y a ici que ce que
+   l'app ajuste pour ses places serrées à 700 × 400 (le volet du plan, la liste des documents du haut) : moins de marge autour, et un libellé long qui va à la ligne. */
+.pp-empty { width: 100%; padding: 14px 12px; }
+.pp-empty[hidden], .pp-empty-action[hidden] { display: none; }
+.pp-empty .gf-btn { max-width: 100%; height: auto; min-height: var(--gf-btn-h); padding-block: 4px; line-height: 1.3; white-space: normal; }

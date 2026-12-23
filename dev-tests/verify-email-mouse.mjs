@@ -392,7 +392,7 @@ async function headingMenuState() {
   return page.evaluate(() => {
     const group = document.getElementById('v2-heading-group');
     return {
-      locked: group.classList.contains('v2-hf-locked'), shown: group.getClientRects().length > 0, opacity: Number(getComputedStyle(group).opacity),
+      locked: group.classList.contains('v2-hf-locked'), shown: group.getClientRects().length > 0, greyed: window.ppGreyed(group),
       flyout: getComputedStyle(document.getElementById('v2-heading-flyout')).display,
     };
   });
@@ -439,7 +439,7 @@ async function formattingKeysAndPaste() {
   check('dans un email, « # » seul puis Entrée au vrai clavier coupe la ligne et garde le signe, et le lien porte « # » puis « Suite »', hashEnter === '<p>#</p><p>Suite</p>' && (await createEmailBody()) === '#\nSuite', hashEnter);
   await editorWithCursor('<p>Bonjour Marie</p>');
   const mailMenu = await headingMenuState();
-  check('dans un email, le menu des titres est grisé sans disparaître et le survol ne l’ouvre pas', mailMenu.locked && mailMenu.shown && mailMenu.opacity < 0.6 && mailMenu.flyout === 'none', mailMenu);
+  check('dans un email, le menu des titres est grisé sans disparaître et le survol ne l’ouvre pas', mailMenu.locked && mailMenu.shown && mailMenu.greyed && mailMenu.flyout === 'none', mailMenu);
   await realClick('#v2-heading-chip', 250);
   await page.mouse.move(WIDTH - 20, HEIGHT - 20, { steps: 4 });
   check('et un vrai clic sur son bouton n’ouvre rien et ne pose aucun titre', (await headingMenuState()).flyout === 'none' && !/<h[1-6][ >]/.test(await editorHtml()), await editorHtml());
@@ -512,7 +512,7 @@ async function formattingKeysAndPaste() {
   check('dans un document, « # » seul puis Entrée fait toujours un titre 1 (la règle de TipTap n’est touchée que dans un email)', /^<h1[ >]/.test(docHashEnter) && /Suite/.test(docHashEnter), docHashEnter);
   await editorWithCursor('<p>Bonjour Marie</p>');
   const docMenu = await headingMenuState();
-  check('dans un document, le menu des titres reste actif : le survol l’ouvre', !docMenu.locked && docMenu.shown && docMenu.opacity === 1 && docMenu.flyout !== 'none', docMenu);
+  check('dans un document, le menu des titres reste actif : le survol l’ouvre', !docMenu.locked && docMenu.shown && !docMenu.greyed && docMenu.flyout !== 'none', docMenu);
   await realClick('#v2-heading-flyout .v2-hover-row[data-level="2"]', 300);
   const docMenuHtml = await editorHtml();
   check('et un vrai clic sur « Titre 2 » pose le titre', /^<h2[ >]/.test(docMenuHtml) && /Bonjour Marie/.test(docMenuHtml), docMenuHtml);

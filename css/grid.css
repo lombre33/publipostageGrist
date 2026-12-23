@@ -142,7 +142,7 @@ body.pp-has-sheets:not(.pp-editor-hidden) .v2-sheet-tabs { display: flex; }
 .v2-borders-pen button svg { width: 12px; height: 12px; }
 .v2-borders-pen button:hover { background: var(--surface-sunken); }
 .v2-borders-pen button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.v2-borders-dropdown [aria-disabled="true"] { opacity: .35; cursor: default; }
+.v2-borders-dropdown [aria-disabled="true"] { cursor: default; }
 .v2-borders-dropdown [aria-disabled="true"]:hover { background: transparent; border-color: transparent; }
 /* La puce de la barre : l'icône, puis un chevron plus petit. */
 .v2-borders-chip svg:last-child { width: 10px; height: 10px; }

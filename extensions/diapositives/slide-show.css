@@ -14,7 +14,7 @@
 .pp-slide-show-more svg { width: 14px; height: 14px; }
 .pp-slide-show-open:hover, .pp-slide-show-more:hover, .pp-slide-show-more[aria-expanded="true"] { background: var(--surface-sunken); }
 .pp-slide-show-open:focus-visible, .pp-slide-show-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-slide-show-open[aria-disabled="true"], .pp-slide-show-more[aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-slide-show-open[aria-disabled="true"], .pp-slide-show-more[aria-disabled="true"] { cursor: default; }
 .pp-slide-show-open[aria-disabled="true"]:hover, .pp-slide-show-more[aria-disabled="true"]:hover { background: var(--surface); }
 
 /* Le menu de ▾ : deux départs et l'interrupteur « Plein écran » (coché d'un ✓, grisé avec sa raison dessous quand le cadre ne le permet pas). */
@@ -53,7 +53,7 @@
 .pp-slide-show-step { box-sizing: border-box; min-width: 28px; height: 24px; margin: 0; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-xs, 5px); background: transparent; color: inherit; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 .pp-slide-show-step:hover { background: var(--surface-sunken); border-color: var(--border); }
 .pp-slide-show-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-slide-show-step[aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-slide-show-step[aria-disabled="true"] { cursor: default; }
 .pp-slide-show-exit { font-size: 13px; }
 .pp-slide-show-counter { min-width: 52px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .pp-slide-show-bar { transition: none; } }

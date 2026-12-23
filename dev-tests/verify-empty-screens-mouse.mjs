@@ -46,11 +46,15 @@ const emptyState = (page, root, frame) => page.evaluate(([root, frame]) => {
     drawn: !!glyph && glyph.fill === 'none' && glyph.stroke !== 'none',
     top: Math.round(box.getBoundingClientRect().top - host.getBoundingClientRect().top),
     title: title && title.textContent, text: text && text.textContent, action: actionShown ? action.textContent : null,
-    icon: !!icon && icon.getBoundingClientRect().width >= 16,
+    icon: !!icon && icon.getBoundingClientRect().width >= 24,
+    centered: !!icon && Math.abs((icon.getBoundingClientRect().left + icon.getBoundingClientRect().right) - (box.getBoundingClientRect().left + box.getBoundingClientRect().right)) <= 2,
     whole: [icon, title, text, actionShown ? action : text].every(el => el && inside(el)),
     contrast: Math.min(ratio(getComputedStyle(title).color, opaque(title)), ratio(getComputedStyle(text).color, opaque(text))),
     actionContrast: actionShown ? ratio(getComputedStyle(action).color, opaque(action)) : null,
     blue: actionShown && getComputedStyle(action).backgroundColor === token('var(--fill, var(--accent-solid))'),
+    // Les composants communs du kit (consigne 134 de GFS), et le bouton plein seulement là où il est l'action d'une fenêtre.
+    kit: box.classList.contains('gf-empty') && !!title && title.classList.contains('gf-empty-title') && !!action && action.classList.contains('gf-btn'),
+    kitPrimary: !!action && action.classList.contains('gf-btn-primary'),
     height: r ? Math.round(r.height) : 0,
     hit: r ? action.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) : false,
   };
@@ -67,7 +71,7 @@ const T = {
   },
 };
 // Titre, phrase et bouton attendus, gabarit entier et lisible. `primary` : le bouton bleu d'une fenêtre ; sinon cerné, à côté d'« Exporter ».
-const whole = (s, words, primary) => s.shown && s.title === words[0] && s.action === words[1] && !!s.text && s.text.length > 20 && s.icon && s.drawn && s.whole && s.contrast >= 4.5 && s.actionContrast >= 4.5 && s.blue === primary && s.height >= 24 && s.hit;
+const whole = (s, words, primary) => s.shown && s.kit && s.centered && s.kitPrimary === primary && s.title === words[0] && s.action === words[1] && !!s.text && s.text.length > 20 && s.icon && s.drawn && s.whole && s.contrast >= 4.5 && s.actionContrast >= 4.5 && s.blue === primary && s.height >= 24 && s.hit;
 
 async function run(lang, theme) {
   const tag = `[${lang} ${theme}] `;
@@ -110,7 +114,7 @@ async function run(lang, theme) {
     await click('.tts-trigger');
     await click('.tts-organize-btn');
     s = await emptyState(page, '#template-organize-modal', '#template-organize-modal .pp-modal-box');
-    check(tag + '« Organiser » sans document : le gabarit et « Nouveau document » bleu, entiers dans la fenêtre', whole(s, t.list, true), s);
+    check(tag + '« Organiser » sans document : le gabarit et « Nouveau document » cerné (« Nouveau dossier » est le seul bleu de la fenêtre), entiers', whole(s, t.list, false), s);
     await click('#template-organize-modal .pp-empty-action');
     check(tag + 'son vrai clic ferme « Organiser » et fait le geste du menu « + »',
       await page.evaluate(() => getComputedStyle(document.getElementById('template-organize-modal')).display === 'none' && window.__newClicks === 2));
@@ -183,7 +187,7 @@ async function run(lang, theme) {
     await p.locator('#template-organize-search').fill('zzzz');
     await sleep(400);
     s = await emptyState(p, '#template-organize-modal', '#template-organize-modal .pp-modal-box');
-    check(tag + 'la même recherche dans « Organiser » : « Effacer la recherche » bleu, entier', whole(s, t.search, true), s);
+    check(tag + 'la même recherche dans « Organiser » : « Effacer la recherche » cerné, entier', whole(s, t.search, false), s);
     await click2('#template-organize-modal .pp-empty-action');
     const restored = await p.evaluate(() => ({ value: document.getElementById('template-organize-search').value, rows: document.querySelectorAll('#template-organize-modal [data-key]').length, empty: !!document.querySelector('#template-organize-modal .pp-empty') }));
     check(tag + 'son vrai clic rend les documents', restored.value === '' && restored.rows >= 2 && !restored.empty, restored);

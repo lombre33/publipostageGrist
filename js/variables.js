@@ -1950,6 +1950,7 @@ const Variables = (function () {
     const insert = document.getElementById('v2-btn-insert-variable');
     return Dom.emptyState({
       className: 'link-rules-empty',
+      primary: true,
       icon: Icons.svg('linkedTables'),
       title: I18n.t('linkRules.empty.title'),
       text: I18n.t('linkRules.empty.text'),

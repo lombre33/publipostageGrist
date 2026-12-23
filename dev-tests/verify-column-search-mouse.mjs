@@ -2556,7 +2556,7 @@ const SECTIONS = {
     const dimming = scope => page.evaluate(sel => {
       const slot = document.querySelector(sel + ' .macro-rule-value-slot');
       const trigger = slot && slot.querySelector('.ss-trigger');
-      return trigger ? { slot: getComputedStyle(slot).opacity, trigger: getComputedStyle(trigger).opacity, disabled: trigger.disabled } : null;
+      return trigger ? { slot: window.ppGreyed(slot), trigger: window.ppGreyed(trigger), disabled: trigger.disabled } : null;
     }, scope);
     const CHOOSE = '— Choisir une valeur —', OTHER = 'Autre valeur…';
     for (const theme of ['light', 'dark']) {
@@ -2600,8 +2600,8 @@ const SECTIONS = {
       await page.selectOption(cond + ' .macro-rule-row > select', '=');
       await page.waitForTimeout(150);
       const back = await dimming(cond);
-      check(`valeurs (${label}) : condition : « vide » grise la liste une seule fois (conteneur à 0,45, champ à 1), elle ne s'ouvre plus au clic ; « = » la rend`,
-        !!greyed && greyed.slot === '0.45' && greyed.trigger === '1' && greyed.disabled && !openedWhenGreyed && !!back && back.slot === '1' && back.trigger === '1' && !back.disabled, { greyed, openedWhenGreyed, back });
+      check(`valeurs (${label}) : condition : « vide » grise la liste (gris moyen, sans transparence), elle ne s'ouvre plus au clic ; « = » la rend`,
+        !!greyed && greyed.slot && greyed.trigger && greyed.disabled && !openedWhenGreyed && !!back && !back.slot && !back.trigger && !back.disabled, { greyed, openedWhenGreyed, back });
       // « Autre valeur… » : le champ libre apparaît avec le focus, la frappe réelle s'y fait, la valeur s'enregistre.
       const field2 = await hitTest(valueTrigger(cond));
       await clickAt(field2);
@@ -2772,7 +2772,7 @@ const SECTIONS = {
     const dimming = scope => page.evaluate(sel => {
       const slot = document.querySelector(sel + ' .macro-rule-value-slot');
       const trigger = slot && slot.querySelector('.ss-trigger');
-      return trigger ? { slot: getComputedStyle(slot).opacity, trigger: getComputedStyle(trigger).opacity, disabled: trigger.disabled } : null;
+      return trigger ? { slot: window.ppGreyed(slot), trigger: window.ppGreyed(trigger), disabled: trigger.disabled } : null;
     }, scope);
     // Le champ Valeur de la première règle : ce qu'il montre fermé (nom et mention), s'il y a un champ libre.
     const valueState = scope => page.evaluate(sel => {
@@ -2854,8 +2854,8 @@ const SECTIONS = {
       await page.selectOption(cond + ' .macro-rule-row > select', '=');
       await page.waitForTimeout(150);
       const back = await dimming(cond);
-      check(`oui/non (${label}) : condition : « vide » grise la liste une seule fois (conteneur à 0,45, champ à 1), elle ne s'ouvre plus au clic ; « = » la rend`,
-        !!greyed && greyed.slot === '0.45' && greyed.trigger === '1' && greyed.disabled && !openedWhenGreyed && !!back && back.slot === '1' && back.trigger === '1' && !back.disabled, { greyed, openedWhenGreyed, back });
+      check(`oui/non (${label}) : condition : « vide » grise la liste (gris moyen, sans transparence), elle ne s'ouvre plus au clic ; « = » la rend`,
+        !!greyed && greyed.slot && greyed.trigger && greyed.disabled && !openedWhenGreyed && !!back && !back.slot && !back.trigger && !back.disabled, { greyed, openedWhenGreyed, back });
       await closeWith(cond, saveOf(cond));
       const saved = await savedConditions();
       check(`oui/non (${label}) : condition : Enregistrer garde la règle « Actif = Oui »`,
@@ -2887,7 +2887,7 @@ const SECTIONS = {
       check(`oui/non (${label}) : condition : au vrai clavier, les flèches de la liste des opérateurs sautent les lignes grisées (= ≠ vide, non vide, et retour) et n'en prennent aucune`,
         focused && JSON.stringify(stepsDown) === JSON.stringify(['≠', 'vide', 'non vide', 'non vide']) && JSON.stringify(stepsUp) === JSON.stringify(['vide', '≠', '=']), { focused, stepsDown, stepsUp });
       check(`oui/non (${label}) : condition : « vide » choisi au clavier grise la liste Oui / Non (l'évènement a bien lu l'opérateur)`,
-        !!slotAfterEmpty && slotAfterEmpty.slot === '0.45' && slotAfterEmpty.disabled, slotAfterEmpty);
+        !!slotAfterEmpty && slotAfterEmpty.slot && slotAfterEmpty.disabled, slotAfterEmpty);
       const typedOperators = [];
       for (const key of ['c', '>', '<']) {
         await page.keyboard.type(key);

@@ -104,7 +104,7 @@ const footerOf = page => page.evaluate(() => {
     const r = b.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { text: b.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2, onTop: !!top && (top === b || b.contains(top)), title: b.title,
-      disabled: b.disabled, opacity: Number(getComputedStyle(b).opacity), cls: b.className };
+      disabled: b.disabled, greyed: window.ppGreyed(b), cls: b.className };
   });
   return { box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, buttons, rowOverflow: actions.scrollWidth - actions.clientWidth, rows: new Set(buttons.map(b => Math.round(b.top))).size };
 });
@@ -242,7 +242,7 @@ async function runTheme(theme, lang, width) {
   const switchButton = footer.buttons.find(b => b.cls.includes('var-modal-switch'));
   check('la fenêtre du bloc montre « ' + T.toValue + ' » après « ' + T.unwrapBlock + ' »', JSON.stringify(labels) === JSON.stringify([T.remove, T.unwrapBlock, T.toValue, T.cancel, T.save]), labels);
   check('tous les boutons sont dans la fenêtre, au premier plan, sans chevauchement ni débordement de côté', inside(footer) && noOverlap(footer) && footer.buttons.every(b => b.onTop) && footer.rowOverflow <= 1, { box: footer.box, rows: footer.rows, overflow: footer.rowOverflow });
-  check('le bouton est actif (opacité pleine) et son info-bulle dit ce qu’il fait', !!switchButton && !switchButton.disabled && switchButton.opacity === 1 && /justifi/i.test(switchButton.title), switchButton);
+  check('le bouton est actif (pas grisé) et son info-bulle dit ce qu’il fait', !!switchButton && !switchButton.disabled && !switchButton.greyed && /justifi/i.test(switchButton.title), switchButton);
   await shot(page, `2-fenetre-${theme}-${lang}-${width}`);
   if (width < 500) {
     // À 360 px on ne mesure que la fenêtre : « Annuler » d'un vrai clic, rien n'a changé.
@@ -309,7 +309,7 @@ async function runTheme(theme, lang, width) {
   const footer3 = await footerOf(page);
   const greyed = footer3.buttons.find(b => b.cls.includes('var-modal-switch'));
   check('la fenêtre d’un bloc qui contient une liste s’ouvre', grey.opened, grey);
-  check('le bouton est grisé aux pixels (opacité < 0,6), sa raison est en info-bulle', !!greyed && greyed.disabled && greyed.opacity < 0.6 && T.notOne.test(greyed.title), greyed);
+  check('le bouton est grisé (gris moyen, sans transparence), sa raison est en info-bulle', !!greyed && greyed.disabled && greyed.greyed && T.notOne.test(greyed.title), greyed);
   const hint = await hintOf(page);
   check('la raison est aussi écrite dans la fenêtre, au-dessus des boutons, lisible (contraste au moins 4,5:1), la même que l’info-bulle', hint.found && hint.shown && hint.inside && hint.aboveButtons && hint.contrast >= 4.5 && T.notOne.test(hint.text) && hint.text === hint.title, hint);
   check('tous les boutons restent dans la fenêtre, au premier plan, sans chevauchement, même avec la raison écrite', inside(footer3) && noOverlap(footer3) && footer3.rowOverflow <= 0 && footer3.buttons.every(b => b.onTop), footer3.buttons.map(b => b.text));
@@ -334,7 +334,7 @@ async function runTheme(theme, lang, width) {
   const multiFooter = await footerOf(page);
   const multiButton = multiFooter.buttons.find(b => b.cls.includes('var-modal-switch'));
   const multiHint = await hintOf(page);
-  check('bloc de trois paragraphes : la fenêtre s’ouvre, « ' + T.toValue + ' » est actif (opacité pleine) et aucune raison n’est écrite', multi.opened && !!multiButton && !multiButton.disabled && multiButton.opacity > 0.9 && !multiHint.shown, { multi: multi.opened, multiButton, multiHint });
+  check('bloc de trois paragraphes : la fenêtre s’ouvre, « ' + T.toValue + ' » est actif (pas grisé) et aucune raison n’est écrite', multi.opened && !!multiButton && !multiButton.disabled && !multiButton.greyed && !multiHint.shown, { multi: multi.opened, multiButton, multiHint });
   await shot(page, `6-plusieurs-paragraphes-fenetre-${theme}-${lang}-${width}`);
   if (multiButton) await realClick(page, multiButton);
   await page.waitForTimeout(300);

@@ -4,7 +4,6 @@
 .settings-rowtemplate-enable { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin: 0 0 10px; cursor: pointer; }
 .settings-rowtemplate-enable input { margin: 0; }
 /* Décoché ou verrouillé : visible mais grisé, inerte (rien ne disparaît). */
-.settings-rowtemplate-body.is-off { opacity: .55; }
 .settings-rowtemplate-body .macro-slot-card { margin-bottom: 8px; }
 .settings-rowtemplate-body .macro-slot-default-select { width: 100%; }
 /* Onglet « Vue » : réglages propres à la vue du widget, une section par réglage (titre, puis son contenu). */
@@ -16,7 +15,7 @@
 .settings-viewtemplate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .settings-viewtemplate-actions button { font-family: var(--font-ui); font-weight: 600; font-size: 12.5px; height: 26px; padding: 0 10px; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; }
 .settings-viewtemplate-actions button:hover:not([aria-disabled="true"]) { background: var(--surface-sunken); }
-.settings-viewtemplate-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
+.settings-viewtemplate-actions button[aria-disabled="true"] { cursor: default; }
 /* Pourquoi le bouton « Utiliser… » est grisé quand le modèle ouvert n'est pas enregistré (consigne 088 de GFS) : une phrase sous l'état, de sa mesure, dont le bouton est décrit (aria-describedby) et qu'il porte aussi en info-bulle. */
 .settings-viewtemplate-reason { font-size: 12.5px; color: var(--text-muted); margin: -4px 0 10px; overflow-wrap: anywhere; }
 /* Sections « Date du dernier export PDF » (js/export-date.js) et « PDF joint à la ligne » (js/row-attachment.js) : ce qui s’écrit, sous la liste des colonnes - en encre rouge quand la colonne choisie ne peut plus la recevoir.
@@ -29,4 +28,4 @@
 .settings-rowattachment-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
 .settings-rowattachment-actions button { font-family: var(--font-ui); font-weight: 600; font-size: 12.5px; min-height: 26px; padding: 4px 10px; min-width: 0; max-width: 100%; text-align: left; overflow-wrap: anywhere; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); cursor: pointer; }
 .settings-rowattachment-actions button:hover:not(:disabled) { background: var(--surface-sunken); }
-.settings-rowattachment-actions button:disabled { opacity: .55; cursor: default; }
+.settings-rowattachment-actions button:disabled { cursor: default; }

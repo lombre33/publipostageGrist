@@ -14,4 +14,4 @@
    dont la copie est le seul mode : index.html), elle s'atténue comme les cases de langue (.settings-radio-row label.is-disabled). */
 .settings-alt-reminder { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin: 10px 0 0; cursor: pointer; }
 .settings-alt-reminder input { margin: 0; flex: none; cursor: inherit; }
-.settings-alt-reminder.is-disabled { opacity: .45; cursor: default; }
+.settings-alt-reminder.is-disabled { cursor: default; }

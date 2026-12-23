@@ -23,7 +23,7 @@
   #toolbar-top .tts-trigger:hover { background: transparent; }
 }
 .tts-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.tts-trigger:disabled { opacity: .5; cursor: default; background: transparent; }
+.tts-trigger:disabled { cursor: default; background: transparent; }
 .tts-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; text-align: left; }
 
 .tts-icon { display: inline-block; width: 14px; height: 14px; flex: none; background-color: currentColor; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
@@ -118,7 +118,6 @@
    grisé vient de cette couleur, de l'icône atténuée et du curseur, pas d'une transparence qui ferait passer le texte sous le seuil. La raison prend sa propre ligne (order, flex-basis), après
    l'étoile et la punaise ; son retrait de 20 px la cale sous le nom (icône de 14 px + espace de 6 px). */
 .tts-row.is-unavailable { flex-wrap: wrap; color: var(--text-muted); cursor: not-allowed; }
-.tts-row.is-unavailable .tts-icon { opacity: .6; }
 .tts-row-reason { order: 10; flex: 0 0 100%; box-sizing: border-box; padding-left: 20px; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); white-space: normal; }
 @media (hover: hover) and (pointer: fine) {
   .tts-row.is-unavailable:hover { background: transparent; }
@@ -162,10 +161,8 @@
    Grisée, jamais retirée, pour un email, un macro-modèle et en lecture seule. */
 .tts-star-btn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; flex: none; border: none; background: transparent; border-radius: var(--radius-btn, var(--radius-sm)); color: var(--text-faint); cursor: pointer; opacity: 0; }
 .tts-row:hover .tts-star-btn, .tts-row:focus-within .tts-star-btn, .tts-star-btn.is-default { opacity: 1; }
-.tts-row:hover .tts-star-btn.is-disabled, .tts-row:focus-within .tts-star-btn.is-disabled, .tts-star-btn.is-default.is-disabled { opacity: .45; }
 @media not (hover: hover) {
   .tts-star-btn { opacity: 1; }
-  .tts-star-btn.is-disabled { opacity: .45; }
 }
 /* @media (hover: hover) - même piège que .tts-trigger:hover ci-dessus (fond collé après un tap). */
 @media (hover: hover) and (pointer: fine) {

@@ -20,7 +20,7 @@
 .pp-slide-decor-swatch { box-sizing: border-box; flex: none; width: 20px; height: 20px; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); border-radius: 50%; background: var(--chip); cursor: pointer; }
 .pp-slide-decor-swatch[aria-checked="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pp-slide-decor-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pp-slide-decor-swatch:disabled { opacity: .4; cursor: default; }
+.pp-slide-decor-swatch:disabled { cursor: default; }
 .pp-slide-decor-check { display: flex; grid-column: 1 / -1; align-items: center; gap: 6px; color: var(--text); font-size: 12.5px; cursor: pointer; }
 .pp-slide-decor-check input { margin: 0; }
 .pp-slide-decor-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

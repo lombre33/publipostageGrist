@@ -216,7 +216,7 @@ const barState = page => page.evaluate((sel) => {
     const shown = cs.display !== 'none' && r.width > 0;
     if (shown) order.push([r.left, b.dataset.action]);
     buttons[b.dataset.action] = {
-      shown, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, opacity: Number(cs.opacity), pointer: cs.pointerEvents, color: cs.color,
+      shown, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, greyed: window.ppGreyed(b), pointer: cs.pointerEvents, color: cs.color,
       inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
     };
   });
@@ -240,7 +240,7 @@ async function runTheme(theme) {
   check(`${label} - la barre du tableau porte ses 19 boutons dans l'ordre Lignes, Colonnes (chacune avec son « Égaliser »), Tableau, Fusion, Légende, Fond, Style de case, Bordures, Alignements, Répéter la ligne, sur une seule ligne, entière dans le panneau`,
     !!bar && bar.order.join() === SHOWN.join() && bar.inside && bar.height <= 40 && SHOWN.every(a => bar.buttons[a].inside), { order: bar && bar.order, height: bar && bar.height, inside: bar && bar.inside });
   check(`${label} - une seule case choisie : « Fusionner » et « Scinder » sont grisés (visibles, atténués, survol gardé), avec leur raison pour info-bulle`,
-    !!bar && ['cell-merge', 'cell-split'].every(a => bar.buttons[a].shown && bar.buttons[a].disabled && bar.buttons[a].aria === 'true' && bar.buttons[a].opacity < 0.5 && bar.buttons[a].pointer !== 'none')
+    !!bar && ['cell-merge', 'cell-split'].every(a => bar.buttons[a].shown && bar.buttons[a].disabled && bar.buttons[a].aria === 'true' && bar.buttons[a].greyed && bar.buttons[a].pointer !== 'none')
     && bar.buttons['cell-merge'].title === 'Fusionner les cases : sélectionnez-en au moins deux, en glissant sur le tableau' && bar.buttons['cell-split'].title === 'Scinder la case : placez le curseur dans une case fusionnée', bar && bar.buttons);
   check(`${label} - les autres boutons ne sont pas grisés`, !!bar && ['row-before', 'col-after', 'fill-open', 'caption'].every(a => !bar.buttons[a].disabled), bar && bar.buttons);
   const original = await cellsOf(page);
@@ -254,7 +254,7 @@ async function runTheme(theme) {
   await dragCells(page, [1, 1], [2, 2]);
   bar = await barState(page);
   check(`${label} - glisser de A1 à B2 choisit 4 cases ; la barre reste entière dans le panneau, « Fusionner » est actif, « Scinder » reste grisé`,
-    (await selectedCount(page)) === 4 && !!bar && bar.inside && !bar.buttons['cell-merge'].disabled && bar.buttons['cell-merge'].opacity > 0.9 && bar.buttons['cell-merge'].title === 'Fusionner les cases'
+    (await selectedCount(page)) === 4 && !!bar && bar.inside && !bar.buttons['cell-merge'].disabled && !bar.buttons['cell-merge'].greyed && bar.buttons['cell-merge'].title === 'Fusionner les cases'
     && bar.buttons['cell-split'].disabled, { selected: await selectedCount(page), bar: bar && [bar.inside, bar.buttons['cell-merge'], bar.buttons['cell-split']] });
   const contrast = await page.evaluate(([sel, bg]) => window.__ratio(getComputedStyle(document.querySelector(sel)).color, bg), [button('cell-merge'), bar && bar.background]);
   check(`${label} - l'icône de « Fusionner » se lit sur la barre (contraste ≥ 3:1) : ${Math.round(contrast * 100) / 100}`, contrast >= 3, contrast);
@@ -316,7 +316,7 @@ async function runTheme(theme) {
   bar = await barState(page);
   const trackedTitle = 'Indisponible avec le suivi des modifications : la forme du tableau changerait';
   check(`${label} - suivi des modifications allumé et 4 cases choisies : « Fusionner » est grisé avec sa raison (le suivi), la barre est toujours là`,
-    tracking && (await selectedCount(page)) === 4 && !!bar && bar.buttons['cell-merge'].shown && bar.buttons['cell-merge'].disabled && bar.buttons['cell-merge'].title === trackedTitle && bar.buttons['cell-merge'].opacity < 0.5, { tracking, bar: bar && bar.buttons['cell-merge'] });
+    tracking && (await selectedCount(page)) === 4 && !!bar && bar.buttons['cell-merge'].shown && bar.buttons['cell-merge'].disabled && bar.buttons['cell-merge'].title === trackedTitle && bar.buttons['cell-merge'].greyed, { tracking, bar: bar && bar.buttons['cell-merge'] });
   await realClick(page, button('cell-merge'));
   const stillTwelve = await cellsOf(page);
   check(`${label} - un clic sur « Fusionner » pendant le suivi ne fait rien : 12 cases, aucune modification proposée`, stillTwelve.length === 12 && !(await page.evaluate(() => Editor.hasPendingTrackedChanges())), stillTwelve.length);

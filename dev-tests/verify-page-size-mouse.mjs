@@ -521,9 +521,9 @@ async function runTheme(theme) {
     !!savedMargins && savedMargins.format === '37x70' && savedMargins.orientation === 'landscape' && [savedMargins.top, savedMargins.right, savedMargins.bottom, savedMargins.left].every(v => within(v, 3, .001)) && saved.writes === writes0 + 1, { saved, writes0 });
 
   // 6) Page basse (37 mm) : plus de place pour un en-tête ni un pied. La marge d'en-tête est grisée, jamais retirée, et un vrai clic dedans n'ouvre rien.
-  const zone = await page.evaluate(() => { const z = document.querySelector('#editor-container .v2-page-edge-top'); const cs = getComputedStyle(z); return { locked: z.classList.contains('v2-hf-locked'), opacity: cs.opacity, pointer: cs.pointerEvents, present: true }; });
+  const zone = await page.evaluate(() => { const z = document.querySelector('#editor-container .v2-page-edge-top'); const cs = getComputedStyle(z); return { locked: z.classList.contains('v2-hf-locked'), opacity: cs.opacity, greyed: window.ppGreyed(z), pointer: cs.pointerEvents, present: true }; });
   const lowClick = await clickHeaderZone(page);
-  check(`${label} - page de 37 mm : la zone d'en-tête est grisée (v2-hf-locked, opacité ${zone.opacity}), un vrai clic dans la marge d'en-tête n'ouvre pas la zone`, zone.locked && Number(zone.opacity) < 1 && zone.pointer === 'none' && lowClick.landed && !lowClick.editing, { zone, lowClick });
+  check(`${label} - page de 37 mm : la zone d'en-tête est grisée (v2-hf-locked, au gris moyen), un vrai clic dans la marge d'en-tête n'ouvre pas la zone`, zone.locked && zone.greyed && zone.pointer === 'none' && lowClick.landed && !lowClick.editing, { zone, lowClick });
   await page.keyboard.press('Escape');
 
   // 7) Lecture : la feuille de la Lecture suit, repaginée comme l'éditeur.

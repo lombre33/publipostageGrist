@@ -450,12 +450,12 @@ async function run(T) {
   await sleep(300);
   check(`${T}, en-tête : un clic réel dans la marge du haut ouvre l'en-tête (sommaire, saut de page, trait)`, await openZoneByMouse('top'));
   await caretInZone();
-  const greyed = id => page.evaluate(sel => { const el = document.getElementById(sel); const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { locked: el.classList.contains('v2-hf-locked'), opacity: cs.opacity, pointer: cs.pointerEvents, reason: el.getAttribute('title') || '', shown: r.width > 0 && r.height > 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }, id);
+  const greyed = id => page.evaluate(sel => { const el = document.getElementById(sel); const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { locked: el.classList.contains('v2-hf-locked'), off: window.ppGreyed(el), opacity: cs.opacity, pointer: cs.pointerEvents, reason: el.getAttribute('title') || '', shown: r.width > 0 && r.height > 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }, id);
   const tocBox = await greyed('v2-btn-toc'), breakBox = await greyed('v2-btn-page-break'), tableBox = await greyed('v2-btn-table');
   // Grisés, ils reçoivent la souris pour dire pourquoi (js/lock-reasons.js : info-bulle, et le clic ouvre la bulle de l'icône qui dit la raison sans rien poser) : « en-tête ou pied de page ».
-  check(`${T}, en-tête : « Sommaire » et « Saut de page » sont grisés dans la zone (classe de grisé, opacité .35, la raison en info-bulle), toujours dans la barre ; « Tableau » reste actif`,
-    tocBox.locked && tocBox.opacity === '0.35' && /en-tête|header/i.test(tocBox.reason) && tocBox.shown && breakBox.locked && breakBox.opacity === '0.35' && /en-tête|header/i.test(breakBox.reason) && breakBox.shown
-    && !tableBox.locked && tableBox.opacity === '1' && tableBox.reason === '', { tocBox, breakBox, tableBox });
+  check(`${T}, en-tête : « Sommaire » et « Saut de page » sont grisés dans la zone (classe de grisé, gris moyen, la raison en info-bulle), toujours dans la barre ; « Tableau » reste actif`,
+    tocBox.locked && tocBox.off && /en-tête|header/i.test(tocBox.reason) && tocBox.shown && breakBox.locked && breakBox.off && /en-tête|header/i.test(breakBox.reason) && breakBox.shown
+    && !tableBox.locked && !tableBox.off && tableBox.reason === '', { tocBox, breakBox, tableBox });
   await clickCenter('#v2-btn-toc');
   await clickCenter('#v2-btn-page-break');
   await page.keyboard.press('Alt+Enter');
@@ -500,8 +500,8 @@ async function run(T) {
   await clickCenter('#v2-btn-page-break');
   await clickCenter('#v2-btn-toc');
   const inBody = await html();
-  check(`${T}, page : une fois la zone refermée, « Sommaire » et « Saut de page » sont actifs de nouveau (opacité 1) et, à la souris, posent un sommaire et un saut de page dans le corps`,
-    !tocAfter.locked && tocAfter.opacity === '1' && !breakAfter.locked && breakAfter.opacity === '1' && /toc-marker/.test(inBody) && /page-break-marker/.test(inBody), { tocAfter, breakAfter, inBody });
+  check(`${T}, page : une fois la zone refermée, « Sommaire » et « Saut de page » sont actifs de nouveau (plus grisés) et, à la souris, posent un sommaire et un saut de page dans le corps`,
+    !tocAfter.locked && !tocAfter.off && !breakAfter.locked && !breakAfter.off && /toc-marker/.test(inBody) && /page-break-marker/.test(inBody), { tocAfter, breakAfter, inBody });
   await setDoc('<p>Corps du document</p>');
 
   // 8. Pied de page, au clavier seul : des lignes avec Entrée ne sont jamais refusées, la note vient avec la quatrième et part avec la ligne de trop.

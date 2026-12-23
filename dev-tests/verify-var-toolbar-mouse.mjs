@@ -987,7 +987,7 @@ const repeatInfo = () => page.evaluate(([barSelector, buttonSelector]) => {
   return {
     barHeight: barBox.height, barInside: barBox.left >= 0 && barBox.right <= innerWidth && barBox.top >= 0 && barBox.bottom <= innerHeight,
     buttonInside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
-    grey: button.getAttribute('aria-disabled') === 'true', opacity: Number(getComputedStyle(button).opacity), on: button.classList.contains('is-active'), title: button.title,
+    grey: button.getAttribute('aria-disabled') === 'true', greyed: window.ppGreyed(button), on: button.classList.contains('is-active'), title: button.title,
   };
 }, [TABLE_BAR, REPEAT_BUTTON]);
 const loopWindow = () => page.evaluate(() => {
@@ -1036,7 +1036,7 @@ if (rpGreyButton.found) await page.mouse.click(rpGreyButton.x, rpGreyButton.y);
 await page.waitForTimeout(400);
 const rpGreyOpen = (await loopWindow()).open;
 check('une ligne sans variable : le bouton est grisé (pas retiré), sa raison en info-bulle, et un vrai clic n’ouvre rien',
-  !!rpGrey && rpGrey.grey && rpGrey.opacity < 0.5 && rpGrey.title === 'Répéter la ligne : cette ligne n’a aucune variable (insérez-en une avec #)' && rpGreyButton.found && !rpGreyOpen, { rpGrey, rpGreyOpen });
+  !!rpGrey && rpGrey.grey && rpGrey.greyed && rpGrey.title === 'Répéter la ligne : cette ligne n’a aucune variable (insérez-en une avec #)' && rpGreyButton.found && !rpGreyOpen, { rpGrey, rpGreyOpen });
 await page.evaluate(() => LockBubble.close()); // le clic sur une icône grisée a ouvert sa bulle (js/lock-bubble.js) : fermée, elle ne recouvre pas la suite
 await page.evaluate(() => I18n.setLang('en'));
 await page.waitForTimeout(200);

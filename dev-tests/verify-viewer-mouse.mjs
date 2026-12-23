@@ -196,10 +196,10 @@ const state = page => page.evaluate(() => ({
   // Vrais clics sur les commandes grisées : rien ne se passe. La barre d'édition reste là (grisée), jamais retirée.
   const lockedState = await page.evaluate(() => {
     const ids = ['btn-mode-edit', 'v2-save-group', 'v2-btn-comment', 'v2-btn-bold'];
-    return ids.map(id => { const e = document.getElementById(id); return { id, there: !!e, locked: !!e && e.classList.contains('pp-access-locked'), opacity: e ? Number(getComputedStyle(e).opacity) : null, shown: !!e && getComputedStyle(e).display !== 'none' }; });
+    return ids.map(id => { const e = document.getElementById(id); return { id, there: !!e, locked: !!e && e.classList.contains('pp-access-locked'), greyed: e ? window.ppGreyed(e) : null, shown: !!e && getComputedStyle(e).display !== 'none' }; });
   });
   check('Lecteur : mode Édition, Enregistrer, Commenter et la barre de mise en forme sont là, grisés (pas retirés)',
-    lockedState.every(e => e.there && e.shown && e.locked && e.opacity < 0.6), lockedState);
+    lockedState.every(e => e.there && e.shown && e.locked && e.greyed), lockedState);
   const editBtn = await click(page, '#btn-mode-edit');
   const commentBtn = await click(page, '#v2-btn-comment');
   await page.waitForTimeout(300);

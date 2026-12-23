@@ -153,7 +153,7 @@ const barOf = page => page.evaluate(() => {
   const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   return {
     shown: visible(bar), text: text ? text.textContent : null, label: go ? go.textContent : null, closeLabel: close ? close.textContent : null, aria: bar ? bar.getAttribute('aria-label') : null,
-    ariaDisabled: go ? go.getAttribute('aria-disabled') : null, title: go ? go.getAttribute('title') : null, disabled: go ? go.disabled : null, opacity: go ? getComputedStyle(go).opacity : null,
+    ariaDisabled: go ? go.getAttribute('aria-disabled') : null, title: go ? go.getAttribute('title') : null, disabled: go ? go.disabled : null, greyed: go ? window.ppGreyed(go) : null,
     barRect: rect(bar), goRect: rect(go), closeRect: rect(close), textFits: text ? text.scrollHeight <= text.clientHeight + 1 : null,
     barOverflow: bar ? bar.scrollWidth > bar.clientWidth + 1 : null, docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
     toolbarShown: visible(q('#toolbar-top')),
@@ -180,7 +180,7 @@ const dialogOf = page => page.evaluate(() => {
   if (!ov || getComputedStyle(ov).display === 'none') return { open: false };
   const buttons = Array.from(ov.querySelectorAll('.pp-modal-actions button')).filter(b => !b.hidden).map((b) => {
     const r = b.getBoundingClientRect();
-    return { label: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2, ariaDisabled: b.getAttribute('aria-disabled'), title: b.getAttribute('title'), primary: b.classList.contains('var-modal-primary'), opacity: getComputedStyle(b).opacity, focused: document.activeElement === b };
+    return { label: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2, ariaDisabled: b.getAttribute('aria-disabled'), title: b.getAttribute('title'), primary: b.classList.contains('var-modal-primary'), greyed: window.ppGreyed(b), focused: document.activeElement === b };
   });
   const box = ov.querySelector('.pp-modal-content, .modal-content, [role="dialog"]') || ov;
   const r = box.getBoundingClientRect();
@@ -328,7 +328,7 @@ console.log('\n== 3) Le bandeau « Montrer dans la liste » : un document enregi
   const filed = await page.evaluate((table) => { const rows = window.__gristStub.state.rows[table]; return rows ? rows.id.length : 0; }, PREFS);
   check('le document est enregistré (il a un identifiant) mais son rangement est refusé : aucune ligne de rangement n’est écrite', id != null && filed === 0, { id, filed });
   check('le bandeau dit la même phrase et porte « Montrer dans la liste » et « Fermer »', v.shown && v.text === P.notSaved && v.label === P.show && v.closeLabel === P.close && v.aria === 'Rangement du document', v);
-  check('le bouton est actif (ni grisé, ni occupé) : hébergé, le geste existe', v.ariaDisabled === null && v.title === null && v.disabled === false && v.opacity === '1', v);
+  check('le bouton est actif (ni grisé, ni occupé) : hébergé, le geste existe', v.ariaDisabled === null && v.title === null && v.disabled === false && v.greyed === false, v);
   check('le bandeau tient dans 700 px (le bouton entier, rien ne déborde), c’est une ligne fine, la barre d’outils est toujours là', fits(v) && v.barRect.height < 60 && v.toolbarShown, v);
   const ratio = await contrastOf(page, BAR + ' .pp-gfs-folder-bar-text');
   const ratioBtn = await contrastOf(page, GO);
@@ -405,7 +405,7 @@ console.log('\n== 4) Le même bandeau, seule, hors de GFS : grisé avec sa raiso
   await waitBar(page, true);
   let v = await barOf(page);
   check('le bandeau dit la phrase en anglais et porte « Show in the list » et « Close »', v.shown && v.text === P.notSaved && v.label === P.show && v.closeLabel === P.close, v);
-  check('le bouton est grisé (`aria-disabled`, opacité réduite) avec sa raison au survol', v.ariaDisabled === 'true' && v.title === P.alone && Number(v.opacity) < 0.5, v);
+  check('le bouton est grisé (`aria-disabled`, gris moyen) avec sa raison au survol', v.ariaDisabled === 'true' && v.title === P.alone && v.greyed === true, v);
   check('le bandeau tient dans 700 px', fits(v), v);
   const ratio = await contrastOf(page, BAR + ' .pp-gfs-folder-bar-text');
   check('la phrase se lit en sombre (4,5:1 au moins)', ratio !== null && ratio >= 4.5, ratio);
@@ -431,7 +431,7 @@ check('le catalogue compte un agenda de Calendrier+ sans ses tables', !!AGENDA, 
   await waitDialog(page);
   let d = await dialogOf(page);
   check('la fenêtre « Les tables de ce modèle manquent » dit les tables et le conseil, dans le panneau', d.open && d.title === P.absentTitle && /Calendrier\+/.test(d.message) && d.inPanel, d);
-  check('elle porte « Fermer » puis « Ouvrir Calendrier+ » (le bouton principal, actif, sans raison de grisé)', d.buttons.map(b => b.label).join('|') === P.close + '|' + P.openApp && d.buttons[1].primary && d.buttons[1].ariaDisabled === null && d.buttons[1].title === null && d.buttons[1].opacity === '1', d.buttons);
+  check('elle porte « Fermer » puis « Ouvrir Calendrier+ » (le bouton principal, actif, sans raison de grisé)', d.buttons.map(b => b.label).join('|') === P.close + '|' + P.openApp && d.buttons[1].primary && d.buttons[1].ariaDisabled === null && d.buttons[1].title === null && !d.buttons[1].greyed, d.buttons);
   await shot(page, 'gestes-tables-manquent-fr');
   await clickDialog(page, P.openApp);
   await page.waitForFunction(() => window.__gfsStub.ouvrirAppAppels.length === 1, null, { timeout: 10000 });
@@ -477,7 +477,7 @@ check('le catalogue compte un agenda de Calendrier+ sans ses tables', !!AGENDA, 
   let d = await dialogOf(page);
   check('seule, la fenêtre « This template’s tables are missing » dit que le bouton ne marche que dans GFS', d.open && d.title === P.absentTitle && d.message.includes(P.alone), d);
   const go = d.buttons.find(b => b.label === P.openApp);
-  check('« Open Calendar+ » est grisé (`aria-disabled`, opacité réduite), jamais retiré, avec sa raison au survol ; il n’a pas le focus', !!go && go.ariaDisabled === 'true' && go.title === P.alone && Number(go.opacity) < 0.6 && !go.focused && !go.primary, d.buttons);
+  check('« Open Calendar+ » est grisé (`aria-disabled`, gris moyen), jamais retiré, avec sa raison au survol ; il n’a pas le focus', !!go && go.ariaDisabled === 'true' && go.title === P.alone && go.greyed && !go.focused && !go.primary, d.buttons);
   await shot(page, 'gestes-tables-manquent-en-seule');
   await clickDialog(page, P.openApp);
   d = await dialogOf(page);

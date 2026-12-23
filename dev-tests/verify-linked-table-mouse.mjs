@@ -583,9 +583,9 @@ async function run(theme) {
   const greyed = {};
   for (const id of ['v2-btn-table', 'v2-btn-two-columns', 'v2-btn-toc']) {
     // Grisé, le bouton reçoit la souris pour dire pourquoi (js/lock-reasons.js) : son info-bulle est la raison et son clic ouvre la bulle qui la dit.
-    greyed[id] = await page.evaluate(i => { const e = document.getElementById(i); const cs = getComputedStyle(e); return { locked: e.classList.contains('v2-hf-locked'), opacity: cs.opacity, reason: e.getAttribute('title') || '' }; }, id);
+    greyed[id] = await page.evaluate(i => { const e = document.getElementById(i); const cs = getComputedStyle(e); return { locked: e.classList.contains('v2-hf-locked'), greyed: window.ppGreyed(e), reason: e.getAttribute('title') || '' }; }, id);
   }
-  check(`${T}, boutons : Tableau, Deux colonnes et Sommaire sont grisés (jamais retirés) et disent pourquoi quand le curseur est dans le tableau lié`, Object.values(greyed).every(g => g.locked && g.reason !== '' && Number(g.opacity) < 0.5), greyed);
+  check(`${T}, boutons : Tableau, Deux colonnes et Sommaire sont grisés (jamais retirés) et disent pourquoi quand le curseur est dans le tableau lié`, Object.values(greyed).every(g => g.locked && g.reason !== '' && g.greyed), greyed);
   const docBefore = await html();
   for (const id of ['v2-btn-table', 'v2-btn-two-columns', 'v2-btn-toc']) {
     const c = await centerOf('#' + id);
@@ -658,7 +658,7 @@ async function run(theme) {
   const lockedMenu = await page.evaluate(() => {
     const m = document.querySelector('.v2-linked-menu');
     const row = m.querySelector('[data-action="linked-detach"]');
-    return { shown: getComputedStyle(m).display !== 'none', hint: m.querySelector('.v2-linked-menu-hint').textContent, disabled: row.getAttribute('aria-disabled'), title: row.title, opacity: Number(getComputedStyle(row).opacity) };
+    return { shown: getComputedStyle(m).display !== 'none', hint: m.querySelector('.v2-linked-menu-hint').textContent, disabled: row.getAttribute('aria-disabled'), title: row.title, greyed: window.ppGreyed(row) };
   });
   const lockedRow = await centerOf(MENU_ROW);
   const beforeLockedPress = await html();
@@ -666,7 +666,7 @@ async function run(theme) {
   await page.mouse.click(lockedRow.x, lockedRow.y);
   await page.waitForTimeout(250);
   check(`${T}, suivi : le menu du lien dit « Verrouillé tant que le suivi des modifications est allumé. », « Détacher » est grisé avec la raison et un appui dessus ne change rien`,
-    lockedMenu.shown && /^Verrouillé tant que le suivi/.test(lockedMenu.hint) && lockedMenu.disabled === 'true' && /verrouillé/.test(lockedMenu.title) && lockedMenu.opacity < 0.6 && (await html()) === beforeLockedPress && (await linkedIds()).length === 1, { lockedMenu });
+    lockedMenu.shown && /^Verrouillé tant que le suivi/.test(lockedMenu.hint) && lockedMenu.disabled === 'true' && /verrouillé/.test(lockedMenu.title) && lockedMenu.greyed && (await html()) === beforeLockedPress && (await linkedIds()).length === 1, { lockedMenu });
   await snap(`${T}-6-suivi`);
   await clickInText('Autre');
   await page.keyboard.type('yy');

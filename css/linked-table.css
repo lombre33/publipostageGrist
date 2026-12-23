@@ -31,5 +31,5 @@
 .v2-linked-menu-row svg { flex: none; width: 15px; height: 15px; }
 .v2-linked-menu-row:hover, .v2-linked-menu-row:focus-visible { background: var(--surface-sunken, #f2f4f7); }
 /* Grisée (verrouillé) : elle garde sa place, la raison est dite au-dessus et en info-bulle ; un clic dessus ne fait rien. */
-.v2-linked-menu-row[aria-disabled="true"] { opacity: .35; cursor: default; }
+.v2-linked-menu-row[aria-disabled="true"] { cursor: default; }
 .v2-linked-menu-row[aria-disabled="true"]:hover { background: transparent; }

@@ -225,7 +225,7 @@ const barState = page => page.evaluate((sel) => {
     const shown = cs.display !== 'none' && r.width > 0;
     if (shown) order.push([r.left, b.dataset.action]);
     buttons[b.dataset.action] = {
-      shown, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, opacity: Number(cs.opacity), pointer: cs.pointerEvents, color: cs.color,
+      shown, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, greyed: window.ppGreyed(b), pointer: cs.pointerEvents, color: cs.color,
       active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), expanded: b.getAttribute('aria-expanded'), rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
     };
@@ -310,7 +310,7 @@ async function runTheme(theme) {
   check(`${label} - la barre du tableau porte ses 19 boutons dans l'ordre Lignes, Colonnes (chacune avec son « Égaliser »), Tableau, Fusion, Légende, Fond, Style de case, Bordures, Alignements, Répéter la ligne, sur une seule ligne, entière dans le panneau`,
     !!bar && bar.order.join() === ORDER.join() && bar.inside && bar.height <= 40 && ORDER.every(a => bar.buttons[a].inside), { order: bar && bar.order, height: bar && bar.height, inside: bar && bar.inside });
   check(`${label} - « Bordures » et les trois alignements sont là, libres (ni grisés ni atténués), avec leur info-bulle ; une case que personne n'a réglée se lit « en haut »`,
-    !!bar && SETTINGS.every(a => bar.buttons[a].shown && !bar.buttons[a].disabled && bar.buttons[a].opacity > 0.9) && bar.buttons['borders-open'].title === 'Bordures'
+    !!bar && SETTINGS.every(a => bar.buttons[a].shown && !bar.buttons[a].disabled && !bar.buttons[a].greyed) && bar.buttons['borders-open'].title === 'Bordures'
     && bar.buttons['valign-top'].title === 'Aligner en haut' && bar.buttons['valign-middle'].title === 'Aligner au milieu' && bar.buttons['valign-bottom'].title === 'Aligner en bas'
     && bar.buttons['valign-top'].active && bar.buttons['valign-top'].pressed === 'true' && !bar.buttons['valign-middle'].active && !bar.buttons['valign-bottom'].active, bar && SETTINGS.map(a => bar.buttons[a]));
   const contrast = await page.evaluate(([bg, selectors]) => selectors.map(sel => window.__ratio(getComputedStyle(document.querySelector(sel)).color, bg)), [bar && bar.background, [button('borders-open'), button('valign-middle')]]);
@@ -486,7 +486,7 @@ async function runTheme(theme) {
   bar = await barState(page);
   const REASON = 'Indisponible avec le suivi des modifications : ce réglage ne serait pas suivi';
   check(`${label} - suivi des modifications allumé : « Bordures » et les trois alignements sont grisés (visibles, atténués, survol gardé) avec la raison pour info-bulle, aucun alignement n'est enfoncé`,
-    tracking && !!bar && SETTINGS.every(a => bar.buttons[a].shown && bar.buttons[a].disabled && bar.buttons[a].aria === 'true' && bar.buttons[a].opacity < 0.5 && bar.buttons[a].pointer !== 'none' && bar.buttons[a].title === REASON)
+    tracking && !!bar && SETTINGS.every(a => bar.buttons[a].shown && bar.buttons[a].disabled && bar.buttons[a].aria === 'true' && bar.buttons[a].greyed && bar.buttons[a].pointer !== 'none' && bar.buttons[a].title === REASON)
     && VALIGNS.every(a => !bar.buttons[a].active), { tracking, bar: bar && SETTINGS.map(a => bar.buttons[a]) });
   const tracked = await htmlOf(page);
   await realClick(page, button('valign-bottom'));
@@ -498,7 +498,7 @@ async function runTheme(theme) {
   await clickCell(page, 'B2');
   bar = await barState(page);
   check(`${label} - le suivi éteint, les quatre boutons reprennent leur libellé et leur éclat`,
-    !(await page.evaluate(() => Editor.isTrackChangesOn())) && !!bar && SETTINGS.every(a => !bar.buttons[a].disabled && bar.buttons[a].opacity > 0.9) && bar.buttons['borders-open'].title === 'Bordures' && bar.buttons['valign-bottom'].title === 'Aligner en bas',
+    !(await page.evaluate(() => Editor.isTrackChangesOn())) && !!bar && SETTINGS.every(a => !bar.buttons[a].disabled && !bar.buttons[a].greyed) && bar.buttons['borders-open'].title === 'Bordures' && bar.buttons['valign-bottom'].title === 'Aligner en bas',
     bar && SETTINGS.map(a => [bar.buttons[a].disabled, bar.buttons[a].title]));
 
   await context.close();

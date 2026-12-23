@@ -1097,7 +1097,7 @@
         + '</tbody></table>');
       const state = () => {
         const buttons = Array.from(modal().querySelectorAll('.var-loop-seg button'));
-        return buttons.map(b => ({ text: b.textContent, pressed: b.getAttribute('aria-pressed') === 'true', disabled: b.getAttribute('aria-disabled') === 'true', title: b.title, opacity: Number(getComputedStyle(b).opacity) }));
+        return buttons.map(b => ({ text: b.textContent, pressed: b.getAttribute('aria-pressed') === 'true', disabled: b.getAttribute('aria-disabled') === 'true', title: b.title, greyed: window.ppGreyed(b) }));
       };
       let ed = await selectBadge(h, 'LpLignes.Qte');
       pressToolbarButton('var-loop');
@@ -1116,7 +1116,7 @@
       const plain = state();
       actionButton(I18n.t('common.cancel')).click();
       await h.sleep(100);
-      const pass = merged.length === 2 && merged[0].text === I18n.t('varLoop.repeat.row') && merged[0].disabled && merged[0].title === I18n.t('varLoop.repeat.rowMerged') && merged[0].opacity < 0.6 && !merged[0].pressed
+      const pass = merged.length === 2 && merged[0].text === I18n.t('varLoop.repeat.row') && merged[0].disabled && merged[0].title === I18n.t('varLoop.repeat.rowMerged') && merged[0].greyed && !merged[0].pressed
         && merged[1].pressed && !merged[1].disabled && sameLists(afterClick, merged) && saved && saved.repeat === 'inline'
         && plain.length === 2 && !plain[0].disabled && plain[0].pressed && !plain[1].disabled && plain[0].title === '';
       return { pass, notes: JSON.stringify({ merged, afterClick: afterClick.map(b => [b.pressed, b.disabled]), saved, plain }) };

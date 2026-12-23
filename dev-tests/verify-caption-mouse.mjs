@@ -144,7 +144,7 @@ const captionState = kind => page.evaluate(marker => {
     bar: true, barInPanel: br.left >= -0.5 && br.top >= -0.5 && br.right <= innerWidth + 0.5 && br.bottom <= innerHeight + 0.5, barBox: [br.left, br.top, br.right, br.bottom].map(Math.round),
     x, y, w: r.width, h: r.height, onTop: !!top && (top === btn || btn.contains(top)), inPanel: r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5,
     title: btn.title, label: btn.getAttribute('aria-label'), active: btn.classList.contains('is-active'), disabled: btn.classList.contains('is-disabled'), aria: btn.getAttribute('aria-disabled'),
-    opacity: Number(cs.opacity), icon: !!svg && svg.getBoundingClientRect().width > 8, bg: cs.backgroundColor,
+    greyed: window.ppGreyed(btn), icon: !!svg && svg.getBoundingClientRect().width > 8, bg: cs.backgroundColor,
   };
 }, MARKER[kind]);
 async function clickCaptionButton(kind) {
@@ -248,7 +248,7 @@ async function run(theme) {
   await clickImage();
   const s1 = await captionState('image');
   check(`${T}, image : un clic ouvre la barre de l'image, entière dans le panneau ${WIDTH}x${HEIGHT}`, s1.bar && s1.barInPanel, s1);
-  check(`${T}, image : le bouton « Légende » est visible, au premier plan, avec son icône et son nom (« ${addImage} »), ni actif ni grisé`, s1.bar && s1.inPanel && s1.onTop && s1.icon && s1.title === addImage && s1.label === addImage && !s1.active && !s1.disabled && s1.aria === 'false' && s1.opacity === 1, s1);
+  check(`${T}, image : le bouton « Légende » est visible, au premier plan, avec son icône et son nom (« ${addImage} »), ni actif ni grisé`, s1.bar && s1.inPanel && s1.onTop && s1.icon && s1.title === addImage && s1.label === addImage && !s1.active && !s1.disabled && s1.aria === 'false' && !s1.greyed, s1);
   await snap(`${T}-1-barre-image`);
   // La barre de l'image ne passe pas sur le milieu du bouton qui ouvre le menu du suivi (635 px depuis « Pivoter » et « Rogner » du 09/11, 573 avant : la largeur en dur de ce contrôle était périmée, c'est le recouvrement qui compte). Trop large, elle passait à ~700 px sur le milieu du bouton qui ouvre le menu du suivi
   // (« Édition collaborative », autrefois « Tout accepter » : la bande du suivi, quand l'image est tout en haut de la page) et le vrai clic n'y arrivait plus - cf. dev-tests/verify-image-arrows-keyboard.mjs.
@@ -347,7 +347,7 @@ async function run(theme) {
   await setDoc(await imageDoc(' data-layer="front"'));
   await clickImage();
   const s9 = await captionState('image');
-  check(`${T}, image devant le texte : le bouton « Légende » est là, grisé (aria-disabled), avec sa raison pour nom`, s9.bar && s9.inPanel && s9.disabled && s9.aria === 'true' && s9.opacity < 0.5 && s9.title === (en ? 'No caption for an image in front of or behind the text' : 'Pas de légende pour une image devant ou derrière le texte'), s9);
+  check(`${T}, image devant le texte : le bouton « Légende » est là, grisé (aria-disabled), avec sa raison pour nom`, s9.bar && s9.inPanel && s9.disabled && s9.aria === 'true' && s9.greyed && s9.title === (en ? 'No caption for an image in front of or behind the text' : 'Pas de légende pour une image devant ou derrière le texte'), s9);
   const before9 = await html();
   await clickCaptionButton('image');
   check(`${T}, image devant le texte : un clic sur le bouton grisé ne change rien`, (await html()) === before9, await outline());

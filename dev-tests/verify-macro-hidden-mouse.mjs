@@ -218,7 +218,7 @@ const eyesOf = () => page.evaluate(() => {
           const b = eye.getBoundingClientRect(), pb = pencil.getBoundingClientRect();
           return {
             name: name.textContent, id: eye.dataset.templateId, slot: eye.dataset.slot, pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
-            disabled: eye.disabled, opacity: getComputedStyle(eye).opacity, crossed: eye.innerHTML.includes('M4 4l16 16'), greyed: m.classList.contains('is-hidden-model'),
+            disabled: eye.disabled, off: window.ppGreyed(eye), crossed: eye.innerHTML.includes('M4 4l16 16'), greyed: m.classList.contains('is-hidden-model'),
             w: b.width, h: b.height, l: b.left, r: b.right, t: b.top, b: b.bottom, onTop: hit(eye), rightOfPencil: b.left >= pb.right - 0.5 && Math.abs((b.top + b.bottom) / 2 - (pb.top + pb.bottom) / 2) < 1,
             pencilOnTop: hit(pencil), nameClipped: name.scrollWidth > name.clientWidth + 1, nameBox: (() => { const n = name.getBoundingClientRect(); return { l: n.left, r: n.right }; })(),
           };
@@ -393,7 +393,7 @@ console.log('\n=== Cas limites : modèle supprimé, nom de modèle très long ==
 check('le macro-modèle dont un modèle a été supprimé s\'ouvre par la liste', await pickTemplate('Dossier à trou', idGone));
 const g0 = await eyesOf();
 const gone = flat(g0).find(m => m.id === String(GONE));
-check('modèle supprimé : son œil est grisé (jamais retiré), sans état, et son nom dit « modèle introuvable »', !!gone && gone.disabled && gone.pressed === null && Number(gone.opacity) < 0.5 && gone.name === 'modèle introuvable' && g0.rows.length === 2, gone);
+check('modèle supprimé : son œil est grisé (jamais retiré), sans état, et son nom dit « modèle introuvable »', !!gone && gone.disabled && gone.pressed === null && gone.off && gone.name === 'modèle introuvable' && g0.rows.length === 2, gone);
 const writesGone = await writesNow();
 const goneBox = await rectOf(`#macro-summary-parts .macro-summary-model.is-missing .macro-summary-eye`);
 await page.mouse.move(goneBox.x, goneBox.y, { steps: 3 }); await page.mouse.click(goneBox.x, goneBox.y);

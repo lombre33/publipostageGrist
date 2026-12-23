@@ -158,7 +158,7 @@ const seen = page => page.evaluate(({ ALL, STAY }) => {
     locked: Array.from(document.querySelectorAll('.pp-pdf-locked')).map(e => e.id).sort(),
     titles: Object.fromEntries(['btn-mode-edit', 'v2-save-group', 'btn-delete', 'v2-page-group', 'v2-quality-group', 'v2-export-pdf-group', 'v2-btn-comment'].map(id => [id, q('#' + id) ? q('#' + id).getAttribute('title') : null])),
     aria: Object.fromEntries(ALL.concat(['v2-btn-comment']).map(id => [id, q('#' + id) ? q('#' + id).getAttribute('aria-disabled') : 'absent'])),
-    opacity: getComputedStyle(q('#btn-mode-edit')).opacity, bubble: getComputedStyle(q('#btn-mode-edit'), '::after').display,
+    greyed: window.ppGreyed(q('#btn-mode-edit')), bubble: getComputedStyle(q('#btn-mode-edit'), '::after').display,
     stayingActive: STAY.filter(id => q('#' + id) && !q('#' + id).classList.contains('pp-pdf-locked') && q('#' + id).getAttribute('aria-disabled') !== 'true'),
     zoom: frames[0] ? parseFloat(getComputedStyle(frames[0]).zoom) : null, pageWidth: frames[0] ? Math.round(frames[0].getBoundingClientRect().width) : null, readerWidth: reader.clientWidth,
     scrollsInside: reader.scrollWidth <= reader.clientWidth + 1, workers: window.__workers, marker: window.__marker, said: window.__said ? window.__said.slice() : null, openedList: window.__opened ? window.__opened.slice() : null,
@@ -445,7 +445,7 @@ let beforePdf;
   check('les commandes grisées le sont toutes (l’édition, les modèles, l’export), les autres restent actives (Nouveau, l’arbre des modèles, Lecture, Réglages, Commenter)', same(v.locked, ALL_LOCKED) && same(v.stayingActive.slice().sort(), STAYS_ACTIVE.slice().sort()), { locked: v.locked, actifs: v.stayingActive });
   const reasons = [['btn-mode-edit', 'edit'], ['v2-save-group', 'template'], ['btn-delete', 'template'], ['v2-page-group', 'template'], ['v2-quality-group', 'export'], ['v2-export-pdf-group', 'export']];
   check('chacune dit sa raison dans son info-bulle (`title`) : l’édition, les modèles, l’export ; « Commenter » n’en dit aucune (il n’est pas grisé)', reasons.every(([id, why]) => v.titles[id] === PHRASE.fr[why]) && v.titles['v2-btn-comment'] === null && v.aria['v2-btn-comment'] === null, v.titles);
-  check('grisées comme un compte en lecture seule (opacité), sans la bulle de l’app (que l’estompage rendrait illisible) ; `aria-disabled` posé', v.opacity === '0.35' && v.bubble === 'none' && ALL_LOCKED.every(id => v.aria[id] === 'true'), { opacity: v.opacity, bubble: v.bubble, avant: beforePdf.bubble, aria: v.aria });
+  check('grisées comme un compte en lecture seule (gris moyen), sans la bulle de l’app (que l’estompage rendrait illisible) ; `aria-disabled` posé', v.greyed && v.bubble === 'none' && ALL_LOCKED.every(id => v.aria[id] === 'true'), { greyed: v.greyed, bubble: v.bubble, avant: beforePdf.bubble, aria: v.aria });
   check('la page tient dans le panneau 700 px (aucun défilement de côté) : l’ajustement d’origine réduit la feuille', v.scrollsInside && v.zoom > 0.5 && v.zoom < 1 && v.pageWidth <= v.readerWidth, { zoom: v.zoom, pageWidth: v.pageWidth, readerWidth: v.readerWidth });
 
   // La souris et le clavier : un clic sur une commande grisée ne fait rien et dit pourquoi ; le menu au survol ne s'ouvre pas.
@@ -531,7 +531,7 @@ let beforePdf;
   reply = await ask(page, MODEL(2));
   v = await seen(page);
   check('un modèle qui s’ouvre ferme le PDF : `{ ouvert: true }`, plus de feuilles, le modèle est dans l’éditeur, le mode d’avant (Édition) est revenu', opened(reply) && !v.active && !v.mounted && v.frames === 0 && String(v.current) === '2' && v.name === 'Départ B' && v.editorText === 'Contenu B' && v.modeEdit && v.editorShown && !v.readerShown, { reply, v });
-  check('… plus rien n’est grisé : mêmes `title` et mêmes `aria-disabled` qu’avant le PDF, la bulle et l’opacité de l’app reviennent', v.locked.length === 0 && same(v.titles, beforePdf.titles) && same(v.aria, beforePdf.aria) && v.opacity === '1' && v.bubble === beforePdf.bubble, { titles: v.titles, aria: v.aria, opacity: v.opacity, bubble: v.bubble, avant: beforePdf.bubble });
+  check('… plus rien n’est grisé : mêmes `title` et mêmes `aria-disabled` qu’avant le PDF, la bulle et la couleur de l’app reviennent', v.locked.length === 0 && same(v.titles, beforePdf.titles) && same(v.aria, beforePdf.aria) && !v.greyed && v.bubble === beforePdf.bubble, { titles: v.titles, aria: v.aria, greyed: v.greyed, bubble: v.bubble, avant: beforePdf.bubble });
   await hover(page, '#btn-save');
   check('… et le menu d’« Enregistrer » s’ouvre de nouveau au survol', await flyoutShown(page));
   await page.mouse.move(5, 5);

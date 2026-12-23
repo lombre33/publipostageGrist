@@ -249,7 +249,7 @@ const breakButton = page => page.evaluate((sel) => {
   return {
     shown: cs.display !== 'none' && r.width > 0, inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
     locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), tip: b.getAttribute('data-tip'), aria: b.getAttribute('aria-label'),
-    opacity: Number(cs.opacity), pointer: cs.pointerEvents, cursor: cs.cursor, keytip: b.getAttribute('data-keytip') || '',
+    greyed: window.ppGreyed(b), pointer: cs.pointerEvents, cursor: cs.cursor, keytip: b.getAttribute('data-keytip') || '',
   };
 }, PAGE_BREAK);
 // L'info-bulle du bouton (le `::after` de js/viewport-fit.js et css/toolbar-v2.css) après un vrai survol : son texte, son opacité, et si elle tient entière dans la fenêtre.
@@ -343,7 +343,7 @@ const barButton = (page, action) => page.evaluate(([sel, name]) => {
   if (!b) return null;
   const r = b.getBoundingClientRect();
   const cs = getComputedStyle(b);
-  return { shown: cs.display !== 'none' && r.width > 0, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, opacity: Number(cs.opacity) };
+  return { shown: cs.display !== 'none' && r.width > 0, disabled: b.classList.contains('is-disabled'), aria: b.getAttribute('aria-disabled'), title: b.title, greyed: window.ppGreyed(b) };
 }, [BAR, action]);
 
 // Les bandes de saut de l'Aperçu A4 et, pour chacune, la première ligne du tableau dont le texte est sous elle ; les lignes dont le texte est recouvert par une bande.
@@ -423,7 +423,7 @@ async function runTheme(theme) {
   await clickText(page, 'Avant le tableau');
   let btn = await breakButton(page);
   check(`${label} - hors d'un tableau le bouton « Saut de page » est dans le panneau, garde son libellé d'avant (« Saut de page »), n'est ni grisé ni enfoncé et n'annonce aucun état`,
-    !!btn && btn.shown && btn.inViewport && btn.tip === 'Saut de page' && !btn.locked && btn.pressed === null && !btn.active && btn.opacity > 0.9, btn);
+    !!btn && btn.shown && btn.inViewport && btn.tip === 'Saut de page' && !btn.locked && btn.pressed === null && !btn.active && !btn.greyed, btn);
   await realClick(page, PAGE_BREAK);
   await page.waitForTimeout(150);
   check(`${label} - hors d'un tableau un vrai clic insère le repère de saut de page, comme avant (un repère, aucune marque de ligne)`, (await markers(page)) === 1 && (await savedBreaks(page)) === 0, { markers: await markers(page), saved: await savedBreaks(page) });
@@ -436,8 +436,8 @@ async function runTheme(theme) {
   await load(page, DOC);
   await clickCell(page, 'A1');
   btn = await breakButton(page);
-  check(`${label} - sur la première ligne le bouton est grisé (visible, atténué, jamais retiré), non enfoncé, dans le panneau, et reste sensible au survol (pointer-events, curseur normal)`,
-    !!btn && btn.shown && btn.inViewport && btn.locked && btn.opacity > 0 && btn.opacity < 0.6 && btn.pressed === 'false' && !btn.active && btn.pointer === 'auto' && btn.cursor === 'default', btn);
+  check(`${label} - sur la première ligne le bouton est grisé (visible, au gris moyen, jamais retiré), non enfoncé, dans le panneau, et reste sensible au survol (pointer-events, curseur normal)`,
+    !!btn && btn.shown && btn.inViewport && btn.locked && btn.greyed && btn.pressed === 'false' && !btn.active && btn.pointer === 'auto' && btn.cursor === 'default', btn);
   check(`${label} - son info-bulle est la raison (« ${REASONS.first} ») et son libellé parle de la ligne et du Word`, !!btn && btn.tip === REASONS.first && btn.aria === ARIA, btn);
   const firstTip = await hoverTip(page);
   check(`${label} - survolé, le bouton grisé montre sa raison seule, sans la touche qui ne ferait rien, entière dans la fenêtre (de ${firstTip.left} à ${firstTip.right} px sur ${WIDTH})`,
@@ -454,7 +454,7 @@ async function runTheme(theme) {
   await gap(page);
   await clickCell(page, 'B3');
   btn = await breakButton(page);
-  check(`${label} - sur la ligne 3 le bouton est actif (plus grisé, éclat plein) et non enfoncé, son info-bulle parle de la ligne`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.pressed === 'false' && !btn.active && btn.tip === TIP && btn.aria === ARIA && btn.pointer === 'auto', btn);
+  check(`${label} - sur la ligne 3 le bouton est actif (plus grisé, éclat plein) et non enfoncé, son info-bulle parle de la ligne`, !!btn && !btn.locked && !btn.greyed && btn.pressed === 'false' && !btn.active && btn.tip === TIP && btn.aria === ARIA && btn.pointer === 'auto', btn);
   const idleTip = await hoverTip(page);
   check(`${label} - survolé, il montre « ${TIP} » suivi de sa touche (${btn && btn.keytip.trim()}), entier dans la fenêtre`, idleTip.content === `"${TIP}${btn ? btn.keytip : ''}"` && idleTip.opacity > 0.9 && idleTip.fits && /Alt\+/.test(btn ? btn.keytip : ''), { idleTip, keytip: btn && btn.keytip });
   await realClick(page, PAGE_BREAK);
@@ -561,7 +561,7 @@ async function runTheme(theme) {
   await load(page, MERGED);
   await clickCell(page, 'B3');
   btn = await breakButton(page);
-  check(`${label} - ligne 3, que la case A2 (fusionnée avec la ligne 2) traverse : le bouton est grisé et sa raison dit pourquoi (« ${REASONS.merged} »)`, !!btn && btn.locked && btn.opacity < 0.6 && btn.tip === REASONS.merged, btn);
+  check(`${label} - ligne 3, que la case A2 (fusionnée avec la ligne 2) traverse : le bouton est grisé et sa raison dit pourquoi (« ${REASONS.merged} »)`, !!btn && btn.locked && btn.greyed && btn.tip === REASONS.merged, btn);
   const mergedTip = await hoverTip(page);
   check(`${label} - survolée, la raison tient entière dans la fenêtre (de ${mergedTip.left} à ${mergedTip.right} px)`, mergedTip.content === `"${REASONS.merged}"` && mergedTip.opacity > 0.9 && mergedTip.fits, mergedTip);
   const mergedHtml = await htmlOf(page);
@@ -570,17 +570,17 @@ async function runTheme(theme) {
   await gap(page);
   await clickCell(page, 'B2');
   btn = await breakButton(page);
-  check(`${label} - ligne 2, au bord haut de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.tip === TIP, btn);
+  check(`${label} - ligne 2, au bord haut de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && !btn.greyed && btn.tip === TIP, btn);
   await gap(page);
   await clickCell(page, 'B4');
   btn = await breakButton(page);
-  check(`${label} - ligne 4, au-dessous de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.tip === TIP, btn);
+  check(`${label} - ligne 4, au-dessous de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && !btn.greyed && btn.tip === TIP, btn);
 
   // ---------- 9) Un tableau dans une case : grisé, le tableau extérieur reste libre ----------
   await load(page, NESTED);
   await clickCell(page, 'N2');
   btn = await breakButton(page);
-  check(`${label} - le curseur dans un tableau posé dans une case : le bouton est grisé et sa raison dit pourquoi (« ${REASONS.nested} »)`, !!btn && btn.locked && btn.opacity < 0.6 && btn.tip === REASONS.nested, btn);
+  check(`${label} - le curseur dans un tableau posé dans une case : le bouton est grisé et sa raison dit pourquoi (« ${REASONS.nested} »)`, !!btn && btn.locked && btn.greyed && btn.tip === REASONS.nested, btn);
   const nestedTip = await hoverTip(page);
   check(`${label} - la raison la plus longue tient entière dans la fenêtre (de ${nestedTip.left} à ${nestedTip.right} px sur ${WIDTH})`, nestedTip.content === `"${REASONS.nested}"` && nestedTip.opacity > 0.9 && nestedTip.fits, nestedTip);
   const nestedHtml = await htmlOf(page);
@@ -593,7 +593,7 @@ async function runTheme(theme) {
   await gap(page);
   await clickCell(page, 'Bas');
   btn = await breakButton(page);
-  check(`${label} - sur la deuxième ligne du tableau extérieur le bouton est actif`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.tip === TIP, btn);
+  check(`${label} - sur la deuxième ligne du tableau extérieur le bouton est actif`, !!btn && !btn.locked && !btn.greyed && btn.tip === TIP, btn);
 
   // ---------- 10) Le suivi des modifications : grisé avec sa raison, dégrisé quand il s'éteint ----------
   await load(page, DOC);
@@ -602,7 +602,7 @@ async function runTheme(theme) {
   await page.waitForTimeout(300);
   await clickCell(page, 'B3');
   btn = await breakButton(page);
-  check(`${label} - suivi allumé : le bouton est grisé et sa raison est celle des réglages de tableau (« ${REASONS.tracked} »)`, !!btn && btn.locked && btn.opacity < 0.6 && btn.tip === REASONS.tracked, btn);
+  check(`${label} - suivi allumé : le bouton est grisé et sa raison est celle des réglages de tableau (« ${REASONS.tracked} »)`, !!btn && btn.locked && btn.greyed && btn.tip === REASONS.tracked, btn);
   const trackedHtml = await htmlOf(page);
   await realClick(page, PAGE_BREAK);
   check(`${label} - un vrai clic dessus ne fait rien : le document ne change pas, aucune modification n'est proposée`, (await htmlOf(page)) === trackedHtml && !(await page.evaluate(() => Editor.hasPendingTrackedChanges())), (await savedBreaks(page)));
@@ -610,18 +610,18 @@ async function runTheme(theme) {
   await page.waitForTimeout(300);
   await clickCell(page, 'B3');
   btn = await breakButton(page);
-  check(`${label} - le suivi éteint, le bouton reprend son éclat et son libellé`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.tip === TIP, btn);
+  check(`${label} - le suivi éteint, le bouton reprend son éclat et son libellé`, !!btn && !btn.locked && !btn.greyed && btn.tip === TIP, btn);
 
   // ---------- 11) Fusionner : grisé quand la sélection enjambe un saut, libre quand le saut est sur son bord haut ----------
   await load(page, INTRO + plainTable([3]) + OUTRO);
   await dragCells(page, 'B2', 'C4');
   let merge = await barButton(page, 'cell-merge');
-  check(`${label} - avec un saut avant la ligne 3, « Fusionner » est grisé (visible, atténué) pour B2 à C4 qui l'enjambe, sa raison est « ${REASONS.mergeAcross} »`,
-    !!merge && merge.shown && merge.disabled && merge.aria === 'true' && merge.opacity < 0.6 && merge.title === REASONS.mergeAcross, merge);
+  check(`${label} - avec un saut avant la ligne 3, « Fusionner » est grisé (visible, au gris moyen) pour B2 à C4 qui l'enjambe, sa raison est « ${REASONS.mergeAcross} »`,
+    !!merge && merge.shown && merge.disabled && merge.aria === 'true' && merge.greyed && merge.title === REASONS.mergeAcross, merge);
   await gap(page);
   await dragCells(page, 'B3', 'C4');
   merge = await barButton(page, 'cell-merge');
-  check(`${label} - « Fusionner » est actif pour B3 à C4 (le saut est sur son bord haut, il ne passe pas à l'intérieur)`, !!merge && !merge.disabled && merge.opacity > 0.9 && merge.title === 'Fusionner les cases', merge);
+  check(`${label} - « Fusionner » est actif pour B3 à C4 (le saut est sur son bord haut, il ne passe pas à l'intérieur)`, !!merge && !merge.disabled && !merge.greyed && merge.title === 'Fusionner les cases', merge);
 
   await context.close();
 }

@@ -20,7 +20,7 @@ body.pp-slide-strip-on #editor-container .tiptap > .page-break-marker:not(.Prose
 .pp-slide-export-open svg { flex: none; width: 16px; height: 16px; }
 .pp-slide-export-open:hover, .pp-slide-export-open[aria-expanded="true"] { background: var(--surface-sunken); }
 .pp-slide-export-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-slide-export-open[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; opacity: .6; }
+.pp-slide-export-open[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; }
 .pp-slide-export-open[aria-disabled="true"]:hover { background: var(--surface); }
 .pp-slide-list { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 6px; overflow-x: hidden; overflow-y: auto; }
 .pp-slide-row { position: relative; flex: none; }

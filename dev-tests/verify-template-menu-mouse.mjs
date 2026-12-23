@@ -380,8 +380,8 @@ for (const theme of ['light', 'dark']) {
     await showRow(page, listStar(id));
     const rr = await rectOf(page, `.tts-popup .tts-row-leaf[data-template-id="${id}"]`);
     await page.mouse.move(rr.l + 24, rr.y, { steps: 3 }); await page.waitForTimeout(120);
-    const grey = await page.evaluate((s) => { const e = document.querySelector(s); const cs = getComputedStyle(e); return { there: !!e, disabled: e.classList.contains('is-disabled'), aria: e.getAttribute('aria-disabled'), opacity: cs.opacity, title: e.title }; }, listStar(id));
-    check(`${T} : ${kind} : l’étoile reste là, grisée, avec l’info-bulle qui dit pourquoi`, grey.there && grey.disabled && grey.aria === 'true' && Number(grey.opacity) > 0.3 && Number(grey.opacity) < 0.6 && /ne peut pas être le document par défaut/.test(grey.title), grey);
+    const grey = await page.evaluate((s) => { const e = document.querySelector(s); const cs = getComputedStyle(e); return { there: !!e, disabled: e.classList.contains('is-disabled'), aria: e.getAttribute('aria-disabled'), opacity: cs.opacity, off: window.ppGreyed(e), dashed: cs.borderTopStyle, title: e.title }; }, listStar(id));
+    check(`${T} : ${kind} : l’étoile reste là, grisée, avec l’info-bulle qui dit pourquoi`, grey.there && grey.disabled && grey.aria === 'true' && grey.off && grey.dashed === 'dashed' && grey.opacity === '1' && /ne peut pas être le document par défaut/.test(grey.title), grey);
     await realClick(page, listStar(id), 300);
     const after = await nowShown(page);
     check(`${T} : ... un vrai clic dessus ne marque rien et ne ferme pas la liste`, JSON.stringify(await flagged(page)) === '[2]' && after.open && after.selected === '2', { flags: await flagged(page), after });

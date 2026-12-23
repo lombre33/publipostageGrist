@@ -246,7 +246,7 @@ const barState = page => page.evaluate((sel) => {
     const shown = getComputedStyle(b).display !== 'none' && r.width > 0;
     if (shown) order.push([r.left, b.dataset.action]);
     buttons[b.dataset.action] = {
-      shown, locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), title: b.title, opacity: Number(getComputedStyle(b).opacity),
+      shown, locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), title: b.title, greyed: window.ppGreyed(b),
       inside: r.left >= dock.left - 0.5 && r.right <= dock.right + 0.5 && r.top >= dock.top - 0.5 && r.bottom <= dock.bottom + 0.5,
     };
   });
@@ -271,9 +271,9 @@ async function runTheme(theme) {
   check(`${label} - la barre de la case porte ses 19 boutons dans l'ordre Lignes, Colonnes (chacune avec son « Égaliser »), Fusion, Légende, Fond, Style de case, Bordures, Alignement vertical, Répéter la ligne, tous dans la bande, sur une seule ligne à ${WIDTH} px`,
     !!bar && bar.dockShown && bar.order.join() === SHOWN.join() && SHOWN.every(a => bar.buttons[a].inside) && bar.height <= 34 && bar.dockHeight <= 40, { order: bar && bar.order, height: bar && bar.height, dock: bar && bar.dockHeight });
   check(`${label} - « Fusionner les cases », « Scinder la case » et « Supprimer le tableau » sont grisés (pas retirés) quand une seule case est choisie`,
-    !!bar && ['cell-merge', 'cell-split', 'table-del'].every(a => bar.buttons[a].locked && bar.buttons[a].shown && bar.buttons[a].opacity < 0.5) && !['row-before', 'col-after', 'fill-open', 'valign-top'].some(a => bar.buttons[a].locked), bar && bar.buttons);
+    !!bar && ['cell-merge', 'cell-split', 'table-del'].every(a => bar.buttons[a].locked && bar.buttons[a].shown && bar.buttons[a].greyed) && !['row-before', 'col-after', 'fill-open', 'valign-top'].some(a => bar.buttons[a].locked), bar && bar.buttons);
   check(`${label} - « Légende » est grisée (pas retirée) dans la barre de la case, avec sa raison pour nom : une grille n'a pas de légende`,
-    !!bar && !!bar.buttons.caption && bar.buttons.caption.shown && bar.buttons.caption.opacity < 0.5 && bar.buttons.caption.title === 'Pas de légende dans une grille', bar && bar.buttons.caption);
+    !!bar && !!bar.buttons.caption && bar.buttons.caption.shown && bar.buttons.caption.greyed && bar.buttons.caption.title === 'Pas de légende dans une grille', bar && bar.buttons.caption);
   check(`${label} - au départ chaque case est au milieu : « Aligner au milieu » est enfoncé, ni le haut ni le bas`,
     !!bar && bar.buttons['valign-middle'].active && bar.buttons['valign-middle'].pressed === 'true' && !bar.buttons['valign-top'].active && bar.buttons['valign-top'].pressed === 'false' && !bar.buttons['valign-bottom'].active, bar && bar.buttons);
   const contrast = await page.evaluate(([on, off]) => {

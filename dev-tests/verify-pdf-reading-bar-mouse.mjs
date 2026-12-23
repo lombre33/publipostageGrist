@@ -106,7 +106,7 @@ const seen = page => page.evaluate(() => {
     ariaDisabled: go ? go.getAttribute('aria-disabled') : null, title: go ? go.getAttribute('title') : null, disabled: go ? go.disabled : null,
     barRect: rect(bar), goRect: rect(go), closeRect: rect(close), textFits: text ? text.scrollHeight <= text.clientHeight + 1 : null, textLines: text ? (() => { const range = document.createRange(); range.selectNodeContents(text); return new Set(Array.from(range.getClientRects()).map(r => Math.round(r.top))).size; })() : null,
     barOverflow: bar ? bar.scrollWidth > bar.clientWidth + 1 : null, docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
-    opacity: go ? getComputedStyle(go).opacity : null,
+    greyed: go ? window.ppGreyed(go) : null,
     status: q('#status-msg').textContent, statusClass: q('#status-msg').className,
     active: PdfReading.isActive(), info: PdfReading.info(), modeRead: q('#btn-mode-read').classList.contains('active'), modeEdit: q('#btn-mode-edit').classList.contains('active'),
     installCalls: calls.filter(n => n === 'installer').length, calls,
@@ -170,7 +170,7 @@ console.log('\n== 1) L’extension n’est pas activée : « Activer la lecture 
   check('GFS reçoit `{ ouvert: false }`, aucun PDF, le modèle reste en Édition', refused(reply) && !v.active && v.modeEdit, { reply, active: v.active });
   check('le coin d’état dit la phrase comme avant (en erreur)', v.status === P.off && v.statusClass === 'error-msg', { status: v.status, cls: v.statusClass });
   check('le bandeau dit la même phrase et porte « Activer la lecture de PDF » et « Fermer »', v.shown && v.text === P.off && v.label === P.activate && v.closeLabel === P.close, { text: v.text, label: v.label, close: v.closeLabel });
-  check('le bouton est actif (ni grisé ni occupé) : hébergé, le geste existe', v.ariaDisabled === null && v.title === null && v.disabled === false && v.opacity === '1', { aria: v.ariaDisabled, title: v.title, disabled: v.disabled, opacity: v.opacity });
+  check('le bouton est actif (ni grisé ni occupé) : hébergé, le geste existe', v.ariaDisabled === null && v.title === null && v.disabled === false && v.greyed === false, { aria: v.ariaDisabled, title: v.title, disabled: v.disabled, greyed: v.greyed });
   check('le bandeau tient dans le panneau de 700 px : le bouton entier, rien ne déborde, la barre d’outils est toujours là', fits(v) && v.toolbarShown, { rect: v.barRect, go: v.goRect, close: v.closeRect });
   check('le bandeau est une ligne fine (moins de 50 px de haut)', v.barRect.height < 50, v.barRect);
   await shot(page, 'pdf-off-fr-clair');
@@ -327,7 +327,7 @@ for (const lang of ['fr', 'en']) {
   await waitBar(page, true);
   let v = await seen(page);
   check(`[${lang}] seule : la lecture ne s’ouvre pas, le bandeau dit la phrase et porte « ${P.activate} »`, v.text === P.off && v.label === P.activate && !v.active, { text: v.text, label: v.label });
-  check(`[${lang}] le bouton est grisé (\`aria-disabled\`, opacité réduite) avec sa raison au survol`, v.ariaDisabled === 'true' && v.title === P.why && Number(v.opacity) < 0.5, { aria: v.ariaDisabled, title: v.title, opacity: v.opacity });
+  check(`[${lang}] le bouton est grisé (\`aria-disabled\`, gris moyen) avec sa raison au survol`, v.ariaDisabled === 'true' && v.title === P.why && v.greyed === true, { aria: v.ariaDisabled, title: v.title, greyed: v.greyed });
   check(`[${lang}] le bandeau tient dans 700 px`, fits(v), { rect: v.barRect, go: v.goRect });
   await shot(page, 'pdf-seule-grise-' + lang);
   await press(page, GO);

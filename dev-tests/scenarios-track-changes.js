@@ -151,15 +151,15 @@
       await h.sleep(60);
       const bothPresent = !!acceptBtn() && !!rejectBtn();
       const disabledClean = ((el) => el.disabled || el.hasAttribute('data-pp-lock-soft'))(acceptBtn()) && ((el) => el.disabled || el.hasAttribute('data-pp-lock-soft'))(rejectBtn());
-      const opacityClean = getComputedStyle(acceptBtn()).opacity;
+      const greyedClean = window.ppGreyed(acceptBtn());
       await h.focusAtEnd();
       await h.typeText(' ajout.');
       const enabledAfter = !((el) => el.disabled || el.hasAttribute('data-pp-lock-soft'))(acceptBtn()) && !((el) => el.disabled || el.hasAttribute('data-pp-lock-soft'))(rejectBtn());
-      const opacityAfter = getComputedStyle(acceptBtn()).opacity;
+      const greyedAfter = window.ppGreyed(acceptBtn());
       await disableTrackChangesIfOn(h);
       return {
-        pass: bothPresent && disabledClean && enabledAfter && Number(opacityClean) < Number(opacityAfter),
-        notes: 'présents=' + bothPresent + ' disabledClean=' + disabledClean + ' opacityClean=' + opacityClean + ' enabledAfter=' + enabledAfter + ' opacityAfter=' + opacityAfter,
+        pass: bothPresent && disabledClean && enabledAfter && greyedClean && !greyedAfter,
+        notes: 'présents=' + bothPresent + ' disabledClean=' + disabledClean + ' greyedClean=' + greyedClean + ' enabledAfter=' + enabledAfter + ' greyedAfter=' + greyedAfter,
       };
     },
   });

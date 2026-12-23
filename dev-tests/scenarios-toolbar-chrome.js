@@ -508,7 +508,7 @@
           const pageGroup = btn.closest('#v2-page-group');
           if (!pageGroup || !pageGroup.previousElementSibling || pageGroup.previousElementSibling.id !== 'v2-a4-toggle') problems.push(name + ' : pas juste après Aperçu A4');
           if (!btn.disabled && !btn.hasAttribute('data-pp-lock-soft')) problems.push(name + ' : pas grisé (disabled ou grisé « doux »)');
-          if (parseFloat(getComputedStyle(btn).opacity) > 0.5) problems.push(name + ' : opacité ' + getComputedStyle(btn).opacity);
+          if (!window.ppGreyed(btn)) problems.push(name + ' : pas au gris moyen des commandes grisées (couleur ' + getComputedStyle(btn).color + ', opacité ' + getComputedStyle(btn).opacity + ')');
           const want = I18n.t('toolbar.orientation.unavailable');
           if (btn.getAttribute('aria-label') !== want) problems.push(name + ' : libellé (aria-label) « ' + btn.getAttribute('aria-label') + ' » au lieu de « ' + want + ' »');
           if (btn.hasAttribute('data-tip')) problems.push(name + ' : le bouton d\'un menu au survol porte un data-tip');

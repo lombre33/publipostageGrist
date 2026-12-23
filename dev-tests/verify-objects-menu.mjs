@@ -64,7 +64,7 @@ const stateOf = page => page.evaluate(() => {
   const reason = m.querySelector('.v2-objects-reason');
   const r = m.getBoundingClientRect();
   return {
-    disabled: b.getAttribute('aria-disabled'), explains: b.hasAttribute('data-explains'), label: b.getAttribute('aria-label'), opacity: Number(getComputedStyle(b).opacity), expanded: b.getAttribute('aria-expanded'),
+    disabled: b.getAttribute('aria-disabled'), explains: b.hasAttribute('data-explains'), label: b.getAttribute('aria-label'), greyed: window.ppGreyed(b), expanded: b.getAttribute('aria-expanded'),
     off: m.classList.contains('pp-objects-off'), choices: Array.from(m.querySelectorAll('[data-action]')).filter(shown).length, reason: shown(reason) ? reason.textContent : '',
     title: shown(m.querySelector('.v2-hover-flyout-label')) ? m.querySelector('.v2-hover-flyout-label').textContent.trim() : '',
     menu: r.width > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null,
@@ -99,7 +99,7 @@ async function runHosted(lang, colorScheme) {
   // --- Devant une présentation : utilisable.
   await open(PRESENTATION);
   let s = await stateOf(page);
-  check(tag + 'devant une présentation le bouton n\'est pas grisé (aria-disabled « false », opaque), nommé d\'après la diapositive du curseur (« ' + T.buttonTip(1) + ' »), menu fermé', s.disabled === 'false' && s.opacity === 1 && !s.explains && s.label === T.buttonTip(1) && s.expanded !== 'true' && !s.menu, s);
+  check(tag + 'devant une présentation le bouton n\'est pas grisé (aria-disabled « false », opaque), nommé d\'après la diapositive du curseur (« ' + T.buttonTip(1) + ' »), menu fermé', s.disabled === 'false' && !s.greyed && !s.explains && s.label === T.buttonTip(1) && s.expanded !== 'true' && !s.menu, s);
   await hoverObject(page, 'textFrame');
   s = await stateOf(page);
   check(tag + 'son menu montre ses vingt-quatre choix (cinq lignes : cadre de texte, tableau, vue et animation côte à côte, tableau d\'un modèle Grille ; seize formes ; trois lignes) et aucune raison', !s.off && s.choices === 24 && s.reason === '' && s.title === T.menu && inPanel(s.menu, 700, 400), s);
@@ -122,7 +122,7 @@ async function runHosted(lang, colorScheme) {
   // --- Devant un document, un email, un macro-modèle : grisé, avec la raison.
   await open(DOCUMENT);
   s = await stateOf(page);
-  check(tag + 'devant un document le bouton se grise sur place (aria-disabled « true », pâli), son nom reste « ' + T.menu + ' », son clic n\'explique rien (aucune extension à demander)', s.disabled === 'true' && s.opacity < 0.6 && s.label === T.menu && !s.explains, s);
+  check(tag + 'devant un document le bouton se grise sur place (aria-disabled « true », pâli), son nom reste « ' + T.menu + ' », son clic n\'explique rien (aucune extension à demander)', s.disabled === 'true' && s.greyed && s.label === T.menu && !s.explains, s);
   await hoverObjectsButton(page);
   s = await stateOf(page);
   check(tag + 'son menu s\'ouvre quand même : le titre « ' + T.menu + ' » et la raison « ' + T.onlyPresentation + ' », aucun choix, entier dans le panneau',
@@ -150,18 +150,18 @@ async function runHosted(lang, colorScheme) {
     s = await stateOf(page);
     await hoverObjectsButton(page);
     const menu = await stateOf(page);
-    check(tag + `devant un ${name} il est grisé aussi, et son menu dit la même chose`, s.disabled === 'true' && s.opacity < 0.6 && menu.reason === T.onlyPresentation && menu.choices === 0, { s, menu });
+    check(tag + `devant un ${name} il est grisé aussi, et son menu dit la même chose`, s.disabled === 'true' && s.greyed && menu.reason === T.onlyPresentation && menu.choices === 0, { s, menu });
     await leave(page);
   }
   await open(PRESENTATION);
   s = await stateOf(page);
-  check(tag + 'rouvrir la présentation le dégrise (il suit le modèle ouvert, dans les deux sens)', s.disabled === 'false' && s.opacity === 1 && s.label === T.buttonTip(1), s);
+  check(tag + 'rouvrir la présentation le dégrise (il suit le modèle ouvert, dans les deux sens)', s.disabled === 'false' && !s.greyed && s.label === T.buttonTip(1), s);
 
   // --- GFS éteint l'extension : grisé avec sa raison ; le clic appelle `installer`.
   await page.evaluate(() => window.__gfsStub.setExtensions(['graphique']));
   await page.waitForFunction(() => document.getElementById('v2-btn-objects').getAttribute('aria-disabled') === 'true', null, { timeout: 4000 }).catch(() => {});
   s = await stateOf(page);
-  check(tag + 'extension éteinte en direct : le bouton se grise (« true »), son clic explique (data-explains)', s.disabled === 'true' && s.explains && s.opacity < 0.6, s);
+  check(tag + 'extension éteinte en direct : le bouton se grise (« true »), son clic explique (data-explains)', s.disabled === 'true' && s.explains && s.greyed, s);
   await hoverObjectsButton(page);
   s = await stateOf(page);
   check(tag + 'son menu dit la raison de l\'extension (« ' + T.extension + ' »), sans choix, entier dans le panneau', s.reason === T.extension && s.choices === 0 && inPanel(s.menu, 700, 400), s);
@@ -175,7 +175,7 @@ async function runHosted(lang, colorScheme) {
   await page.evaluate(list => window.__gfsStub.setExtensions(list), ACTIVE);
   await page.waitForFunction(() => document.getElementById('v2-btn-objects').getAttribute('aria-disabled') === 'false', null, { timeout: 4000 }).catch(() => {});
   s = await stateOf(page);
-  check(tag + 'rallumée : le bouton redevient utilisable', s.disabled === 'false' && s.opacity === 1 && !s.explains, s);
+  check(tag + 'rallumée : le bouton redevient utilisable', s.disabled === 'false' && !s.greyed && !s.explains, s);
 
   // --- La Lecture grise la barre : rien ne s'ouvre, rien ne se pose ; l'Édition rend le geste.
   await page.click('#btn-mode-read');
@@ -209,7 +209,7 @@ async function runStandalone(lang, colorScheme) {
   const { page, natives } = await t.openPage({ hosted: false, seed: SEED, lang, colorScheme });
   await sleep(1500);
   let s = await stateOf(page);
-  check(tag + 'seul, le bouton est grisé (« true »), son clic explique (data-explains)', s.disabled === 'true' && s.explains && s.opacity < 0.6, s);
+  check(tag + 'seul, le bouton est grisé (« true »), son clic explique (data-explains)', s.disabled === 'true' && s.explains && s.greyed, s);
   await hoverObjectsButton(page);
   s = await stateOf(page);
   const ratio = await contrastOf(page, OBJECTS_MENU + ' .v2-objects-reason');

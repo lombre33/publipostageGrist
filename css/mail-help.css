@@ -43,7 +43,6 @@
 .settings-zimbra-url { margin: 10px 0 0; }
 .settings-zimbra-url label { display: block; margin: 0 0 4px; font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; color: var(--text); }
 .settings-zimbra-url input { box-sizing: border-box; width: 100%; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-input, var(--radius-sm)); background: var(--surface); color: var(--text); font-family: var(--font-ui); font-size: 13px; }
-.settings-zimbra-url input:disabled { opacity: .55; }
 .settings-zimbra-url-state { overflow-wrap: anywhere; }
 .settings-zimbra-url-state.is-invalid { color: var(--danger-ink); }
 .settings-mail-help-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent-ink); text-decoration: underline; cursor: pointer; }

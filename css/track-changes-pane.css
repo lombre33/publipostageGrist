@@ -36,7 +36,7 @@
 .pp-trackpane-btn:hover { background: var(--surface-sunken); border-color: var(--border); }
 .pp-trackpane-btn:focus-visible, .pp-trackpane-go:focus-visible, .pp-trackpane-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Grisé, jamais retiré, et toujours atteignable au clavier (aria-disabled), comme dans le panneau Rechercher. */
-.pp-trackpane [aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-trackpane [aria-disabled="true"] { cursor: default; }
 .pp-trackpane [aria-disabled="true"]:hover { background: transparent; border-color: transparent; }
 
 .pp-trackpane-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; }

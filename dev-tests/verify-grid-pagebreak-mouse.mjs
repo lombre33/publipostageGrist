@@ -248,7 +248,7 @@ const barState = page => page.evaluate((sel) => {
     const shown = getComputedStyle(b).display !== 'none' && r.width > 0;
     if (shown) order.push([r.left, b.dataset.action]);
     buttons[b.dataset.action] = {
-      shown, locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), title: b.title, opacity: Number(getComputedStyle(b).opacity),
+      shown, locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), title: b.title, greyed: window.ppGreyed(b),
       inside: r.left >= dock.left - 0.5 && r.right <= dock.right + 0.5 && r.top >= dock.top - 0.5 && r.bottom <= dock.bottom + 0.5,
     };
   });
@@ -298,7 +298,7 @@ const breakButton = page => page.evaluate((sel) => {
   return {
     shown: getComputedStyle(b).display !== 'none' && r.width > 0, inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
     locked: b.classList.contains('v2-hf-locked'), active: b.classList.contains('is-active'), pressed: b.getAttribute('aria-pressed'), tip: b.getAttribute('data-tip'), aria: b.getAttribute('aria-label'),
-    opacity: Number(getComputedStyle(b).opacity),
+    greyed: window.ppGreyed(b),
   };
 }, PAGE_BREAK);
 // Les lignes (depuis 1) dont le <tr> porte le saut, et celles dont le numéro porte la pastille.
@@ -393,7 +393,7 @@ async function runTheme(theme) {
   let btn = await breakButton(page);
   const btnBox = await boxOf(page, PAGE_BREAK);
   check(`${label} - le bouton « Saut de page » est dans le panneau, sur la première ligne il est grisé (visible, atténué, jamais retiré), non enfoncé`,
-    !!btn && btn.shown && btn.inViewport && !!btnBox && btnBox.inViewport && btn.locked && btn.opacity > 0 && btn.opacity < 0.6 && btn.pressed === 'false' && !btn.active, { btn, btnBox });
+    !!btn && btn.shown && btn.inViewport && !!btnBox && btnBox.inViewport && btn.locked && btn.greyed && btn.pressed === 'false' && !btn.active, { btn, btnBox });
   check(`${label} - dans une grille son info-bulle parle de la ligne (« Saut de page avant la ligne ») et son libellé de l'export`, !!btn && btn.tip === 'Saut de page avant la ligne' && /^Saut de page avant la ligne sélectionnée/.test(btn.aria || ''), btn);
   await realClick(page, PAGE_BREAK);
   check(`${label} - un vrai clic sur le bouton grisé (première ligne) ne pose aucun saut`, (await savedBreaks(page)) === 0 && (await breakHeads(page)).length === 0, { saved: await savedBreaks(page) });
@@ -402,7 +402,7 @@ async function runTheme(theme) {
   await page.waitForTimeout(650);
   await clickGrid(page, 3, 2);
   btn = await breakButton(page);
-  check(`${label} - sur la ligne 3 le bouton est actif (plus grisé) et non enfoncé`, !!btn && !btn.locked && btn.opacity > 0.9 && btn.pressed === 'false' && !btn.active, btn);
+  check(`${label} - sur la ligne 3 le bouton est actif (plus grisé) et non enfoncé`, !!btn && !btn.locked && !btn.greyed && btn.pressed === 'false' && !btn.active, btn);
   await page.mouse.move(btnBox.x, btnBox.y, { steps: 4 });
   await page.waitForTimeout(450);
   // js/shortcuts.js ajoute la touche de l'action (`data-keytip` : « (Alt+Entrée) » ou celle que la personne a choisie) après le texte de l'info-bulle : on lit les deux.
@@ -498,13 +498,13 @@ async function runTheme(theme) {
   await page.waitForTimeout(650);
   await dragGrid(page, [4, 2], [6, 3]);
   let bar = await barState(page);
-  check(`${label} - avec un saut avant la ligne 5, « Fusionner » est grisé (visible, atténué) pour B4 à C6 qui l'enjambe`, !!bar && bar.buttons['cell-merge'].shown && bar.buttons['cell-merge'].locked && bar.buttons['cell-merge'].opacity < 0.6, bar && bar.buttons['cell-merge']);
+  check(`${label} - avec un saut avant la ligne 5, « Fusionner » est grisé (visible, atténué) pour B4 à C6 qui l'enjambe`, !!bar && bar.buttons['cell-merge'].shown && bar.buttons['cell-merge'].locked && bar.buttons['cell-merge'].greyed, bar && bar.buttons['cell-merge']);
   await realClick(page, button('cell-merge'));
   check(`${label} - un vrai clic sur « Fusionner » grisé ne fusionne rien`, !mergedOf(await cellsOf(page)), await cellsOf(page));
   await page.waitForTimeout(650);
   await dragGrid(page, [5, 2], [6, 3]);
   bar = await barState(page);
-  check(`${label} - « Fusionner » est actif pour B5 à C6 (le saut est sur son bord haut, il ne passe pas à l'intérieur)`, !!bar && !bar.buttons['cell-merge'].locked && bar.buttons['cell-merge'].opacity > 0.9, bar && bar.buttons['cell-merge']);
+  check(`${label} - « Fusionner » est actif pour B5 à C6 (le saut est sur son bord haut, il ne passe pas à l'intérieur)`, !!bar && !bar.buttons['cell-merge'].locked && !bar.buttons['cell-merge'].greyed, bar && bar.buttons['cell-merge']);
   await page.waitForTimeout(650);
   await clickGrid(page, 5, 2);
   await realClick(page, PAGE_BREAK);
@@ -523,13 +523,13 @@ async function runTheme(theme) {
   await loadGrid(page, MERGED);
   await clickGrid(page, 3, 2);
   btn = await breakButton(page);
-  check(`${label} - ligne 3, dont la case A2 est fusionnée avec la ligne 2 : le bouton « Saut de page » est grisé (un saut couperait la case en deux)`, !!btn && btn.locked && btn.opacity < 0.6, btn);
+  check(`${label} - ligne 3, dont la case A2 est fusionnée avec la ligne 2 : le bouton « Saut de page » est grisé (un saut couperait la case en deux)`, !!btn && btn.locked && btn.greyed, btn);
   await realClick(page, PAGE_BREAK);
   check(`${label} - un vrai clic dessus ne pose rien`, (await breakRows(page)).length === 0 && (await savedBreaks(page)) === 0, await breakRows(page));
   await page.waitForTimeout(650);
   await clickGrid(page, 4, 2);
   btn = await breakButton(page);
-  check(`${label} - ligne 4, au-dessous de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && btn.opacity > 0.9, btn);
+  check(`${label} - ligne 4, au-dessous de la case fusionnée : le bouton est actif`, !!btn && !btn.locked && !btn.greyed, btn);
   await realClick(page, PAGE_BREAK);
   await page.waitForTimeout(250);
   check(`${label} - il pose le saut avant la ligne 4`, (await breakRows(page)).join() === '4', await breakRows(page));

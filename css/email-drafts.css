@@ -26,5 +26,5 @@
 .pp-email-drafts-item.is-opened .pp-email-drafts-to { font-weight: 500; color: var(--text-muted); }
 .pp-email-drafts-open { flex: none; height: 26px; padding: 0 10px; font-family: var(--font-ui); font-weight: 600; font-size: 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
 .pp-email-drafts-open:hover:not(:disabled) { background: var(--surface-sunken); }
-.pp-email-drafts-open:disabled { opacity: 0.45; cursor: default; }
+.pp-email-drafts-open:disabled { cursor: default; }
 .pp-email-drafts-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

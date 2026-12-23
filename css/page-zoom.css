@@ -22,7 +22,7 @@
 .pp-page-zoom .pp-page-zoom-fit[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 /* Grisé, jamais retiré, et toujours atteignable au clavier (aria-disabled) : plus de page à zoomer (aperçu décoché, grille, résumé d'un
    macro-modèle), ou la limite du zoom atteinte. */
-.pp-page-zoom [aria-disabled="true"] { opacity: .35; cursor: default; }
+.pp-page-zoom [aria-disabled="true"] { cursor: default; }
 .pp-page-zoom [aria-disabled="true"]:hover { background: transparent; border-color: transparent; }
 /* Au repos, tout sauf le pourcentage sort de la mise en page (une boîte d'un pixel rognée : hors du flux, donc sans écart ni largeur) mais reste dans
    la page : un lecteur d'écran les lit et Tab les atteint, le focus dans la pastille les rouvre. Plus spécifique que les règles de bouton ci-dessus.
@@ -66,7 +66,7 @@
 .pp-reading-line.is-norow { padding: 0 4px; }
 .pp-reading-line-btn:hover:not(:disabled) { background: var(--surface-sunken); border-color: var(--border); color: var(--text); }
 .pp-reading-line-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-reading-line-btn:disabled { opacity: .35; cursor: default; }
+.pp-reading-line-btn:disabled { cursor: default; }
 body.pp-clean-reading .pp-reading-line { display: none; }
 @media (prefers-reduced-motion: reduce) { .pp-reading-line { transition: none; } }
 @media print { .pp-reading-line { display: none; } }

@@ -45,6 +45,18 @@ if (!window.__settingsFolded && typeof MutationObserver === 'function') {
 }
 
 // Le mode des noms du widget (js/schema-columns.js le lit au chargement) : sans autre mot de la page, les essais jouent un document aux noms d'avant et un widget qui n'y touche pas.
+// Aide d'essai : l'aspect « grisé » du widget (css/greyed.css) : texte et icônes au gris moyen (--text-muted), sans transparence. Un contrôle dont le repos est déjà à ce gris répond aussi oui : à
+// demander sur les contrôles dont le repos est à la couleur du texte.
+window.ppGreyed = function (el) {
+  const probe = el.ownerDocument.createElement('i');
+  probe.style.color = 'var(--text-muted)';
+  el.ownerDocument.body.appendChild(probe);
+  const muted = getComputedStyle(probe).color;
+  probe.remove();
+  let opacity = 1;
+  for (let node = el; node && node.nodeType === 1; node = node.parentElement) { const own = Number(getComputedStyle(node).opacity); if (own > 0) opacity *= own; }  // 0 : un menu ou un volet fermé, pas une transparence
+  return opacity === 1 && getComputedStyle(el).color === muted;
+};
 if (!window.__schemaNames) window.__schemaNames = 'legacy';
 
 // La lecture légère de la table des modèles (consigne 103 de GFS, js/templates.js : la liste par SQL, les textes longs lus à la demande) : le faux Grist n'a ni SQL ni interface REST, les essais lisent donc la table en entier

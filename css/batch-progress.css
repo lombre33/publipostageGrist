@@ -7,5 +7,5 @@
 .pp-batch-progress-stop { flex: none; box-sizing: border-box; height: 22px; margin: 0; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 999px); background: var(--surface-sunken); color: inherit; font: inherit; cursor: pointer; }
 .pp-batch-progress-stop:hover:not(:disabled) { background: var(--surface); border-color: var(--text-muted); }
 .pp-batch-progress-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pp-batch-progress-stop:disabled { cursor: default; opacity: .7; }
+.pp-batch-progress-stop:disabled { cursor: default; }
 @media print { .pp-batch-progress { display: none; } }

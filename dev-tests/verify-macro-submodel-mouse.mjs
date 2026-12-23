@@ -233,7 +233,7 @@ const summaryOf = () => page.evaluate(() => {
         return {
           name: (m.querySelector('.macro-summary-model-name') || m).textContent, missing: m.classList.contains('is-missing'),
           id: pencil ? pencil.dataset.templateId : null, disabled: pencil ? pencil.disabled : null, label: pencil ? pencil.getAttribute('aria-label') : null, title: pencil ? pencil.title : null,
-          w: b ? b.width : 0, h: b ? b.height : 0, onTop: pencil ? hit(pencil) : false, opacity: pencil ? getComputedStyle(pencil).opacity : null,
+          w: b ? b.width : 0, h: b ? b.height : 0, onTop: pencil ? hit(pencil) : false, off: pencil ? window.ppGreyed(pencil) : null,
         };
       }),
     })),
@@ -536,7 +536,7 @@ check('sept annexes : au retour, le focus est sur le stylo d\'« Avenant 7 » et
 check('le macro-modèle dont un modèle a été supprimé s\'ouvre par la liste', await pickTemplate('Dossier à trou', idGone));
 const g0 = await summaryOf();
 const missing = g0.rows.flatMap(r => r.models).find(m => m.missing);
-check('modèle supprimé : sa ligne reste, dit « modèle introuvable », son stylo est grisé (jamais retiré)', !!missing && missing.name === 'modèle introuvable' && missing.disabled === true && Number(missing.opacity) < 0.5 && g0.rows.length === 2, { missing, rows: g0.rows.length });
+check('modèle supprimé : sa ligne reste, dit « modèle introuvable », son stylo est grisé (jamais retiré)', !!missing && missing.name === 'modèle introuvable' && missing.disabled === true && missing.off && g0.rows.length === 2, { missing, rows: g0.rows.length });
 const missingPaint = await paintOf('#macro-summary-parts .macro-summary-model.is-missing .macro-summary-model-name', '#macro-summary-parts .macro-summary-part');
 check('modèle supprimé : son texte reste lisible (4,5:1 au moins)', ratio(missingPaint.color, missingPaint.bg) >= 4.5, ratio(missingPaint.color, missingPaint.bg));
 const greyed = await rectOf('#macro-summary-parts .macro-summary-model.is-missing .macro-summary-edit');

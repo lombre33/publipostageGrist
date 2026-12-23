@@ -68,7 +68,7 @@
 .pp-pivot-source-option[aria-checked="true"] { border-color: var(--accent-soft-border); }
 .pp-pivot-source-option[aria-checked="true"]::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 35%, transparent 40%); }
 .pp-pivot-seg-button:hover, .pp-pivot-source-option:hover { background: var(--surface-sunken); }
-.pp-pivot-seg-button[aria-disabled="true"], .pp-pivot-source-option[aria-disabled="true"] { opacity: .5; cursor: default; }
+.pp-pivot-seg-button[aria-disabled="true"], .pp-pivot-source-option[aria-disabled="true"] { cursor: default; }
 .pp-pivot-seg-button[aria-disabled="true"]:hover, .pp-pivot-source-option[aria-disabled="true"]:hover { background: var(--surface); }
 .pp-pivot-seg-button:focus-visible, .pp-pivot-source-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 

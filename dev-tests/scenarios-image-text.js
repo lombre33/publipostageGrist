@@ -162,8 +162,8 @@ window.EditorTestSuites.imageText = (function () {
         const greyed = btn.classList.contains('is-disabled');
         const aria = btn.getAttribute('aria-disabled');
         const want = s.enabled ? I18n.t('imgToolbar.inlineToggle') : I18n.t('imgToolbar.wrapNeedsText');
-        const pass = greyed === !s.enabled && (s.enabled ? aria !== 'true' : aria === 'true') && btn.title === want && (getComputedStyle(btn).opacity !== '1') === !s.enabled;
-        return { pass, notes: JSON.stringify({ grise: greyed, ariaDisabled: aria, titre: btn.title, titreAttendu: want, opacite: getComputedStyle(btn).opacity }) };
+        const pass = greyed === !s.enabled && (s.enabled ? aria !== 'true' : aria === 'true') && btn.title === want && window.ppGreyed(btn) === !s.enabled;
+        return { pass, notes: JSON.stringify({ grise: greyed, ariaDisabled: aria, titre: btn.title, titreAttendu: want, grisAuPixel: window.ppGreyed(btn) }) };
       },
     });
   });

@@ -89,11 +89,10 @@
 /* « Lien… » (js/floating-toolbars.js:variableToolbarHtml), le bouton d'une bulle dont le lien ne trouve aucune ligne : un mot dans la rangée d'icônes, à la largeur de son texte
    (`.v2-floating-toolbar button`, css/editor-v2.css, pose celle d'une icône). */
 .v2-varfmt-toolbar .v2-varbadge-actions button[data-action="var-link"] { width: auto; padding: 0 8px; font: 600 12px/1 var(--font-ui); }
-.v2-floating-toolbar button.is-disabled { opacity: .35; cursor: default; }
+.v2-floating-toolbar button.is-disabled { cursor: default; }
 .v2-floating-toolbar button.is-disabled:hover { background: transparent; }
 
 /* « vide » / « non vide » : le champ Valeur ne sert pas, il est grisé (partagé avec les macro-modèles, js/condition-fields.js:syncValueDisabled). */
-.macro-rule-value-slot.is-disabled { opacity: .45; }
 
 /* Bouton « autre colonne » d'une règle de la fenêtre de condition (js/condition-fields.js:buildCompareButton) : un petit bouton carré à gauche du champ
    Valeur, de la hauteur des champs voisins. Enfoncé (aria-pressed, `.is-on`), le champ Valeur est la liste des colonnes à la place de la valeur saisie.
@@ -182,7 +181,7 @@
 .var-modal-actions button:hover { background: var(--surface-sunken); }
 .var-modal-actions button.var-modal-primary { background: var(--fill, var(--accent-solid)) border-box; border-color: var(--fill-line, var(--accent-solid)); color: var(--on-accent); }
 .var-modal-actions button.var-modal-primary:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; }
-.var-modal-actions button:disabled { opacity: .45; cursor: default; }
+.var-modal-actions button:disabled { cursor: default; }
 .var-modal-actions button:disabled:not(.var-modal-primary):hover { background: var(--surface); }
 /* Autres attributs : Annuler, Remplacer et « Insérer N attributs » ne tiennent pas côte à côte dans un panneau étroit (sous ~400 px) : « Insérer »
    passe alors sur sa propre ligne, à droite, au lieu de sortir de la fenêtre. */
@@ -272,7 +271,7 @@
 }
 .var-condition-affix .var-condition-otherwise-text-input .pp-field-text, .var-condition-affix .var-condition-otherwise-area-input .pp-field-text { line-height: 24px; }
 .var-condition-affix .var-condition-otherwise-text-input:focus-within, .var-condition-affix .var-condition-otherwise-area-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-.var-condition-affix .var-condition-otherwise-text-input.is-disabled, .var-condition-affix .var-condition-otherwise-area-input.is-disabled { opacity: .55; pointer-events: none; }
+.var-condition-affix .var-condition-otherwise-text-input.is-disabled, .var-condition-affix .var-condition-otherwise-area-input.is-disabled { pointer-events: none; }
 /* Le champ d'un bloc a plusieurs lignes (trois visibles, il défile au-delà, une poignée l'agrandit) : son étiquette reste en haut, à hauteur de sa première ligne, et son indication aussi. */
 .var-condition-otherwise-area-row { align-items: start; }
 .var-condition-otherwise-area-row > label { padding-top: 5px; }
@@ -301,7 +300,7 @@
 .var-linked-row:hover { background: var(--surface-sunken); }
 .var-linked-row[hidden] { display: none; }
 .var-linked-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; }
-.var-linked-row.is-current .var-linked-pick, .var-linked-row.is-unavailable .var-linked-pick { opacity: .55; cursor: default; }
+.var-linked-row.is-current .var-linked-pick, .var-linked-row.is-unavailable .var-linked-pick { cursor: default; }
 .var-linked-row.is-current:hover, .var-linked-row.is-unavailable:hover { background: transparent; }
 .var-linked-pick input { flex: none; margin: 0; }
 .var-linked-descend { flex: none; width: 30px; padding: 0; border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--text-muted); font-family: var(--font-ui); font-size: 17px; line-height: 1; cursor: pointer; }
@@ -327,7 +326,7 @@
 .var-linked-step-go, .var-linked-step-exists { flex: none; height: 26px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn, var(--radius-sm)); background: var(--surface); color: var(--text); font-family: var(--font-ui); font-weight: 600; font-size: 12.5px; cursor: pointer; }
 .var-linked-step-go:hover:not(:disabled), .var-linked-step-exists:hover:not(:disabled) { background: var(--surface-sunken); }
 .var-linked-step-go:focus-visible, .var-linked-step-exists:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.var-linked-step-go:disabled, .var-linked-step-exists:disabled { opacity: .45; cursor: default; }
+.var-linked-step-go:disabled, .var-linked-step-exists:disabled { cursor: default; }
 .var-linked-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 2px; margin: 0 0 8px; font-size: 12px; color: var(--text-muted); }
 .var-linked-path[hidden] { display: none; }
 .var-linked-crumb { padding: 2px 6px; border: 0; border-radius: var(--radius-xs, 5px); background: none; font: inherit; color: var(--text-muted); overflow-wrap: anywhere; }
@@ -374,7 +373,7 @@ button.var-linked-crumb:focus-visible { outline: 2px solid var(--accent); outlin
 .var-loop-seg button.is-on, .var-loop-source-seg button.is-on { background: var(--accent-soft, #e8f0fe); color: var(--accent-hover, #2558c4); }
 /* Un choix qui n'a pas de sens ici (« La ligne du tableau » quand une case fusionnée sur plusieurs lignes la traverse) : grisé, jamais retiré, son
    info-bulle dit pourquoi. */
-.var-loop-seg button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.var-loop-seg button[aria-disabled="true"] { cursor: default; }
 .var-loop-seg button[aria-disabled="true"]:hover { background: var(--surface); }
 /* Un seul choix : du texte, pas un interrupteur (js/variable-loop.js:renderRepeat). Le bouton reste, pour le clavier et les lecteurs d'écran. */
 .var-loop-seg.is-single { border-color: transparent; }
@@ -386,7 +385,7 @@ button.var-linked-crumb:focus-visible { outline: 2px solid var(--accent); outlin
 .var-loop-unroll { margin-top: 8px; }
 .var-loop-unroll-btn { height: 28px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); font-family: var(--font-ui); font-size: 12px; font-weight: 700; color: var(--accent-ink); cursor: pointer; }
 .var-loop-unroll-btn:hover { background: var(--accent-soft); }
-.var-loop-unroll-btn:disabled { opacity: .55; cursor: default; }
+.var-loop-unroll-btn:disabled { cursor: default; }
 .var-loop-unroll-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .var-loop-row-note { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--text-muted); overflow-wrap: anywhere; }
 .var-loop-row-note[hidden] { display: none; }
