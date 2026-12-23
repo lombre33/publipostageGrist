@@ -335,7 +335,12 @@ const regionState = page => page.evaluate(() => {
   return {
     bar: true, shown: !panel.hidden && select.getClientRects().length > 0, value: select.value, title: select.title,
     inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, onTop: !!top && (top === select || select.contains(top)),
-    presetValue: preset && !preset.closest('[hidden]') ? preset.value : null, barHeight: bar.getBoundingClientRect().height, barRight: bar.getBoundingClientRect().right, barLeft: bar.getBoundingClientRect().left, firstDate: preset && !preset.closest('[hidden]') && preset.options[0] ? preset.options[0].textContent : null,
+    presetValue: preset && !preset.closest('[hidden]') ? preset.value : null, barHeight: bar.getBoundingClientRect().height, actionsHeight: (() => {
+      // La barre d'une variable du document = la ligne du nom en tête (js/floating-toolbars.js:syncNameRow, choix d'Antoine du 15/12) + la rangée des actions et des réglages : seule cette rangée doit tenir sur UNE ligne.
+      const row = bar.querySelector('[data-var-name]');
+      const named = row && !row.hidden ? row.getBoundingClientRect().height + (parseFloat(getComputedStyle(row).marginBottom) || 0) + (parseFloat(getComputedStyle(bar).rowGap) || 0) : 0;
+      return bar.getBoundingClientRect().height - named;
+    })(), barRight: bar.getBoundingClientRect().right, barLeft: bar.getBoundingClientRect().left, firstDate: preset && !preset.closest('[hidden]') && preset.options[0] ? preset.options[0].textContent : null,
     overflowX: document.documentElement.scrollWidth - innerWidth,
   };
 });
@@ -350,7 +355,7 @@ async function bubblePass(colorScheme, lang) {
   await page.waitForTimeout(350);
   const open = await regionState(page);
   check(`${tag} : un vrai clic sur la bulle d'une date ouvre la barre avec la liste « Région », entière, au premier plan, sans défilement de côté`,
-    open.bar && open.shown && open.inViewport && open.onTop && open.overflowX <= 1 && open.barLeft >= 0 && open.barRight <= 700.5 && open.barHeight < 50, open);
+    open.bar && open.shown && open.inViewport && open.onTop && open.overflowX <= 1 && open.barLeft >= 0 && open.barRight <= 700.5 && open.actionsHeight < 50, open);
   check(`${tag} : une bulle d'avant (sans région gardée) montre « Document » et l'info-bulle dit qu'elle suit le document`, open.value === '' && /document/i.test(open.title), { value: open.value, title: open.title });
   const ratio = await ratioOf(page, '.v2-varfmt-toolbar.visible select[data-role="var-region"]');
   check(`${tag} : le texte de la liste est lisible (contraste ${ratio} ≥ 4,5:1)`, ratio >= 4.5, ratio);
@@ -389,7 +394,7 @@ async function bubblePass(colorScheme, lang) {
   await page.mouse.click(amount.x, amount.y);
   await page.waitForTimeout(350);
   const number = await regionState(page);
-  check(`${tag} : la barre d'un nombre a la liste, entière et au premier plan, et reste sur une seule ligne`, number.bar && number.shown && number.inViewport && number.onTop && number.barHeight < 50, number);
+  check(`${tag} : la barre d'un nombre a la liste, entière et au premier plan, et reste sur une seule ligne`, number.bar && number.shown && number.inViewport && number.onTop && number.actionsHeight < 50, number);
   await context.close();
 }
 
