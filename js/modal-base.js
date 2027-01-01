@@ -17,16 +17,33 @@ const ModalBase = (function () {
   const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex], [contenteditable="true"]';
   let lastOutside = null;    // dernier élément focalisé hors d'une fenêtre reprise : l'ouvreur quand le module a déjà mis le focus dedans
 
-  // Éléments atteignables à Tab dans `root`, dans l'ordre du document : ni désactivés, ni cachés (hidden, display:none d'un ancêtre), ni retirés de
-  // l'ordre de tabulation (tabindex="-1", comme les lignes d'une liste avec recherche). Exportée : une fenêtre retracée y retrouve le champ qui avait le
-  // focus par son rang (js/condition-fields.js:refreshColumnsOnOpen).
-  function focusables(root) {
-    return Array.from(root.querySelectorAll(FOCUSABLE)).filter(e =>
-      !e.disabled && e.tabIndex >= 0 && !e.closest('[hidden]') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+  // Le titre d'un repli (<summary>, le premier de son <details>) se tabule comme un bouton : le tour de Tab le compte, le premier focus d'une fenêtre non
+  // (il va au premier champ).
+  const FOLD_TITLE = 'details > summary:first-of-type';
+
+  // Le contenu d'un repli FERMÉ (<details> sans `open`) n'est atteignable ni à Tab ni par focus() - seul son titre l'est. Les navigateurs récents le gardent
+  // pourtant mis en page (getClientRects() y rend un rectangle) : le « premier » ou le « dernier » élément d'une fenêtre pouvait alors être un champ caché,
+  // focus() n'y faisait rien et Tab ne rentrait plus dans la fenêtre (ni ne bouclait) tant que le repli restait fermé.
+  function inClosedFold(e) {
+    for (let fold = e.parentElement && e.parentElement.closest('details'); fold; fold = fold.parentElement && fold.parentElement.closest('details')) {
+      const title = fold.querySelector(':scope > summary');
+      if (!fold.open && !(title && title.contains(e))) return true;
+    }
+    return false;
+  }
+
+  // Éléments atteignables à Tab dans `root`, dans l'ordre du document : ni désactivés, ni cachés (hidden, display:none d'un ancêtre, repli fermé), ni retirés
+  // de l'ordre de tabulation (tabindex="-1", comme les lignes d'une liste avec recherche). `withTitles` : les titres de repli en font partie (le tour de Tab
+  // en a besoin pour boucler au bon endroit ; pas le premier focus). Exportée : une fenêtre retracée y retrouve le champ qui avait le focus par son rang
+  // (js/condition-fields.js:refreshColumnsOnOpen).
+  function focusables(root, withTitles) {
+    return Array.from(root.querySelectorAll(withTitles ? FOCUSABLE + ', ' + FOLD_TITLE : FOCUSABLE)).filter(e =>
+      !e.disabled && (e.tagName === 'SUMMARY' ? e.getAttribute('tabindex') !== '-1' : e.tabIndex >= 0) && !e.closest('[hidden]') && !inClosedFold(e)
+      && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
   }
 
   function trapTab(win, event) {
-    const list = focusables(win.box);
+    const list = focusables(win.box, true);
     if (!list.length) { event.preventDefault(); win.box.focus(); return; }
     const first = list[0];
     const last = list[list.length - 1];

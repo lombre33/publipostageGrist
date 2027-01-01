@@ -2136,7 +2136,9 @@ Deux options utiles :
   quand le focus est tombé sur `<body>` -, qu'Échap la ferme après neuf Tab comme depuis `<body>` et rende le focus à l'éditeur, et que le choix de la clé d'une
   table pas encore liée (ouvert par-dessus la condition) garde le clavier : Tab y reste, un premier Échap le ferme seul ; enfin que les trois aient la même
   largeur et le voile du thème (`--pp-scrim`), qu'un clic sur le voile ne ferme rien, que `role="dialog"` soit nommé par le titre affiché et qu'elles tiennent
-  dans 360 px. Il n'emploie que les sélecteurs des fenêtres d'avant la base (`#var-…-modal`, `h3`, `.var-modal-actions`) : contre l'ancien code il échoue par
+  dans 360 px. Les replis (`<details>`) des fenêtres : leur titre est un arrêt de Tab et de Maj+Tab, et fermés, leurs champs n'y sont pas (les navigateurs
+  récents les gardent mis en page mais `focus()` n'y fait rien : le tour laissait le focus sur le voile, ou en sortait par le titre du repli) ; « dans la
+  fenêtre » veut dire dans le cadre, un focus resté sur le voile n'y est pas. Il n'emploie que les sélecteurs des fenêtres d'avant la base (`#var-…-modal`, `h3`, `.var-modal-actions`) : contre l'ancien code il échoue par
   ses constats (41 sur 131 : titre qui défile hors du cadre, Tab qui part dans l'éditeur, Échap muet, largeurs de 480 et 420 px), pas par un sélecteur absent.
   `MODAL_BASE_SHOTS=<dossier>` enregistre aussi des captures à relire à l'œil.
 - Un dixième, `dialogsMouse` (`dev-tests/verify-dialogs-mouse.mjs`), ouvre à 700×400, en clair puis en sombre, la saisie et la confirmation du widget (`js/dialogs.js`,

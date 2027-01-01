@@ -269,15 +269,16 @@ async function walk(id, key, limit = 120) {
       let n = window.__tabIds.get(a);
       const again = n !== undefined;
       if (!again) { n = ++window.__tabN; window.__tabIds.set(a, n); }
-      return { inside: document.querySelector(sel).contains(a), again, actions: !!(a && a.closest && a.closest('.var-modal-actions')), what: a ? a.tagName + '.' + String(a.className).split(' ')[0] : 'null' };
+      return { inside: document.querySelector(sel + ' .pp-modal-box').contains(a), again, actions: !!(a && a.closest && a.closest('.var-modal-actions')), what: a ? a.tagName + '.' + String(a.className).split(' ')[0] : 'null' };
     }, id);
     trail.push(st);
     if (!st.inside || st.again) break;
   }
-  return { presses: trail.length, left: trail.some(s => !s.inside), wrapped: trail.length > 0 && trail[trail.length - 1].again && trail[trail.length - 1].inside, actions: trail.some(s => s.actions), last: trail[trail.length - 1] };
+  return { presses: trail.length, left: trail.some(s => !s.inside), wrapped: trail.length > 0 && trail[trail.length - 1].again && trail[trail.length - 1].inside, actions: trail.some(s => s.actions), tags: trail.map(s => s.what), last: trail[trail.length - 1] };
 }
 const forgetTabs = () => page.evaluate(() => { window.__tabIds = new WeakMap(); });
-const insideNow = id => page.evaluate(sel => document.querySelector(sel).contains(document.activeElement), id);
+// Dans le CADRE de la fenêtre : un focus resté sur le voile (clic à côté) n'y est pas, Tab doit l'y faire entrer.
+const insideNow = id => page.evaluate(sel => document.querySelector(sel + ' .pp-modal-box').contains(document.activeElement), id);
 const blurFocus = () => page.evaluate(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); return document.activeElement === document.body; });
 const focusInEditor = () => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.tiptap'));
 
@@ -358,6 +359,21 @@ for (const theme of ['light', 'dark']) {
     await forgetTabs();
     const backward = await walk(id, 'Shift+Tab');
     check(`${T} : Maj+Tab fait le tour dans l’autre sens (${backward.presses} appuis) sans jamais sortir`, !backward.left && backward.wrapped && backward.actions, backward);
+    // Les replis (<details>) de la fenêtre : leur titre est un arrêt du tour, et fermés, leurs champs n'en sont pas (les navigateurs récents les gardent mis en page,
+    // mais focus() n'y fait rien : un tour qui les compte laissait le focus sur le voile, ou en sortait par le titre du repli).
+    const folds = await page.evaluate(sel => {
+      const box = document.querySelector(sel + ' .pp-modal-box');
+      const tour = ModalBase.focusables(box, true);
+      return Array.from(box.querySelectorAll('details')).filter(d => d.getClientRects().length > 0).map(d => {
+        const title = d.querySelector(':scope > summary');
+        return { name: title ? title.textContent.trim() : '', open: d.open, titleInTour: !!title && tour.includes(title), hiddenInTour: d.open ? 0 : tour.filter(e => d.contains(e) && !title.contains(e)).length };
+      });
+    }, id);
+    if (win.key === 'linked') check(`${T} : la fenêtre a bien un repli fermé (mise en place du scénario)`, folds.some(f => !f.open), folds);
+    if (folds.length) {
+      check(`${T} : ${folds.length} repli(s) : le titre est dans le tour de Tab, et ce qu'un repli fermé cache n'y est pas`, folds.every(f => f.titleInTour && f.hiddenInTour === 0), folds);
+      check(`${T} : Tab et Maj+Tab s'arrêtent sur le titre du repli`, forward.tags.some(t => t.startsWith('SUMMARY')) && backward.tags.some(t => t.startsWith('SUMMARY')), { forward: forward.tags, backward: backward.tags });
+    }
 
     // 6) Focus tombé sur <body> (un champ redessiné, un bouton retiré) : Tab et Maj+Tab rentrent dans la fenêtre.
     check(`${T} : le focus est bien tombé sur <body> (mise en place du scénario)`, await blurFocus());
