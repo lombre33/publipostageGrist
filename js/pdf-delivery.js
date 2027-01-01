@@ -239,8 +239,11 @@ const PdfDelivery = (function () {
       const off = value !== 'download' && !canShelve;
       row.setAttribute('aria-checked', value === where ? 'true' : 'false');
       row.classList.toggle('v2-hover-row-disabled', off);
-      if (off) { row.setAttribute('aria-disabled', 'true'); row.title = I18n.t('destination.off.tip'); }
-      else { row.removeAttribute('aria-disabled'); row.removeAttribute('title'); }
+      row.toggleAttribute('data-explains', off);
+      if (off) row.setAttribute('aria-disabled', 'true'); else row.removeAttribute('aria-disabled');
+      // La raison est l'info-bulle de la ligne ; son clic explique déjà (`pick` : la fenêtre commune). C'est la cause « explain » de js/lock-reasons.js, qui dit sans rien arrêter - et qui garde la bulle d'un grisé
+      // (js/lock-bubble.js:wireGreyed, qui prend toute ligne grisée à info-bulle sans cause) de s'ouvrir EN PLUS de la fenêtre : Échap fermait la bulle d'abord, la fenêtre restait.
+      LockReasons.set(row, 'explain', off ? I18n.t('destination.off.tip') : '');
     });
   }
 

@@ -263,11 +263,15 @@ console.log('\n[l’app seule]');
     const ov = document.getElementById('pp-dialog-modal');
     if (!ov || getComputedStyle(ov).display === 'none') return null;
     const box = ov.querySelector('.modal-content').getBoundingClientRect();
-    return { title: ov.querySelector('h3').textContent, message: ov.querySelector('.pp-dialog-message').textContent, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+    return { title: ov.querySelector('h3').textContent, message: ov.querySelector('.pp-dialog-message').textContent, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, bubble: !!document.querySelector('.pp-lockbubble') };
   });
   check('un clic sur la ligne grisée ouvre la fenêtre commune (dans le panneau) qui dit qu’il faut Grist Factory Suite', !!notice && notice.inside && /Grist Factory Suite/.test(notice.title + ' ' + notice.message), notice);
+  // Une seule explication : la fenêtre. La bulle des lignes grisées (js/lock-bubble.js) ne s'ouvre pas en plus - Échap la fermait d'abord, et la fenêtre restait à l'écran.
+  check('la ligne grisée explique par la fenêtre seule : aucune bulle de grisé n’est ouverte en plus', !!notice && notice.bubble === false, notice);
   await page.keyboard.press('Escape');
   await sleep(300);
+  const windowGone = await app.evaluate(() => { const ov = document.getElementById('pp-dialog-modal'); return !ov || getComputedStyle(ov).display === 'none'; });
+  check('un seul Échap ferme la fenêtre', windowGone);
   await hoverRow(page, app, ROW('gfs'));
   rows = await stateOf(app, ROWS);
   check('le clic sur la ligne grisée ne coche rien : « Télécharger » reste cochée', ticked(rows) === 'download', rows.map(x => x.checked));
