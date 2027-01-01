@@ -342,19 +342,29 @@ await clickOn('#v2-btn-settings');
 await sleep(300);
 check('la fenêtre Réglages s\'ouvre', await page.evaluate(() => getComputedStyle(document.getElementById('settings-modal')).display !== 'none'));
 // Changer de langue recharge la page, rien d'autre (demande du 14/10) : plus rien n'est retraduit sur place.
+// Ce document de test n'est pas un modèle enregistré (il n'a pas de ligne dans Grist) : quitter écrit d'abord (js/main-leave.js:askBeforeLeaving, consigne 120 de GFS). Il naît dans Grist AVANT le rechargement, sans
+// question ; « Enregistrer / Ne pas enregistrer » ne se pose que si l'écriture n'a pas pu se faire. L'essai note dans le navigateur (sessionStorage survit au rechargement) si une question s'est montrée et si le
+// document avait une ligne (un modèle courant) à l'instant de partir.
+await page.evaluate(() => {
+  const asking = () => Array.from(document.querySelectorAll('#pp-dialog-modal .var-modal-actions button')).some(x => x.getClientRects().length > 0);
+  new MutationObserver(() => { if (asking()) sessionStorage.setItem('e2e-question', '1'); }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  window.addEventListener('beforeunload', () => sessionStorage.setItem('e2e-partant', String(Templates.getCurrentId())));
+});
 const reloaded = page.waitForNavigation({ waitUntil: 'load', timeout: 60000 });
 const frRadio = await clickOn('input[name="settings-lang"][value="fr"] + span');
-await sleep(500);
-// Ce document de test n'est pas un modèle enregistré : la question « Discard / Cancel » (nouveau modèle sans nom) passe d'abord, « Discard » laisse la page se recharger.
-const asked = await page.evaluate(() => {
-  const b = Array.from(document.querySelectorAll('#pp-dialog-modal .var-modal-actions button')).find(x => /^(Ne pas enregistrer|Don’t save)$/.test(x.textContent.trim()) && x.getClientRects().length > 0);
-  if (b) b.setAttribute('data-e2e', 'discard');
-  return !!b;
-});
-check('un document pas enregistré : la question passe devant Réglages avant le rechargement', asked);
-if (asked) await clickOn('[data-e2e="discard"]');
+const questioned = await Promise.race([
+  reloaded.then(() => false),
+  page.waitForFunction(() => sessionStorage.getItem('e2e-question') === '1', null, { timeout: 20000 }).then(() => true, () => false),
+]);
+// Une question posée (l'écriture a échoué : le check plus bas le dit) ne doit pas laisser l'essai attendre un rechargement qui ne vient pas : « Ne pas enregistrer » le laisse se faire.
+if (questioned) {
+  await page.evaluate(() => { const b = Array.from(document.querySelectorAll('#pp-dialog-modal .var-modal-actions button')).find(x => /^(Ne pas enregistrer|Don’t save)$/.test(x.textContent.trim()) && x.getClientRects().length > 0); if (b) b.setAttribute('data-e2e', 'discard'); });
+  await clickOn('[data-e2e="discard"]');
+}
 await reloaded;
 await waitForReady();
+const leaving = await page.evaluate(() => ({ question: sessionStorage.getItem('e2e-question'), partant: sessionStorage.getItem('e2e-partant') }));
+check('un document pas enregistré : aucune question devant Réglages, il est écrit dans Grist (un modèle courant) avant le rechargement', leaving.question === null && /^\d+$/.test(leaving.partant || ''), leaving);
 await preparePage();
 await seedStub();
 check('le choix "Français" recharge la page, qui repart en français et le garde (fenêtre Réglages refermée)', await page.evaluate(() => I18n.getLang() === 'fr' && document.documentElement.lang === 'fr' && localStorage.getItem('pp_lang') === 'fr' && getComputedStyle(document.getElementById('settings-modal')).display === 'none'), frRadio);
