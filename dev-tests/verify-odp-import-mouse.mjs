@@ -80,10 +80,11 @@ const buildFile = async (page, kind) => Buffer.from(await page.evaluate(async (w
         slide('Image', pictureFrame('Pictures/rouge.png', { box: { x: 2, y: 4, w: 8, h: 5 }, desc: 'Un point rouge' }) + lineEl('line', 12, 6, 24, 9, 'gr3'), { style: 'dp1' }),
       ],
     }),
+    // Le tracé libre du rapport est ILLISIBLE (un seul point) : l'import reprend aujourd'hui les polygones lisibles (js/odp-import.js, freeObject) et ne compte que ceux qu'il ne peut pas lire.
     report: () => ({
       auto: common + graphic('gr2', 'draw:fill="solid" draw:fill-color="#445566" draw:stroke="none"'),
       pages: [slide('Bilan', frameText(paragraph(span('Résultats', 'T1')), { style: 'gr1', box: { x: 2, y: 1.5, w: 24, h: 2.5 } }) + shape('mso-spt-inconnue', { style: 'gr2', box: { x: 3, y: 6, w: 6, h: 3 } })
-        + '<draw:polygon draw:points="0,0 10,10 0,10" svg:viewBox="0 0 10 10" svg:x="12cm" svg:y="6cm" svg:width="4cm" svg:height="4cm"/>'
+        + '<draw:polygon draw:points="0,0 1" svg:viewBox="0 0 1 1" svg:x="12cm" svg:y="6cm" svg:width="4cm" svg:height="4cm"/>'
         + '<anim:par presentation:node-type="on-click"><anim:par presentation:node-type="with-previous"/></anim:par>')],
     }),
     drawing: () => ({ mime: 'application/vnd.oasis.opendocument.graphics', bodyTag: 'office:drawing', pages: '<draw:page draw:name="p1"/>' }),
