@@ -334,6 +334,8 @@ console.log(`\n=== Lignes et colonnes choisies par leurs bandeaux, à la vraie s
 
 // ---------- 1) Copier : toutes les cases, comme en glissant ----------
 await loadGrid(page, GRID);
+// La souris d'une page neuve part de (0, 0) : en ligne droite vers le numéro 2 elle passerait sur « Normal » de la barre d'outils, dont le menu s'ouvre au survol et recevrait le clic (selon la hauteur du plan de travail).
+await parkMouse(page);
 await pickLines(page, 'row', 1, 2);
 check('les numéros 2 et 3 (clic, puis Maj + clic) sélectionnent les dix cases des deux lignes', same(await selectedAt(page), cellsBetween(2, 3, 1, COLS)), await selectedAt(page));
 let ribbonCopy = await copyKeys(page);

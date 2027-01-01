@@ -264,11 +264,11 @@ async function runTheme(theme) {
 
   // ---------- 1) La barre, curseur dans la première case ----------
   await clickGrid(page, 1, 1);
-  const SHOWN = ['row-before', 'row-after', 'row-del', 'rows-equalize', 'col-before', 'col-after', 'col-del', 'cols-equalize', 'table-del', 'cell-merge', 'cell-split', 'caption', 'fill-open', 'cell-style', 'borders-open', 'valign-top', 'valign-middle', 'valign-bottom', 'row-repeat'];
-  // Les trois alignements verticaux : les trois boutons avant « Répéter la ligne », le dernier de la barre.
-  const ALIGNS = SHOWN.slice(-4, -1);
+  const SHOWN = ['row-before', 'row-after', 'row-del', 'rows-equalize', 'col-before', 'col-after', 'col-del', 'cols-equalize', 'table-del', 'cell-merge', 'cell-split', 'caption', 'fill-open', 'cell-style', 'borders-open', 'valign-top', 'valign-middle', 'valign-bottom', 'row-repeat', 'row-pivot'];
+  // Les trois alignements verticaux : les trois boutons avant « Répéter la ligne » et « Tableau croisé… », les deux derniers de la barre.
+  const ALIGNS = ['valign-top', 'valign-middle', 'valign-bottom'];
   let bar = await barState(page);
-  check(`${label} - la barre de la case porte ses 19 boutons dans l'ordre Lignes, Colonnes (chacune avec son « Égaliser »), Fusion, Légende, Fond, Style de case, Bordures, Alignement vertical, Répéter la ligne, tous dans la bande, sur une seule ligne à ${WIDTH} px`,
+  check(`${label} - la barre de la case porte ses 20 boutons dans l'ordre Lignes, Colonnes (chacune avec son « Égaliser »), Fusion, Légende, Fond, Style de case, Bordures, Alignement vertical, Répéter la ligne, Tableau croisé, tous dans la bande, sur une seule ligne à ${WIDTH} px`,
     !!bar && bar.dockShown && bar.order.join() === SHOWN.join() && SHOWN.every(a => bar.buttons[a].inside) && bar.height <= 34 && bar.dockHeight <= 40, { order: bar && bar.order, height: bar && bar.height, dock: bar && bar.dockHeight });
   check(`${label} - « Fusionner les cases », « Scinder la case » et « Supprimer le tableau » sont grisés (pas retirés) quand une seule case est choisie`,
     !!bar && ['cell-merge', 'cell-split', 'table-del'].every(a => bar.buttons[a].locked && bar.buttons[a].shown && bar.buttons[a].greyed) && !['row-before', 'col-after', 'fill-open', 'valign-top'].some(a => bar.buttons[a].locked), bar && bar.buttons);
@@ -461,8 +461,8 @@ async function runTheme(theme) {
     const greyedByReason = b => !!b && b.classList.contains('is-disabled') && !b.classList.contains('v2-hf-locked') && b.getAttribute('aria-disabled') === 'true' && !!b.title;
     return { floating: !bar.classList.contains('docked') && bar.parentElement === document.body, visible: bar.classList.contains('visible'), shown, seps, delGrey: del.classList.contains('v2-hf-locked'), mergeGrey: greyedByReason(merge), splitGrey: greyedByReason(split) };
   });
-  check(`${label} - tableau de document : la barre flotte, avec ses 19 boutons (lignes, colonnes, tableau, fusion, légende, fond, style de case, bordures, alignement vertical, répéter la ligne), « Fusionner » et « Scinder » grisés avec leur raison (une seule case)`,
-    !!classic && classic.floating && classic.visible && classic.shown.join() === 'row-before,row-after,row-del,rows-equalize,col-before,col-after,col-del,cols-equalize,table-del,cell-merge,cell-split,caption,fill-open,cell-style,borders-open,valign-top,valign-middle,valign-bottom,row-repeat' && !classic.delGrey && classic.mergeGrey && classic.splitGrey, classic);
+  check(`${label} - tableau de document : la barre flotte, avec ses 20 boutons (lignes, colonnes, tableau, fusion, légende, fond, style de case, bordures, alignement vertical, répéter la ligne, tableau croisé), « Fusionner » et « Scinder » grisés avec leur raison (une seule case)`,
+    !!classic && classic.floating && classic.visible && classic.shown.join() === 'row-before,row-after,row-del,rows-equalize,col-before,col-after,col-del,cols-equalize,table-del,cell-merge,cell-split,caption,fill-open,cell-style,borders-open,valign-top,valign-middle,valign-bottom,row-repeat,row-pivot' && !classic.delGrey && classic.mergeGrey && classic.splitGrey, classic);
 
   await context.close();
 }

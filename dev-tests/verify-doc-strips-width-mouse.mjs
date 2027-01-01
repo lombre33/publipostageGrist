@@ -251,7 +251,8 @@ const pageBody = page => page.evaluate(() => {
 const selectionText = page => page.evaluate(() => { const sel = EditorCore.getEditor().state.selection; return (sel.$anchorCell ? 'cases:' + sel.ranges.length : '') + sel.$from.parent.textContent; });
 
 // Ramène la poignée `selector` dans le plan de travail, comme le ferait la main sur la molette : dans un panneau de 420 px le plan ne fait que 150 px de haut, le bandeau des lettres (posé
-// juste au-dessus du tableau) passe sous la barre d'outils quand le haut du tableau touche le haut du plan, et un tableau de 450 px dépasse le panneau à droite.
+// juste au-dessus du tableau) passe sous la barre d'outils quand le haut du tableau touche le haut du plan, et un tableau de 450 px dépasse le panneau à droite. Le haut du plan est la languette du
+// panneau (14 px, au milieu : css/bar-fold.css), qui passe devant le document par dessein : la poignée se range à 22 px du haut (le `scroll-padding-top` du plan), jamais dessous.
 async function reach(page, selector) {
   await page.evaluate((sel) => {
     const box = document.getElementById('editor-container');
@@ -260,7 +261,7 @@ async function reach(page, selector) {
     const area = box.getBoundingClientRect();
     const r = handle.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    if (cy < area.top + 6) box.scrollTop -= area.top + 6 - cy;
+    if (cy < area.top + 22) box.scrollTop -= area.top + 22 - cy;
     if (cy > area.bottom - 6) box.scrollTop += cy - (area.bottom - 6);
     if (cx > area.right - 6) box.scrollLeft += cx - (area.right - 6);
     if (cx < area.left + 6) box.scrollLeft -= area.left + 6 - cx;

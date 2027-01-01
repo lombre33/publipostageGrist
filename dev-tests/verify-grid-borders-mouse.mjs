@@ -352,7 +352,7 @@ async function runTheme(theme) {
   const order = bar ? bar.order : [];
   check(`${label} - le bouton « Bordures » est dans la barre de la case, entre le fond et l'alignement vertical, dans la bande, actif`,
     !!chip && chip.shown && chip.inside && !chip.locked && chip.title === 'Bordures' && order.indexOf('cell-style') === order.indexOf('fill-open') + 1 && order.indexOf('borders-open') === order.indexOf('cell-style') + 1 && order.indexOf('valign-top') === order.indexOf('borders-open') + 1, { chip, order });
-  check(`${label} - la barre, avec ses 19 boutons (dont « Répéter la ligne », après l'alignement vertical), tient toujours sur une seule ligne à ${WIDTH} px`, !!bar && bar.height <= 34 && bar.dockHeight <= 40 && bar.order.length === 19, bar && { height: bar.height, dock: bar.dockHeight, n: bar.order.length });
+  check(`${label} - la barre, avec ses 20 boutons (dont « Répéter la ligne » et « Tableau croisé… », après l'alignement vertical), tient toujours sur une seule ligne à ${WIDTH} px`, !!bar && bar.height <= 34 && bar.dockHeight <= 40 && bar.order.length === 20, bar && { height: bar.height, dock: bar.dockHeight, n: bar.order.length });
 
   // ---------- 2) Le menu s'ouvre sous la bande, tout est sous le pointeur ----------
   await realClick(page, button('borders-open'));
@@ -375,8 +375,10 @@ async function runTheme(theme) {
 
   // ---------- 3) « Intérieures » grisé pour une seule case, un clic dessus ne fait rien ----------
   check(`${label} - « Intérieures » est grisé (une seule case n'a pas de trait intérieur), les sept autres réglages ne le sont pas`, !!menu && menu.states['borders:inner'].disabled && PRESET_IDS.filter(id => id !== 'inner').every(id => !menu.states['borders:' + id].disabled), menu && menu.states);
-  const innerLook = await page.evaluate(sel => getComputedStyle(document.querySelector(sel)).opacity, preset('inner'));
-  check(`${label} - « Intérieures » grisé est atténué à l'écran, pas retiré (opacité ${innerLook})`, Number(innerLook) < 0.6 && Number(innerLook) > 0);
+  // Le grisé du widget (css/greyed.css, audit d'interface n° 4) : texte et icône au gris moyen, SANS transparence (window.ppGreyed, dev-tests/grist-stub.js) ; les réglages qui restent actifs gardent la
+  // couleur du texte, et le réglage grisé garde sa boîte à l'écran (grisé, jamais retiré).
+  const innerLook = await page.evaluate(([inner, other]) => { const box = document.querySelector(inner).getBoundingClientRect(); return { greyed: window.ppGreyed(document.querySelector(inner)), otherGreyed: window.ppGreyed(document.querySelector(other)), shown: box.width > 0 && box.height > 0 }; }, [preset('inner'), preset('all')]);
+  check(`${label} - « Intérieures » grisé prend le gris du widget, sans transparence, et n'est pas retiré (grisé ${innerLook.greyed}, « Tout » grisé ${innerLook.otherGreyed}, visible ${innerLook.shown})`, innerLook.greyed && !innerLook.otherGreyed && innerLook.shown, innerLook);
   await realClick(page, preset('inner'));
   menu = await menuState(page);
   check(`${label} - un clic sur « Intérieures » grisé ne fait rien : le menu reste ouvert, aucun trait écrit`, !!menu && menu.shown && (await borderAttrCount(page)) === 0);
@@ -613,9 +615,10 @@ async function runTheme(theme) {
     ['#111827', '#7f1d1d', '#14532d', '#1e3a8a', '#4c1d95', '#831843', '#713f12', '#164e63', '#3f6212', '#9f1239'].forEach(color => ColorStore.add('document', color));
   });
   await realClick(page, button('fill-open'));
+  // 73 boutons : 70 pastilles (la palette de 50 et les deux rangées de 10), « Personnalisé… », « Aucun » et « Motif… » (hachures, points, damier : le pied du menu de fond de case, js/floating-toolbars.js).
   const fullFill = await openMenuInfo(page);
   check(`${label} - avec dix couleurs gardées dans chaque rangée (${fullFill && fullFill.kept.join(' et ')}) le menu de fond s'ouvre toujours sous la bande (haut ${fullFill && fullFill.top} pour une bande qui finit à ${fullFill && fullFill.dockBottom}), tout entier dans le panneau (${fullFill && fullFill.h} px de haut, au plus 207), ses ${fullFill && fullFill.buttons} boutons sous le pointeur, les rangées à droite de la palette et de son pied`,
-    !!fullFill && fullFill.below && fullFill.inside && fullFill.h <= 207 && fullFill.unreachable === 0 && fullFill.n === 1 && fullFill.buttons === 72 && sameKept(fullFill.kept, [10, 10]) && fullFill.rowsRightOfPalette, fullFill);
+    !!fullFill && fullFill.below && fullFill.inside && fullFill.h <= 207 && fullFill.unreachable === 0 && fullFill.n === 1 && fullFill.buttons === 73 && sameKept(fullFill.kept, [10, 10]) && fullFill.rowsRightOfPalette, fullFill);
   await realClick(page, button('borders-open'));
   const fullBorders = await openMenuInfo(page);
   check(`${label} - le menu Bordures aussi (${fullBorders && fullBorders.kept.join(' et ')} couleurs gardées) : sous la bande (haut ${fullBorders && fullBorders.top} pour une bande qui finit à ${fullBorders && fullBorders.dockBottom}), tout entier dans le panneau (${fullBorders && fullBorders.h} px de haut, au plus 207), ses ${fullBorders && fullBorders.buttons} boutons sous le pointeur, les rangées à droite de la palette et de son pied`,
@@ -689,7 +692,7 @@ async function runTheme(theme) {
     if (!bar) return null;
     return Array.from(bar.querySelectorAll('button[data-action]')).filter(b => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 0).map(b => b.dataset.action);
   });
-  check(`${label} - tableau de document : la barre porte « Bordures », l'alignement vertical et « Répéter la ligne » comme celle d'une grille ; ses boutons de fusion sont ceux du tableau de document (essais à la souris : verify-doc-table-tools-mouse.mjs)`, !!classic && classic.join() === 'row-before,row-after,row-del,rows-equalize,col-before,col-after,col-del,cols-equalize,table-del,cell-merge,cell-split,caption,fill-open,cell-style,borders-open,valign-top,valign-middle,valign-bottom,row-repeat', classic);
+  check(`${label} - tableau de document : la barre porte « Bordures », l'alignement vertical, « Répéter la ligne » et « Tableau croisé… » comme celle d'une grille ; ses boutons de fusion sont ceux du tableau de document (essais à la souris : verify-doc-table-tools-mouse.mjs)`, !!classic && classic.join() === 'row-before,row-after,row-del,rows-equalize,col-before,col-after,col-del,cols-equalize,table-del,cell-merge,cell-split,caption,fill-open,cell-style,borders-open,valign-top,valign-middle,valign-bottom,row-repeat,row-pivot', classic);
 
   await context.close();
 }

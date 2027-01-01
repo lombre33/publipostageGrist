@@ -270,4 +270,6 @@ try {
   await stopServer();
 }
 console.log(failed ? `\n${failed} échec(s) sur ${total}` : `\nTout est vert (${total})`);
+// La dernière ligne, au décompte que lit run-headless.mjs (« N/N passés ») : sans elle le lanceur compte ce script en échec (« sortie inattendue ») même quand tout est vert.
+console.log(`\n${total - failed}/${total} passés`);
 process.exit(failed ? 1 : 0);

@@ -254,14 +254,16 @@ const insideBox = (r, box, slack = 0.5) => !!r && r.left >= box.left - slack && 
 const visiblePart = (r, box) => ({ w: Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left)), h: Math.max(0, Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)) });
 const overlap = (a, b) => !!a && !!b && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 const barRect = page => page.evaluate((sel) => { const b = document.querySelector(sel); if (!b) return null; const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }, BAR);
-// Ce qu'un vrai pointeur trouve au centre de `selector` : est-ce lui (ou un de ses enfants) ?
-const hitsIt = (page, selector) => page.evaluate((sel) => {
+// Ce qu'un vrai pointeur trouve au centre de `selector` : est-ce lui (ou un de ses enfants) ? `pastTabs` saute les deux languettes flottantes (celle du panneau du haut, celle du plan à gauche), qui passent
+// devant le document par dessein, comme devant le texte : le coin d'un tableau qui est tout en haut d'une page sans A4 est sous la languette du plan, il n'en reste pas moins au-dessus de la page.
+const FLOATING_TABS = '#v2-bar-fold-tab, #v2-outline-tab';
+const hitsIt = (page, selector, pastTabs = false) => page.evaluate(([sel, tabs, skip]) => {
   const node = document.querySelector(sel);
   if (!node) return false;
   const r = node.getBoundingClientRect();
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find(e => !skip || !e.matches(tabs));
   return !!top && (top === node || node.contains(top));
-}, selector);
+}, [selector, FLOATING_TABS, pastTabs]);
 // Le texte d'avant, le tableau et le texte d'après : leurs rectangles.
 const flow = page => page.evaluate(() => Array.from(document.querySelectorAll('.tiptap > p, .tiptap table')).map((node) => { const r = node.getBoundingClientRect(); return [Math.round(r.left * 10) / 10, Math.round(r.top * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]; }));
 const sameFlow = (a, b) => a.length === b.length && a.every((r, i) => r.every((v, k) => near(v, b[i][k], 0.6)));
@@ -309,8 +311,8 @@ async function runTheme(theme, size, tag) {
     check(`${label}, ${mode} - les bandeaux se lisent : ${narrow ? 'chaque lettre et chaque numéro garde au moins 14 px de large dans le plan de travail' : 'entiers dans le plan de travail'}`, readable, { container: s.container, rows: s.rowsStrip, cols: s.cols });
     const firstText = await page.evaluate(() => document.querySelector('.tiptap table td p').getBoundingClientRect().left);
     check(`${label}, ${mode} - les numéros ne recouvrent pas le texte de la première colonne (leur bord droit à ${Math.round(s.rowsStrip.right)} px, le texte à ${Math.round(firstText)} px)`, s.rowsStrip.right <= firstText + 0.5, { right: s.rowsStrip.right, text: firstText });
-    const hits = [await hitsIt(page, COLHEAD(2)), await hitsIt(page, ROWHEAD(2)), await hitsIt(page, CORNER)];
-    check(`${label}, ${mode} - un vrai pointeur sur la lettre B, sur le numéro 2 et sur le coin tombe sur eux, pas sur la page`, hits.every(Boolean), hits);
+    const hits = [await hitsIt(page, COLHEAD(2)), await hitsIt(page, ROWHEAD(2)), await hitsIt(page, CORNER, true)];
+    check(`${label}, ${mode} - un vrai pointeur sur la lettre B, sur le numéro 2 et sur le coin tombe sur eux, pas sur la page (le coin : languettes flottantes mises à part)`, hits.every(Boolean), hits);
     const ratios = await page.evaluate(() => {
       const ratio = window.__ratio;
       const pick = sel => { const n = document.querySelector(sel); if (!n) return 0; const cs = getComputedStyle(n); return ratio(cs.color, cs.backgroundColor); };
