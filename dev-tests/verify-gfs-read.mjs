@@ -88,7 +88,7 @@ const PHRASE = {
 const LOCKS = {
   edit: ['btn-mode-edit'],
   template: ['v2-save-group', 'btn-delete', 'btn-link-rules', 'btn-rename-template', 'btn-set-default-template', 'v2-pdf-filename-cluster', 'v2-page-group'],
-  export: ['v2-quality-group', 'v2-export-pdf-group', 'btn-create-email'],
+  export: ['v2-quality-group', 'v2-export-pdf-group', 'btn-create-email', 'btn-create-emails'],
 };
 const ALL_LOCKED = Object.values(LOCKS).flat().sort();
 // « Commenter » (extensions/lecture-pdf/pdf-comments.js, consigne GFS 045) reste actif pour un PDF qui a du texte : seul un PDF sans texte ou une structure que Grist refuse le grise (verify-gfs-comment-threads.mjs).
