@@ -225,8 +225,8 @@ await page.waitForTimeout(300);
 }
 
 // 1c) « Mode lecture », « Type d’export » et « + » : le même geste. Le menu ouvert recouvre ce qu'il y a sous le bouton, un vrai clic le referme tout de suite, et la souris menée tout droit sur sa dernière ligne n'y trouve
-// plus le menu ; sortie puis retour sur le bouton, le menu se rouvre ; le focus clavier le rouvre aussi, souris dessus. Chaque bouton est cliqué deux fois : « Mode lecture » revient ainsi à l'édition, et « + » (qui
-// crée un document) est le dernier, la page repart de neuf après.
+// plus le menu ; sortie puis retour sur le bouton, le menu se rouvre ; le focus clavier le rouvre aussi, souris dessus. Chaque bouton est cliqué deux fois. « Mode lecture » garde la Lecture comme dernier choix de la personne (`pp_last_mode`) :
+// on revient à l'Édition, à la souris, avant de repartir d'une page neuve après « + » (la page rouverte reprend sinon la Lecture, sans éditeur).
 const CLOSE_ON_CLICK = [
   ['Mode lecture', '#btn-mode-read', '#v2-read-flyout', '#v2-btn-clean-reading'],
   ['Type d’export', '#v2-btn-quality', '#v2-quality-flyout', '#v2-quality-flyout [data-quality="light"]'],
@@ -255,7 +255,10 @@ for (const [label, btn, fly, last] of CLOSE_ON_CLICK) {
   await away(page);
   check(`${label} : ... la souris partie, le menu est refermé`, !(await open(page, fly)) && (await expanded(page, btn)) === 'false', { open: await open(page, fly) });
 }
-// « + » vient de créer des documents vides : on repart d'une page neuve (le modèle par défaut chargé) pour la suite.
+// On repart d'une page neuve (le modèle par défaut chargé) pour la suite. Le bouton « Mode lecture » a retenu la Lecture comme dernier choix (`pp_last_mode`, js/main.js startMode) : la page rouverte y serait, sans
+// éditeur, et les frappes de la suite n'iraient nulle part. La personne revient d'abord à l'Édition, d'un vrai clic, comme elle le ferait.
+await realClick(page, '#btn-mode-edit', 300);
+check('retour à l\'Édition d\'un vrai clic : l\'éditeur est à l\'écran avant de repartir d\'une page neuve', await page.evaluate(() => !document.body.classList.contains('pp-editor-hidden') && document.getElementById('btn-mode-edit').classList.contains('active')), await page.evaluate(() => document.body.className));
 await page.reload({ waitUntil: 'load' });
 await page.waitForFunction(() => { const el = document.getElementById('status-msg'); return !!el && /prêt|ready/i.test(el.textContent || ''); }, null, { timeout: 90000 });
 await page.waitForTimeout(300);
@@ -292,9 +295,11 @@ await page.keyboard.press('Tab');
 const kq2 = await page.evaluate(() => ({ active: document.activeElement.id, open: getComputedStyle(document.getElementById('v2-quality-flyout')).display, expanded: document.getElementById('v2-btn-quality').getAttribute('aria-expanded') }));
 check('Tab suivant : le menu de Type d’export se referme', kq2.open === 'none' && kq2.expanded === 'false' && kq2.active !== 'v2-btn-quality', kq2);
 await page.focus('#btn-save');
-const u0 = await page.evaluate(() => window.__gristStub.countActions('UpdateRecord', 'Publipostage_Modeles'));
+// Les enregistrements du modèle (`countSaves` : les UpdateRecord qui écrivent son Contenu) : la première copie de version d'un modèle y ajoute, à part, l'écriture de son seul jeton (consigne 137,
+// Templates.ensureToken), qui n'est pas un enregistrement de plus. Deux enregistrements du contenu, eux, seraient bien une double écriture.
+const u0 = await page.evaluate(() => window.__gristStub.countSaves('Publipostage_Modeles'));
 await page.keyboard.press('Enter'); await page.waitForTimeout(600);
-const u1 = await page.evaluate(() => window.__gristStub.countActions('UpdateRecord', 'Publipostage_Modeles'));
+const u1 = await page.evaluate(() => window.__gristStub.countSaves('Publipostage_Modeles'));
 check('Entrée sur le bouton Enregistrer (focus clavier) enregistre toujours : une écriture, sous le nom renommé', u1 - u0 === 1 && /Enregistré à/.test(await statusOf(page)) && (await names(page)).some(n => /renommé en route$/.test(n)), { u0, u1, status: await statusOf(page), names: await names(page) });
 await page.evaluate(() => document.activeElement && document.activeElement.blur());
 await away(page);
