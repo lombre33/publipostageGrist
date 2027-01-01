@@ -237,6 +237,13 @@ await realClick(page, '#btn-rename-template', 250);
 await page.keyboard.press('Enter'); await page.waitForTimeout(250);
 const unchanged = await page.evaluate(() => ({ field: document.getElementById('template-name').value, label: document.querySelector('.tts-trigger-label').textContent }));
 check('rouvrir le crayon et valider sans rien changer ne numérote pas : « Quittance (2) » reste « Quittance (2) »', unchanged.field === 'Quittance (2)' && unchanged.label === 'Quittance (2)', unchanged);
+// Un second vrai clic sur le crayon, pendant la saisie, referme le champ. Il le rouvrait : ce clic retire d'abord le focus au champ (js/editor-core.js, un clic sur le bouton d'un menu au survol),
+// qui se valide et se ferme à la perte du focus, avant que le gestionnaire du crayon ne lise l'état : il trouvait le champ fermé et l'ouvrait de nouveau. F2 (js/shortcuts.js) fait le même clic.
+await realClick(page, '#btn-rename-template', 250);
+const openedByPencil = await page.evaluate(() => ({ open: !document.getElementById('template-name').hidden, focus: document.activeElement && document.activeElement.id }));
+await realClick(page, '#btn-rename-template', 300);
+const closedByPencil = await page.evaluate(() => ({ hidden: document.getElementById('template-name').hidden, field: document.getElementById('template-name').value, label: document.querySelector('.tts-trigger-label').textContent, focus: document.activeElement && document.activeElement.id }));
+check('un second vrai clic sur le crayon pendant la saisie referme le champ sans le rouvrir (le nom ne bouge pas)', openedByPencil.open && openedByPencil.focus === 'template-name' && closedByPencil.hidden && closedByPencil.field === 'Quittance (2)' && closedByPencil.label === 'Quittance (2)' && closedByPencil.focus !== 'template-name', { openedByPencil, closedByPencil });
 await away(page);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------

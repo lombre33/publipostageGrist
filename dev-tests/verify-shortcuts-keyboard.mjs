@@ -598,6 +598,18 @@ async function tooltipsPart(T, fr) {
     return { hint: r.dataset.keyhint, shown: getComputedStyle(r, '::after').content.replace(/^"|"$/g, ''), visible: rect.width > 0 && rect.height > 0, inPanel: rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight, overflow: r.scrollWidth > r.clientWidth + 1 };
   });
   check(`${T} : le menu Souligné montre Ctrl+U à droite de sa première ligne, sans déborder`, underlineRow.visible && underlineRow.inPanel && !underlineRow.overflow && underlineRow.hint === 'Ctrl+U' && underlineRow.shown === 'Ctrl+U', underlineRow);
+  // Le crayon aussi ouvre un menu au survol (« Renommer », « Notice du document… ») : son info-bulle se retire dès qu'il s'ouvre, et le bouton ne la porte plus (il sortait de la liste ci-dessus
+  // avec sa touche : l'essai disait F2 nulle part). F2 se lit donc à droite de « Renommer », sans déborder ; le bouton et la ligne la disent aux lecteurs d'écran.
+  const pencilAt = await page.evaluate(() => { const r = document.getElementById('btn-rename-template').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(pencilAt.x, pencilAt.y);
+  await page.waitForTimeout(450);
+  const renameRow = await page.evaluate(() => {
+    const r = document.getElementById('v2-rename-row');
+    const rect = r.getBoundingClientRect();
+    return { hint: r.dataset.keyhint, shown: getComputedStyle(r, '::after').content.replace(/^"|"$/g, ''), visible: rect.width > 0 && rect.height > 0, inPanel: rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight, overflow: r.scrollWidth > r.clientWidth + 1,
+      aria: [document.getElementById('btn-rename-template').getAttribute('aria-keyshortcuts'), r.getAttribute('aria-keyshortcuts')], buttonTip: document.getElementById('btn-rename-template').hasAttribute('data-keytip') };
+  });
+  check(`${T} : le menu du crayon montre F2 à droite de « Renommer », sans déborder, et les lecteurs d'écran la lisent sur le bouton et sur la ligne`, renameRow.visible && renameRow.inPanel && !renameRow.overflow && renameRow.hint === 'F2' && renameRow.shown === 'F2' && renameRow.aria.join() === 'F2,F2' && !renameRow.buttonTip, renameRow);
   await hover('v2-btn-settings');
   const long = await tipOf('v2-btn-settings');
   check(`${T} : la touche la plus longue (${long.content}) tient aussi, sur le bouton le plus à droite`, long.opacity === 1 && long.left >= -0.5 && long.right <= WIDTH + 0.5 && /\(Alt\+/.test(long.content), long);

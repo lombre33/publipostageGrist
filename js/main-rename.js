@@ -142,7 +142,16 @@ const MainRename = (function () {
           markAutosaveDirty();
         },
       });
-      renameBtn.addEventListener('click', () => { templateNameInput.hidden ? openEditor() : commitAndClose(); });
+      // Un clic sur le crayon pendant la saisie referme le champ : celui de la souris, celui de F2 (js/shortcuts.js), celui d'Entrée sur le crayon. Mais ce clic retire d'abord
+      // le focus au champ, qui se valide et se ferme à la perte du focus : js/editor-core.js fait perdre le focus à tout champ de saisie au clic sur le bouton d'un menu au
+      // survol (le crayon en a un), en phase de capture, avant le gestionnaire ci-dessous. Celui-ci trouvait le champ déjà fermé et le rouvrait : F2 dans le champ ne
+      // le refermait jamais. L'état d'AVANT le clic se lit donc à la fenêtre, que la phase de capture traverse la première.
+      let openBeforeClick = false;
+      window.addEventListener('click', event => { if (renameBtn.contains(event.target)) openBeforeClick = !templateNameInput.hidden; }, true);
+      renameBtn.addEventListener('click', () => {
+        if (!openBeforeClick) openEditor();
+        else if (!templateNameInput.hidden) commitAndClose(); // pas déjà validé par la perte du focus que ce clic a causée
+      });
       // La ligne « Renommer » du menu du crayon (avec « Notice du document… », js/template-notice.js) fait ce que fait le crayon : son clic, et le même grisé (lecture seule, lecture d'un PDF) avec sa raison.
       const renameRow = document.getElementById('v2-rename-row');
       if (renameRow) {

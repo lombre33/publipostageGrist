@@ -294,7 +294,7 @@ const Shortcuts = (function () {
       // Modèles
       { id: 'save', group: 'templates', label: 'toolbar.save', key: 'Mod+s', native: true, scope: 'app', aria: tip('btn-save'), run: click('btn-save') },
       { id: 'new', group: 'templates', label: 'toolbar.new', key: '', scope: 'app', hint: '#v2-new-template-flyout .v2-hover-flyout-label', aria: tip('btn-new'), run: click('btn-new') },
-      { id: 'rename', group: 'templates', label: 'shortcuts.action.rename', key: 'F2', scope: 'app', hint: tip('btn-rename-template'), run: click('btn-rename-template') },
+      { id: 'rename', group: 'templates', label: 'shortcuts.action.rename', key: 'F2', scope: 'app', hint: tip('v2-rename-row'), aria: tip('btn-rename-template') + ', ' + tip('v2-rename-row'), run: click('btn-rename-template') },
       { id: 'setDefault', group: 'templates', label: 'shortcuts.action.setDefault', key: '', scope: 'app', hint: tip('btn-set-default-template'), run: click('btn-set-default-template') },
       { id: 'templates', group: 'templates', label: 'shortcuts.action.templates', key: 'Alt+m', scope: 'app', aria: '#v2-title-cluster .tts-trigger', run: templatesList },
       { id: 'delete', group: 'templates', label: 'shortcuts.action.delete', key: '', scope: 'app', hint: tip('btn-delete'), run: click('btn-delete') },
