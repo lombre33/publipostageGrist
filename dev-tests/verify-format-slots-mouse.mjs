@@ -136,6 +136,12 @@ async function pass(lang, theme, tag) {
   const T = (fr, en) => (english ? en : fr);
   try {
     console.log(`\n[${tag}] Le survol du pinceau ouvre le menu`);
+    // Un document neuf naît à son PREMIER geste (consigne 120 de GFS : sa ligne s'écrit aussitôt et le coin d'état dit « Enregistré à… »). Un vrai clic sur « Garder… » pris pour premier geste effacerait en 20 ms la phrase que
+    // mesure l'essai : la personne a tapé avant, à la vraie touche, et on fait de même avant de poser le document d'essai.
+    await page.evaluate(() => EditorCore.getEditor().commands.focus('end'));
+    await page.keyboard.type('x');
+    await page.waitForFunction(() => Templates.getCurrentId() != null, null, { timeout: 20000 });
+    await sleep(800);
     await setDocument(page);
     const rowBefore = await page.evaluate(() => { const b = document.getElementById('v2-btn-format-painter').getBoundingClientRect(); return Math.round(b.top); });
     await openMenu(page);
