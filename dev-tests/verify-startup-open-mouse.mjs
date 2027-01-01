@@ -92,12 +92,17 @@ const PRESEED = `
     stub.setVariables('Missions', { Reference: 'Text', Titre: 'Text', Montant: 'Numeric', Secret: 'Text' });
     stub.setVariables('Personnes', { Nom: 'Text' });
     delete stub.state.rows.Missions.Secret; // dans les métadonnées, pas dans ce que fetchTable rend
-    const cols = ['Nom', 'Contenu', 'NomFichierPDF', 'HeaderFooter', 'DateModif', 'Margins', 'EstParDefaut', 'TypeModele', 'Destinataires', 'Cc', 'Cci', 'Objet', 'SuiviModifications', 'ModifiePar'];
+    const cols = ['Nom', 'Contenu', 'NomFichierPDF', 'HeaderFooter', 'DateModif', 'Margins', 'EstParDefaut', 'TypeModele', 'Destinataires', 'Cc', 'Cci', 'Objet', 'PJ', 'SuiviModifications', 'ModifiePar'];
     const m = { id: [1] };
     cols.forEach(c => { m[c] = [null]; });
     Object.assign(m, { Nom: [${JSON.stringify(MODEL_NAME)}], Contenu: [${JSON.stringify(MODEL_HTML)}], NomFichierPDF: [''], HeaderFooter: [''], DateModif: [1790000000], Margins: [''], EstParDefaut: [true], TypeModele: ['document'] });
     stub.state.rows.Publipostage_Modeles = m;
     stub.state.nextRowId.Publipostage_Modeles = 2;
+    // La table des préférences de rangement (étoiles, dossiers, réglages d'export de chaque personne) : un document à jour l'a, l'ouverture ne la crée pas (sans elle, le widget la crée pendant
+    // l'ouverture, et le constat « aucune colonne ni table n'est ajoutée » se joue à la course avec l'affichage du modèle).
+    stub.state.tables.push('Publipostage_PreferencesModeles');
+    stub.state.rows.Publipostage_PreferencesModeles = { id: [], Utilisateur: [], ModeleId: [], Epingle: [], Dossier: [], Replie: [], TypeExport: [], QualitePdf: [], LignesExport: [] };
+    stub.state.nextRowId.Publipostage_PreferencesModeles = 1;
 
     const calls = window.__ppCalls = [];
     const api = window.grist.docApi;
@@ -178,7 +183,9 @@ const allCalls = await page.evaluate(() => window.__ppCalls);
 const firstUserReadAt = Math.min(...allCalls.filter(userRead).map(c => c.t0));
 check('la lecture complète des tables du document part à l\'affichage du modèle, pas à l\'ouverture (avant : à l\'ouverture, seulement pour en lister les colonnes)', marks.shownAt - firstUserReadAt < SLOW_READ_MS / 2, { shownAt: marks.shownAt, firstUserReadAt });
 check('au plus neuf appels Grist sont revenus quand le modèle s\'affiche (avant : dix-huit)', atShown.filter(c => c.t1 !== undefined).length < 10, atShown.filter(c => c.t1 !== undefined).length);
-check('aucune colonne n\'est ajoutée à l\'ouverture d\'un document à jour', atShown.every(c => c.name !== 'applyUserActions'), atShown.filter(c => c.name === 'applyUserActions'));
+// Hors la sonde qui identifie la personne (une ligne ajoutée puis retirée dans Publipostage_UserProbe) : js/main.js la lance sans attendre, en parallèle de l'affichage, pour que l'identification ne le retarde pas.
+const writesBeforeShown = atShown.filter(c => c.name === 'applyUserActions' && !/^(AddRecord|RemoveRecord):Publipostage_UserProbe$/.test(c.arg));
+check('aucune colonne ni table n\'est ajoutée, aucune ligne écrite, à l\'ouverture d\'un document à jour (hors la sonde d\'identification)', writesBeforeShown.length === 0, writesBeforeShown);
 check('au statut prêt, la table des modèles n\'a été lue qu\'une fois', atReady.filter(modelsRead).length === 1, atReady.filter(modelsRead).length);
 
 // === 2. Les bulles #Variable, jugées sur les colonnes des métadonnées dès l'affichage ===
