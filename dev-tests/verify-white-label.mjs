@@ -91,6 +91,7 @@ function codeLines(source, html) {
 
 // Les restes permis : { file, has (un bout de la ligne), why }. Chacun doit retenir au moins une ligne.
 const ALLOWED = [
+  { file: 'js/docx-import.js', has: 'const OWN_CREATORS = /^(Un-named|Grist Factory)$/;', why: 'reconnaît un fichier que l\'export de l\'éditeur a écrit : « Un-named » est l\'auteur que la bibliothèque `docx` met quand on ne lui en donne pas, « Grist Factory » le nom du produit, s\'il a signé un fichier. Une détection : rien ne s\'écrit ni ne s\'affiche' },
   { file: 'js/early-open.js', has: "'GFS désigne un fichier de type '", why: 'la raison d\'une trace (js/early-open.js:seedFrom), lue par une personne qui lit la trace, jamais à l\'écran' },
   { file: 'js/first-contact.js', has: "const REPO = 'https://github.com/grist-factory/", why: 'l\'adresse du dépôt public (une adresse, pas un nom écrit)' },
   { file: 'js/first-contact.js', has: "const PUBLIC_ADDRESS = 'https://grist-factory.github.io/", why: 'l\'adresse de la page publique' },
