@@ -115,9 +115,20 @@ async function undoRedo(page, app, key) {
   await page.keyboard.press(key);
   await sleep(500);
 }
+// Les noms des fichiers téléchargés. Le Chromium des essais ne sait pas nommer un téléchargement accentué (il propose « download » : voir load-lib.mjs) alors que le nom que l'app donne est le bon : ce nom est lu là où elle
+// le donne, l'attribut `download` du lien qu'elle clique (js/export-common.js:downloadBlob, ou l'enregistrement de pdfmake qui envoie un évènement « click »), et dit à l'essai par la console (un lien cliqué, puis son
+// téléchargement : les deux évènements arrivent dans cet ordre).
+const NAME_DOWNLOADS = page => page.addInitScript(() => {
+  const say = link => { if (link.hasAttribute('download')) console.debug('pp-download-name:' + link.download); };
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { say(this); return click.apply(this, arguments); };
+  const dispatch = EventTarget.prototype.dispatchEvent;
+  EventTarget.prototype.dispatchEvent = function (event) { if (this instanceof HTMLAnchorElement && event && event.type === 'click') say(this); return dispatch.apply(this, arguments); };
+});
 function downloadsOf(page) {
-  const files = [];
-  page.on('download', d => files.push(d.suggestedFilename()));
+  const files = [], given = [];
+  page.on('console', msg => { const m = /^pp-download-name:(.*)$/s.exec(msg.text()); if (m) given.push(m[1]); });
+  page.on('download', d => { const name = d.suggestedFilename(), asked = given.shift(); files.push(name === 'download' && asked ? asked : name); });
   return files;
 }
 
@@ -125,7 +136,7 @@ function downloadsOf(page) {
 // 1) Dans le cadre isolé de GFS, français clair : le menu, le choix, le rangement, Ctrl + Z, le clavier.
 console.log('\n[cadre isolé de GFS, français clair]');
 {
-  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE() }, seed: SEED, lang: 'fr', colorScheme: 'light' });
+  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE() }, seed: SEED, lang: 'fr', before: NAME_DOWNLOADS, colorScheme: 'light' });
   const downloads = downloadsOf(page);
   await hoverRow(page, app, ROW('gfs'));
   let rows = await stateOf(app, ROWS);
@@ -218,7 +229,7 @@ console.log('\n[cadre isolé de GFS, français clair]');
 // 2) Rechargée : l'espace de GFS dit déjà « Télécharger et ranger dans GFS », la coche y est dès l'ouverture, sans un clic.
 console.log('\n[l’app rouverte : le choix gardé chez GFS]');
 {
-  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE({ [KEY]: 'both' }) }, seed: SEED, lang: 'fr', colorScheme: 'light' });
+  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE({ [KEY]: 'both' }) }, seed: SEED, lang: 'fr', before: NAME_DOWNLOADS, colorScheme: 'light' });
   await hoverRow(page, app, ROW('both'));
   const rows = await stateOf(app, ROWS);
   check('rouverte, la coche est sur « Télécharger et ranger dans GFS » : le choix suit la personne (l’espace de GFS), sans un clic', ticked(rows) === 'both', rows.map(r => r.checked));
@@ -227,7 +238,7 @@ console.log('\n[l’app rouverte : le choix gardé chez GFS]');
 }
 {
   // Une valeur étrangère dans l'espace de GFS vaut l'origine.
-  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE({ [KEY]: 'n’importe quoi' }) }, seed: SEED, lang: 'fr', colorScheme: 'light' });
+  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE({ [KEY]: 'n’importe quoi' }) }, seed: SEED, lang: 'fr', before: NAME_DOWNLOADS, colorScheme: 'light' });
   await hoverRow(page, app, ROW('download'));
   const rows = await stateOf(app, ROWS);
   check('une valeur étrangère gardée chez GFS vaut l’origine : « Télécharger » cochée', ticked(rows) === 'download', rows.map(r => r.checked));
@@ -239,7 +250,7 @@ console.log('\n[l’app rouverte : le choix gardé chez GFS]');
 // 3) Seule (adresse sans `gfs=`) : rien à ranger. Les deux lignes qui rangent sont grisées avec leur raison, un clic explique, l'export télécharge comme avant.
 console.log('\n[l’app seule]');
 {
-  const { page, app, natives } = await t.openPage({ hosted: false, seed: SEED, lang: 'fr', colorScheme: 'light' });
+  const { page, app, natives } = await t.openPage({ hosted: false, seed: SEED, lang: 'fr', before: NAME_DOWNLOADS, colorScheme: 'light' });
   const downloads = downloadsOf(page);
   await hoverRow(page, app, ROW('gfs'));
   let rows = await stateOf(app, ROWS);
@@ -271,7 +282,7 @@ console.log('\n[l’app seule]');
 // 4) En anglais, sombre : les mots, la place, les contrastes.
 console.log('\n[cadre isolé de GFS, anglais sombre]');
 {
-  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE(), langue: 'en' }, seed: SEED, lang: 'en', colorScheme: 'dark' });   // chez GFS la langue est celle de GFS (consigne 019)
+  const { page, app } = await t.openPage({ hosted: true, framed: true, stub: { ranger: {}, stockage: SPACE(), langue: 'en' }, seed: SEED, lang: 'en', before: NAME_DOWNLOADS, colorScheme: 'dark' });   // chez GFS la langue est celle de GFS (consigne 019)
   await hoverRow(page, app, ROW('gfs'));
   const rows = await stateOf(app, ROWS);
   const label = (await stateOf(app, [LABEL]))[0];
