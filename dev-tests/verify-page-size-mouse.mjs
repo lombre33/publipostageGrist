@@ -171,10 +171,12 @@ const sheetOf = (page, scope) => page.evaluate((scope) => {
 
 // Étendue du BLANC pur de la feuille sur une ligne de vraie capture d'écran (comme dev-tests/verify-small-panel.mjs, la capture est décodée dans la page) :
 // le fond de l'espace de travail autour de la feuille est gris clair ou sombre, jamais blanc pur. Une ligne dans la marge haute de la feuille (vide) donne
-// ses deux bords tels qu'ils sont peints, et donc coupés si un conteneur rognait la feuille.
-async function whiteExtent(page, y, x0, x1) {
+// ses deux bords tels qu'ils sont peints, et donc coupés si un conteneur rognait la feuille. Le blanc mesuré est celui qui ENTOURE le point `around` (le milieu de la
+// feuille) : de proche en proche jusqu'au premier pixel qui n'est plus blanc de chaque côté. D'autres blancs purs sur la même ligne, posés sur le fond par l'interface
+// (la languette du plan au bord gauche, la pastille de zoom en haut à droite), ne sont pas la feuille et ne comptent pas ; une feuille peinte trop large ou trop étroite se voit toujours.
+async function whiteExtent(page, y, x0, x1, around) {
   const png = await page.screenshot({ clip: { x: Math.max(0, Math.floor(x0)), y: Math.floor(y), width: Math.floor(Math.min(x1, WIDTH) - Math.max(0, x0)), height: 1 } });
-  return page.evaluate(async ({ b64, offset }) => {
+  return page.evaluate(async ({ b64, offset, around }) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + b64;
     await img.decode();
@@ -183,12 +185,14 @@ async function whiteExtent(page, y, x0, x1) {
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
     const d = ctx.getImageData(0, 0, c.width, 1).data;
-    let first = -1, last = -1;
-    for (let x = 0; x < c.width; x++) {
-      if (d[x * 4] >= 253 && d[x * 4 + 1] >= 253 && d[x * 4 + 2] >= 253) { if (first < 0) first = x; last = x; }
-    }
-    return first < 0 ? null : { left: first + offset, right: last + offset + 1 };
-  }, { b64: png.toString('base64'), offset: Math.max(0, Math.floor(x0)) });
+    const white = x => d[x * 4] >= 253 && d[x * 4 + 1] >= 253 && d[x * 4 + 2] >= 253;
+    const from = Math.min(c.width - 1, Math.max(0, Math.round(around) - offset));
+    if (!white(from)) return null;
+    let first = from, last = from;
+    while (first > 0 && white(first - 1)) first--;
+    while (last < c.width - 1 && white(last + 1)) last++;
+    return { left: first + offset, right: last + offset + 1 };
+  }, { b64: png.toString('base64'), offset: Math.max(0, Math.floor(x0)), around });
 }
 
 // Vrai survol : la souris rejoint le centre en quelques pas.
@@ -499,7 +503,7 @@ async function runTheme(theme) {
   const expected70 = 70 * MM;
   check(`${label} - Valider : feuille de ${expected70.toFixed(2)}px de mise en page (70 mm), entièrement dans le panneau (facteur ${label70 && label70.zoom.toFixed(3)}), page sans défilement horizontal, paysage`,
     !!label70 && within(label70.layoutWidth, expected70, 1) && label70.left >= label70.container.left - 1 && label70.right <= label70.container.right + 1 && label70.pageOverflowX <= 0 && label70.landscape, label70);
-  const pixels70 = await whiteExtent(page, label70.top + 6, 0, WIDTH);
+  const pixels70 = await whiteExtent(page, label70.top + 6, 0, WIDTH, (label70.left + label70.right) / 2);
   check(`${label} - Valider : le blanc de la feuille peint par le navigateur a sa largeur (${pixels70 && (pixels70.right - pixels70.left)}px pour ${label70.width.toFixed(1)}px), du fond de chaque côté`,
     !!pixels70 && within(pixels70.right - pixels70.left, label70.width, 4) && pixels70.left > 20 && pixels70.right < WIDTH - 20, { pixels70, width: label70.width });
   check(`${label} - Valider : la page tient sur plus de pages qu'en A4 (${start.breaks} -> ${label70.breaks} sauts)`, label70.breaks > start.breaks, { start: start.breaks, free: label70.breaks });
