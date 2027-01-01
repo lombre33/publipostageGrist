@@ -342,23 +342,30 @@ console.log('\n8) « Nouveau > Importer » : le fichier que GFS donne traverse l
     };
   }).catch(e => ({ error: String(e) }));
 
+  // Un fichier importé comme NOUVEAU document s'enregistre tout seul sous son nom (demande du 20/11, js/main-import.js:saveImportedDocument) : le coin d'état dit l'enregistrement, puis la phrase du menu « + ».
+  // Le document est alors nommé, avec un modèle courant ; c'est la même phrase que pour un import fait depuis l'app (dev-tests/verify-gfs-open.mjs:savedStatus).
+  const savedStatus = name => `^Enregistré dans Grist sous « ${name} »\\. Markdown importé\\.`;
+  const saved = (app, name) => app.waitForFunction(source => new RegExp(source).test((document.getElementById('status-msg') || {}).textContent || ''), savedStatus(name), { timeout: 90000 }).catch(() => {});
+
   // Au démarrage : l'`ouverture` du contexte porte le fichier.
   const startup = await t.openPage({ framed: true, seed: SEED, ready: false, init: parentInit });
-  await startup.app.waitForFunction(() => /^Markdown importé/.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 90000 }).catch(() => {});
+  await saved(startup.app, 'depuis-gfs');
   let state = await frameState(startup.app);
   check('au démarrage, le fichier est arrivé dans le cadre d’origine « null » : une importation `markdown`, d’un `File` de ce cadre, de son nom et de sa taille', state.origin === 'null' && state.hosted === true
     && !!state.given && state.given.reason === 'importer' && state.given.valeur === 'markdown' && state.given.isFile === true && state.given.name === 'depuis-gfs.md' && state.given.size === new TextEncoder().encode(MD_TEXT).length, state);
-  check('… l’app l’a lu malgré l’origine « nulle » et importé : le document est à l’écran, sans nom ni modèle courant, avec la phrase du menu « + »', state.text === MD_ON_SCREEN && state.current == null && state.name === ''
-    && /^Markdown importé\. Nommez le modèle puis enregistrez-le\./.test(state.status), state);
+  check('… l’app l’a lu malgré l’origine « nulle » et importé : le document est à l’écran, enregistré sous le nom du fichier (« depuis-gfs », un modèle courant), le coin d’état le dit puis donne la phrase du menu « + »', state.text === MD_ON_SCREEN
+    && state.current != null && state.name === 'depuis-gfs' && new RegExp(savedStatus('depuis-gfs')).test(state.status), state);
   check('… l’app est vivante (son éditeur répond)', await alive(startup.app));
   await startup.context.close();
 
   // L'app déjà ouverte : l'appel `ouvrir` de GFS porte le fichier.
   const open = await t.openPage({ framed: true, seed: SEED });
   const reply = await open.page.evaluate(`window.__gfsStub.ouvrir(${importation(MD_TEXT, 'ensuite.md')})`);
+  // GFS reçoit d'abord la réponse de l'appel ; la ligne du document s'écrit ensuite (js/main-import.js:saveImportedDocument) : on attend la phrase de l'enregistrement.
+  await saved(open.app, 'ensuite');
   state = await frameState(open.app);
-  check('l’appel `ouvrir` porte le fichier : GFS reçoit `{ ouvert: true }` et le document du fichier est à l’écran, sans nom ni modèle courant', reply.type === 'reponse' && reply.data.ouvert === true && state.text === MD_ON_SCREEN
-    && state.current == null && state.name === '' && /^Markdown importé/.test(state.status), { reply, state });
+  check('l’appel `ouvrir` porte le fichier : GFS reçoit `{ ouvert: true }` et le document du fichier est à l’écran, enregistré sous le nom du fichier (« ensuite », un modèle courant)', reply.type === 'reponse' && reply.data.ouvert === true && state.text === MD_ON_SCREEN
+    && state.current != null && state.name === 'ensuite' && new RegExp(savedStatus('ensuite')).test(state.status), { reply, state });
   await open.context.close();
 }
 
