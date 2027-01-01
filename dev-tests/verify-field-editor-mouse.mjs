@@ -614,13 +614,26 @@ async function run() {
   await shot('12-objet-deux-puces');
 
   // La barre de la puce « Heure actuelle » (carte « Les deux » d'Antoine, 21/10) : un vrai clic sur la puce ouvre la liste « Heure » dans le panneau, sans recouvrir rien ni faire déborder la
-  // page ; choisir « 11:30 PM » la range dans l'Objet (la puce reste choisie, la barre ouverte) et « Créer l'email », la Lecture et le modèle enregistré l'écrivent ainsi. La puce « Date du jour » n'a pas de barre.
+  // page ; choisir « 11:30 PM » la range dans l'Objet (la puce reste choisie, la barre ouverte) et « Créer l'email », la Lecture et le modèle enregistré l'écrivent ainsi. La puce « Date du jour » a la sienne
+  // (mise en forme de la date, js/floating-toolbars.js createTimeChipToolbar) : J, M et A, la liste des écritures, « Lettres », sans la liste « Heure » ni la barre des bulles.
   const dateChipPoint = await badgePoint('#v2-email-subject .smart-chip[data-chip-kind="date"]');
   await page.mouse.move(dateChipPoint.x - 8, dateChipPoint.y, { steps: 2 });
   await page.mouse.click(dateChipPoint.x, dateChipPoint.y);
   await page.waitForTimeout(350);
-  const dateChipBar = await page.evaluate(() => ({ time: document.querySelectorAll('.v2-timechip-toolbar.visible').length, bubble: document.querySelectorAll('.v2-varfmt-toolbar.visible').length }));
-  check('un vrai clic sur la puce « Date du jour » de l’Objet n’ouvre aucune barre', dateChipBar.time === 0 && dateChipBar.bubble === 0, dateChipBar);
+  const dateChipBar = await page.evaluate(() => {
+    const bars = Array.from(document.querySelectorAll('.v2-timechip-toolbar.visible'));
+    const out = { bars: bars.length, bubble: document.querySelectorAll('.v2-varfmt-toolbar.visible').length };
+    const bar = bars[0];
+    if (!bar) return out;
+    const r = bar.getBoundingClientRect(); const datePanel = bar.querySelector('[data-chip-panel="date"]'); const timeSelect = bar.querySelector('select[data-role="chip-time"]');
+    const chip = document.querySelector('#v2-email-subject .smart-chip[data-chip-kind="date"]').getBoundingClientRect();
+    const cx = chip.left + chip.width / 2, cy = chip.top + chip.height / 2;
+    const reach = Array.from(datePanel.querySelectorAll('select, button')).map(control => { const box = control.getBoundingClientRect(); const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return { role: control.dataset.role || control.dataset.action, onTop: !!top && (top === control || control.contains(top)) && box.width >= 20 && box.height >= 20 }; });
+    return Object.assign(out, { left: r.left, right: r.right, top: r.top, bottom: r.bottom, viewport: innerWidth, viewportHeight: innerHeight, docOverflowX: document.scrollingElement.scrollWidth - innerWidth,
+      coversChip: cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom, dateShown: !datePanel.hidden, timeHidden: timeSelect.hidden, reach });
+  });
+  check('un vrai clic sur la puce « Date du jour » de l’Objet ouvre sa barre : le panneau de la date (J, M, A, la liste des écritures, « Lettres »), sans la liste « Heure » ni la barre des bulles', dateChipBar.bars === 1 && dateChipBar.bubble === 0 && dateChipBar.dateShown === true && dateChipBar.timeHidden === true && dateChipBar.reach.map(c => c.role).join() === 'chip-date-part:day,chip-date-part:month,chip-date-part:year,chip-date,chip-date-words', dateChipBar);
+  check('... elle tient dans le panneau, au-dessus de tout et atteignable (chaque réglage d’au moins 20 px), sans recouvrir la puce ni faire défiler la page', dateChipBar.bars === 1 && dateChipBar.left >= 0 && dateChipBar.right <= dateChipBar.viewport + 0.5 && dateChipBar.top >= 0 && dateChipBar.bottom <= dateChipBar.viewportHeight + 0.5 && !dateChipBar.coversChip && dateChipBar.docOverflowX <= 0 && dateChipBar.reach.every(c => c.onTop), dateChipBar);
   const timeChipPoint = await badgePoint('#v2-email-subject .smart-chip[data-chip-kind="time"]');
   await page.mouse.move(timeChipPoint.x - 8, timeChipPoint.y, { steps: 2 });
   await page.mouse.click(timeChipPoint.x, timeChipPoint.y);
