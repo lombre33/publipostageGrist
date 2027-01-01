@@ -98,10 +98,16 @@ async function openGalleryPreview(page, name) {
     const card = wanted ? cards.find(c => c.querySelector('.tpl-gallery-card-name').textContent === wanted) : cards[0];
     if (!card) return null;
     card.scrollIntoView({ block: 'nearest' });
+    // Le clic va au milieu de ce que la personne VOIT de la carte : en français les catégories passent sur deux lignes, il ne reste que 157 px à la grille, et une carte de
+    // 323 px y déborde sous la ligne de boutons (son centre tombe sur « Fermer »). On vérifie que c'est bien la carte qui est là, pour ne jamais cliquer à côté.
     const r = card.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const g = document.getElementById('tpl-gallery-grid').getBoundingClientRect();
+    const x = (Math.max(r.left, g.left) + Math.min(r.right, g.right)) / 2, y = (Math.max(r.top, g.top) + Math.min(r.bottom, g.bottom)) / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && card.contains(hit) ? { x, y } : { covered: true };
   }, name || null);
   if (!pos) throw new Error('carte introuvable dans la galerie : ' + (name || 'première'));
+  if (pos.covered) throw new Error('carte recouverte dans la galerie : ' + (name || 'première'));
   await page.mouse.move(pos.x - 20, pos.y);
   await page.mouse.move(pos.x, pos.y, { steps: 3 });
   await sleep(60);
