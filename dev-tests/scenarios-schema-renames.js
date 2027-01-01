@@ -75,6 +75,14 @@
     s.fireRecord({ id: 1, Titre: 'Dossier 1', Montant: 1200, MontantTTC: 1440, Statut: 'Ouvert', Projet: 1, Responsable: 7 }, PAGE);
   }
 
+  // Remet les lignes d'avant dans la table des modèles SANS retirer une colonne que le scénario a fait créer : « Proposals » naît au premier enregistrement (consigne 113 de GFS) et une colonne
+  // créée reste, comme dans Grist. Remplacer la table entière par la copie d'avant la retirait des lignes du faux Grist alors que ses métadonnées la disaient toujours là : le scénario suivant
+  // l'écrivait sans que le widget ait à la recréer (« KeyError : colonne inconnue Publipostage_Modeles.Proposals », dix-huit scénarios).
+  function restoreRows(backup) {
+    const table = stub().state.rows[TABLE];
+    Object.keys(table).forEach(k => { table[k] = k in backup ? backup[k] : backup.id.map(() => null); });
+  }
+
   // Un scénario de la passe entière : schéma neuf, table des modèles VIDE (les modèles des autres suites sont mis de côté, puis remis), aucun instantané. La page se remet comme avant.
   function scenario(id, description, body) {
     cases.push({
@@ -97,7 +105,7 @@
           for (const rule of GristAPI.getAllLinkRules().filter(r => /^Sr[A-Z]/.test(r.tableCible))) await GristAPI.deleteLinkRule(rule.tableCible);
           purge();
           await GristAPI.refreshSchema();
-          stub().state.rows[TABLE] = backup;
+          restoreRows(backup);
           await Templates.loadAll();
           Templates.setCurrentId(keptCurrent);
           SchemaRenames.reset();
