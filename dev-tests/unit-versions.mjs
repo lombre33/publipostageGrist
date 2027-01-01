@@ -1090,7 +1090,10 @@ async function main() {
     // Le code n'a que deux écrivains de la table des versions, chacun avec le jeton dans ses champs : un troisième (ou un champ sans jeton) se verrait ici avant de s'écrire dans un document partagé.
     const sources = readdirSync(join(ROOT, 'js')).filter((name) => name.endsWith('.js')).map((name) => [name, readFileSync(join(ROOT, 'js', name), 'utf8')]);
     const others = sources.filter(([name, text]) => name !== 'versions-store.js' && /VersionsStore\.TABLE_NAME|['"]Publipostage_Versions['"]/.test(text)).map(([name]) => name);
-    check('seul js/versions-store.js nomme la table des versions pour y écrire (js/grist-api.js et js/schema-columns.js ne font que la déclarer)', sameList(others.sort(), ['grist-api.js', 'schema-columns.js']), others.join(','));
+    check('seul js/versions-store.js nomme la table des versions pour y écrire (js/grist-api.js et js/schema-columns.js la déclarent, js/table-consent.js la liste dans la fenêtre d\'accord)', sameList(others.sort(), ['grist-api.js', 'schema-columns.js', 'table-consent.js']), others.join(','));
+    // La fenêtre d'accord (consigne 138 de GFS) nomme les neuf tables de l'app pour les lister avec leur rôle : elle ne les écrit jamais.
+    const listing = sources.find(([name]) => name === 'table-consent.js')[1];
+    check('... et js/table-consent.js ne fait que les lister : aucune écriture dans ses lignes (ni AddRecord, ni UpdateRecord, ni RemoveRecord, ni applyUserActions)', !/AddRecord|UpdateRecord|RemoveRecord|applyUserActions/.test(listing), '');
     const own = sources.find(([name]) => name === 'versions-store.js')[1];
     const adds = own.match(/\['(?:Bulk)?AddRecord', TABLE_NAME/g) || [];
     const withToken = own.match(/const fields = \{ Token: token,/g) || [];
