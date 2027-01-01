@@ -263,7 +263,20 @@ const openGalleryCard = async () => {
     return null;
   }
   await page.waitForTimeout(300);
-  await realClick(page, '#tpl-gallery-grid .tpl-gallery-card', 400);
+  // Le clic va au milieu de ce que la personne VOIT de la carte : en français les catégories passent sur deux lignes à 700x400, il ne reste que 157 px à la grille et une carte de 323 px y déborde sous la ligne
+  // de boutons (son centre géométrique tombe sur « Fermer » : l'aperçu restait vide et la galerie ouverte par-dessus toute la suite). On vérifie que c'est bien la carte qui est là, pour ne jamais cliquer à côté.
+  const cardPoint = await page.evaluate(() => {
+    const card = document.querySelector('#tpl-gallery-grid .tpl-gallery-card');
+    if (!card) return null;
+    card.scrollIntoView({ block: 'nearest' });
+    const r = card.getBoundingClientRect(), g = document.getElementById('tpl-gallery-grid').getBoundingClientRect();
+    const x = (Math.max(r.left, g.left) + Math.min(r.right, g.right)) / 2, y = (Math.max(r.top, g.top) + Math.min(r.bottom, g.bottom)) / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && card.contains(hit) ? { x, y } : { covered: true };
+  });
+  if (!cardPoint || cardPoint.covered) throw new Error('carte introuvable ou recouverte dans la galerie');
+  await page.mouse.move(cardPoint.x - 12, cardPoint.y, { steps: 2 }); await page.mouse.move(cardPoint.x, cardPoint.y, { steps: 3 }); await page.mouse.click(cardPoint.x, cardPoint.y);
+  await page.waitForTimeout(400);
   await page.waitForFunction(() => document.getElementById('tpl-preview-tiptap').children.length > 0, null, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(300);
   const entryName = await page.evaluate(() => document.getElementById('tpl-preview-name').textContent);
@@ -278,7 +291,7 @@ const again = await openGalleryCard();
 n = await names(page);
 st = await statusInfo(page);
 check('galerie : le même modèle une seconde fois s’appelle « nom (2) », la galerie se ferme, le coin d’état annonce le nom retenu et non celui de la galerie', again === galleryName && n.includes(galleryName + ' (2)') && n.filter(x => x === galleryName).length === 1 && (await label(page)) === galleryName + ' (2)'
-  && st.text === 'Modèle « ' + galleryName + ' (2) » enregistré comme nouveau document.', { again, n, label: await label(page), st });
+  && st.text === 'Document « ' + galleryName + ' (2) » enregistré comme nouveau document.', { again, n, label: await label(page), st });
 await away(page);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------

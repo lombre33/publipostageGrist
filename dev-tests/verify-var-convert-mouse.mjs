@@ -254,14 +254,22 @@ async function runCase({ lang, title }) {
   info = await rowInfo(page);
   check(`${label} - avec la zone sélectionnée, la ligne est dégrisée, entière dans le panneau, au premier plan`, info.open && info.inViewport && info.onTop && !info.disabled && !info.greyed && info.title === '', info);
   await shot(page, `${lang}-zone-selectionnee`);
+  // Le coin d'état est repris par « Enregistré à… » dès qu'un passage de l'enregistrement automatique (toutes les 2,5 s) tombe entre le geste et la lecture : 400 ms plus tard, ici, ou 20 ms après
+  // le clic quand la conversion est la première modification d'un document neuf (consigne 120 : sa ligne naît au premier geste). Ce que la conversion a dit se cherche donc dans chaque texte que
+  // le coin a pris depuis le clic (le même repère que `markStatus` de verify-template-names-mouse.mjs), et non dans le texte du moment.
+  await page.evaluate(() => {
+    window.__statusSeen = [];
+    const el = document.getElementById('status-msg');
+    new MutationObserver(() => window.__statusSeen.push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+  });
   await page.mouse.click(info.x, info.y);
   await page.waitForTimeout(400);
   const after = await tableState(page);
   check(`${label} - un clic convertit : trois bulles dans leurs cases, la clé inconnue (« …_2099 ») et la case hors zone gardent leur texte`,
     after.bubbles === 3 && after.cells[1][1].startsWith('[B]') && after.cells[1][2].startsWith('[B]') && after.cells[2][1].startsWith('[B]') && after.cells[2][2] === '#Projets.Total_Investissement_2099'
     && after.cells[1][3] === '#Projets.Nom' && after.cells[2][3] === '#Projets.Nom', after);
-  const status = await page.evaluate(() => document.getElementById('status-msg').textContent.trim());
-  check(`${label} - le coin d'état dit « ${R.done} »`, status === R.done, status);
+  const seen = await page.evaluate(() => window.__statusSeen.slice());
+  check(`${label} - le coin d'état dit « ${R.done} »`, seen.includes(R.done), seen);
   const menuClosed = await page.evaluate(() => { const row = document.getElementById('v2-btn-convert-variables'); return getComputedStyle(row.closest('.v2-hover-flyout')).display === 'none' || row.getBoundingClientRect().width === 0; });
   await page.mouse.move(WIDTH - 4, HEIGHT - 20, { steps: 3 });
   await page.waitForTimeout(300);

@@ -1424,8 +1424,12 @@ const numberBar = () => page.evaluate(() => {
   const r = bar.getBoundingClientRect();
   const panel = bar.querySelector('[data-var-panel="number"]');
   const zero = bar.querySelector('button[data-action="num-zero"]');
+  // La barre d'une variable a deux rangées (choix d'Antoine du 15/12, coordinateur le 23/12 : on garde) : le nom de la variable (33 px, sa marge et l'écart entre rangées),
+  // puis les boutons (36 px) qui, eux, doivent tenir sur UNE ligne : `actions` est la hauteur de cette seconde rangée, `height` celle de la barre entière.
+  const nameRow = bar.querySelector('[data-var-name]');
+  const named = nameRow && !nameRow.hidden ? nameRow.getBoundingClientRect().height + (parseFloat(getComputedStyle(nameRow).marginBottom) || 0) + (parseFloat(getComputedStyle(bar).rowGap) || 0) : 0;
   return {
-    left: r.left, right: r.right, height: r.height, viewport: innerWidth, docOverflowX: document.scrollingElement.scrollWidth - innerWidth, panelShown: !!panel && !panel.hidden,
+    left: r.left, right: r.right, height: r.height, actions: Math.round(r.height - named), viewport: innerWidth, docOverflowX: document.scrollingElement.scrollWidth - innerWidth, panelShown: !!panel && !panel.hidden,
     zeroPressed: zero ? zero.getAttribute('aria-pressed') : null, zeroActive: zero ? zero.classList.contains('is-active') : null, zeroSlash: zero ? (() => { const path = zero.querySelector('svg path'); return !!path && path.getAttribute('display') !== 'none'; })() : null,
     menus: bar.querySelectorAll('select[data-role="num-zero"]').length,
   };
@@ -1463,7 +1467,7 @@ const zeroButton = await hitTest('.v2-varfmt-toolbar.visible button[data-action=
 const barAt700 = await numberBar();
 check('clic sur une bulle Numérique : le bouton du zéro est dans la barre, visible et non recouvert à 700x400', zeroButton.found && zeroButton.inViewport && zeroButton.onTop, zeroButton);
 check('... enfoncé avec un 0 barré tant que rien n\'est réglé (le zéro ne s\'écrit pas, c\'est le défaut), et plus de menu', !!barAt700 && barAt700.zeroPressed === 'true' && barAt700.zeroActive && barAt700.zeroSlash && barAt700.menus === 0, barAt700);
-check('... et la barre reste sur une seule ligne, dans le panneau', !!barAt700 && barAt700.height < 50 && barAt700.left >= 0 && barAt700.right <= barAt700.viewport + 0.5 && barAt700.docOverflowX <= 0, barAt700);
+check('... et ses boutons restent sur une seule ligne (sous le nom de la variable), dans le panneau', !!barAt700 && barAt700.actions < 50 && barAt700.left >= 0 && barAt700.right <= barAt700.viewport + 0.5 && barAt700.docOverflowX <= 0, barAt700);
 check('bulle sans mise en forme : le bouton n\'en crée pas (format encore vide)', (await numberFormat()) === null);
 
 // Retour d'Antoine du 2026-10-01 : pour un nombre sans réglage la barre montre FR allumé, et la Lecture doit déjà écrire les espaces des milliers - sans qu'il
@@ -1770,6 +1774,10 @@ check('... et sa barre n\'a pas « Colonne… » : la variable est lue', allRows
 // Panneau étroit : la barre nombre passe à la ligne si elle ne tient pas, ne dépasse pas la fenêtre, le bouton reste atteignable.
 await page.setViewportSize({ width: 360, height: HEIGHT });
 await page.waitForTimeout(300);
+// La fenêtre se réduit sous la souris, restée là où le dernier clic a visé la bulle : la barre du haut, redessinée sur 360 px, se retrouve sous elle, le survol de « Insérer une variable » ouvre
+// son menu et sa ligne grisée « Convertir le texte en variables » recouvre la bulle que le clic suivant vise. Une personne aurait éloigné la souris : on la pose dans un coin vide.
+await page.mouse.move(356, HEIGHT - 4);
+await page.waitForTimeout(400);
 await openNumberBar();
 const barNarrow = await numberBar();
 const zeroNarrow = await hitTest('.v2-varfmt-toolbar.visible button[data-action="num-zero"]');
@@ -2020,9 +2028,13 @@ if (fieldBubble.found) await page.mouse.click(fieldBubble.x, fieldBubble.y);
 await page.waitForTimeout(400);
 const barOpen = await hitTest('.v2-varfmt-toolbar.visible');
 const fieldActions = await barActions();
+const fieldNameRow = await page.evaluate(() => { const row = document.querySelector('.v2-varfmt-toolbar.visible [data-var-name]'); return !!row && !row.hidden; });
 const conditionButton = await hitTest('.v2-varfmt-toolbar.visible button[data-action="var-condition"]');
-check('un vrai clic sur la bulle du champ ouvre sa barre DEVANT la fenêtre, entière dans le panneau, avec les mêmes boutons que celle d’une bulle du document, « Condition » au premier plan',
-  fieldBubble.found && barOpen.found && barOpen.inViewport && barOpen.onTop && conditionButton.found && conditionButton.onTop && fieldActions.length > 3 && JSON.stringify(fieldActions) === JSON.stringify(bodyActions), { barOpen, conditionButton, fieldActions, bodyActions });
+// La barre d'une bulle du document a une ligne de plus, au-dessus des boutons : le nom entier de la variable et « Autre colonne… » (`var-pick-column`, js/floating-toolbars.js:syncNameRow). Celle d'un champ
+// n'en a pas (`inField`) : la variable d'un champ de la fenêtre n'a pas de colonne à rechoisir dans le document. Les boutons de la rangée d'actions, eux, sont les mêmes.
+check('un vrai clic sur la bulle du champ ouvre sa barre DEVANT la fenêtre, entière dans le panneau, avec les mêmes boutons que la rangée d’actions d’une bulle du document (sans la ligne du nom, qui est celle du document), « Condition » au premier plan',
+  fieldBubble.found && barOpen.found && barOpen.inViewport && barOpen.onTop && conditionButton.found && conditionButton.onTop && fieldActions.length > 3 && !fieldNameRow && bodyActions.includes('var-pick-column')
+    && JSON.stringify(fieldActions) === JSON.stringify(bodyActions.filter(action => action !== 'var-pick-column')), { barOpen, conditionButton, fieldActions, bodyActions, fieldNameRow });
 if (conditionButton.found) await page.mouse.click(conditionButton.x, conditionButton.y);
 await page.waitForTimeout(450);
 const second = await hitTest('#var-condition-modal-2 .var-modal-content');
@@ -2567,7 +2579,10 @@ const gristButton = () => page.evaluate(() => {
   const bar = document.querySelector('.v2-varfmt-toolbar.visible');
   const b = bar && bar.querySelector('button[data-action="grist-format"]');
   const r = bar && bar.getBoundingClientRect();
-  return b ? { title: b.title, label: b.getAttribute('aria-label'), disabled: b.getAttribute('aria-disabled'), barLeft: r.left, barRight: r.right, barBottom: r.bottom, barHeight: r.height, viewport: innerWidth, viewportHeight: innerHeight } : null;
+  // `barActions` : la rangée des boutons seule (la barre d'une bulle du document a au-dessus la ligne du nom de la variable : 33 px, sa marge et l'écart entre rangées, choix d'Antoine du 15/12).
+  const nameRow = bar && bar.querySelector('[data-var-name]');
+  const named = nameRow && !nameRow.hidden ? nameRow.getBoundingClientRect().height + (parseFloat(getComputedStyle(nameRow).marginBottom) || 0) + (parseFloat(getComputedStyle(bar).rowGap) || 0) : 0;
+  return b ? { title: b.title, label: b.getAttribute('aria-label'), disabled: b.getAttribute('aria-disabled'), barLeft: r.left, barRight: r.right, barBottom: r.bottom, barHeight: r.height, barActions: Math.round(r.height - named), viewport: innerWidth, viewportHeight: innerHeight } : null;
 });
 // Une seule bulle dans la page, sans réglage, puis un clic dessus : la barre d'une bulle voisine ne recouvre pas celle qu'on vise (à 700x400, la barre de la bulle du bas couvre le paragraphe du haut).
 const openDateBadge = async column => {
@@ -2615,8 +2630,8 @@ await fireDossier(1200);
 const montantPipette = await hitTest('.v2-varfmt-toolbar.visible button[data-action="grist-format"]');
 const percentButton = await hitTest('.v2-varfmt-toolbar.visible button[data-action="num-percent"]');
 const montantBar = await gristButton();
-check('Comme dans Grist, bulle Numérique : la pipette et la case « % » sont atteignables et non recouvertes, la barre tient sur une ligne dans le panneau',
-  montantPipette.found && montantPipette.inViewport && montantPipette.onTop && percentButton.found && percentButton.inViewport && percentButton.onTop && montantBar.barHeight < 50 && montantBar.barLeft >= 0 && montantBar.barRight <= montantBar.viewport + 0.5,
+check('Comme dans Grist, bulle Numérique : la pipette et la case « % » sont atteignables et non recouvertes, les boutons tiennent sur une ligne dans le panneau',
+  montantPipette.found && montantPipette.inViewport && montantPipette.onTop && percentButton.found && percentButton.inViewport && percentButton.onTop && montantBar.barActions < 50 && montantBar.barLeft >= 0 && montantBar.barRight <= montantBar.viewport + 0.5,
   { montantPipette, percentButton, montantBar });
 check('... l\'info-bulle annonce « 1 234,57 € » (euro, deux décimales, de la colonne Grist)', montantBar.title === 'Comme dans Grist : 1 234,57 €', montantBar);
 await clickGrist();

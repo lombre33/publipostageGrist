@@ -8,7 +8,7 @@
 //  - une touche changée dans Réglages > Raccourcis marche tout de suite, l'ancienne ne fait plus rien (Ctrl+B ne met plus en gras), « Par défaut » les rend ;
 //  - l'écoute d'une combinaison : un doublon, une touche seule, Ctrl+Alt (AltGr) sont refusés sous la touche concernée, Échap abandonne sans fermer la fenêtre ;
 //  - au clavier seul : Ctrl+/ ouvre la liste, Tab passe de touche en touche, Entrée écoute, la touche tapée est prise ;
-//  - la liste des touches (une ligne par action, 61) tient dans 700x400 : seul le contenu défile, le titre, les onglets et « Fermer » ne bougent pas, rien ne déborde ni ne se coupe ;
+//  - la liste des touches (une ligne par action) tient dans 700x400 : seul le contenu défile, le titre, les onglets et « Fermer » ne bougent pas, rien ne déborde ni ne se coupe ;
 //  - les infobulles montrent la touche (« Gras (Alt+B) ») sans sortir de la fenêtre, les lignes de menu aussi ; mode Mac : ⌥L, ⌘ ; anglais : « Shift ».
 // Lancé par run-headless.mjs (groupe Node "shortcutsKeyboard", cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-shortcuts-keyboard.mjs
 // SHORTCUTS_SHOTS=<dossier> : enregistre aussi des captures (à relire à l'œil) ; sans elle, rien n'est écrit.
@@ -27,8 +27,8 @@ const WIDTH = 700;
 const HEIGHT = 400;
 // Le nombre d'actions de js/shortcuts.js, une ligne chacune dans la liste. Une action ajoutée ou retirée le change : le dire ici et, pour une action
 // ajoutée, la nommer dans ADDED_ACTIONS (remapPart) pour qu'elle soit lue une à une et pas seulement comptée. 54 jusqu'au 09/10, 57 depuis « Graphique
-// de la page… » (chartBlock), l'exposant et l'indice, ajoutés ce jour-là sans que ce compte suive ; 58 depuis « Créer un graphique… » (chartMake), 59 depuis « Texte alternatif » (altText, ajoutée sans que ce compte suive), 60 depuis « Vidéo… » (videoBlock), 61 depuis « Palette de commandes » (commandPalette, Alt+/), 62 depuis « Replier le panneau du haut » (barFold).
-const ACTION_COUNT = 68;
+// de la page… » (chartBlock), l'exposant et l'indice, ajoutés ce jour-là sans que ce compte suive ; 58 depuis « Créer un graphique… » (chartMake), 59 depuis « Texte alternatif » (altText, ajoutée sans que ce compte suive), 60 depuis « Vidéo… » (videoBlock), 61 depuis « Palette de commandes » (commandPalette, Alt+/), 62 depuis « Replier le panneau du haut » (barFold). Le compte, resté à 68, avait deux actions de retard quand les titres repliables en ont ajouté trois (foldHeading, foldAll, unfoldAll) : 73.
+const ACTION_COUNT = 73;
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
 
 // Même régénération du harnais et même miroir hors-ligne que dev-tests/verify-text-expansion-keyboard.mjs.
@@ -373,6 +373,9 @@ async function remapPart(T, fr) {
     { id: 'superscript', group: 'format', name: fr ? 'Exposant' : 'Superscript', key: 'Ctrl+.' },
     { id: 'subscript', group: 'format', name: fr ? 'Indice' : 'Subscript', key: 'Ctrl+,' },
     { id: 'barFold', group: 'view', name: fr ? 'Replier le panneau du haut' : 'Collapse the top panel', key: fr ? 'Ctrl+Maj+F' : 'Ctrl+Shift+F' },
+    { id: 'foldHeading', group: 'view', name: fr ? 'Replier ou déplier le titre' : 'Fold or unfold the heading', key: L.none },
+    { id: 'foldAll', group: 'view', name: fr ? 'Replier tous les titres' : 'Fold all headings', key: L.none },
+    { id: 'unfoldAll', group: 'view', name: fr ? 'Déplier tous les titres' : 'Unfold all headings', key: L.none },
   ];
   const added = await page.evaluate(ids => ids.map(id => {
     const row = document.querySelector(`#settings-keys-list .settings-key-row[data-action="${id}"]`);
