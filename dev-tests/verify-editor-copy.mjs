@@ -24,21 +24,26 @@ const OLD_CDN_HOST = ['esm', 'sh'].join('.');
 const hostOf = url => { try { return new URL(url).host; } catch (e) { return ''; } };
 const oldCdnRequests = requests => requests.filter(url => hostOf(url) === OLD_CDN_HOST);
 const copyRequests = requests => requests.filter(url => url.includes('/vendor/editeur/'));
-// Ce que l'app peut demander à d'autres sites au démarrage : l'API de Grist (le faux Grist la remplace) et les polices de Google (coupées par l'essai). Rien d'autre, rien de l'éditeur.
-const ALLOWED = new Set(['docs.getgrist.com', 'fonts.googleapis.com', 'fonts.gstatic.com']);
+// Ce que l'app peut demander à d'autres sites au démarrage : l'API de Grist (le faux Grist la remplace), le serveur de Grist que le jeton nomme (FAKE_GRIST ci-dessous : l'essai le sert lui-même) et les polices de Google (coupées par
+// l'essai). Rien d'autre, rien de l'éditeur.
+const FAKE_GRIST = 'https://grist.test';
+const ALLOWED = new Set(['docs.getgrist.com', 'grist.test', 'fonts.googleapis.com', 'fonts.gstatic.com']);
 const foreignRequests = requests => requests.filter(url => /^https?:/.test(url) && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(url) && !ALLOWED.has(hostOf(url)));
 
 // Les violations de la politique de la page (et de son cadre), notées par le navigateur lui-même.
 const VIOLATIONS = `window.__cspViolations = []; document.addEventListener('securitypolicyviolation', e => window.__cspViolations.push(e.effectiveDirective + ' ' + e.blockedURI), true);`;
 
-// Ouvre le widget sous sa vraie politique, et note les réponses de la copie (leur état) et les requêtes en échec.
+// Ouvre le widget sous sa vraie politique, et note les réponses de la copie (leur état) et les requêtes en échec. Le jeton du faux Grist donne l'adresse d'un serveur EN HTTPS, comme un vrai : à l'ouverture par GFS, l'app lit la
+// ligne des réglages par l'interface REST de Grist (js/early-open.js), à cette adresse. Celle que le faux Grist donne sans qu'on la règle est en http, que la politique refuse, et dans un cadre l'app la remplace par l'adresse de la
+// page parente (js/grist-api.js:fixBaseUrl), qui ne répond pas à cette lecture. L'essai sert ce serveur lui-même, avec des lignes vides : rien n'est demandé au vrai réseau.
 async function boot(options = {}) {
   const seen = { copy: [], failed: [] };
   const opened = await t.openPage({
-    hosted: false, bypassCSP: false, init: VIOLATIONS, ...options,
-    before: page => {
+    hosted: false, bypassCSP: false, init: VIOLATIONS, seed: `stub.state.tokenBaseUrl = '${FAKE_GRIST}/api/docs/doc1';`, ...options,
+    before: (page, context) => {
       page.on('response', response => { if (response.url().includes('/vendor/editeur/')) seen.copy.push({ url: response.url(), status: response.status() }); });
       page.on('requestfailed', request => seen.failed.push(request.url() + ' ' + (request.failure() && request.failure().errorText)));
+      return context.route(FAKE_GRIST + '/**', route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"records":[]}' }));
     },
   });
   return { ...opened, seen };
