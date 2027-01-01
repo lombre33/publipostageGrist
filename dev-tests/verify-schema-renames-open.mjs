@@ -113,15 +113,20 @@ await page.addInitScript(() => {
     stub.state.nextRowId.Publipostage_Modeles = 2;
     // La vraie API sait dire la table du widget (grist.getTable().getTableId(), js/grist-api.js:detectTableId) ; le faux Grist, non : sans elle la table de la page serait inconnue à ce stade.
     window.grist.getTable = async () => ({ getTableId: async () => 'Dossiers' });
-    // Le premier appel qui ne sert qu'au suivi des renommages (l'adresse du document) : que voyait-on à l'écran à ce moment ?
+    // Le départ de la passe de suivi des renommages (js/main.js l'appelle en toute dernière ligne d'init) : que voyait-on à l'écran à ce moment ? Ce n'est plus « le premier appel à
+    // getAccessToken » (l'adresse du document) : la lecture légère de la table des modèles (consigne 103 de GFS, js/templates.js:readLight) la demande avant l'affichage, et le suivi la partage.
     window.__firstProbe = null;
-    const original = window.grist.docApi.getAccessToken;
-    window.grist.docApi.getAccessToken = async function () {
-      if (!window.__firstProbe) {
-        window.__firstProbe = { shown: !!document.querySelector('.tiptap .var-badge'), status: document.getElementById('status-msg').textContent, at: performance.now() };
-      }
-      return original.apply(this, arguments);
-    };
+    const waitForPass = setInterval(() => {
+      if (typeof SchemaRenames === 'undefined' || typeof SchemaRenames.checkAfterOpen !== 'function') return;
+      clearInterval(waitForPass);
+      const original = SchemaRenames.checkAfterOpen;
+      SchemaRenames.checkAfterOpen = function () {
+        if (!window.__firstProbe) {
+          window.__firstProbe = { shown: !!document.querySelector('.tiptap .var-badge'), status: document.getElementById('status-msg').textContent, at: performance.now() };
+        }
+        return original.apply(this, arguments);
+      };
+    }, 1);
   };
 });
 
@@ -129,7 +134,8 @@ async function open() {
   await page.goto(`${BASE}/_test-harness.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
   // « Mis à jour après un renommage… » peut déjà avoir pris la place de « Widget prêt. » quand la page regarde : le stub répond sans attendre.
-  await page.waitForFunction(() => /prêt|ready|Mis à jour/i.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 90000 });
+  // Le modèle de la 3e ouverture porte encore l'ancien nom (voir plus bas) : sa bulle reste rouge et le coin d'état dit « 1 variable à revoir » (js/variable-review.js) au lieu de « prêt ».
+  await page.waitForFunction(() => /prêt|ready|Mis à jour|variables? à revoir|variables? to review/i.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 90000 });
 }
 const state = () => page.evaluate(() => {
   const stub = window.__gristStub;
@@ -167,7 +173,7 @@ await open();
 await page.waitForFunction(() => /Mis à jour après un renommage/.test(document.getElementById('status-msg').textContent), null, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(600);
 const second = await state();
-check('après un renommage : l\'adresse du document n\'est demandée qu\'une fois le modèle affiché et le widget annoncé prêt (rien avant l\'affichage)',
+check('après un renommage : le suivi des renommages ne démarre qu\'une fois le modèle affiché et le widget annoncé prêt (rien avant l\'affichage)',
   !!second.probe && second.probe.shown === true && /prêt|ready/i.test(second.probe.status), second.probe);
 check('après un renommage : la bulle suit (colonne, clé, texte) et garde son format',
   second.bubble.column === 'Total' && second.bubble.key === 'Dossiers.Total' && second.bubble.text === '#Dossiers.Total' && second.bubble.format.indexOf('decimals') !== -1, second.bubble);
@@ -181,7 +187,8 @@ check('après un renommage : le coin d\'état le dit, en entier dans le panneau'
 await open();
 await page.waitForTimeout(1200);
 const third = await state();
-check('rouvert sans nouveau renommage : rien n\'est écrit, le coin d\'état redit « prêt »', third.updates === 0 && third.row.contenu === third.seeded && /prêt|ready/i.test(third.status.text) && !/Mis à jour/.test(third.status.text), { updates: third.updates, status: third.status.text });
+// La bulle de l'ancien nom (« Montant », qui n'existe plus dans le document) est rouge : le coin d'état le dit (« 1 variable à revoir »), il ne parle d'aucun renommage.
+check('rouvert sans nouveau renommage : rien n\'est écrit, le coin d\'état ne parle d\'aucun renommage (« prêt » ou « 1 variable à revoir »)', third.updates === 0 && third.row.contenu === third.seeded && /prêt|ready|1 variable à revoir|1 variable to review/i.test(third.status.text) && !/Mis à jour|Updated/.test(third.status.text), { updates: third.updates, status: third.status.text });
 check('aucune erreur JavaScript pendant le parcours', pageErrors.length === 0, pageErrors);
 
 await browser.close();

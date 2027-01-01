@@ -164,7 +164,8 @@ async function open() {
   await page.goto(`${BASE}/_test-harness.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
   // « Mis à jour après un renommage… » peut déjà avoir pris la place de « Widget prêt. » quand la page regarde (sans l'avertissement, c'est même tout ce qu'elle dira).
-  await page.waitForFunction(() => /prêt|ready|Mis à jour|Updated|n’existe plus|n’existent plus|no longer exist/i.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 90000 });
+  // Un modèle qui porte encore un ancien nom de colonne a sa bulle rouge : le coin d'état dit « 1 variable à revoir » (js/variable-review.js) au lieu de « prêt ».
+  await page.waitForFunction(() => /prêt|ready|Mis à jour|Updated|n’existe plus|n’existent plus|no longer exist|variables? à revoir|variables? to review/i.test((document.getElementById('status-msg') || {}).textContent || ''), null, { timeout: 90000 });
 }
 // L'ouverture finie : on laisse une seconde au widget pour parler (les droits se calculent, le schéma se relit) avant de lire le coin d'état.
 const settle = (ms) => page.waitForTimeout(ms || 1500);
@@ -258,7 +259,8 @@ await page.evaluate(() => localStorage.setItem('e2e_phase', 'fixed'));
 await open();
 await settle();
 const fixed = await state();
-check('réglages refaits sur les nouvelles colonnes : le coin d\'état redit « prêt », plus aucun avertissement', /prêt|ready/i.test(fixed.status.text) && warningsOf(fixed.log).length === 0 && !fixed.status.error, { status: fixed.status, log: fixed.log });
+// Le modèle de ce scénario garde une bulle d'un ancien nom de colonne : le coin d'état peut finir sur « 1 variable à revoir » (js/variable-review.js), qui parle de la bulle et non des réglages.
+check('réglages refaits sur les nouvelles colonnes : le coin d\'état redit « prêt » (ou « 1 variable à revoir » pour la bulle), plus aucun avertissement de réglage', /prêt|ready|variables? à revoir|variables? to review/i.test(fixed.status.text) && warningsOf(fixed.log).length === 0 && !fixed.status.error, { status: fixed.status, log: fixed.log });
 
 // 6) La table des droits n'existe plus : « Droits » est devenue « DroitsBis » dans Grist, le réglage Accès cite encore « Droits ». Tout le monde reste en lecture seule par précaution (état « error »),
 // mais l'onglet Accès, lui, reste modifiable : à la vraie souris, choisir une autre table lève le verrou, puis sa colonne « Lecture seule » rend les droits de cette table. L'onglet Vue (Modèle selon
