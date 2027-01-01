@@ -75,6 +75,18 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright');
 const SHOTS = process.env.COND_VALUE_SHOTS || '';
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: join(SHOTS, name + '.png') }); }
 
+// Le champ « Sinon afficher » tel que l'œil le lit : grisé, il prend le gris unique de l'interface (audit d'interface du 23/12, css/greyed.css : texte mi-gris, bord en tirets, sans fond) ;
+// prêt, son bord plein et son fond. Un champ vide n'a pas de texte à griser : sans le bord en tirets, grisé et prêt se ressemblaient, et le champ qui ne répond pas à la souris avait l'air de répondre.
+const fieldLook = (page, selector) => page.evaluate(sel => {
+  const el = document.querySelector(sel);
+  if (!el) return null;
+  const style = getComputedStyle(el);
+  return { greyed: window.ppGreyed(el), border: style.borderTopStyle, fill: style.backgroundColor };
+}, selector);
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+const looksGreyed = look => !!look && look.greyed && look.border === 'dashed' && look.fill === TRANSPARENT;
+const looksReady = look => !!look && !look.greyed && look.border === 'solid' && look.fill !== TRANSPARENT;
+
 let total = 0, failures = 0;
 function check(name, pass, notes) {
   total++;
@@ -775,6 +787,7 @@ async function runOtherwise(theme, lang) {
   check(`${label} - son champ est grisé (aucune règle complète), vide, avec son texte d'attente et son info-bulle qui dit pourquoi, sur l'étiquette comme sur le champ`,
     row.disabled && row.value === '' && row.placeholder === T.placeholder && row.max === 200 && T.needsRule.test(row.fieldTitle) && T.needsRule.test(row.labelTitle), row);
   const inkGrey = await ink(page, '#var-condition-otherwise-text');
+  const lookGrey = await fieldLook(page, '#var-condition-otherwise-text');
 
   // 2) Une colonne choisie à la souris et une valeur tapée au clavier : le champ se dégrise (aux pixels aussi) et prend son info-bulle.
   await wheelIntoView(page, '#var-condition-modal .macro-rule-column-wrap .ss-trigger');
@@ -786,8 +799,10 @@ async function runOtherwise(theme, lang) {
   await wheelIntoView(page, '#var-condition-modal .var-condition-otherwise-text-row:not([hidden])');
   row = await otherwiseRowOf(page);
   const inkReady = await ink(page, '#var-condition-otherwise-text');
-  check(`${label} - une règle complète : le champ du sinon est dégrisé, avec son info-bulle ; aux pixels il porte plus d'encre que grisé`,
-    !row.disabled && T.fieldTitle.test(row.fieldTitle) && T.fieldTitle.test(row.labelTitle) && inkGrey !== null && inkReady !== null && inkReady > inkGrey * 1.15, { row, inkGrey, inkReady });
+  const lookReady = await fieldLook(page, '#var-condition-otherwise-text');
+  check(`${label} - son champ est grisé comme le reste de l'interface : texte mi-gris, bord en tirets, sans fond`, looksGreyed(lookGrey), lookGrey);
+  check(`${label} - une règle complète : le champ du sinon est dégrisé, avec son info-bulle ; il retrouve son bord plein et son fond, et ses pixels ne sont plus ceux du grisé`,
+    !row.disabled && T.fieldTitle.test(row.fieldTitle) && T.fieldTitle.test(row.labelTitle) && looksReady(lookReady) && inkGrey !== null && inkReady !== null && Math.abs(inkReady - inkGrey) > 0.5, { row, inkGrey, inkReady, lookReady });
   check(`${label} - texte d'attente, texte tapé et étiquette lisibles (contraste au moins 4,5:1)`, row.placeholderContrast >= 4.5 && row.textContrast >= 4.5 && row.labelContrast >= 4.5,
     { placeholder: row.placeholderContrast, text: row.textContrast, label: row.labelContrast });
 
