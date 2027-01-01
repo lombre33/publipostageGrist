@@ -174,16 +174,22 @@ const initFor = ({ plan = [], altReminder = false }) => `
     }
   })();`;
 
+// Le jeton du faux Grist donne l'adresse d'un serveur EN HTTPS, comme un vrai : à l'ouverture par GFS, l'app lit la ligne des réglages par l'interface REST de Grist (js/early-open.js), à cette adresse. Celle que le faux
+// Grist donne sans qu'on la règle est en http, que la politique de l'app refuse, et dans un cadre l'app la remplace par l'adresse de la page parente (js/grist-api.js:fixBaseUrl), qui ne répond pas à cette lecture :
+// la console montrait alors une erreur de CORS qu'aucune personne ne voit. L'essai sert ce serveur lui-même, avec des lignes vides : rien n'est demandé au vrai réseau.
+const FAKE_GRIST = 'https://grist.test';
+
 // L'app dans le cadre isolé et caché. `plan` : les appels que la page parente envoie d'elle-même ({ tag, args, after, ms }) ; `seed` : le document ; `stub` : ce que GFS rend au contexte.
 // `slow` : { script, ms } - le fichier de l'app que le réseau retient (la page parente le sert après `ms`). `routes(page)` : d'autres adresses servies par l'essai (un modèle du catalogue modifié).
 async function openHidden({ plan = [], seed = seedOf(), lang = 'fr', slow = null, routes = null, extensions = null, altReminder = false }) {
   const consoleLines = [];
-  const before = async (page) => {
+  const before = async (page, context) => {
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleLines.push(m.type() + ' : ' + m.text()); });
+    await context.route(FAKE_GRIST + '/**', route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"records":[]}' }));
     if (slow) await page.route(slow.script, async (route) => { await sleep(slow.ms); await route.continue(); });
     if (routes) await routes(page);
   };
-  const o = await t.openPage({ framed: true, hosted: true, ready: false, stub: Object.assign({ role: { proprietaire: true, responsableDe: [] }, ouverture: null }, extensions ? { extensions } : {}, lang === 'en' ? { langue: 'en' } : {}), seed, init: initFor({ plan, altReminder }), lang, before });
+  const o = await t.openPage({ framed: true, hosted: true, ready: false, stub: Object.assign({ role: { proprietaire: true, responsableDe: [] }, ouverture: null }, extensions ? { extensions } : {}, lang === 'en' ? { langue: 'en' } : {}), seed: seed + `\nstub.state.tokenBaseUrl = '${FAKE_GRIST}/api/docs/doc1';`, init: initFor({ plan, altReminder }), lang, before });
   return Object.assign(o, { consoleLines });
 }
 const appState = app => app.evaluate(() => ({ started: window.__nu.started, focus: window.__nu.focus.slice(), seen: window.__nu.seen, natives: window.__nu.natives.slice(), questions: window.__nu.questions, callAt: window.__nu.callAt, openAt: window.__nu.openAt }));
