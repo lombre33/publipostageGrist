@@ -244,6 +244,28 @@ async function runTheme(theme) {
   });
   check(`${label} - le coin, la lettre A, le numéro 1 et la première case sont visibles et atteignables à la souris (rien ne les recouvre)`, layout.corner.ok && layout.col.ok && layout.row.ok && layout.cell.ok, layout);
   check(`${label} - aucune feuille A4 : pas de classe a4-preview, pas d'ombre de page`, !layout.a4 && layout.sheet === 'none', { a4: layout.a4, sheet: layout.sheet });
+  // La languette du panneau du haut (#v2-bar-fold-tab, css/bar-fold.css) pend au milieu du haut du plan de travail, et une feuille plus étroite que le panneau est centrée comme elle : sans gris au-dessus de la grille
+  // (la ligne de la languette y prend la hauteur de la languette), la lettre ou la poignée de largeur du milieu du bandeau serait toujours sous elle, hors de portée du pointeur. Vrai avant comme après un défilement.
+  const foldTab = await page.evaluate(() => {
+    const box = document.getElementById('editor-container');
+    // Ce que le pointeur trouve au centre de `at` est `owner` ou l'un de ses enfants (l'étiquette d'une lettre laisse passer la souris : c'est la lettre qui reçoit le clic).
+    const reach = (owner, at) => { const r = at.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (owner === top || owner.contains(top)); };
+    const state = () => {
+      const tab = document.getElementById('v2-bar-fold-tab').getBoundingClientRect();
+      const band = document.querySelector('.v2-grid-cols').getBoundingClientRect();
+      const heads = Array.from(document.querySelectorAll('.v2-grid-colhead'));
+      const handles = Array.from(document.querySelectorAll('.v2-grid-colhead .v2-grid-handle'));
+      return { above: tab.bottom <= band.top + 0.5, tab: [Math.round(tab.left), Math.round(tab.top), Math.round(tab.right), Math.round(tab.bottom)], bandTop: Math.round(band.top),
+        letters: heads.length, lettersReached: heads.filter(head => reach(head, head.querySelector('.v2-grid-label') || head)).length, handles: handles.length, handlesReached: handles.filter(handle => reach(handle, handle)).length };
+    };
+    const rest = state();
+    box.scrollTop = 40;
+    const scrolled = state();
+    box.scrollTop = 0;
+    return { rest, scrolled, scrollable: box.scrollHeight > box.clientHeight };
+  });
+  const foldOk = st => st.above && st.letters > 0 && st.lettersReached === st.letters && st.handles > 0 && st.handlesReached === st.handles;
+  check(`${label} - la languette du panneau du haut pend au-dessus du bandeau des lettres : les ${foldTab.rest.letters} lettres et les ${foldTab.rest.handles} poignées de largeur restent à portée du pointeur, au repos comme grille défilée`, foldOk(foldTab.rest) && foldTab.scrollable && foldOk(foldTab.scrolled), foldTab);
 
   // 3) Tirer le trait entre A et B au vrai pointeur : aperçu en direct, info-bulle, UNE transaction, un seul Ctrl+Z. Le curseur est dans la case A1 (première ligne) :
   //    la barre de la case ne doit pas recouvrir le bandeau des lettres, sinon la poignée n'est plus atteignable.

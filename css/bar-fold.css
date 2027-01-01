@@ -11,10 +11,11 @@ body.pp-bar-folded #toolbar-top { position: absolute; top: 0; left: 0; right: 0;
    au-dessus de la feuille quand le texte est tout en haut) sans lui prendre de place : elle est donc au même endroit par rapport au texte, que le panneau soit ouvert
    (elle pend sous lui et sous ses bandeaux) ou replié (elle pend du haut du panneau de Grist). Niveau --z-floating-toolbar (css/style.css) : au-dessus du document et de la
    pastille de zoom, sous les menus, le fil de commentaire et les fenêtres. Hors de #toolbar-top : le [data-tip] de la barre ne s'y applique pas, l'info-bulle est un title natif. */
+:root { --bar-fold-tab-h: 14px; }
 .v2-bar-fold { position: relative; flex: none; height: 0; z-index: var(--z-floating-toolbar); }
 .v2-bar-fold #v2-bar-fold-tab {
   position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  box-sizing: border-box; width: 48px; max-width: min(92vw, 520px); height: 14px; margin: 0; padding: 0; border: 1px solid var(--border-strong); border-top: 0;
+  box-sizing: border-box; width: 48px; max-width: min(92vw, 520px); height: var(--bar-fold-tab-h); margin: 0; padding: 0; border: 1px solid var(--border-strong); border-top: 0;
   border-radius: 0 0 8px 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); font-family: var(--font-ui); font-size: 11px; font-weight: 600;
   line-height: 1; white-space: nowrap; cursor: pointer;
 }
@@ -28,6 +29,11 @@ body.pp-bar-folded #toolbar-top { position: absolute; top: 0; left: 0; right: 0;
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 15l7-7 7 7'/%3E%3C/svg%3E");
 }
 body.pp-bar-folded .v2-bar-fold #v2-bar-fold-tab::before { transform: rotate(180deg); }
+
+/* Une grille n'a pas de gris au-dessus de sa feuille : son bandeau de lettres est tout en haut du plan de travail, et la feuille, centrée comme la languette, y aurait toujours
+   sa lettre (ou sa poignée de largeur) du milieu sous elle, hors de portée du pointeur. La ligne de la languette y prend donc sa hauteur : la languette pend dans ce gris et le plan de
+   travail, dont les lettres collent au bord haut, commence dessous. Une page de document n'en a pas besoin (le gris d'au-dessus de la feuille est déjà là). */
+body.pp-grid-mode:not(.pp-editor-hidden) .v2-bar-fold { height: var(--bar-fold-tab-h); background: var(--pp-page-gutter, #e4e8ef); }
 
 /* Une alerte du coin d'état (erreur, modifications non enregistrées) que le panneau replié ne doit pas cacher : elle s'écrit dans la languette, qui s'élargit ; rouge pour une
    erreur (--danger-ink, le rouge « cassé » de la barre, ≥ 4,5:1 en clair comme en sombre). */
