@@ -13,6 +13,9 @@
 //      ne reste sans modèle ni mot-clé. Sans cela, l'interface anglaise montrerait un nom ou un mot-clé français (21/10).
 //   8. les extensions qu'un pack exige (`requires`, js/template-pack.js) sont des identifiants que le widget connaît (js/extensions.js), et un modèle qui montre des graphiques exige « graphique » :
 //      la galerie grise ses boutons tant qu'une extension exigée manque (js/template-gallery-modal.js).
+//   9. chaque table que les modèles de templates-gallery/ créent (sauf ceux qui viennent sans leurs tables : `tables: false`) a son rôle, en français et en anglais, dans js/i18n-texts-templates.js
+//      (gallery.tableRole.<table>) : la fenêtre « Créer les tables du modèle ? » les met en liste, le nom puis son rôle en gris (consigne 138 de GFS), et une table sans rôle y serait sans un mot
+//      de ce qu'elle garde. De six à dix mots (la règle du kit de GFS pour un rôle), sans deux-points (la fenêtre met le sien entre le nom et le rôle) ni point final ; aucun rôle ne reste sans table.
 // Lancé par run-headless.mjs (groupe Node "galleryCaptures"), ou seul : node dev-tests/verify-gallery-captures.mjs
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -40,6 +43,10 @@ const readLabels = (kind) => {
 };
 const nameLabels = readLabels('name');
 const tagLabels = readLabels('tag');
+// Les rôles des tables (gallery.tableRole.<identifiant de table : lettres, chiffres et _>), dans les deux langues.
+const tableRoles = {};
+for (const m of i18n.matchAll(/'gallery\.tableRole\.([A-Za-z0-9_]+)':\s*\{\s*fr:\s*'((?:[^'\\]|\\.)*)',\s*en:\s*'((?:[^'\\]|\\.)*)'\s*\}/g)) tableRoles[m[1]] = { fr: m[2], en: m[3] };
+const createdTables = new Map(); // table que le catalogue fait créer -> premier modèle qui la crée
 const tagKey = (tag) => String(tag).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const catalogueIds = new Set();
 const catalogueTags = new Map(); // mot-clé du catalogue -> premier modèle qui le porte
@@ -129,6 +136,8 @@ for (const gallery of galleries) {
     if (!entry.pack) { check(`${id} : sans pack, sans pastille ni capture`, !(entry.shows || []).length && !(entry.preview || []).length, entry); continue; }
 
     const f = entryFiles(root, entry);
+    // Les tables que ce modèle crée : celles de sa famille (des identifiants) et les siennes (des objets) ; un modèle `tables: false` vient sans elles (Calendrier+ les crée).
+    if (gallery.dev === false && entry.tables !== false) for (const table of f.pack.tables || []) { const tableId = typeof table === 'string' ? table : table.id; if (!createdTables.has(tableId)) createdTables.set(tableId, id); }
     if (f.exemple) {
       const capturesPath = join(f.dir, 'captures.json');
       const recorded = existsSync(capturesPath) ? readJson(capturesPath) : null;
@@ -171,6 +180,16 @@ const orphanNames = Object.keys(nameLabels).filter((id) => !catalogueIds.has(id)
 check('chaque nom traduit (gallery.name.*) est celui d\u2019un modèle de templates-gallery/', !orphanNames.length, orphanNames);
 const orphanTags = Object.keys(tagLabels).filter((key) => ![...catalogueTags.keys()].some((tag) => tagKey(tag) === key));
 check('chaque mot-clé traduit (gallery.tag.*) est porté par un modèle de templates-gallery/', !orphanTags.length, orphanTags);
+// 9) Le rôle de chaque table que les modèles créent : la fenêtre « Créer les tables du modèle ? » le montre à côté de son nom.
+// Les mots d'un rôle : des suites de lettres et de chiffres (« d’emploi » et « twelve-month » n'en font qu'un ; « : » et « , » n'en font pas).
+const roleWords = (text) => (String(text || '').match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu) || []).length;
+const roleIsShort = (text) => !!text && roleWords(text) >= 6 && roleWords(text) <= 10 && !/[.!?…]$/.test(text.trim()) && !/:/.test(text);
+for (const [table, id] of createdTables) {
+  const role = tableRoles[table];
+  check(`la table « ${table} » (${id}…) a son rôle en français et en anglais (gallery.tableRole.${table}) : de six à dix mots, sans deux-points ni point final`, !!role && roleIsShort(role.fr) && roleIsShort(role.en), role || 'aucune entrée dans js/i18n-texts-templates.js');
+}
+const orphanRoles = Object.keys(tableRoles).filter((table) => !createdTables.has(table));
+check('chaque rôle traduit (gallery.tableRole.*) est celui d\u2019une table que crée un modèle de templates-gallery/', !orphanRoles.length, orphanRoles);
 const jsFiles = readdirSync(join(ROOT, 'js')).filter((n) => /\.js$/.test(n));
 const reads = jsFiles.filter((n) => /exemple\.json|\.exemple['"`]/.test(readFileSync(join(ROOT, 'js', n), 'utf8')));
 check('aucun fichier de js/ ne lit les lignes d’exemple (elles ne servent qu’aux captures)', !reads.length, reads);

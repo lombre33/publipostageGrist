@@ -323,9 +323,14 @@ const TemplateGalleryModal = (function () {
     host.setStatus(I18n.t('status.tableCreatedSummary', { table: actualTableId, count: schema.columns.length, name: host.savedTemplateName(entryName(currentEntry)) }));
   }
 
-  // La question avant de créer : les tables à créer (avec leurs colonnes, dont celles de calcul), celles qui y sont déjà et restent telles quelles.
-  function confirmMessage(pack, plan, entry = currentEntry) {
-    const lines = [I18n.t('dialog.pack.intro', { name: entryName(entry), n: plan.create.length })];
+  // Le rôle d'une table du catalogue dans la langue de l'interface (gallery.tableRole.<table>, js/i18n-texts-templates.js : de six à dix mots, sans phrase) ; sans entrée (une table d'un modèle de ?dev), vide : la liste montre
+  // alors le nom seul, rien n'est inventé. dev-tests/verify-gallery-captures.mjs veut une entrée pour chaque table que les modèles du catalogue créent.
+  const roleOfTable = id => (I18n.has('gallery.tableRole.' + id) ? I18n.t('gallery.tableRole.' + id) : '');
+
+  // La question avant de créer (consigne 138 de GFS, décision du porteur du 23/12 : une liste à puces pour les fenêtres qui proposent de créer des tables) : UNE phrase (le modèle, le nombre de tables vides), les tables à créer en LISTE - le nom exact de
+  // chacune, puis son rôle -, et sous « Détails » ce que le modèle apporte en plus : les colonnes de chaque table (dont celles de calcul), les tables qui y sont déjà et restent telles quelles, les règles de liaison ajoutées.
+  function confirmRequest(pack, plan, entry = currentEntry) {
+    const lines = [];
     plan.create.forEach(id => {
       const table = pack.tables.find(t => t.id === id);
       const calc = table.columns.filter(column => column.formula).length;
@@ -335,7 +340,11 @@ const TemplateGalleryModal = (function () {
     if (plan.reuse.length) notes.push(I18n.t('dialog.pack.reused', { tables: plan.reuse.join(', ') }));
     if (pack.links.length) notes.push(I18n.t('dialog.pack.links'));
     if (notes.length) lines.push('', ...notes);
-    return lines.join('\n');
+    return {
+      message: I18n.t('dialog.pack.intro', { name: entryName(entry), n: plan.create.length }),
+      tables: plan.create.map(id => ({ name: id, role: roleOfTable(id) })),
+      details: lines.join('\n'),
+    };
   }
 
   // Le refus : une ligne par table qui gêne (colonnes manquantes, type différent, nom pris sans respecter la casse), puis quoi faire.
@@ -387,7 +396,7 @@ const TemplateGalleryModal = (function () {
     }
     if (pack.existing && plan.create.length) { await showAbsent(plan.create); return; }
     if (plan.conflicts.length) { await showConflicts(plan.conflicts); return; }
-    if (plan.create.length && !(await Dialogs.confirm({ title: I18n.t('dialog.pack.title'), message: confirmMessage(pack, plan), confirmLabel: I18n.t('common.create') }))) return;
+    if (plan.create.length && !(await Dialogs.confirm(Object.assign({ title: I18n.t('dialog.pack.title'), confirmLabel: I18n.t('common.create') }, confirmRequest(pack, plan))))) return;
     let result;
     try { result = await TemplatePack.apply(pack); }
     catch (e) {
@@ -454,7 +463,7 @@ const TemplateGalleryModal = (function () {
       }
       if (found.existing && plan.create.length) { await showAbsent(plan.create, entry); return false; }
       if (plan.conflicts.length) { await showConflicts(plan.conflicts, entry); return false; }
-      if (plan.create.length && !(await Dialogs.confirm({ title: I18n.t('dialog.pack.title'), message: confirmMessage(found, plan, entry), confirmLabel: I18n.t('common.create') }))) return false;
+      if (plan.create.length && !(await Dialogs.confirm(Object.assign({ title: I18n.t('dialog.pack.title'), confirmLabel: I18n.t('common.create') }, confirmRequest(found, plan, entry))))) return false;
       madeTables = plan.create.length > 0;
       try { await TemplatePack.apply(found); }
       catch (e) {
@@ -525,5 +534,5 @@ const TemplateGalleryModal = (function () {
     SlidesEntry.onChange(() => { if (currentEntry) renderPreviewMeta(); });
   }
 
-  return { wire, openFromGfs };
+  return { wire, openFromGfs, confirmRequest };
 })();

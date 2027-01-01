@@ -2,7 +2,10 @@
 // boutons fixes, Tab et Échap tenus, thème).
 //  Dialogs.prompt({ title, label?, message?, value?, placeholder?, confirmLabel?, secret? }) -> Promise<string | null> (null : annulé ; '' : champ laissé
 //  vide ; `secret` : le champ masque ce qui s'y tape, un mot de passe)
-//  Dialogs.confirm({ title, message, details?, detailsLabel?, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`details` : un texte replié sous le message, derrière « Détails ») ;
+//  Dialogs.confirm({ title, message, details?, detailsLabel?, tables?, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`details` : un texte replié sous le message, derrière « Détails » ;
+//    `tables` : [{ name, role? }], les tables que la fenêtre propose de créer, en liste à puces sous le message - une ligne par table : son nom exact en demi-gras, puis « : » et son rôle en gris (six à dix mots, sans phrase), le
+//    nom seul sans rôle, rien d'inventé ; la liste défile dès sept tables et prend le clavier ; la fenêtre s'élargit (600 px, plafonnée au panneau) pour qu'un nom et son rôle tiennent sur une ligne. `message` reste UNE phrase : pourquoi ; le reste va sous `details`. Consigne 138 de GFS, contrats 6.4 point 51 : ce sont les règles
+//    `.gf-tables*` de kit/css/composants.css, la même liste que celle du kit, dont la fenêtre de GFS montre les mêmes rôles (ceux de `tables.roles` du manifeste)) ;
 //  Dialogs.confirm({ title, message, confirmLabel?, danger?, signal? }) -> Promise<boolean> (`signal` : un AbortSignal ; qu'il soit interrompu et CETTE fenêtre se ferme comme sous un clic sur Annuler - la question est retirée par celui qui la posait
 //    (js/table-consent.js, quand GFS pose lui-même la sienne pour un import en coulisse) ; sans effet sur une autre fenêtre ouverte depuis)
 //  Dialogs.confirmWithCheckbox({ title, message, confirmLabel?, danger?, checkboxLabel, helpLabel?, onHelp? }) -> Promise<{ confirmed, checked }> (la même confirmation, avec une case sous le message - « Ne plus afficher » - décochée à
@@ -18,6 +21,8 @@
 // Clavier : Entrée valide depuis le champ (pas pendant une composition de texte), Échap annule, Tab tourne entre le champ et les deux boutons. Le
 // focus arrive sur le champ (texte sélectionné) ou sur « Valider » ; pour une confirmation destructrice (`danger`), sur « Annuler », pour qu'un
 // Entrée distrait ne supprime rien. À la fermeture, le focus revient à l'élément qui l'avait à l'ouverture.
+// `danger` : le bouton de confirmation n'est jamais en bleu plein (consigne 138 de GFS, kit 0.55.0) : le texte de --danger-ink et le liseré de --danger (`.pp-modal-confirm-danger`, css/variable-actions.css). Il reste LE bouton
+// de confirmation (`.var-modal-primary` : les essais et le focus le retrouvent par là), et la demande suivante, qui ne détruit rien, le retrouve en bleu.
 const Dialogs = (function () {
   const el = Dom.el;
 
@@ -61,9 +66,15 @@ const Dialogs = (function () {
     const detailsText = el('p', 'pp-dialog-details-text');
     details.append(detailsSummary, detailsText);
     details.hidden = true;
-    win.body.append(message, details, label, input, help, checkRow);
+    // La liste des tables qu'une demande propose de créer (`tables`, facultatif) : sous le message, avant « Détails » ; cachée (et donc hors de Tab) pour toutes les autres demandes. Le balisage est celui de la liste du kit
+    // (kit/js/tables-liste.js) : `.gf-tables` > `.gf-tables-item` > `.gf-tables-name` + `.gf-tables-role`, mis en forme par kit/css/composants.css.
+    const tables = el('ul', 'gf-tables');
+    tables.id = 'pp-dialog-tables';
+    tables.setAttribute('role', 'list');   // `list-style: disc` fait perdre sa liste à certains lecteurs d'écran : le rôle la rend
+    tables.hidden = true;
+    win.body.append(message, tables, details, label, input, help, checkRow);
     const { cancel, ok } = win.addButtons();
-    refs = { message, details: { box: details, summary: detailsSummary, text: detailsText }, label, input, help, cancel, ok, choices: [], check: { row: checkRow, box: checkBox, text: checkText } };
+    refs = { message, tables, details: { box: details, summary: detailsSummary, text: detailsText }, label, input, help, cancel, ok, choices: [], check: { row: checkRow, box: checkBox, text: checkText } };
   }
 
   // Les boutons d'une demande `choose` n'existent que le temps de la fenêtre : retirés à la fermeture, « Valider » reprend sa place pour la demande
@@ -73,9 +84,37 @@ const Dialogs = (function () {
     refs.choices = [];
   }
 
-  // Ce que la fenêtre montre pour cette demande : titre, message, champ (saisie seulement) et libellés des deux boutons de base.
+  // Les tables à lister : des { name, role? } ; une entrée sans nom (ou qui n'est pas un objet) est écartée, un rôle qui n'est pas un texte est vide. Les noms et les rôles entrent comme du TEXTE, jamais comme du HTML. À partir
+  // de sept tables la liste défile (`.gf-tables-scroll`, comme celle du kit) : elle prend alors le clavier (Tab y entre, les flèches la font défiler) et le titre de la fenêtre la nomme.
+  const TABLES_VISIBLE = 6;
+  const textOf = value => (typeof value === 'string' ? value.trim() : '');
+  function fillTables(list, tables) {
+    const entries = (Array.isArray(tables) ? tables : []).map(table => ({ name: textOf(table && table.name), role: textOf(table && table.role) })).filter(entry => entry.name);
+    list.replaceChildren(...entries.map(entry => {
+      const item = el('li', 'gf-tables-item');
+      item.append(el('span', 'gf-tables-name', entry.name));
+      if (entry.role) item.append(el('span', 'gf-tables-role', ': ' + entry.role));
+      return item;
+    }));
+    list.hidden = !entries.length;
+    const scrolls = entries.length > TABLES_VISIBLE;
+    list.classList.toggle('gf-tables-scroll', scrolls);
+    if (scrolls) {
+      list.setAttribute('tabindex', '0');
+      list.setAttribute('aria-labelledby', 'pp-dialog-title');
+    } else {
+      list.removeAttribute('tabindex');
+      list.removeAttribute('aria-labelledby');
+    }
+    list.scrollTop = 0;
+    return entries.length;
+  }
+
+  // Ce que la fenêtre montre pour cette demande : titre, message, liste des tables, champ (saisie seulement) et libellés des deux boutons de base.
   function fill(opts, isPrompt, hasChoices, withCheckbox) {
-    const { message, details, label, input, help, cancel, ok, check } = refs;
+    const { message, tables, details, label, input, help, cancel, ok, check } = refs;
+    // Une fenêtre qui liste des tables est plus large (css/modal-base.css : .pp-dialog-box-tables) : un nom de table et son rôle tiennent sur UNE ligne, six lignes se voient d'un coup dans le panneau de 400 px.
+    win.box.classList.toggle('pp-dialog-box-tables', fillTables(tables, opts.tables) > 0);
     details.box.hidden = !opts.details;
     details.box.open = false;
     details.summary.textContent = opts.details ? (opts.detailsLabel || I18n.t('common.details')) : '';
@@ -101,6 +140,8 @@ const Dialogs = (function () {
     cancel.textContent = opts.cancelLabel || I18n.t('common.cancel');
     ok.textContent = opts.confirmLabel || I18n.t('common.confirm');
     ok.hidden = hasChoices;
+    // Une confirmation destructrice n'a jamais son bouton en bleu plein (consigne 138 de GFS) ; le bouton est réutilisé d'une demande à l'autre : la classe se pose et se retire à chaque fois.
+    ok.classList.toggle('pp-modal-confirm-danger', !!opts.danger);
   }
 
   // Les boutons d'une demande `choose`, à droite d'« Annuler ». Rend celui qui prend le focus : le dernier `primary`, à défaut « Annuler ».

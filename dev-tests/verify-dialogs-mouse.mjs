@@ -298,6 +298,67 @@ async function run(theme) {
   r = await result();
   check(`${T}, confirmation destructrice : Entrée sur Supprimer rend true`, r.done && r.value === true, r);
 
+  // 5 bis) Le bouton d'une confirmation destructrice n'est jamais en bleu plein (consigne 138 de GFS, kit 0.55.0) : le texte de --danger-ink et le liseré de --danger sur le fond de la fenêtre, lisible (4,5:1) ;
+  // c'est toujours LE bouton de confirmation (classe var-modal-primary, que les essais et le focus retrouvent) ; la demande suivante, qui ne détruit rien, retrouve le bleu (un seul bouton réutilisé).
+  const confirmLook = () => page.evaluate(() => {
+    const ov = document.getElementById('pp-dialog-modal');
+    const ok = Array.from(ov.querySelectorAll('.pp-modal-actions button')).filter(b => !b.hidden).pop();
+    const resolve = (prop, value) => { const probe = document.createElement('i'); probe.style[prop] = value; document.body.appendChild(probe); const c = getComputedStyle(probe)[prop]; probe.remove(); return c; };
+    const cs = getComputedStyle(ok);
+    const rgb = c => (c.match(/rgba?\(([^)]+)\)/) || [, ''])[1].split(',').map(v => Number(v.trim()));
+    const lum = ([r, g, b]) => { const f = c => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const under = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length === 3 || c[3] > 0.99) return c.slice(0, 3); } return [255, 255, 255]; };
+    const a = lum(rgb(cs.color).slice(0, 3)), b = lum(under(ok));
+    return { label: ok.textContent, color: cs.color, border: cs.borderTopColor, background: cs.backgroundColor, ink: resolve('color', 'var(--danger-ink)'), line: resolve('color', 'var(--danger)'), accent: resolve('color', 'var(--accent-solid)'),
+      danger: ok.classList.contains('pp-modal-confirm-danger'), primary: ok.classList.contains('var-modal-primary'), contrast: Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100 };
+  });
+  await ask('confirm', { title: 'Supprimer le modèle', message: 'Supprimer ce document ?', confirmLabel: 'Supprimer', danger: true });
+  const dangerLook = await confirmLook();
+  check(`${T}, confirmation destructrice : le bouton « Supprimer » n'est pas en bleu plein : texte --danger-ink, liseré --danger, lisible (4,5:1), et c'est toujours le bouton de confirmation`,
+    dangerLook.label === 'Supprimer' && dangerLook.color === dangerLook.ink && dangerLook.border === dangerLook.line && dangerLook.background !== dangerLook.accent && dangerLook.contrast >= 4.5 && dangerLook.danger && dangerLook.primary, dangerLook);
+  await snap(`${T}-5-confirmation-destructrice`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await ask('confirm', { title: 'Enregistrer', message: 'Enregistrer ce document ?', confirmLabel: 'Enregistrer' });
+  const plainLook = await confirmLook();
+  check(`${T}, confirmation ordinaire juste après : le bouton est de nouveau en bleu plein (le bouton est réutilisé, le style de danger ne reste pas)`, plainLook.label === 'Enregistrer' && plainLook.background === plainLook.accent && !plainLook.danger && plainLook.primary, plainLook);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // 5 ter) La liste des tables qu'une fenêtre propose de créer (consigne 138 de GFS) : `tables: [{ name, role }]`, une puce par table, le nom exact en demi-gras puis « : » et le rôle en gris ; sans rôle, le nom seul ; un nom ou un
+  // rôle entre comme du texte, jamais du HTML ; à partir de sept tables la liste défile et prend le clavier ; sans `tables`, aucune liste (une seule liste, réutilisée d'une demande à l'autre).
+  const listState = () => page.evaluate(() => {
+    const ov = document.getElementById('pp-dialog-modal');
+    const list = ov.querySelector('#pp-dialog-tables');
+    const shown = !!list && list.getClientRects().length > 0;
+    const items = Array.from(list.querySelectorAll('.gf-tables-item')).map(li => ({ text: li.textContent, name: (li.querySelector('.gf-tables-name') || {}).textContent, role: (li.querySelector('.gf-tables-role') || {}).textContent || null, weight: Number(getComputedStyle(li.querySelector('.gf-tables-name')).fontWeight), html: li.querySelector('b, i, script') !== null }));
+    const box = ov.querySelector('.modal-content').getBoundingClientRect();
+    const message = ov.querySelector('.pp-dialog-message').getBoundingClientRect();
+    return { shown, items, bullets: shown && getComputedStyle(list).listStyleType !== 'none', scrollClass: list.classList.contains('gf-tables-scroll'), tabindex: list.getAttribute('tabindex'), labelledBy: list.getAttribute('aria-labelledby'),
+      scrolls: list.scrollHeight > list.clientHeight + 1, belowMessage: shown && list.getBoundingClientRect().top >= message.bottom - 0.5, inPanel: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+  });
+  await ask('confirm', { title: 'Créer les tables du modèle ?', message: 'Le modèle « Facture » va créer 3 tables vides :', confirmLabel: 'Créer', details: 'Clients : 6 colonnes.\nFactures : 21 colonnes.',
+    tables: [{ name: 'Clients', role: 'vos clients et leurs coordonnées' }, { name: 'Factures', role: '<b>vos factures</b>' }, { name: 'Sans_role' }, { name: '  ', role: 'sans nom : pas de ligne' }, null] });
+  let list = await listState();
+  check(`${T}, liste de tables : trois lignes (celles sans nom sont écartées), une puce chacune, le nom exact en demi-gras, puis « : » et le rôle ; sans rôle, le nom seul ; sous le message`,
+    list.shown && list.items.length === 3 && list.items[0].name === 'Clients' && list.items[0].role === ': vos clients et leurs coordonnées' && list.items[1].name === 'Factures' && list.items[2].name === 'Sans_role' && list.items[2].role === null
+    && list.items.every(i => i.weight >= 600) && list.bullets && list.belowMessage && list.inPanel, list);
+  check(`${T}, liste de tables : un rôle entre comme du texte, jamais comme du HTML ; trois tables ne défilent pas (pas de tabindex)`, list.items[1].role === ': <b>vos factures</b>' && !list.items[1].html && !list.scrollClass && list.tabindex === null && !list.scrolls, list);
+  await snap(`${T}-5-liste-de-tables`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  const many = Array.from({ length: 9 }, (_, n) => ({ name: 'Table_' + (n + 1), role: 'le rôle de la table ' + (n + 1) }));
+  await ask('confirm', { title: 'Créer les tables ?', message: 'Neuf tables.', confirmLabel: 'Créer', tables: many });
+  list = await listState();
+  check(`${T}, liste de neuf tables : elle défile (classe, tabindex 0, nommée par le titre) et la fenêtre reste entière dans le panneau`, list.items.length === 9 && list.scrollClass && list.tabindex === '0' && list.labelledBy === 'pp-dialog-title' && list.scrolls && list.inPanel, list);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await ask('confirm', { title: 'Supprimer', message: 'Sans liste.', confirmLabel: 'Supprimer', tables: [] });
+  list = await listState();
+  check(`${T}, demande suivante sans table : la liste disparaît (plus aucune ligne, plus de tabindex)`, !list.shown && list.items.length === 0 && list.tabindex === null && !list.scrollClass, list);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
   // 6) Une demande qui arrive pendant qu'une autre est ouverte annule la première (elle se résout comme Annuler) et prend la place.
   await ask('prompt', { title: 'Première', value: 'a', confirmLabel: 'OK1' });
   await page.evaluate(() => { window.__first = window.__dlg; });

@@ -181,6 +181,10 @@
 .var-modal-actions button:hover { background: var(--surface-sunken); }
 .var-modal-actions button.var-modal-primary { background: var(--fill, var(--accent-solid)) border-box; border-color: var(--fill-line, var(--accent-solid)); color: var(--on-accent); }
 .var-modal-actions button.var-modal-primary:hover { background: var(--fill-hover, var(--accent-solid-hover)) border-box; }
+/* Une confirmation destructrice (`Dialogs.confirm({ danger: true })`, js/dialogs.js ; consigne 138 de GFS, kit 0.55.0 : une action qui détruit n'est jamais en bleu plein) n'a jamais son bouton en bleu plein : il reste .var-modal-primary (les essais et le focus le retrouvent par là) mais prend le fond de
+   la fenêtre, le texte de --danger-ink (le rouge de --danger, 4,4:1 sur blanc, est trop faible pour un texte) et le liseré de --danger, comme `.pp-modal-confirm-danger` du kit. */
+.var-modal-actions button.var-modal-primary.pp-modal-confirm-danger { background: var(--surface); border-color: var(--danger); color: var(--danger-ink); }
+.var-modal-actions button.var-modal-primary.pp-modal-confirm-danger:hover { background: var(--danger-soft, #fbe9e9); }
 .var-modal-actions button:disabled { cursor: default; }
 .var-modal-actions button:disabled:not(.var-modal-primary):hover { background: var(--surface); }
 /* Autres attributs : Annuler, Remplacer et « Insérer N attributs » ne tiennent pas côte à côte dans un panneau étroit (sous ~400 px) : « Insérer »

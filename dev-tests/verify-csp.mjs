@@ -24,12 +24,15 @@
 //      version d'ECharts, un autre paquet - est refusé par la politique : jsDelivr n'y est pas ouvert en entier ;
 //   9) l'éditeur ne vient plus d'aucun CDN (consigne 107 de GFS, 25/11) : sa copie figée (vendor/editeur/) est un fichier de l'origine de la page, `script-src` ne nomme plus aucun hôte pour lui, le parcours entier ne demande
 //      rien à son ancien CDN, et un script ou un import de cet ancien CDN est refusé par la politique ;
+//  10) la liste des adresses du kit de GFS (kit/js/adresses.js, consigne 138 de GFS, règle S3 du guide des apps) et la politique disent la même chose : chaque hôte que la politique nomme est sur une ligne de la
+//      liste qui nomme « publipostage » dans `pour`, et chaque ligne qui le nomme est dans la politique (GFS en tire la fenêtre « Adresses à autoriser » du service informatique d'un client : une adresse de trop lui
+//      ferait ouvrir une sortie inutile, une adresse qui manque la ferait refuser). Une adresse qui manque se dit à GFS dans « Demandes à GFS » (l'hôte, la directive, ce qu'il sert à faire) : GFS ajoute la ligne.
 // Lancé par run-headless.mjs (script Node « cspLoad », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-csp.mjs
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, resolve, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 
@@ -123,6 +126,28 @@ check('ni media-src, ni worker-src, ni manifest-src, ni child-src, ni prefetch-s
   const marianneBase = version && marianneParts[1] ? marianneParts[1] + version + marianneParts[2] : '';
   check('connect-src nomme les deux dossiers de polices que lisent extensions/polices/libres.js (Fontsource) et marianne.js (le DSFR, à sa version), et eux seuls sur jsDelivr', libresBase === FONT_DIRECTORIES[0] && marianneBase === FONT_DIRECTORIES[1]
     && (directives['connect-src'] || []).filter(source => source.startsWith('https://cdn.jsdelivr.net')).length === 2, { libresBase, marianneBase, connect: directives['connect-src'] });
+}
+{
+  // Les hôtes que la politique nomme (un `https://hôte/…` de n'importe quelle directive ; `https:` seul est un schéma, pas un hôte) contre la liste des adresses du kit (consigne 138 de GFS).
+  const KIT_ADDRESSES = join(ROOT, 'kit', 'js', 'adresses.js');
+  if (!existsSync(KIT_ADDRESSES)) skip('la liste des adresses du kit (kit/js/adresses.js) et la politique disent la même chose', 'kit absent ou avant la 0.55.0');
+  else {
+    const { Adresses } = await import(pathToFileURL(KIT_ADDRESSES).href);
+    const named = new Map(); // hôte -> directives qui le nomment
+    for (const [directive, sources] of Object.entries(directives)) for (const source of sources) {
+      if (!/^https:\/\/[^/]+/.test(source)) continue;
+      const host = new URL(source).host;
+      if (!named.has(host)) named.set(host, new Set());
+      named.get(host).add(directive);
+    }
+    const mine = Adresses.liste.filter(line => line.pour.includes('publipostage'));
+    const listed = new Set(mine.flatMap(line => line.hotes));
+    const covers = (host) => [...listed].some(known => (known.startsWith('*.') ? host.endsWith(known.slice(1)) && host.length > known.length - 1 : host === known));
+    const missing = [...named.keys()].filter(host => !covers(host)).map(host => ({ host, directives: [...named.get(host)] }));
+    const extra = [...listed].filter(known => ![...named.keys()].some(host => (known.startsWith('*.') ? host.endsWith(known.slice(1)) && host.length > known.length - 1 : host === known)));
+    check(`chaque hôte que la politique nomme (${[...named.keys()].join(', ')}) est sur une ligne de kit/js/adresses.js qui nomme « publipostage » dans pour (sinon : « Demandes à GFS », l'hôte, la directive, ce qu'il sert à faire)`, named.size > 0 && missing.length === 0, missing);
+    check('chaque hôte des lignes de kit/js/adresses.js qui nomment « publipostage » est dans la politique (sinon GFS fait ouvrir au service informatique une sortie que l\'app n\'utilise pas : le lui dire)', mine.length > 0 && extra.length === 0, extra);
+  }
 }
 
 const browser = await chromium.launch({ args: ['--no-sandbox', '--font-render-hinting=none'] });

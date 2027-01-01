@@ -3,8 +3,9 @@
 // VRAIE souris (page.mouse) et au VRAI clavier (Entrée, Échap, Ctrl+S), en français et en anglais, en clair et en sombre. Choix d'Antoine du 05/10 : « demander une
 // fois, mais si la personne refuse, lui redemander à chaque action de sa part sur le widget ».
 // Ce que le script établit, sur un document dont le faux Grist ne porte AUCUNE table du widget (stub.state.tables vidé avant le démarrage) :
-//  - le démarrage s'arrête sur la question « Enregistrer vos modèles dans ce document ? » (titre, message en trois phrases, « Détails » replié, « Ne pas créer » / « Créer les tables », focus sur
-//    « Créer les tables ») : entière dans le panneau, rien n'est écrit tant que la personne n'a pas répondu, le widget n'annonce pas « prêt » ;
+//  - le démarrage s'arrête sur la question « Enregistrer vos modèles dans ce document ? » (titre, message en UNE phrase, les neuf tables de l'app en liste à puces - le nom exact en demi-gras, puis son rôle, ceux du
+//    manifeste de GFS (consigne 138) -, « Détails » replié, « Ne pas créer » / « Créer les tables », focus sur « Créer les tables ») : entière dans le panneau, la liste défile (au clavier aussi : Maj+Tab y arrive,
+//    les flèches la font défiler), rien n'est écrit tant que la personne n'a pas répondu, le widget n'annonce pas « prêt » ;
 //  - « Ne pas créer » : le widget démarre quand même, sans modèle, aucune action n'est écrite, aucune erreur dans la console ; sans geste de la personne, la question
 //    ne revient pas (les passages de l'enregistrement automatique n'en posent aucune) ; un clic ailleurs, qui ne demande aucune table, n'en pose pas non plus ; la PREMIÈRE FRAPPE dans le
 //    document neuf la repose, une fois (consigne 120 de GFS : la ligne naît au premier caractère tapé, il lui faut les tables) : refusée, le coin d'état le dit et les frappes qui suivent n'en posent plus ;
@@ -164,12 +165,30 @@ const modalInfo = s => s.page.evaluate(() => {
       return { open: d.open, label: summary.textContent, text: text.textContent, textShown: text.checkVisibility(), seen: seen(summary), contrast: Math.round(contrast(summary) * 100) / 100,
         textContrast: Math.round(contrast(text) * 100) / 100, at: [q.left + q.width / 2, q.top + q.height / 2], height: Math.round(q.height) };
     })(),
+    // La liste des tables (consigne 138 de GFS) : le nom exact en demi-gras, puis « : » et le rôle en gris, une puce par table ; elle défile dans un petit panneau.
+    list: (() => {
+      const l = m.querySelector('#pp-dialog-tables');
+      if (!l || l.hidden) return null;
+      const round = n => Math.round(n * 100) / 100;
+      const items = Array.from(l.querySelectorAll('.gf-tables-item')).map(li => {
+        const n = li.querySelector('.gf-tables-name'), r = li.querySelector('.gf-tables-role');
+        return { name: n && n.textContent, role: r ? r.textContent : '', weight: n ? Number(getComputedStyle(n).fontWeight) : 0, nameContrast: n ? round(contrast(n)) : 0, roleContrast: r ? round(contrast(r)) : 0 };
+      });
+      const q = l.getBoundingClientRect();
+      // Une ligne par table, nom et rôle ensemble : aucune ne passe sur deux lignes, et combien s'en voient d'un coup, entières, quand la liste est tout en haut.
+      const rows = Array.from(l.querySelectorAll('.gf-tables-item')).map(li => li.getBoundingClientRect());
+      const one = rows.length ? Math.min(...rows.map(x => x.height)) : 0;
+      return { wrapped: rows.filter(x => x.height > one * 1.5).length, whole: rows.filter(x => x.top >= q.top - 0.5 && x.bottom <= q.bottom + 0.5).length, boxWidth: Math.round(box.getBoundingClientRect().width), items, bullets: getComputedStyle(l).listStyleType !== 'none' && getComputedStyle(l.querySelector('li')).display === 'list-item', scrolls: l.scrollHeight > l.clientHeight + 1, scrollClass: l.classList.contains('gf-tables-scroll'),
+        tabindex: l.getAttribute('tabindex'), labelledBy: l.getAttribute('aria-labelledby'), role: l.getAttribute('role'), height: Math.round(q.height), top: Math.round(q.top), bottom: Math.round(q.bottom), inPanel: q.left >= 0 && q.right <= innerWidth + 0.5 && q.top >= 0 && q.bottom <= innerHeight + 0.5 };
+    })(),
     words: (message && message.textContent.trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length) || 0,
     sentences: (message && message.textContent.split(/[.?!](?:\s|$)/).filter(x => x.trim()).length) || 0,
     focused: document.activeElement && document.activeElement.textContent,
     inPanel: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5,
     allSeen: [title, message, ...buttons].every(el => el && seen(el)),
     noScroll: body.scrollHeight <= body.clientHeight + 1,
+    // Où passe la hauteur, pour qui doit régler la fenêtre : ce qui déborde du corps (0 : rien à faire défiler) et la place de chaque morceau.
+    fit: (() => { const h = sel => { const n = m.querySelector(sel); return n && !n.hidden ? Math.round(n.getBoundingClientRect().height) : 0; }; return { overflow: body.scrollHeight - body.clientHeight, body: body.clientHeight, box: [Math.round(r.top), Math.round(r.bottom)], header: h('.pp-modal-header'), message: h('#pp-dialog-message'), list: h('#pp-dialog-tables'), details: h('#pp-dialog-details'), actions: h('.pp-modal-actions') }; })(),
     contrasts: [title, message, ...buttons].map(el => Math.round(contrast(el) * 100) / 100),
   };
 });
@@ -203,15 +222,19 @@ async function realClick(s, selector, text, wait = 300) {
 const MODAL_BUTTONS = '#pp-dialog-modal .pp-modal-actions button';
 const shot = async (s, name) => { if (SHOTS) await s.page.screenshot({ path: join(SHOTS, name + '.png'), clip: { x: 0, y: 0, width: WIDTH, height: HEIGHT } }); };
 
+// Les neuf tables de l'app, dans l'ordre du manifeste de GFS (`tables.roles`, consigne 138) : le nom exact, puis le rôle de TEXTS[langue].roles, mot pour mot celui de la fenêtre de GFS.
+const TABLES = ['Publipostage_Templates', 'Publipostage_Comments', 'Publipostage_Versions', 'Publipostage_TemplatePreferences', 'Publipostage_TableLinks', 'Publipostage_Abbreviations', 'Publipostage_PageFormats', 'Publipostage_Direct', 'Publipostage_UserProbe'];
 const TEXTS = {
   fr: {
-    title: 'Enregistrer vos modèles dans ce document ?', decline: 'Ne pas créer', create: 'Créer les tables', head: 'Publipostage+ a besoin de créer ses tables',
-    detailsLabel: 'Détails', detailsHead: 'Ces tables gardent vos modèles, vos commentaires et vos réglages.',
+    title: 'Enregistrer vos modèles dans ce document ?', decline: 'Ne pas créer', create: 'Créer les tables', head: 'Publipostage+ a besoin de ces tables',
+    detailsLabel: 'Détails', detailsHead: 'Sans elles, rien n’est gardé.', detailsRefusal: 'la question reviendra à votre prochain geste', detailsPages: 'liste des pages',
+    roles: ['vos modèles et vos documents', 'les commentaires des documents', 'les versions gardées d’un document', 'les réglages de chacun, par modèle', 'les liens entre vos tables', 'les abréviations de chacun', 'vos formats de page', 'l’écriture à plusieurs, en direct', 'l’adresse de la personne, lue puis effacée'],
     notSaved: 'Non enregistré : les tables du widget n’ont pas été créées dans ce document Grist.', saved: /Enregistré à/,
   },
   en: {
-    title: 'Save your templates in this document?', decline: 'Don’t create', create: 'Create the tables', head: 'Publipostage+ needs to create its tables',
-    detailsLabel: 'Details', detailsHead: 'These tables keep your templates, comments and settings.',
+    title: 'Save your templates in this document?', decline: 'Don’t create', create: 'Create the tables', head: 'Publipostage+ needs these tables',
+    detailsLabel: 'Details', detailsHead: 'Without them, nothing is kept.', detailsRefusal: 'the question will come back at your next action', detailsPages: 'page list',
+    roles: ['your templates and documents', 'the documents’ comments', 'the saved versions of a document', 'each person’s settings, per template', 'the links between your tables', 'each person’s abbreviations', 'your page formats', 'live writing with others', 'the person’s address, read then erased'],
     notSaved: 'Not saved: the widget’s tables were not created in this Grist document.', saved: /Saved at/,
   },
 };
@@ -254,19 +277,40 @@ async function scenarioFrench() {
   check('le démarrage s\'arrête sur la question : titre, message, deux boutons', info.shown && info.title === T.title && info.message.startsWith(T.head) && JSON.stringify(info.buttons) === JSON.stringify([T.decline, T.create]), info);
   check('« Créer les tables » a le focus', info.focused === T.create, info.focused);
   check('la fenêtre est entière dans le panneau de 700x400, rien à faire défiler, tout se voit au premier plan', info.inPanel && info.allSeen && info.noScroll, info);
-  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : la demande tient en trois phrases (26 mots, avant 45), le titre est en mots de tous les jours (ni « widget » ni nom de table), et
-  // ce que les tables gardent, avec leur nom, est replié sous « Détails ».
-  check('le message dit en trois phrases courtes (35 mots au plus) pourquoi les tables, et ce que vaut un refus ; ni le titre ni le message ne portent un nom de table ou le mot « widget »',
-    info.sentences === 3 && info.words <= 35 && /Sans elles, rien n’est gardé/.test(info.message) && /la question reviendra à votre prochain geste/.test(info.message) && !/Publipostage_|widget/i.test(info.title + ' ' + info.message),
+  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : le titre est en mots de tous les jours (ni « widget » ni nom de table) ; consigne 138 de GFS (décision du porteur du 23/12) : le message tient en UNE phrase, les tables
+  // sont une liste (le nom exact en demi-gras, puis son rôle en gris, une puce par table), et ce que vaut un refus est replié sous « Détails ».
+  check('le message tient en une seule phrase courte (25 mots au plus) qui dit pourquoi les tables ; ni le titre ni le message ne portent un nom de table ou le mot « widget »',
+    info.sentences === 1 && info.words <= 25 && !/Publipostage_|widget/i.test(info.title + ' ' + info.message),
     { words: info.words, sentences: info.sentences, message: info.message });
+  const listed = info.list ? info.list.items.map(i => i.name) : [];
+  check('sous le message, la liste des neuf tables de l\'app : le nom exact de chacune (dans l\'ordre du manifeste de GFS), en demi-gras, une puce par table', !!info.list && JSON.stringify(listed) === JSON.stringify(TABLES) && info.list.bullets && info.list.items.every(i => i.weight >= 600) && info.list.role === 'list', info.list);
+  // Les neuf noms de la liste sont ceux des tables que l'accord couvre (INTERNAL_TABLES de js/grist-api.js : dès qu'une existe, la question n'est plus posée) : une table de plus ou de moins là-bas ferait mentir la fenêtre.
+  const internal = ((/const INTERNAL_TABLES = \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'js', 'grist-api.js'), 'utf8')) || [, ''])[1].match(/Publipostage_[A-Za-z]+/g)) || [];
+  check('la liste est exactement celle des tables internes de js/grist-api.js (INTERNAL_TABLES) : les mêmes neuf noms', JSON.stringify([...internal].sort()) === JSON.stringify([...TABLES].sort()) && internal.length === 9, { internal, TABLES });
+  check('le rôle de chaque table est celui du manifeste de GFS, mot pour mot, en gris, lisible (>= 4,5:1) comme le nom', !!info.list && info.list.items.every((i, n) => i.role === ': ' + T.roles[n] && i.roleContrast >= 4.5 && i.nameContrast >= 4.5), info.list && info.list.items.map(i => [i.role, i.roleContrast, i.nameContrast]));
+  // La fenêtre qui liste des tables s'élargit (600 px, plafonnés au panneau) : à 400 px le rôle de chaque table passait sur une seconde ligne et la liste n'en montrait que trois à la fois.
+  check('chaque table tient sur UNE ligne (son nom, puis son rôle) : la fenêtre s\'élargit à 600 px et cinq lignes au moins se voient d\'un coup, entières', !!info.list && info.list.wrapped === 0 && info.list.whole >= 5 && info.list.boxWidth === 600, { wrapped: info.list && info.list.wrapped, whole: info.list && info.list.whole, boxWidth: info.list && info.list.boxWidth });
+  check('la liste défile dans le panneau (neuf lignes, plus qu\'il n\'en tient) : elle prend le clavier (tabindex 0, nommée par le titre) et reste entière dans le panneau',
+    !!info.list && info.list.scrolls && info.list.scrollClass && info.list.tabindex === '0' && info.list.labelledBy === 'pp-dialog-title' && info.list.inPanel, info.list);
   check('« Détails » est sous le message, replié à l\'ouverture, visible, lisible (>= 4,5:1), haut de 24 px au moins', !!info.details && info.details.label === T.detailsLabel && !info.details.open && !info.details.textShown && info.details.seen && info.details.contrast >= 4.5 && info.details.height >= 24, info.details);
+  // Au clavier : Maj+Tab depuis « Créer les tables » passe par « Ne pas créer » et « Détails » puis arrive sur la liste ; les flèches la font défiler, sans que la fenêtre bouge.
+  const listFocus = await s.page.evaluate(() => { const l = document.getElementById('pp-dialog-tables'); return { top: l.scrollTop, box: document.querySelector('#pp-dialog-modal .modal-content').getBoundingClientRect().top }; });
+  for (let i = 0; i < 3; i++) await s.page.keyboard.press('Shift+Tab');
+  const onList = await s.page.evaluate(() => document.activeElement && document.activeElement.id);
+  await s.page.keyboard.press('ArrowDown');
+  await s.page.keyboard.press('ArrowDown');
+  await s.page.keyboard.press('ArrowDown');
+  await s.page.waitForTimeout(250);
+  const afterArrows = await s.page.evaluate(() => { const l = document.getElementById('pp-dialog-tables'); return { top: l.scrollTop, box: document.querySelector('#pp-dialog-modal .modal-content').getBoundingClientRect().top }; });
+  check('au clavier, Maj+Tab mène jusqu\'à la liste et les flèches la font défiler, sans déplacer la fenêtre', onList === 'pp-dialog-tables' && afterArrows.top > listFocus.top && afterArrows.box === listFocus.box, { onList, listFocus, afterArrows });
+  await s.page.evaluate(() => document.getElementById('pp-dialog-tables').scrollTo(0, 0));
   await s.page.mouse.move(info.details.at[0] - 15, info.details.at[1]);
   await s.page.mouse.click(info.details.at[0], info.details.at[1]);
   await s.page.waitForTimeout(250);
   const opened = await modalInfo(s);
-  check('un vrai clic sur « Détails » le déplie : ce que les tables gardent et leur nom « Publipostage_… », écrit une fois pour les retrouver dans Grist ; la fenêtre reste entière dans le panneau, sans rien à faire défiler, et « Créer les tables » garde le focus',
-    !!opened.details && opened.details.open && opened.details.textShown && opened.details.text.startsWith(T.detailsHead) && (opened.details.text.match(/Publipostage_…/g) || []).length === 1 && opened.details.textContrast >= 4.5
-    && opened.inPanel && opened.allSeen && opened.noScroll, { details: opened.details, inPanel: opened.inPanel, allSeen: opened.allSeen, noScroll: opened.noScroll, focused: opened.focused });
+  check('un vrai clic sur « Détails » le déplie : ce que vaut un refus et où se voient les tables dans Grist ; la fenêtre reste entière dans le panneau, sans rien à faire défiler',
+    !!opened.details && opened.details.open && opened.details.textShown && opened.details.text.startsWith(T.detailsHead) && opened.details.text.includes(T.detailsRefusal) && opened.details.text.includes(T.detailsPages) && opened.details.textContrast >= 4.5
+    && opened.inPanel && opened.allSeen && opened.noScroll, { details: opened.details, inPanel: opened.inPanel, allSeen: opened.allSeen, noScroll: opened.noScroll, focused: opened.focused, fit: opened.fit });
   await s.page.mouse.click(info.details.at[0], info.details.at[1]);
   await s.page.waitForTimeout(200);
   await s.page.evaluate(() => { const ok = Array.from(document.querySelectorAll('#pp-dialog-modal .pp-modal-actions button')).filter(b => !b.hidden).pop(); if (ok) ok.focus(); });
@@ -349,6 +393,8 @@ async function scenarioSeeded() {
   await writeAndName(s, 'Contrat existant');
   await realClick(s, '#btn-save', '', 800);
   await s.page.waitForTimeout(1200);
+  // L'écriture n'a pas d'heure fixe (la ligne du document est écrite dès le premier geste, puis renommée par Enregistrer) : on attend le nom plutôt que de parier sur une durée.
+  await s.page.waitForFunction(() => window.__gristStub.state.rows.Publipostage_Modeles.Nom.includes('Contrat existant'), null, { timeout: 8000 }).catch(() => { /* le constat dit ce qui est écrit */ });
   const names = await s.page.evaluate(() => window.__gristStub.state.rows.Publipostage_Modeles.Nom.slice());
   check('Enregistrer écrit le modèle sans poser de question', !(await modalShown(s)) && names.includes('Contrat existant'), names);
   check('aucune erreur dans la console', consoleErrors(s).length === 0 && s.errors.length === 0, { errors: consoleErrors(s), page: s.errors });
@@ -367,6 +413,9 @@ async function scenarioEnglishDark() {
   const info = await modalInfo(s);
   check('la question est en anglais, entière dans le panneau', info.shown && info.title === T.title && info.message.startsWith(T.head) && JSON.stringify(info.buttons) === JSON.stringify([T.decline, T.create]) && info.focused === T.create && info.inPanel && info.allSeen && info.noScroll, info);
   check('le texte de la fenêtre a au moins 4,5:1 de contraste en sombre (titre, message, deux boutons)', Array.isArray(info.contrasts) && info.contrasts.every(c => c >= 4.5), info.contrasts);
+  check('la liste est en anglais : les neuf tables, le rôle de chacune (celui du manifeste de GFS, en anglais), le nom et le rôle lisibles en sombre (4,5:1)',
+    !!info.list && JSON.stringify(info.list.items.map(i => i.name)) === JSON.stringify(TABLES) && info.list.items.every((i, n) => i.role === ': ' + T.roles[n] && i.nameContrast >= 4.5 && i.roleContrast >= 4.5) && info.list.inPanel, info.list);
+  check('le message tient en une phrase en anglais aussi', info.sentences === 1 && info.words <= 25, { words: info.words, sentences: info.sentences, message: info.message });
   await shot(s, '3-question-en-sombre');
   await realClick(s, MODAL_BUTTONS, T.decline, 300);
   await untilReady(s);

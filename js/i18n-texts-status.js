@@ -17,20 +17,32 @@ const I18nTextsStatus = {
 
   // Fenêtre « Enregistrer vos modèles dans ce document ? » (js/table-consent.js) : posée avant la première création d'une table interne, reposée à
   // chaque action de la personne tant qu'elle refuse. Le widget range ses données dans des tables du document, et Grist ajoute une page par table.
-  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : un titre en mots de tous les jours, trois phrases courtes (26 mots au lieu de 45) ; ce que les tables gardent et leur nom,
-  // écrit une fois pour les retrouver dans Grist, sont repliés sous « Détails ».
+  // Audit d'interface du 23/12 (n° 6, validé par le porteur) : un titre en mots de tous les jours et une demande courte ; ce que vaut un refus est replié sous « Détails ».
+  // Consigne 138 de GFS (décision du porteur du 23/12 : une liste à puces pour les fenêtres qui proposent de créer des tables, qu'il lisait mal en phrases) : le message tient en UNE phrase, les tables sont en LISTE juste dessous (`tableConsent.role.<table>`
+  // plus bas : le nom exact, puis son rôle), et ce que vaut un refus, avec l'endroit où Grist montre les tables, est sous « Détails ».
   'tableConsent.title': { fr: 'Enregistrer vos modèles dans ce document ?', en: 'Save your templates in this document?' },
   'tableConsent.message': {
-    fr: 'Publipostage+ a besoin de créer ses tables dans ce document Grist. Sans elles, rien n’est gardé. Si vous refusez, la question reviendra à votre prochain geste.',
-    en: 'Publipostage+ needs to create its tables in this Grist document. Without them, nothing is kept. If you decline, the question will come back at your next action.',
+    fr: 'Publipostage+ a besoin de ces tables dans ce document Grist pour garder vos modèles, vos commentaires et vos réglages.',
+    en: 'Publipostage+ needs these tables in this Grist document to keep your templates, comments and settings.',
   },
   'tableConsent.details': {
-    fr: 'Ces tables gardent vos modèles, vos commentaires et vos réglages. Elles sont nommées « Publipostage_… » et se voient dans la liste des pages de Grist.',
-    en: 'These tables keep your templates, comments and settings. They are named “Publipostage_…” and show in Grist’s page list.',
+    fr: 'Sans elles, rien n’est gardé. Si vous refusez, la question reviendra à votre prochain geste. Une fois créées, elles se voient dans la liste des pages de Grist.',
+    en: 'Without them, nothing is kept. If you decline, the question will come back at your next action. Once created, they show in Grist’s page list.',
   },
   'common.details': { fr: 'Détails', en: 'Details' },
   'tableConsent.create': { fr: 'Créer les tables', en: 'Create the tables' },
   'tableConsent.decline': { fr: 'Ne pas créer', en: 'Don’t create' },
+  // Le rôle de chacune des tables de l'app, celui de `tables.roles` du manifeste de GFS (prototype/manifestes/publipostage.json, consigne 138) MOT POUR MOT : la fenêtre de GFS affiche celui du manifeste, la
+  // nôtre le même. Dans l'ordre du manifeste (js/table-consent.js : TABLES). Quelques mots, sans phrase ni point final.
+  'tableConsent.role.Publipostage_Templates': { fr: 'vos modèles et vos documents', en: 'your templates and documents' },
+  'tableConsent.role.Publipostage_Comments': { fr: 'les commentaires des documents', en: 'the documents’ comments' },
+  'tableConsent.role.Publipostage_Versions': { fr: 'les versions gardées d’un document', en: 'the saved versions of a document' },
+  'tableConsent.role.Publipostage_TemplatePreferences': { fr: 'les réglages de chacun, par modèle', en: 'each person’s settings, per template' },
+  'tableConsent.role.Publipostage_TableLinks': { fr: 'les liens entre vos tables', en: 'the links between your tables' },
+  'tableConsent.role.Publipostage_Abbreviations': { fr: 'les abréviations de chacun', en: 'each person’s abbreviations' },
+  'tableConsent.role.Publipostage_PageFormats': { fr: 'vos formats de page', en: 'your page formats' },
+  'tableConsent.role.Publipostage_Direct': { fr: 'l’écriture à plusieurs, en direct', en: 'live writing with others' },
+  'tableConsent.role.Publipostage_UserProbe': { fr: 'l’adresse de la personne, lue puis effacée', en: 'the person’s address, read then erased' },
 
   // --- Messages de statut (js/main.js:setStatus) ---
   'status.ready': { fr: 'Widget prêt.', en: 'Widget ready.' },

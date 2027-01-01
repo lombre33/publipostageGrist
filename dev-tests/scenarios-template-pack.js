@@ -758,10 +758,13 @@
     // Les fenêtres « Enregistrer / Abandonner / Annuler » (avant de quitter un modèle modifié : le choix a des boutons) reçoivent « Abandonner » ; celle qui dit un refus (aucun choix, un seul bouton « Fermer ») reçoit null.
     return h.stubDialogs(Object.assign({ confirm: async () => true, choose: async opts => (opts.choices && opts.choices.length ? 'discard' : null) }, answers || {}));
   }
+  // Les modèles de la table : SANS la ligne réservée « Réglages du document » (TypeModele 'reglages', js/templates.js), que l'écriture du format régional du document (js/format-locale.js) crée à la première sauvegarde
+  // d'un document : ce n'est pas un modèle, aucune liste ne la montre, et c'est elle la dernière ligne tant qu'elle n'est pas là avant le premier essai.
+  const modelIds = () => stub().state.rows.Publipostage_Modeles.id.filter(id => stub().getRow('Publipostage_Modeles', id).TypeModele !== 'reglages');
+  const modelCount = () => modelIds().length;
   const newestModel = () => {
-    const rows = stub().state.rows.Publipostage_Modeles;
-    const i = rows.id.length - 1;
-    return i < 0 ? null : stub().getRow('Publipostage_Modeles', rows.id[i]);
+    const ids = modelIds();
+    return ids.length ? stub().getRow('Publipostage_Modeles', ids[ids.length - 1]) : null;
   };
   const FIXTURE_TABLES = ['TestEvenements', 'TestInvites'];
   async function cleanFixture() {
@@ -771,7 +774,7 @@
 
   cases.push({
     id: 'gallery_pack_use_asks_then_creates_the_empty_tables_the_template_and_its_page',
-    description: '« Créer avec ses tables » : la question dit les tables (colonnes, calculs) et les règles de liaison ; après « Créer », les tables existent vides, la règle de liaison est posée, le modèle est enregistré avec sa page (A6 paysage, marges), son nom de PDF et le coin d’état dit ce qui a été créé ; la galerie se ferme',
+    description: '« Créer avec ses tables » : la question tient en une phrase, met les tables en liste (nom, puis rôle quand le modèle en a un) et dit sous « Détails » leurs colonnes (calculs compris) et les règles de liaison ; après « Créer », les tables existent vides, la règle de liaison est posée, le modèle est enregistré avec sa page (A6 paysage, marges), son nom de PDF et le coin d’état dit ce qui a été créé ; la galerie se ferme',
     run: async (h) => {
       await h.resetEditor();
       await cleanFixture();
@@ -780,14 +783,17 @@
       I18n.setLang('fr');
       try {
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           el('tpl-preview-use-pack').click();
-          const done = await waitFor(() => !previewOpen() && stub().state.rows.Publipostage_Modeles.id.length === modelsBefore + 1, 8000);
+          const done = await waitFor(() => !previewOpen() && modelCount() === modelsBefore + 1, 8000);
           await sleep(300);
           const asked = dialogs.asked.filter(a => a.kind === 'confirm');
           const message = asked[0] ? asked[0].message : '';
+          // Consigne 138 de GFS : la question tient en UNE phrase, les tables à créer sont une liste (`tables` : le nom exact, puis son rôle), et ce que le modèle ajoute d'autre (colonnes, calculs, règles de liaison) est sous « Détails ».
+          const listed = asked[0] && Array.isArray(asked[0].tables) ? asked[0].tables : [];
+          const details = asked[0] ? String(asked[0].details || '') : '';
           const model = newestModel();
           const margins = model && model.Margins ? JSON.parse(model.Margins) : {};
           const st = stub().state;
@@ -795,14 +801,17 @@
           const status = el('status-msg').textContent;
           const checks = {
             done,
-            asked: asked.length === 1 && /TestEvenements \(4 colonnes, dont 1 de calcul\)/.test(message) && /TestInvites \(4 colonnes\)/.test(message) && /règles de liaison/.test(message) && /2 tables vides/.test(message) && asked[0].title === 'Créer les tables du modèle ?',
+            asked: asked.length === 1 && asked[0].title === 'Créer les tables du modèle ?' && /2 tables vides/.test(message) && !/\n/.test(message) && !/[.?!]\s/.test(message),
+            // Les deux tables d'un modèle de ?dev n'ont pas de rôle écrit : le nom seul, rien n'est inventé.
+            list: JSON.stringify(listed.map(table => table.name)) === '["TestEvenements","TestInvites"]' && listed.every(table => !table.role),
+            detailed: /TestEvenements \(4 colonnes, dont 1 de calcul\)/.test(details) && /TestInvites \(4 colonnes\)/.test(details) && /règles de liaison/.test(details) && !/règles de liaison/.test(message),
             tables: FIXTURE_TABLES.every(t => st.tables.indexOf(t) !== -1) && rowCount('TestEvenements') === 0 && rowCount('TestInvites') === 0,
             rule: !!rule && rule.mode === 'match' && rule.colonneCible === 'id' && rule.colonneSource === 'Evenement' && rule.tableSource === 'TestInvites',
             model: !!model && model.NomFichierPDF === 'Badge #TestInvites.Code' && /TestInvites/.test(model.Contenu) && margins.format === 'A6' && margins.orientation === 'landscape' && margins.top === 8 && margins.left === 8,
             status: /TestEvenements, TestInvites/.test(status) && /ses tables vides/.test(status),
             galleryClosed: !galleryOpen() && !previewOpen(),
           };
-          return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, message, status, margins }) };
+          return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, message, listed, details, status, margins }) };
         });
       } finally { dialogs.restore(); I18n.setLang(wasLang); await cleanFixture(); await h.resetEditor(); }
     },
@@ -817,7 +826,7 @@
       const dialogs = packFlow(h, { confirm: async () => false });
       try {
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           el('tpl-preview-use-pack').click();
@@ -827,7 +836,7 @@
             asked: dialogs.asked.filter(a => a.kind === 'confirm').length === 1,
             noTable: stub().countActions('AddTable') === 0 && FIXTURE_TABLES.every(t => stub().state.tables.indexOf(t) === -1),
             noRule: noLinkFor('TestEvenements'),
-            noModel: stub().state.rows.Publipostage_Modeles.id.length === modelsBefore,
+            noModel: modelCount() === modelsBefore,
             stillThere: previewOpen(),
           };
           return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify(checks) };
@@ -848,7 +857,7 @@
       I18n.setLang('fr');
       try {
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           el('tpl-preview-use-pack').click();
@@ -860,7 +869,7 @@
             told: !!told && told.title === 'Ce modèle ne peut pas être créé ici' && /TestInvites/.test(message) && /Code, Categorie, Evenement/.test(message) && /Rien n’a été créé ni modifié/.test(message) && /Renommez ou complétez/.test(message),
             noQuestion: dialogs.asked.every(a => a.kind !== 'confirm'),
             nothing: stub().countActions('AddTable') === 0 && stub().state.tables.indexOf('TestEvenements') === -1 && same(Object.keys(stub().state.columns.TestInvites), ['Nom']),
-            noModel: stub().state.rows.Publipostage_Modeles.id.length === modelsBefore,
+            noModel: modelCount() === modelsBefore,
             stillThere: previewOpen(),
           };
           return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, message }) };
@@ -884,11 +893,11 @@
         await TemplatePack.apply(pack);
         await GristAPI.deleteLinkRule('TestEvenements');
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           el('tpl-preview-use-pack').click();
-          const done = await waitFor(() => !previewOpen() && stub().state.rows.Publipostage_Modeles.id.length === modelsBefore + 1, 8000);
+          const done = await waitFor(() => !previewOpen() && modelCount() === modelsBefore + 1, 8000);
           await sleep(300);
           const status = el('status-msg').textContent;
           const checks = {
@@ -913,19 +922,19 @@
       const dialogs = packFlow(h, { confirm: async () => { await sleep(250); return true; } });
       try {
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           const button = el('tpl-preview-use-pack');
           button.click();
           await sleep(60);
           button.click();
-          await waitFor(() => !previewOpen() && stub().state.rows.Publipostage_Modeles.id.length >= modelsBefore + 1, 8000);
+          await waitFor(() => !previewOpen() && modelCount() >= modelsBefore + 1, 8000);
           await sleep(800);
           const checks = {
             oneQuestion: dialogs.asked.filter(a => a.kind === 'confirm').length === 1,
             oneBatch: stub().getActionLog().filter(a => a[0] === 'AddTable' && a[1] === 'TestEvenements').length === 1,
-            oneModel: stub().state.rows.Publipostage_Modeles.id.length === modelsBefore + 1,
+            oneModel: modelCount() === modelsBefore + 1,
           };
           return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify(checks) };
         });
@@ -942,11 +951,11 @@
       const dialogs = packFlow(h);
       try {
         return await withFixtureEntry({}, async (entry) => {
-          const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+          const modelsBefore = modelCount();
           stub().clearActionLog();
           await openPreviewOf(entry);
           el('tpl-preview-use-empty').click();
-          const done = await waitFor(() => !previewOpen() && stub().state.rows.Publipostage_Modeles.id.length === modelsBefore + 1, 8000);
+          const done = await waitFor(() => !previewOpen() && modelCount() === modelsBefore + 1, 8000);
           await sleep(300);
           const model = newestModel();
           const margins = model && model.Margins ? JSON.parse(model.Margins) : {};
@@ -974,13 +983,13 @@
       const wasLang = I18n.getLang();
       try {
         I18n.setLang('en');
-        const modelsBefore = stub().state.rows.Publipostage_Modeles.id.length;
+        const modelsBefore = modelCount();
         // La carte du catalogue réel, trouvée par le nom que la grille montre en anglais ; `pack` dit seulement à l'aide d'attendre la lecture du pack.
         const card = await openPreviewOf({ name: 'Rent receipt', pack: true });
         if (!card) return { pass: false, notes: 'la carte « Rent receipt » n’est pas dans la grille' };
         const title = el('tpl-preview-name').textContent;
         el('tpl-preview-use-empty').click();
-        const done = await waitFor(() => !previewOpen() && stub().state.rows.Publipostage_Modeles.id.length === modelsBefore + 1, 8000);
+        const done = await waitFor(() => !previewOpen() && modelCount() === modelsBefore + 1, 8000);
         await sleep(300);
         const model = newestModel();
         const status = el('status-msg').textContent;
@@ -1125,6 +1134,41 @@
         }
         return { pass: problems.length === 0 && count >= 1, notes: problems.length ? problems.join(' | ') : count + ' modèle(s) à pack vérifiés' };
       } finally { restore(); }
+    },
+  });
+
+  cases.push({
+    id: 'gallery_pack_question_of_every_catalogue_template_is_one_sentence_and_a_list_of_tables_with_their_role_in_both_languages',
+    description: 'La question « Créer les tables du modèle ? » de chaque modèle à tables du catalogue, en français et en anglais (consigne 138 de GFS) : une seule phrase ; les tables à créer en liste, dans l’ordre du pack, le nom exact puis son rôle dans la langue de l’interface (jamais vide, jamais le même dans les deux langues) ; les colonnes de chaque table sous « Détails »',
+    run: async () => {
+      const wasLang = I18n.getLang();
+      const problems = [];
+      let count = 0;
+      try {
+        const entries = (await TemplateGallery.loadManifest()).filter(entry => entry.pack && entry.tables !== false);
+        for (const entry of entries) {
+          const pack = await TemplateGallery.fetchPack(entry);
+          const plan = TemplatePack.plan(pack, { tables: {} });
+          const roles = {};
+          for (const lang of ['fr', 'en']) {
+            I18n.setLang(lang);
+            const request = TemplateGalleryModal.confirmRequest(pack, plan, entry);
+            count++;
+            const where = entry.id + ' (' + lang + ')';
+            if (/\n/.test(request.message) || /[.?!]\s/.test(request.message)) problems.push(where + ' : le message n’est pas une seule phrase : ' + JSON.stringify(request.message));
+            if (JSON.stringify(request.tables.map(table => table.name)) !== JSON.stringify(plan.create)) problems.push(where + ' : la liste n’est pas celle des tables à créer, dans l’ordre du pack : ' + JSON.stringify(request.tables.map(table => table.name)));
+            for (const table of request.tables) {
+              if (!table.role) problems.push(where + ' : « ' + table.name + ' » sans rôle');
+              else if (table.role !== I18n.t('gallery.tableRole.' + table.name)) problems.push(where + ' : « ' + table.name + ' » : le rôle n’est pas celui de gallery.tableRole.' + table.name);
+              (roles[table.name] = roles[table.name] || {})[lang] = table.role;
+              const columns = pack.tables.find(candidate => candidate.id === table.name).columns.length;
+              if (!String(request.details).includes(table.name) || !new RegExp('\\b' + columns + '\\b').test(String(request.details).split('\n').find(line => line.includes(table.name)) || '')) problems.push(where + ' : « Détails » ne dit pas les ' + columns + ' colonnes de « ' + table.name + ' »');
+            }
+          }
+          for (const [name, byLang] of Object.entries(roles)) if (byLang.fr === byLang.en) problems.push(entry.id + ' : le rôle de « ' + name + ' » est le même dans les deux langues : ' + byLang.fr);
+        }
+        return { pass: problems.length === 0 && count >= 2, notes: problems.length ? problems.slice(0, 6).join(' | ') : count + ' questions vérifiées (' + entries.length + ' modèles × 2 langues)' };
+      } finally { I18n.setLang(wasLang); }
     },
   });
 

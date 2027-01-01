@@ -5,7 +5,7 @@
 //   1) la carte : vignette contenue en entier (jamais rognée), nom lisible ; un clic ouvre l'aperçu ;
 //   2) l'aperçu : le nom sur deux lignes au plus (jamais une lettre par ligne), la ligne des tables et de la page, les pastilles des fonctions, la capture du document à sa taille, « Créer avec ses tables »
 //      en bouton principal et « Utiliser ce modèle » en second, tout atteignable et dans la fenêtre ;
-//   3) la question : au premier plan, tables et colonnes dites, Annuler (rien n'est créé, l'aperçu reste, le focus revient) puis Créer (les tables existent vides, le modèle est enregistré et ouvert, la galerie se ferme) ;
+//   3) la question : au premier plan, une phrase, les tables en liste à puces (le nom exact en demi-gras, puis son rôle quand le modèle en a un : consigne 138 de GFS), leurs colonnes et les règles de liaison sous « Détails » ; Annuler (rien n'est créé, l'aperçu reste, le focus revient) puis Créer (les tables existent vides, le modèle est enregistré et ouvert, la galerie se ferme) ;
 //   4) une table qui gêne : la fenêtre du refus (un seul bouton « Fermer », atteignable), rien n'est créé ;
 //   5) cadre étroit 360x400 : le nom garde sa place, les boutons passent dessous sans déborder, aucun défilement de côté ;
 //   6) sombre et anglais : titre, ligne des tables, pastilles, mention des lignes d'exemple et boutons se lisent (4,5:1 au moins).
@@ -210,8 +210,13 @@ const dialogState = () => page.evaluate(() => {
   const a = document.activeElement;
   const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   const msg = ov.querySelector('.pp-dialog-message');
+  // La liste des tables (consigne 138 de GFS : le nom exact en demi-gras, puis « : » et le rôle en gris, une puce par table) et le « Détails » replié sous elle.
+  const list = ov.querySelector('#pp-dialog-tables');
+  const items = list && !list.hidden ? Array.from(list.querySelectorAll('.gf-tables-item')).map(li => ({ name: (li.querySelector('.gf-tables-name') || {}).textContent, role: (li.querySelector('.gf-tables-role') || { textContent: '' }).textContent, weight: getComputedStyle(li.querySelector('.gf-tables-name')).fontWeight, bullet: getComputedStyle(li).display === 'list-item' && getComputedStyle(list).listStyleType !== 'none' })) : [];
+  const det = ov.querySelector('#pp-dialog-details');
+  const details = det && !det.hidden ? { open: det.open, label: det.querySelector('summary').textContent, text: det.querySelector('.pp-dialog-details-text').textContent } : null;
   return {
-    open: true, title: ov.querySelector('h3').textContent, message: msg.textContent, labels: buttons.map(b => b.textContent), rects,
+    open: true, title: ov.querySelector('h3').textContent, message: msg.textContent, items, details, labels: buttons.map(b => b.textContent), rects,
     focus: a && ov.contains(a) ? a.textContent : 'hors de la fenêtre : ' + (a && (a.id || a.className || a.tagName)),
     box: { l: box.left, t: box.top, r: box.right, b: box.bottom }, onTop: !!middle && ov.contains(middle),
     scrolls: msg.scrollHeight > msg.clientHeight + 1,
@@ -225,11 +230,12 @@ async function clickDialog(label, wait = 600) {
   await page.mouse.move(b.x - 10, b.y, { steps: 2 }); await page.mouse.click(b.x, b.y);
   await page.waitForTimeout(wait);
 }
+// `models` : les modèles, SANS la ligne réservée « Réglages du document » (js/templates.js ; le format régional du document, js/format-locale.js, l'écrit à la première sauvegarde : ce n'est pas un modèle, aucune liste ne la montre).
 const doc = () => page.evaluate(() => {
   const st = window.__gristStub.state;
   return {
     tables: st.tables.filter(t => /^Test/.test(t)), rows: st.tables.filter(t => /^Test/.test(t)).map(t => st.rows[t].id.length),
-    models: st.rows.Publipostage_Modeles.id.length, rule: !!GristAPI.findLinkRule('TestEvenements', 'TestInvites'), status: document.getElementById('status-msg').textContent,
+    models: st.rows.Publipostage_Modeles.id.filter(id => window.__gristStub.getRow('Publipostage_Modeles', id).TypeModele !== 'reglages').length, rule: !!GristAPI.findLinkRule('TestEvenements', 'TestInvites'), status: document.getElementById('status-msg').textContent,
     current: Templates.getCurrentId(), name: document.getElementById('template-name').value, addTables: window.__gristStub.countActions('AddTable', 'TestEvenements'),
     editor: document.querySelector('.ProseMirror').textContent,
   };
@@ -272,8 +278,14 @@ const before = await doc();
 await realClick('#tpl-preview-use-pack', 600);
 let d = await dialogState();
 await shot('3-question');
-check('question : « Créer les tables du modèle ? » est au premier plan, dans le panneau, dit les deux tables et leurs colonnes et les règles de liaison, sans défilement',
-  d.open && d.title === 'Créer les tables du modèle ?' && /2 tables vides/.test(d.message) && /TestEvenements \(4 colonnes, dont 1 de calcul\)/.test(d.message) && /TestInvites \(4 colonnes\)/.test(d.message) && /règles de liaison/.test(d.message) && inPanel(d.box) && d.onTop && !d.scrolls, d);
+// Consigne 138 de GFS (décision du porteur du 23/12 : « la lecture des tables comme ça fait pâté illisible, peut-être une liste à puces avec le nom de la table et son rôle ? ») : une phrase, une puce par table,
+// le reste sous « Détails ». Les deux tables de ce modèle de ?dev n'ont pas de rôle écrit : le nom seul, rien n'est inventé (les rôles des vrais modèles : scénarios de templatePack, dans les deux langues).
+check('question : « Créer les tables du modèle ? » est au premier plan, dans le panneau, sans défilement ; le message tient en une phrase',
+  d.open && d.title === 'Créer les tables du modèle ?' && /2 tables vides/.test(d.message) && !/\n/.test(d.message) && !/[.?!]\s/.test(d.message) && inPanel(d.box) && d.onTop && !d.scrolls, d);
+check('question : les deux tables sont en liste à puces, le nom exact en demi-gras, sans rôle inventé',
+  JSON.stringify(d.items.map(i => i.name)) === '["TestEvenements","TestInvites"]' && d.items.every(i => i.role === '' && Number(i.weight) >= 600 && i.bullet), d.items);
+check('question : les colonnes (calculs compris) et les règles de liaison sont sous « Détails », replié',
+  !!d.details && d.details.label === 'Détails' && !d.details.open && /TestEvenements \(4 colonnes, dont 1 de calcul\)/.test(d.details.text) && /TestInvites \(4 colonnes\)/.test(d.details.text) && /règles de liaison/.test(d.details.text), d.details);
 check('question : Annuler et Créer sont atteignables', d.open && JSON.stringify(d.labels) === JSON.stringify(['Annuler', 'Créer']) && d.rects.every(r => r.onTop && r.inView), d.rects);
 check('question : rien n’est créé tant qu’on n’a pas répondu', JSON.stringify(await doc()) === JSON.stringify(before), await doc());
 await clickDialog('Annuler');
