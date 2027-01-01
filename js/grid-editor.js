@@ -256,7 +256,7 @@ const GridEditor = (function () {
     return tableSettingsBlocked() ? null : tableInfo(ed.state.doc, ed.state.selection);
   }
 
-  const { rowPos, isEmptyParagraph, isForbiddenNode, isValidGridDoc, buildDefaultTable, cellOrigins, columnWidths, knownColumnWidths, hasCellAttr, isFreshCell } = (function () {
+  const { rowPos, isEmptyParagraph, isForbiddenNode, isValidGridDoc, acceptsTransaction, contentOnly, buildDefaultTable, cellOrigins, columnWidths, knownColumnWidths, hasCellAttr, isFreshCell } = (function () {
     // Le document d'une grille : rang d'une ligne, ce qui est valable, la grille de départ, l'emplacement et la largeur des colonnes.
 
     // La position, dans le document, de la ligne de rang `index` du tableau.
@@ -289,6 +289,45 @@ const GridEditor = (function () {
         if (isForbiddenNode(node)) { ok = false; return false; }
         return true;
       });
+      return ok;
+    }
+
+    // Le CONTENU des cases est ce que la personne tape ; les cases sont la structure de la grille. Un geste qui ne touche que ce contenu (une frappe, un effacement, un collage de texte, du gras) ne change ni les lignes et les colonnes, ni une largeur,
+    // une hauteur ou un trait : ni le garde-fou (isValidGridDoc) ni les réparations (repairGrid) n'ont rien à y revoir, et chacun parcourt TOUTE la grille - le prix d'une touche croissait avec le nombre de cases (consigne 142 de GFS : 59 ms pour une
+    // touche à 6 840 cases, 243 ms à 50 000, mesuré par dev-tests/measure-grid-size.mjs). `contentOnly(tr)` dit si la transaction ne fait que cela (un remplacement dont les deux bouts sont dans la MÊME case et qui n'y apporte ni case, ni ligne, ni tableau,
+    // ni rien que la grille refuse ; un style) ; un attribut, un enrobage ou tout autre pas la fait passer par la revue entière. Le résultat est gardé : la même transaction passe par le garde-fou puis par les réparations.
+    const contentOnlyMemo = new WeakMap();
+    function cellDepth($pos) {
+      for (let depth = $pos.depth; depth > 0; depth--) if (CELL_NODES.has($pos.node(depth).type.name)) return depth;
+      return 0;
+    }
+    function stepKeepsToCellContent(step, doc) {
+      if (step.jsonID === 'addMark' || step.jsonID === 'removeMark') return true;
+      if (step.jsonID !== 'replace') return false;
+      const $from = doc.resolve(step.from);
+      const depth = cellDepth($from);
+      if (!depth || step.to < $from.start(depth) || step.to > $from.end(depth)) return false;
+      let plain = true;
+      step.slice.content.descendants((node) => {
+        if (node.type.spec.tableRole || isForbiddenNode(node)) plain = false;
+        return plain;
+      });
+      return plain;
+    }
+    function contentOnly(tr) {
+      let known = contentOnlyMemo.get(tr);
+      if (known === undefined) {
+        known = tr.steps.every((step, i) => stepKeepsToCellContent(step, tr.docs[i]));
+        contentOnlyMemo.set(tr, known);
+      }
+      return known;
+    }
+    // Le garde-fou d'une transaction : le document qu'elle rend est-il une grille ? Un document déjà reconnu valable (`validDocs`) qui ne change que de contenu l'est encore sans qu'on le parcoure ; la première revue d'un document parcourt tout, et
+    // chaque document accepté s'ajoute aux reconnus.
+    const validDocs = new WeakSet();
+    function acceptsTransaction(tr) {
+      const ok = validDocs.has(tr.before) && contentOnly(tr) ? true : isValidGridDoc(tr.doc);
+      if (ok) validDocs.add(tr.doc);
       return ok;
     }
 
@@ -341,7 +380,7 @@ const GridEditor = (function () {
     function hasCellAttr(cell, name) { return !!cell.type.spec.attrs && name in cell.type.spec.attrs; }
     // Une case neuve (ligne ou colonne ajoutée, collage) : aucun alignement vertical encore posé.
     function isFreshCell(cell) { return hasCellAttr(cell, 'verticalAlign') && !VALIGNS.has(cell.attrs.verticalAlign); }
-    return { rowPos, isEmptyParagraph, isForbiddenNode, isValidGridDoc, buildDefaultTable, cellOrigins, columnWidths, knownColumnWidths, hasCellAttr, isFreshCell };
+    return { rowPos, isEmptyParagraph, isForbiddenNode, isValidGridDoc, acceptsTransaction, contentOnly, buildDefaultTable, cellOrigins, columnWidths, knownColumnWidths, hasCellAttr, isFreshCell };
   })();
 
   const { fixCellDimensions, borderSeeds } = (function () {
@@ -1209,11 +1248,13 @@ const GridEditor = (function () {
             key: new PluginKey('gridEditor'),
             filterTransaction(tr) {
               if (!active || !tr.docChanged) return true;
-              return isValidGridDoc(tr.doc);
+              return acceptsTransaction(tr);
             },
             appendTransaction(trs, oldState, newState) {
               if (!active) return repairDocumentTables(trs, newState);
-              let tr = trs.some(t => t.docChanged) ? repairGrid(newState, null) : null;
+              // Un geste qui ne touche que le contenu des cases ne laisse rien à réparer (contentOnly) : la grille n'est parcourue que quand sa structure a changé.
+              const changes = trs.filter(t => t.docChanged);
+              let tr = changes.length && !changes.every(contentOnly) ? repairGrid(newState, null) : null;
               const sel = tr ? tr.selection : newState.selection;
               if (!selectionInsideTable(sel)) {
                 const back = selectionBackInside(tr ? tr.doc : newState.doc, sel);
@@ -2004,7 +2045,7 @@ const GridEditor = (function () {
   }
 
   return {
-    TYPE, DEFAULT_VALIGN, isForbiddenNode,
+    TYPE, DEFAULT_VALIGN, isForbiddenNode, contentOnly,
     configure, attach, createExtension, createEnterExtension, withTableAttributes, withRowAttributes, withCellAttributes, serialize, setActive, isActive, isGridType,
     refresh, currentCellDom, colName, floatingOptions, barSlot,
     canMerge, canSplit, mergeCells, splitCell, mergeSelected, splitSelected, tableSettingsBlocked, setVerticalAlign, selectedVerticalAlign, applyBorders, canApplyBorders, gridLinesShown, setGridLinesShown, cellPaddingLevel, setCellPadding,

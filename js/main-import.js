@@ -121,8 +121,22 @@ const MainImport = (function () {
     // plusieurs feuilles visibles, une liste avec recherche demande laquelle devient la grille. On ne demande de quitter le modèle courant (s'il a des
     // modifications non enregistrées) qu'après ce choix : « Annuler » dans le sélecteur, une liste fermée, un fichier illisible ou une feuille vide ne
     // coûtent rien. Le résultat est une nouvelle grille, sans nom et pas encore enregistrée, comme « Nouvelle grille ».
-    const XLSX_IMPORT_ERRORS = { oldFormat: 'status.xlsxImportOldFormat', unreadable: 'status.xlsxImportUnreadable', empty: 'status.xlsxImportEmpty', tooBig: 'status.xlsxImportTooBig', fileTooBig: 'status.xlsxImportFileTooBig' };
+    // `sheetTooBig` et `tooManySheets` ne viennent que de « Importer » en coulisse (un classeur à plusieurs feuilles, rien n'y est coupé en silence : js/grid-xlsx-import.js `buildAllSheets`).
+    const XLSX_IMPORT_ERRORS = { oldFormat: 'status.xlsxImportOldFormat', unreadable: 'status.xlsxImportUnreadable', empty: 'status.xlsxImportEmpty', tooBig: 'status.xlsxImportTooBig', fileTooBig: 'status.xlsxImportFileTooBig', sheetTooBig: 'status.xlsxImportSheetTooBig', tooManySheets: 'status.xlsxImportTooManySheets' };
     const importMegabytes = bytes => (Math.ceil(bytes / 104857.6) / 10).toLocaleString(I18n.getLang()); // vers le haut : « 100,1 Mo (au plus 100 Mo) », jamais « 100 Mo (au plus 100 Mo) »
+    const thousands = n => Number(n).toLocaleString(I18n.getLang()); // « 20 000 » : un nombre de cases se lit mieux groupé
+    // Les valeurs que les phrases des refus d'un import lisent : `rows` et `cols` restent des nombres (le pluriel les lit), leur texte groupé est `rowsText` et `colsText` ; les plafonds n'ont que leur texte.
+    function importErrorVars(e, sheet) {
+      const has = key => !!(e && e[key]);
+      return {
+        sheet: e && e.sheet ? e.sheet : sheet, rows: e && e.rows, cols: e && e.cols, rowsText: has('rows') ? thousands(e.rows) : '', colsText: has('cols') ? thousands(e.cols) : '',
+        maxRows: has('maxRows') ? thousands(e.maxRows) : '', maxCols: has('maxCols') ? thousands(e.maxCols) : '', maxCells: has('maxCells') ? thousands(e.maxCells) : '', maxSheets: has('maxSheets') ? thousands(e.maxSheets) : '',
+        size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '',
+      };
+    }
+    // « Importer » en coulisse (consigne 142 de GFS) : une lecture qui refuse en coulisse dit à qui l'a demandée la phrase qu'elle aurait mise dans le coin d'état ; GFS la redit à la personne, à la suite de son « n'a pas pu lire ce fichier ». `quiet` est alors la fonction
+    // `refuse(phrase)` (vrai comme tout `quiet`, il coupe aussi le coin d'état) ; un `quiet` simplement vrai se tait sans rien dire.
+    function refuseQuietly(quiet, text) { if (typeof quiet === 'function') quiet(text); }
     function onImportXlsx() {
       if (isReadOnly()) return;
       GridXlsxImport.chooseFile(importXlsxFile);
@@ -153,13 +167,14 @@ const MainImport = (function () {
 
     // Lit le classeur et construit la grille. null : la liste des feuilles a été fermée sans choix, ou le classeur est refusé (l'erreur est dite
     // dans le coin d'état) ; dans les deux cas rien d'autre ne se passe.
-    // `quiet` (« Importer » en coulisse, consigne GFS 111) : aucune liste ne s'ouvre et rien ne se dit dans le coin d'état - un classeur à plusieurs feuilles donne toutes ses feuilles (« Toutes les feuilles », le premier choix de la liste), un refus rend null.
+    // `quiet` (« Importer » en coulisse, consigne GFS 111) : aucune liste ne s'ouvre et rien ne se dit dans le coin d'état - un classeur à plusieurs feuilles donne toutes ses feuilles (« Toutes les feuilles », le premier choix de la liste) ou, si l'une d'elles ne tient pas dans
+    // les onglets, est refusé en entier (consigne 142 : rien n'est coupé en silence), un refus rend null (et dit sa phrase à `quiet` quand c'est une fonction : refuseQuietly).
     async function readXlsxForImport(file, quiet = false) {
       let chosen = null; // la feuille choisie, quand le classeur en a plusieurs : une erreur la nomme
       try {
         const book = await GridXlsxImport.openFile(file);
         let index = 0;
-        if (book.sheets.length > 1 && quiet) return book.buildAll({ lang: I18n.getLang() });
+        if (book.sheets.length > 1 && quiet) return book.buildAll({ lang: I18n.getLang(), whole: true });
         if (book.sheets.length > 1) {
           // Sous le « + » : c'est de là que la personne est partie. Elle recouvre le coin d'état, qui n'a rien à dire pendant ce temps (« Lecture… »
           // serait faux, la lecture est finie) ; refermée sans choix, la liste ne change rien : le coin d'état redit l'état du modèle en cours.
@@ -178,11 +193,16 @@ const MainImport = (function () {
       }
     }
 
+    // La phrase d'un classeur refusé : celle du coin d'état, et celle que GFS redit en coulisse.
+    function xlsxImportErrorText(e, chosen) {
+      const key = e && e.code === 'empty' && chosen !== null ? 'status.xlsxImportEmptySheet' : (XLSX_IMPORT_ERRORS[e && e.code] || XLSX_IMPORT_ERRORS.unreadable);
+      return I18n.t(key, importErrorVars(e, chosen));
+    }
+
     function reportXlsxImportError(e, chosen, quiet) {
       console.warn('[main] import Excel impossible', e); // une erreur de la personne (mauvais fichier), pas du widget
-      if (quiet) return;
-      const key = e && e.code === 'empty' && chosen !== null ? 'status.xlsxImportEmptySheet' : (XLSX_IMPORT_ERRORS[e && e.code] || XLSX_IMPORT_ERRORS.unreadable);
-      setStatus(I18n.t(key, { sheet: chosen, rows: e && e.rows, cols: e && e.cols, maxRows: e && e.maxRows, maxCols: e && e.maxCols, maxCells: e && e.maxCells, size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }), true);
+      const text = xlsxImportErrorText(e, chosen);
+      if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
     }
 
     // Une nouvelle grille, au nom du fichier (enregistrée juste après : saveImportedDocument) ; rend ce que le coin d'état en dit.
@@ -238,10 +258,9 @@ const MainImport = (function () {
 
     function reportMdImportError(e, quiet) {
       console.warn('[main] import Markdown impossible', e); // une erreur de la personne (mauvais fichier) ou du réseau, pas du widget
-      if (quiet) return;
-      const megabytes = bytes => (Math.ceil(bytes / 104857.6) / 10).toLocaleString(I18n.getLang()); // vers le haut : « 10,1 Mo (au plus 10 Mo) », jamais « 10 Mo (au plus 10 Mo) »
       const key = MD_IMPORT_ERRORS[e && e.code] || MD_IMPORT_ERRORS.unreadable;
-      setStatus(I18n.t(key, { size: e && e.size ? megabytes(e.size) : '', max: e && e.max ? megabytes(e.max) : '' }), true);
+      const text = I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }); // importMegabytes : vers le haut, « 10,1 Mo (au plus 10 Mo) », jamais « 10 Mo (au plus 10 Mo) »
+      if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
     }
 
     // Un nouveau document, au nom du fichier (enregistré juste après : saveImportedDocument) ; rend ce que le coin d'état en dit.
@@ -302,10 +321,9 @@ const MainImport = (function () {
 
     function reportHtmlImportError(e, quiet) {
       console.warn('[main] import HTML impossible', e); // une erreur de la personne (mauvais fichier), pas du widget
-      if (quiet) return;
       const key = HTML_IMPORT_ERRORS[e && e.code] || HTML_IMPORT_ERRORS.unreadable;
-      const thousands = n => Number(n).toLocaleString(I18n.getLang());
-      setStatus(I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.code === 'tooMuchText' ? thousands(e.max) : e && e.max ? importMegabytes(e.max) : '', chars: e && e.chars ? thousands(e.chars) : '' }), true);
+      const text = I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.code === 'tooMuchText' ? thousands(e.max) : e && e.max ? importMegabytes(e.max) : '', chars: e && e.chars ? thousands(e.chars) : '' });
+      if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
     }
 
     // Un nouveau document, au nom du fichier (enregistré juste après : saveImportedDocument) ; l'en-tête et le pied de page sont ceux d'un export du widget (sinon aucun) ; rend ce que le coin d'état en dit.
@@ -442,10 +460,15 @@ const MainImport = (function () {
       }
     }
 
+    // La phrase d'une présentation refusée : celle du coin d'état, et celle que GFS redit en coulisse.
+    function presentationImportErrorText(flavor, e) {
+      const key = flavor.errors[e && e.code] || flavor.errors.unreadable;
+      return I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' });
+    }
+
     function reportPresentationImportError(flavor, e) {
       console.warn('[main] import de présentation impossible', e); // une erreur de la personne (mauvais fichier) ou du réseau, pas du widget
-      const key = flavor.errors[e && e.code] || flavor.errors.unreadable;
-      setStatus(I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }), true);
+      setStatus(presentationImportErrorText(flavor, e), true);
     }
 
     // Une nouvelle présentation, sans nom et pas encore enregistrée, comme « Nouvelle présentation » ; sa page est celle des diapositives du fichier (taille, sens, marges). Les premières diapositives se posent par
@@ -590,9 +613,9 @@ const MainImport = (function () {
 
     function reportDocxImportError(e, quiet) {
       console.warn('[main] import Word impossible', e); // une erreur de la personne (mauvais fichier) ou du réseau, pas du widget
-      if (quiet) return;
       const key = DOCX_IMPORT_ERRORS[e && e.code] || DOCX_IMPORT_ERRORS.unreadable;
-      setStatus(I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }), true);
+      const text = I18n.t(key, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' });
+      if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
     }
 
     // Un nouveau document, au nom du fichier (enregistré juste après : saveImportedDocument) ; sa page (format, sens, marges) et ses en-têtes et pieds de page sont ceux du fichier ; rend ce que le coin d'état en dit.
@@ -658,7 +681,8 @@ const MainImport = (function () {
 
     // Un tableur OpenDocument (.ods, son modèle .ots, le .fods), par la même ligne « Importer un OpenDocument… » : le moteur de js/ods-import.js, la même suite que l'import d'un classeur Excel - une liste des feuilles quand il en a plusieurs, la
     // question d'enregistrement après une lecture réussie, une nouvelle grille sans nom et pas encore enregistrée, et ce que la grille n'a pas repris dit dans une fenêtre.
-    const ODS_IMPORT_ERRORS = { unreadable: 'status.odtImportUnreadable', wrongType: 'status.odtImportUnreadable', encrypted: 'status.odtImportEncrypted', empty: 'status.odsImportEmpty', tooBig: 'status.xlsxImportTooBig', fileTooBig: 'status.odtImportTooBig', library: 'status.odtImportLibrary' };
+    // `severalSheets` ne vient que de « Importer » en coulisse (`onlyBuildableSheet`).
+    const ODS_IMPORT_ERRORS = { unreadable: 'status.odtImportUnreadable', wrongType: 'status.odtImportUnreadable', encrypted: 'status.odtImportEncrypted', empty: 'status.odsImportEmpty', tooBig: 'status.xlsxImportTooBig', fileTooBig: 'status.odtImportTooBig', library: 'status.odtImportLibrary', severalSheets: 'status.odsImportSeveralSheets' };
     async function importOdsFile(file) {
       const imported = await readOdsForImport(file);
       if (!imported) return false;
@@ -669,14 +693,14 @@ const MainImport = (function () {
       return true;
     }
 
-    // `quiet` (« Importer » en coulisse, consigne GFS 111) : aucune liste ne s'ouvre et rien ne se dit - un tableur à plusieurs feuilles donne la première qui a de quoi s'importer, un refus rend null.
+    // `quiet` (« Importer » en coulisse, consigne GFS 111) : aucune liste ne s'ouvre et rien ne se dit - un tableur à plusieurs feuilles donne sa seule feuille qui a des cases (`onlyBuildableSheet`), un refus rend null (et dit sa phrase à `quiet` quand c'est une fonction).
     async function readOdsForImport(file, quiet = false) {
       let chosen = null; // la feuille choisie, quand le tableur en a plusieurs : une erreur la nomme
       try {
         await ExportEngines.ensure('odsImport').catch((e) => { throw Object.assign(new Error('moteur d’import indisponible'), { code: 'library', cause: e }); });
         const book = await OdsImport.openFile(file);
         let index = 0;
-        if (book.sheets.length > 1 && quiet) return firstBuildableSheet(book);
+        if (book.sheets.length > 1 && quiet) return onlyBuildableSheet(book);
         if (book.sheets.length > 1) {
           setStatus('');
           const picked = await GridXlsxImport.chooseSheet(book.sheets, { anchor: () => document.getElementById('btn-new').getBoundingClientRect() });
@@ -687,9 +711,9 @@ const MainImport = (function () {
         return book.build(index, { lang: I18n.getLang() });
       } catch (e) {
         console.warn('[main] import tableur OpenDocument impossible', e); // une erreur de la personne (mauvais fichier) ou du réseau, pas du widget
-        if (quiet) return null;
         const key = e && e.code === 'empty' && chosen !== null ? 'status.xlsxImportEmptySheet' : (ODS_IMPORT_ERRORS[e && e.code] || ODS_IMPORT_ERRORS.unreadable);
-        setStatus(I18n.t(key, { sheet: chosen, rows: e && e.rows, cols: e && e.cols, maxRows: e && e.maxRows, maxCols: e && e.maxCols, maxCells: e && e.maxCells, size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }), true);
+        const text = I18n.t(key, importErrorVars(e, chosen));
+        if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
         return null;
       }
     }
@@ -701,9 +725,10 @@ const MainImport = (function () {
         return await OdtImport.fromFile(file);
       } catch (e) {
         console.warn('[main] import OpenDocument impossible', e); // une erreur de la personne (mauvais fichier) ou du réseau, pas du widget
-        if (quiet) return null;
-        if (e && e.code === 'wrongType') setStatus(I18n.t('status.odtImportOtherKind', { kind: I18n.t(ODF_KIND_NAMES[e.kind] || 'status.odtImportKindOther') }), true);
-        else setStatus(I18n.t(ODF_IMPORT_ERRORS[e && e.code] || ODF_IMPORT_ERRORS.unreadable, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' }), true);
+        const text = e && e.code === 'wrongType'
+          ? I18n.t('status.odtImportOtherKind', { kind: I18n.t(ODF_KIND_NAMES[e.kind] || 'status.odtImportKindOther') })
+          : I18n.t(ODF_IMPORT_ERRORS[e && e.code] || ODF_IMPORT_ERRORS.unreadable, { size: e && e.size ? importMegabytes(e.size) : '', max: e && e.max ? importMegabytes(e.max) : '' });
+        if (quiet) refuseQuietly(quiet, text); else setStatus(text, true);
         return null;
       }
     }
@@ -726,51 +751,64 @@ const MainImport = (function () {
     }
 
     // --- « Importer » en coulisse : les pièces (la fonction `importQuietly` est plus bas) ---
-    // La première feuille d'un tableur OpenDocument qui a de quoi s'importer (une feuille vide est passée) ; l'erreur de la dernière quand aucune ne convient.
-    function firstBuildableSheet(book) {
-      let last = null;
+    // La seule feuille d'un tableur OpenDocument qui a des cases. Une grille n'a qu'une feuille (ni onglets ici) et, en coulisse, rien n'est coupé en silence (consigne 142 de GFS) : une feuille vide est passée, mais si PLUSIEURS feuilles ont des cases (ou que la seule qui en a
+    // est trop grande), le refus le dit ('severalSheets', ou l'erreur de la feuille trop grande). L'erreur de la dernière feuille vide quand aucune ne convient.
+    function onlyBuildableSheet(book) {
+      let found = null;
+      let failure = null;   // l'erreur de ce qui n'a pas pu se lire : une feuille trop grande (elle a des cases), sinon une feuille vide
+      let withCells = 0;
       for (let at = 0; at < book.sheets.length; at++) {
-        try { return book.build(at, { lang: I18n.getLang() }); } catch (e) { if (e && e.code === 'empty') last = e; else throw e; }
+        try {
+          const built = book.build(at, { lang: I18n.getLang() });
+          withCells++;
+          found = found || built;
+        } catch (e) {
+          if (e && e.code === 'tooBig') { withCells++; failure = e; } else if (e && e.code === 'empty') failure = failure || e; else throw e;
+        }
       }
-      throw last;
+      if (withCells > 1) throw Object.assign(new Error('Plusieurs feuilles ont des cases.'), { code: 'severalSheets' });
+      if (found) return found;
+      throw failure;
     }
 
-    // Lit une présentation (PowerPoint, OpenDocument) sans voile ni compteur du coin d'état ; null : refusée.
-    async function readPresentationQuietly(flavor, file) {
+    // Lit une présentation (PowerPoint, OpenDocument) sans voile ni compteur du coin d'état ; null : refusée (et `refuse(phrase)` reçoit celle que l'écran aurait dite).
+    async function readPresentationQuietly(flavor, file, refuse) {
       try {
         await ExportEngines.ensure(flavor.engines).catch((e) => { throw Object.assign(new Error('moteur d’import indisponible'), { code: 'library', cause: e }); });
         return await flavor.module().fromFile(file, { shouldStop: () => false, onProgress: () => {} });
       } catch (e) {
         console.warn('[main] import de présentation en coulisse impossible', e);
+        refuseQuietly(refuse, presentationImportErrorText(flavor, e));
         return null;
       }
     }
 
     // Ce que chaque genre de fichier donne au modèle qu'on range : { contenu, typeModele, margins, headerFooter, suiviModifications, comments }, ce que `loadTemplateIntoEditor` aurait reçu (openImportedGrid, openImportedDocument, openImportedHtml, openImportedDocx,
-    // placeImportedPresentation) ; null : le fichier est refusé.
-    async function buildQuietly(kind, file, extras) {
+    // placeImportedPresentation) ; null : le fichier est refusé - et `refuse(phrase)` a reçu celle que l'écran aurait dite (consigne 142 de GFS), sauf pour un fichier que les lectures rendent sans contenu.
+    async function buildQuietly(kind, file, extras, refuse) {
       const grid = imported => (imported ? { contenu: imported.html, typeModele: GridEditor.TYPE } : null);
       const plain = imported => (imported ? { contenu: imported.html, typeModele: 'document', headerFooter: imported.headerFooter || null } : null);   // Markdown, HTML : ni page ni suivi à eux
       const word = imported => (imported ? { contenu: imported.html, typeModele: 'document', margins: imported.page || null, headerFooter: imported.headerFooter || null, suiviModifications: imported.suiviModifications || null, comments: imported.comments || null } : null);
       const presentation = async (flavor) => {
-        if (!SlidesEntry.isAvailable()) return null;   // sans l'extension « diapositives » la présentation ne s'ouvrirait pas : rien n'est écrit (et aucune fenêtre ne l'explique)
-        const imported = await readPresentationQuietly(flavor, file);
+        // Sans l'extension « diapositives » la présentation ne s'ouvrirait pas : rien n'est écrit (aucune fenêtre n'explique : la phrase du refus le dit à GFS).
+        if (!SlidesEntry.isAvailable()) { refuseQuietly(refuse, I18n.t('gfs.quiet.slides', { extension: I18n.t('extension.diapositives.name') })); return null; }
+        const imported = await readPresentationQuietly(flavor, file, refuse);
         if (!imported) return null;
         return { contenu: ImportPlacing.slidesOf(imported).join(ImportPlacing.PAGE_BREAK), typeModele: SlidesEntry.TYPE, margins: SlidesEntry.pageFor(SlidesEntry.TYPE, imported.page || null) };
       };
       switch (kind) {
-        case 'excel': return grid(await readXlsxForImport(file, true));
-        case 'markdown': return plain(await readMdForImport(file, true));
-        case 'html': return plain(await readHtmlForImport(file, extras, true));
-        case 'word': return word(await readDocxForImport(file, true));
+        case 'excel': return grid(await readXlsxForImport(file, refuse));
+        case 'markdown': return plain(await readMdForImport(file, refuse));
+        case 'html': return plain(await readHtmlForImport(file, extras, refuse));
+        case 'word': return word(await readDocxForImport(file, refuse));
         case 'powerpoint': return presentation(PRESENTATION_FLAVORS.pptx);
         case 'opendocument': {
           const odfKind = await odfKindOf(file);
-          if (odfKind === 'spreadsheet') return grid(await readOdsForImport(file, true));
+          if (odfKind === 'spreadsheet') return grid(await readOdsForImport(file, refuse));
           if (odfKind === 'presentation') return presentation(PRESENTATION_FLAVORS.odp);
-          return word(await readOdfForImport(file, true));
+          return word(await readOdfForImport(file, refuse));
         }
-        default: return null;
+        default: refuseQuietly(refuse, I18n.t('gfs.quiet.unknownKind')); return null;
       }
     }
 
@@ -782,16 +820,25 @@ const MainImport = (function () {
     // lecture seule, des tables du widget que la personne refuse de créer dans la fenêtre de GFS) : RIEN n'est alors écrit. Les fils d'un Word importé s'écrivent après la ligne du modèle (`Comments.writeForNewTemplate`).
     // Aucune autre LIGNE n'est écrite avant celle du modèle (GFS reconnaît le premier ajout à la table des documents) : le dossier, la liste et les fils viennent après. Les TABLES de ces fils et de ce dossier, elles, sont créées AVANT elle (GFS
     // demande à la personne devant le premier lot qui crée une table : un refus qui viendrait après la ligne laisserait un modèle écrit que GFS dit « pas importé »). `options.folder` : le dossier que GFS donne ('' sans rangement).
+    // `options.refused(phrase)` (consigne 142 de GFS : `{ ouvert: false, raison }`) : appelée à CHAQUE refus, avant de rendre null, avec la phrase que l'écran aurait dite - celle de la lecture qui refuse (fichier illisible, vide, protégé, trop gros, feuille trop
+    // grande...) ou, quand c'est une autre étape, la sienne (`gfs.quiet.*`) : une phrase seule, en texte, dans la langue de l'interface.
     async function importQuietly(kind, file, extras, options) {
-      if (isReadOnly()) return null;
+      let said = '';
+      const refuse = (text) => { if (!said) said = String(text || ''); };
+      const refused = (fallback) => {
+        refuse(fallback);
+        if (options && typeof options.refused === 'function') options.refused(said);
+        return null;
+      };
+      if (isReadOnly()) return refused(I18n.t('gfs.quiet.readOnly'));
       const name = importedName(file, extras) || String(file && file.name || '').trim();
-      if (!name) return null;
+      if (!name) return refused(I18n.t('gfs.quiet.noName'));
       try {
-        const built = await buildQuietly(kind, file, extras);
-        if (!built || typeof built.contenu !== 'string' || !built.contenu) return null;
+        const built = await buildQuietly(kind, file, extras, refuse);
+        if (!built || typeof built.contenu !== 'string' || !built.contenu) return refused(I18n.t('gfs.quiet.nothing'));
         if (!Templates.isComplete()) await Templates.whenComplete();   // le nom pris se cherche dans la liste entière
         // Les tables des fils (un Word qui en porte) et du rangement (un dossier donné), avant la ligne : un refus de la personne ne laisse rien d'écrit.
-        if (!(await Comments.prepareForNewTemplate(built.comments))) return null;
+        if (!(await Comments.prepareForNewTemplate(built.comments))) return refused(I18n.t('gfs.quiet.tablesDeclined'));
         if (options && options.folder) await TemplatePreferences.ensureReady();
         const pending = built.suiviModifications && Object.keys(built.suiviModifications).length > 0;
         const saved = await Templates.createInBackground({
@@ -801,8 +848,9 @@ const MainImport = (function () {
         if (built.comments) await Comments.writeForNewTemplate(saved.id, built.comments);
         return saved.id;
       } catch (e) {
-        if (!GristAPI.isTablesDeclined(e)) console.warn('[main] import en coulisse impossible', e);   // le refus de la personne (la fenêtre de GFS) n'est pas une panne
-        return null;
+        const declined = GristAPI.isTablesDeclined(e);
+        if (!declined) console.warn('[main] import en coulisse impossible', e);   // le refus de la personne (la fenêtre de GFS) n'est pas une panne
+        return refused(I18n.t(declined ? 'gfs.quiet.tablesDeclined' : 'gfs.quiet.writeFailed'));
       }
     }
 

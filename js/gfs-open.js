@@ -14,13 +14,13 @@
 //    dit, puis l'import suit (avant les appels `ouvrir` qui attendaient) : ses phrases du coin d'état ne sont pas recouvertes par celle du démarrage et les erreurs de lecture restent à l'écran.
 //    Une ouverture de raison `importer-en-coulisse` (consigne 111, un fichier déposé dans l'explorateur de GFS ; même `importation`) est un import SANS RIEN MONTRER : l'app, cachée derrière l'explorateur, lit le fichier par les lectures du menu « + » et
 //    ENREGISTRE le modèle (js/main-import.js `importQuietly`, sous le nom du fichier sans sa terminaison, « nom (2) » si le nom est pris), sans fenêtre, sans phrase du coin d'état, sans focus, SANS TOUCHER au modèle ouvert (même modifié : aucune question « Enregistrer / Abandonner / Annuler »,
-//    ni `saveBeforeLeaving`, ni changement de modèle courant : il reste ouvert et intact). `{ ouvert: true }` quand la ligne du modèle est écrite (GFS reconnaît le premier ajout à la table des documents ; le dossier de la personne s'écrit après, par `fileQuietly`), `{ ouvert: false }` quand le
-//    fichier est refusé - rien n'est alors écrit. Ce n'est jamais un « Nouveau » du type (`fichier: null` et un `type` : un vierge s'ouvrirait et GFS entendrait « ouvert »), ni le modèle d'un fichier, ni un « Importer » qui pose la question d'enregistrement ; une `importation` illisible ne donne rien, `false`. Même demandée au démarrage.
+//    ni `saveBeforeLeaving`, ni changement de modèle courant : il reste ouvert et intact). `{ ouvert: true }` quand la ligne du modèle est écrite (GFS reconnaît le premier ajout à la table des documents ; le dossier de la personne s'écrit après, par `fileQuietly`), `{ ouvert: false, raison }` quand le
+//    fichier est refusé - rien n'est alors écrit, et la `raison` est la phrase que l'écran aurait dite (consigne 142 de GFS : fichier vide, illisible, protégé, trop lourd, feuille trop grande...), dans la langue de l'interface, en texte, sur une ligne de 240 signes au plus (js/gfs-link.js). Ce n'est jamais un « Nouveau » du type (`fichier: null` et un `type` : un vierge s'ouvrirait et GFS entendrait « ouvert »), ni le modèle d'un fichier, ni un « Importer » qui pose la question d'enregistrement ; une `importation` illisible ne donne rien, `false`. Même demandée au démarrage.
 //    Les tables du widget qu'un document neuf n'a pas encore : l'app ne pose pas SA question (personne ne la verrait), c'est GFS qui demande (« Créer des tables pour importer ce fichier ? », contrats 5.4, point 1) devant le premier lot qui crée une table, et la personne qui refuse reçoit de lui
 //    `GFS_ANNULE` : rien n'est écrit, la réponse est `{ ouvert: false }` (js/grist-api.js `delegateTableConsent`, `isHostDeclined`). Les tables des fils d'un Word et du rangement en dossier sont créées AVANT la ligne du modèle (js/main-import.js) : un refus ne laisse jamais un modèle écrit sans elles.
 //    La fenêtre « Mise à jour des noms de vos tables » (js/names-update.js, kit) ne s'ouvre JAMAIS derrière l'explorateur (consigne 117, contrats 5.4 point 1 : une app en coulisse ne montre ni fenêtre ni message) : dès qu'un import en coulisse est annoncé - par l'appel, par le
 //    contexte - et jusqu'à ce que GFS montre l'app (la page reprend le clavier : l'événement `focus`), elle reste fermée (js/gfs-link.js `behind`, js/schema-columns.js) et rien ne se renomme sans elle. Un document dont une table du widget porte son nom d'avant et dont la personne peut en demander la mise
-//    à jour n'a donc pas ses noms à jour : l'import répond `{ ouvert: false }` tout de suite, sans rien écrire (`SchemaColumns.namesUpdateDue`) ; la fenêtre s'offre à la personne dès qu'elle montre l'app. Pour qui ne peut pas la faire (pas propriétaire, lecture seule), l'import suit les noms que le document a, comme « Importer ».
+//    à jour n'a donc pas ses noms à jour : l'import répond `{ ouvert: false, raison }` tout de suite, sans rien écrire (`SchemaColumns.namesUpdateDue`) ; la fenêtre s'offre à la personne dès qu'elle montre l'app. Pour qui ne peut pas la faire (pas propriétaire, lecture seule), l'import suit les noms que le document a, comme « Importer ».
 //    Une ouverture de raison `lire` porte `lecture: { id, fichier: File }` (consigne 040 : GFS garde le PDF, le télécharge lui-même et le donne, une seule fois) : ce n'est jamais un « Nouveau » du type, ni un
 //    modèle à ouvrir, ni l'ordre habituel qui prend sa place (le PDF serait perdu sans un mot). Le PDF se lit par js/pdf-reading.js (hook `readPdf` de js/main.js, extension « lecture-pdf ») dans le mode Lecture ;
 //    la question « Enregistrer / Abandonner / Annuler » d'un modèle modifié se pose avant de le quitter, après la lecture du PDF (un PDF illisible ne coûte rien). Une ouverture `lire` sans `lecture` bien formée
@@ -50,10 +50,10 @@
 //    (« Enregistrer / Ne pas enregistrer / Annuler » quand l'app ne décide pas seule ; « Quitter sans enregistrer / Réessayer » quand Grist n'a pas écrit) : « Annuler » ou Échap : faux, tout reste en place. Elle ne se ferme pas d'elle-même et ne répond jamais vrai avant d'avoir fini d'écrire. La réponse ne dépend ni de la raison ni du démarrage : un `fermer` reçu avant
 //    l'inscription attend `init`, un autre pendant que le démarrage s'achève trouve un modèle sans rien à enregistrer.
 // Seule (adresse sans `gfs=`), GfsLink ne rend aucune ouverture et n'appelle jamais : l'ordre d'arrivée est celui d'avant. Ce fichier n'écrit ni n'écoute aucun message : tout passe par js/gfs-link.js.
-//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, ensureRow?(id, type) -> Promise<bool> (la ligne d'un autre document est dans le cache sans la liste entière), openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
+//   GfsOpen.init({ openTemplate(id) -> Promise<bool>, ensureRow?(id, type) -> Promise<bool> (la ligne d'un autre document est dans le cache sans la liste entière), openBlank(type) -> Promise<bool>, importFile(valeur, fichier) -> Promise<bool>, importQuietly(valeur, fichier, dossier, refused(phrase)) -> Promise<id | null>, readPdf(lecture) -> Promise<bool>, readPdfAtStartup?(lecture) -> Promise<bool>,
 //                  openModel(id) -> Promise<bool>, say(text), saveBeforeLeaving() -> Promise, hasUnsavedEdits?() -> bool, leave(raison) -> Promise<bool>, file(id, dossier) -> Promise, fileQuietly(id, dossier) -> Promise })  s'inscrit aux appels `ouvrir` et `fermer` ;
 //                                                                                                       `openTemplate` rend vrai si le modèle est ouvert à la fin, `openBlank` si le modèle vierge de ce type l'est,
-//                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `importQuietly` l'identifiant du modèle que l'import en coulisse a enregistré (null : refusé, rien d'écrit),
+//                                                                                                       `importFile` si le modèle importé de ce fichier l'est, `importQuietly` l'identifiant du modèle que l'import en coulisse a enregistré (null : refusé, rien d'écrit, après avoir dit la phrase du refus à `refused`),
 //                                                                                                       `readPdf` si le PDF (`lecture`) est lu à l'écran,
 //                                                                                                       `openModel` si le modèle de départ de ce catalogue (`modele.id`) est à l'écran et sa ligne écrite,
 //                                                                                                       `say` écrit dans le coin d'état, `saveBeforeLeaving` enregistre ce qui attend avant qu'un autre fichier
@@ -207,20 +207,24 @@ const GfsOpen = (function () {
     return done;
   }
 
-  // L'import en coulisse que cette ouverture demande (consigne 111) : vrai quand le modèle est ENREGISTRÉ - sa ligne est écrite dans la table des documents - ; faux sans importation lisible, pour une valeur que l'app ne connaît pas, un fichier refusé, un document en lecture seule :
+  // Un refus qui dit pourquoi (consigne 142 de GFS) : `{ raison }`, la phrase que l'écran aurait dite. GfsLink répond alors `{ ouvert: false, raison }` ; faux tout seul reste permis (`{ ouvert: false }`), mais l'import en coulisse n'en rend plus.
+  const refusal = text => ({ raison: String(text || '') });
+
+  // L'import en coulisse que cette ouverture demande (consigne 111) : vrai quand le modèle est ENREGISTRÉ - sa ligne est écrite dans la table des documents - ; sinon un refus (`refusal`, qui porte sa raison) sans importation lisible, pour une valeur que l'app ne connaît pas, un fichier refusé, un document en lecture seule :
   // rien n'est alors écrit. Rien ne se montre, et le modèle ouvert n'est pas touché : ni `settle()` (rien n'est quitté, aucun enregistrement n'est demandé), ni `pendingFolder` (le dossier d'un « Nouveau » en attente reste à lui : il n'est pas pour ce modèle-ci),
   // ni coin d'état (js/main.js `fileQuietly` ne dit rien non plus). Le dossier que GFS donne (une indication : GFS range lui-même, comme pour « Nouveau ») est écrit APRÈS la ligne du modèle, pour que la liste de l'app le montre au même endroit que l'explorateur ; un refus d'écrire ce rangement
   // ne défait pas le modèle, qui est enregistré : la réponse reste vraie.
   async function quietFrom(opening) {
     const wanted = opening.importation;
-    if (!wanted || typeof hooks.importQuietly !== 'function') return false;
-    // Un document aux noms d'avant dont la fenêtre des noms attend la personne (retenue, ou déjà à l'écran dans le cadre caché) : rien ne s'écrit avant qu'elle l'ait vue (consigne 117), la réponse est non, tout de suite.
-    if (await namesUpdateDue()) return false;
+    if (!wanted || typeof hooks.importQuietly !== 'function') return refusal(I18n.t('gfs.quiet.noFile'));   // (le crochet est toujours donné : seule une importation illisible arrive ici)
+    // Un document aux noms d'avant dont la fenêtre des noms attend la personne (retenue, ou déjà à l'écran dans le cadre caché) : rien ne s'écrit avant qu'elle l'ait vue (consigne 117), la réponse est non, tout de suite - et dit quoi faire.
+    if (await namesUpdateDue()) return refusal(I18n.t('gfs.quiet.namesFirst'));
     delegateTables(opening, true);
     try {
       const folder = folderOf(opening);
-      const id = await hooks.importQuietly(wanted.valeur, wanted.fichier, folder);
-      if (id == null) return false;
+      let why = '';   // la phrase du refus, que `importQuietly` dit avant de rendre null (js/main-import.js)
+      const id = await hooks.importQuietly(wanted.valeur, wanted.fichier, folder, (text) => { why = text; });
+      if (id == null) return refusal(why);
       if (folder && hooks.fileQuietly) {
         try { await hooks.fileQuietly(id, folder); } catch (e) { console.warn('[GfsOpen] rangement du modèle importé en coulisse impossible', e); }
       }
@@ -321,10 +325,10 @@ const GfsOpen = (function () {
   function namesUpdateDue() {
     return typeof SchemaColumns !== 'undefined' && typeof SchemaColumns.namesUpdateDue === 'function' ? SchemaColumns.namesUpdateDue() : Promise.resolve(false);
   }
-  // Un import en coulisse reçu avant l'inscription de `onOpen` (js/gfs-link.js l'annonce aussi à celui qui s'inscrit après l'appel) : la question des tables de l'app est retirée ; faux (réponse `{ ouvert: false }` tout de suite) quand la fenêtre des noms
+  // Un import en coulisse reçu avant l'inscription de `onOpen` (js/gfs-link.js l'annonce aussi à celui qui s'inscrit après l'appel) : la question des tables de l'app est retirée ; un refus (réponse `{ ouvert: false, raison }` tout de suite) quand la fenêtre des noms
   // est déjà là.
   GfsLink.onEarlyQuiet(opening => {
-    if (namesWindowOpen()) return false;
+    if (namesWindowOpen()) return refusal(I18n.t('gfs.quiet.namesFirst'));
     delegateTables(opening, true);
     return true;
   });
@@ -334,7 +338,7 @@ const GfsOpen = (function () {
   function handleCall(opening) {
     const quiet = isQuiet(opening);
     // Une fenêtre des noms déjà à l'écran dans le cadre caché retient le démarrage : l'appel ne l'attend pas (consigne 117), il ne passe pas par la file.
-    if (quiet && namesWindowOpen()) { delegateTables(opening, false); return Promise.resolve(false); }
+    if (quiet && namesWindowOpen()) { delegateTables(opening, false); return Promise.resolve(refusal(I18n.t('gfs.quiet.namesFirst'))); }
     let answerNow;
     const sooner = new Promise((resolve) => { answerNow = resolve; });
     let answered = false;
@@ -346,14 +350,16 @@ const GfsOpen = (function () {
     const run = queue.then(async () => {
       if (quiet) delegateTables(opening, true);
       try {
-        return await started.then(ok => (ok ? startupTask.then(() => open(opening, (value) => { answered = true; answerNow(value); }, lift)) : false));
+        return await started.then(ok => (ok ? startupTask.then(() => open(opening, (value) => { answered = true; answerNow(value); }, lift)) : (quiet ? refusal(I18n.t('gfs.quiet.notStarted')) : false)));
       } finally {
         if (quiet) delegateTables(opening, false);
         if (lift) lift();
       }
     });
     queue = run.catch((e) => { if (answered) console.warn('[GfsOpen] ouverture demandée par GFS en échec après sa réponse', e); });
-    return Promise.race([run, sooner]);
+    const outcome = Promise.race([run, sooner]);
+    // Un import en coulisse qui échoue sans l'avoir prévu dit quand même pourquoi : GFS n'a pas d'autre moyen de le savoir.
+    return quiet ? outcome.catch((e) => { console.warn('[GfsOpen] import en coulisse en échec', e); return refusal(I18n.t('gfs.quiet.writeFailed')); }) : outcome;
   }
 
   // L'appel `fermer` (consigne 047) : l'app répond d'après l'état de ses données, tout de suite - GFS n'attend pas la fin d'une ouverture qu'une question retient, et sa propre fenêtre « ne répond pas » vient au bout de 10 secondes.

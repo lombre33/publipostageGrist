@@ -96,6 +96,36 @@
     },
   });
 
+  // Consigne 142 de GFS : en coulisse (« Importer » de l'explorateur) personne ne lit « n'est pas reprise » - un classeur dont une feuille qui a des cases ne tient pas dans les onglets est refusé EN ENTIER (`whole`), jamais coupé en silence ;
+  // une feuille vide n'est pas une perte. Sans `whole` (l'import d'une personne, qui voit le compte), la feuille trop grande reste comptée et, quand elle est la seule, la vraie raison est dite (et non « aucune case »).
+  cases.push({
+    id: 'gridSheets_import_whole_refuses_a_workbook_it_would_cut_and_says_why',
+    description: '`buildAll({ whole: true })` refuse tout le classeur quand une feuille qui a des cases est trop grande (`sheetTooBig`, avec son nom, ses nombres et les plafonds) ou que les onglets ne portent pas tout (`tooManySheets` : 20 feuilles, 40 000 cases) ; une feuille vide ou masquée ne compte pas ; sans `whole`, rien ne change, et un classeur dont toutes les feuilles sont trop grandes dit « trop grande » au lieu de « aucune case »',
+    run: async (h) => {
+      await settle(h);
+      const caught = async (book, options) => { try { await (await openBook(book)).buildAll(Object.assign({ lang: 'fr' }, options)); return null; } catch (e) { return e; } };
+      const column = n => Array.from({ length: n }, (_, r) => ['x' + r]);
+      const block = Array.from({ length: 200 }, (_, r) => Array.from({ length: 25 }, (__, c) => 'z' + r + c));
+      const big = [{ name: 'Petite', rows: [['a']] }, { name: 'Énorme', rows: column(2001) }];
+      const tooBig = await caught(big, { whole: true });
+      const tooMany = await caught(Array.from({ length: 23 }, (_, i) => ({ name: 'F' + (i + 1), rows: [['a' + i]] })), { whole: true });
+      const tooManyCells = await caught(Array.from({ length: 9 }, (_, i) => ({ name: 'H' + i, rows: block })), { whole: true });
+      const fits = await (await openBook([{ name: 'Seule', rows: [['a']] }, { name: 'Vide', rows: [] }, { name: 'Caché', state: 'hidden', rows: [['b']] }])).buildAll({ lang: 'fr', whole: true });
+      const fitsTabs = await (await openBook([{ name: 'Un', rows: [['a']] }, { name: 'Vide', rows: [] }, { name: 'Deux', rows: [['b']] }])).buildAll({ lang: 'fr', whole: true });
+      const usual = await (await openBook(big)).buildAll({ lang: 'fr' });
+      const allBig = await caught([{ name: 'A', rows: column(2001) }, { name: 'B', rows: column(2002) }]);
+      const checks = {
+        sheetTooBig: !!tooBig && tooBig.code === 'sheetTooBig' && tooBig.sheet === 'Énorme' && tooBig.rows === 2001 && tooBig.cols === 1 && tooBig.maxRows === 2000 && tooBig.maxCols === 1000 && tooBig.maxCells === 20000,
+        tooManySheets: !!tooMany && tooMany.code === 'tooManySheets' && tooMany.maxSheets === 20 && tooMany.maxCells === 40000,
+        tooManyCells: !!tooManyCells && tooManyCells.code === 'tooManySheets',
+        emptyAndHiddenAreNoLoss: fits.tabs === false && fits.sheetName === 'Seule' && fits.skipped === 1 && fitsTabs.tabs === true && fitsTabs.sheets === 2 && fitsTabs.skipped === 1,
+        aPersonStillSeesTheCount: usual.tabs === false && usual.sheetName === 'Petite' && usual.skipped === 1,
+        allTooBigSaysSo: !!allBig && allBig.code === 'tooBig' && allBig.rows === 2001,
+      };
+      return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, tooBig: tooBig && [tooBig.code, tooBig.sheet, tooBig.rows], tooMany: tooMany && tooMany.code, tooManyCells: tooManyCells && tooManyCells.code, allBig: allBig && allBig.code }) };
+    },
+  });
+
   // --- 2) Les onglets -------------------------------------------------------------------------------------------------------------------------------------------------------
 
   cases.push({

@@ -7,7 +7,8 @@
 //   GridXlsxImport.openFile(file) -> Promise<{ sheets: [{ index, name }], build(index, { lang }) }>
 //     le classeur lu une fois : ses feuilles visibles, dans l'ordre d'Excel, et la grille de celle qu'on choisit
 //     `buildAll({ lang })` rend toutes les feuilles visibles en une grille à onglets (js/grid-sheets.js) : un tableau nommé par feuille ; une feuille vide ou trop grande n'est pas reprise (`skipped`) et moins de deux
-//     feuilles reprises n'ont pas d'onglets (le résultat est celui de la seule feuille reprise, `tabs` faux)
+//     feuilles reprises n'ont pas d'onglets (le résultat est celui de la seule feuille reprise, `tabs` faux) ; `buildAll({ lang, whole: true })` (en coulisse) ne coupe rien : une feuille qui a des cases et que les onglets ne portent pas refuse
+//     tout le classeur ('sheetTooBig', 'tooManySheets')
 //   GridXlsxImport.chooseSheet(sheets, { anchor, allLabel }) -> Promise<index | 'all' | null>
 //     la liste avec recherche des feuilles (js/search-select.js), sous le rectangle que rend `anchor()` ; null : Échap ou un clic ailleurs ; `allLabel` ajoute en tête la ligne « toutes les feuilles » (rend 'all')
 //   GridXlsxImport.importFile(file, { lang, sheetIndex? }) -> Promise<{ html, model, sheetName, sheetIndex, sheetCount, rows, cols }>
@@ -25,11 +26,18 @@
 // (js/table-borders.js), XlsxNumberFormat (js/xlsx-number-format.js) et XlsxExport (chargement paresseux d'ExcelJS), deux moteurs que
 // ExportEngines (js/export-engines.js) charge au premier import.
 const GridXlsxImport = (function () {
-  const MAX_ROWS = 1000;
-  const MAX_COLS = 100;
+  // La taille d'une feuille que la grille accepte (consigne 142 de GFS : un plafond ne tient que s'il est mesuré). `node dev-tests/measure-grid-size.mjs` ouvre, dans un vrai navigateur, une feuille réaliste (40 colonnes, un trait sur chaque case) sans ces plafonds
+  // et mesure l'ouverture, un clic, une frappe et le défilement ; sur le poste d'essai (un seul cœur, 700 x 400) : 6 840 cases (171 x 40) s'ouvrent en 1,1 s et une frappe coûte 43 ms ; 20 000 cases (500 x 40) en 2,7 s, une frappe 76 ms (sous les 100 ms) ;
+  // 50 000 cases en 7 s, une frappe 160 ms et un enregistrement qui fige la page 2 s : c'est là que la grille ne tient plus. Une feuille HAUTE coûte plus qu'une feuille large au même nombre de cases (chaque ligne est un bandeau de plus : 2 000 x 10 se frappe en 76 ms,
+  // 5 000 x 4 en 143 ms, 10 000 x 2 en 242 ms) ; les colonnes ne coûtent pas plus que les cases (20 x 1 000 se frappe en 92 ms). D'où MAX_CELLS (le total), MAX_ROWS (ce que la hauteur coûte de plus) et MAX_COLS (le plus large qui a été mesuré).
+  const MAX_ROWS = 2000;
+  const MAX_COLS = 1000;
+  const MAX_CELLS = 20000;
   const MAX_FILE_BYTES = 100 * 1024 * 1024;       // un classeur plus lourd n'est pas lu
   const MAX_UNPACKED_BYTES = 600 * 1024 * 1024;   // ce qu'il pèse une fois défait, d'après son répertoire : plus, c'est une bombe de compression (même mesure que l'import PowerPoint)
-  const MAX_CELLS = 5000; // la frappe dans une grille coûte à proportion de son nombre de cases : au-delà, elle devient pénible
+  // Les plages de chiffres d'un graphique qui n'a pas gardé les siens (`rangeValues`) : lues sur au plus RANGE_ROWS lignes et RANGE_COLS colonnes, quelle que soit la taille d'une feuille que la grille accepte (ces bornes-là protègent d'une plage démesurée, pas de la frappe).
+  const RANGE_ROWS = 4000;
+  const RANGE_COLS = 100;
   const MAX_TAB_SHEETS = 20;      // les onglets d'une grille importée : au plus autant de feuilles, et MAX_TAB_CELLS cases en tout (le modèle enregistré porte toutes les feuilles dans une seule cellule Grist)
   const MAX_TAB_CELLS = 40000;
   const MIN_COL_PX = 24; // la plus petite colonne d'une grille
@@ -335,7 +343,7 @@ const GridXlsxImport = (function () {
     for (let col = 1; col <= extent.cols; col++) if (!sheet.getColumn(col).hidden) shownCols.push(col);
     if (!shownRows.length || !shownCols.length) throw fail('empty', 'La feuille ne contient aucune case visible.');
     if (shownRows.length > MAX_ROWS || shownCols.length > MAX_COLS || shownRows.length * shownCols.length > MAX_CELLS) {
-      throw fail('tooBig', 'La feuille est trop grande pour une grille.', { rows: shownRows.length, cols: shownCols.length, maxRows: MAX_ROWS, maxCols: MAX_COLS, maxCells: MAX_CELLS });
+      throw fail('tooBig', 'La feuille est trop grande pour une grille.', { sheet: sheet.name, rows: shownRows.length, cols: shownCols.length, maxRows: MAX_ROWS, maxCols: MAX_COLS, maxCells: MAX_CELLS });
     }
     return { shownRows, shownCols, extent };
   }
@@ -459,23 +467,36 @@ const GridXlsxImport = (function () {
 
   // Toutes les feuilles visibles du classeur en une grille à onglets : un tableau nommé par feuille, dans l'ordre d'Excel. Une feuille vide ou trop grande (une feuille, ou trop de cases en tout : MAX_TAB_CELLS) n'est pas reprise, et
   // `skipped` les compte. Moins de deux feuilles reprises : pas d'onglets, le résultat est celui de la seule feuille reprise. Le compte rendu est la somme de ceux des feuilles.
+  // `options.whole` (« Importer » en coulisse, consigne 142 de GFS : personne n'est là pour lire « n'est pas reprise ») : rien n'est coupé en silence - une feuille qui a des cases et que les onglets ne peuvent pas porter (trop grande, ou trop de
+  // feuilles ou de cases en tout) refuse tout le classeur : 'sheetTooBig' (`sheet`, ses `rows` et `cols` et les plafonds) ou 'tooManySheets' (`maxSheets`, `maxCells`). Une feuille VIDE n'est pas une perte : elle reste passée.
   function buildAllSheets(workbook, count, options) {
+    const whole = !!(options && options.whole);
     const built = [];
     let skipped = 0;
     let cells = 0;
+    let firstTooBig = null;
     for (let index = 0; index < count; index++) {
       try {
         const sheet = buildModel(workbook, Object.assign({}, options, { sheetIndex: index }));
         const size = sheet.model.rows.length * sheet.model.width;
-        if (built.length >= MAX_TAB_SHEETS || cells + size > MAX_TAB_CELLS) { skipped++; continue; }
+        if (built.length >= MAX_TAB_SHEETS || cells + size > MAX_TAB_CELLS) {
+          if (whole) throw fail('tooManySheets', 'Ce classeur a trop de feuilles ou de cases pour des onglets.', { maxSheets: MAX_TAB_SHEETS, maxCells: MAX_TAB_CELLS });
+          skipped++;
+          continue;
+        }
         built.push(sheet);
         cells += size;
       } catch (e) {
-        if (e && (e.code === 'empty' || e.code === 'tooBig')) skipped++;
+        if (e && e.code === 'tooBig') {
+          if (whole) throw fail('sheetTooBig', 'Une feuille du classeur est trop grande pour une grille.', { sheet: e.sheet, rows: e.rows, cols: e.cols, maxRows: e.maxRows, maxCols: e.maxCols, maxCells: e.maxCells });
+          firstTooBig = firstTooBig || e;
+          skipped++;
+        } else if (e && e.code === 'empty') skipped++;
         else throw e;
       }
     }
-    if (!built.length) throw fail('empty', 'Aucune feuille du classeur n\'a de case à importer.');
+    // Aucune feuille reprise : si l'une était trop grande, c'est la vraie raison (« aucune case » serait faux).
+    if (!built.length) throw firstTooBig || fail('empty', 'Aucune feuille du classeur n\'a de case à importer.');
     if (built.length === 1) return Object.assign(built[0], { sheetCount: count, skipped, tabs: false });
     const names = GridSheets.uniqueNames(built.map(sheet => sheet.sheetName));
     const totals = new Map();
@@ -603,11 +624,11 @@ const GridXlsxImport = (function () {
     if (!sheet) return null;
     const firstCol = columnNumber(found[3]);
     const lastCol = found[5] ? columnNumber(found[5]) : firstCol;
-    const lastRow = Math.min(found[6] ? Number(found[6]) : Number(found[4]), Number(found[4]) + MAX_ROWS * 4);
+    const lastRow = Math.min(found[6] ? Number(found[6]) : Number(found[4]), Number(found[4]) + RANGE_ROWS);
     const values = [];
     for (let r = Number(found[4]); r <= lastRow; r++) {
       const row = sheet.findRow(r);
-      for (let col = firstCol; col <= lastCol && col < firstCol + MAX_COLS; col++) {
+      for (let col = firstCol; col <= lastCol && col < firstCol + RANGE_COLS; col++) {
         const cell = row ? row.findCell(col) : null;
         const own = cell && cell.type === T.Merge && cell.master ? cell.master : cell;
         const value = !own ? null : own.type === T.Formula ? own.result : own.value;

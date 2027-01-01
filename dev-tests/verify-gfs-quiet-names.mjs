@@ -6,7 +6,7 @@
 // fenêtre) devant un document d'avant (dev-tests/verify-names-update.mjs : deux modèles, un commentaire, une règle de liaison).
 // Avant la consigne, la fenêtre « Mise à jour des noms de vos tables » s'ouvrait dans le cadre caché, le démarrage l'attendait, l'appel `ouvrir` restait sans réponse (GFS : 121 s, puis une erreur) ; le « Fait quand » de la consigne :
 // la fenêtre ne s'ouvre JAMAIS derrière l'explorateur, rien n'est écrit, aucun renommage en silence, et la manière choisie est dite à GFS. Ce que ça vérifie :
-//  A. propriétaire, noms d'avant, l'appel arrive tout de suite après le contexte (le vrai déroulé) : `{ ouvert: false }` ; AUCUNE fenêtre à l'écran (ni dans le cadre caché), AUCUNE écriture (ni renommage, ni création, ni ligne), le
+//  A. propriétaire, noms d'avant, l'appel arrive tout de suite après le contexte (le vrai déroulé) : `{ ouvert: false, raison }` (consigne 142 : la phrase « ce document attend une mise à jour des noms de l'app… ») ; AUCUNE fenêtre à l'écran (ni dans le cadre caché), AUCUNE écriture (ni renommage, ni création, ni ligne), le
 //     document garde ses six tables d'avant ; l'app a démarré quand même (« Widget prêt. ») ; un second import reçoit `{ ouvert: false }` tout de suite ; GFS montre l'app : la fenêtre s'offre alors à la personne (la même, au clavier
 //     et à la souris), un clic la met à jour, les tables passent à l'anglais, les modèles se lisent, et un import en coulisse suivant s'écrit dans la table anglaise, sous le nom du fichier ;
 //  B. la fenêtre est DÉJÀ à l'écran quand l'appel arrive (une app qui démarre sans personne devant) : `{ ouvert: false }` tout de suite, sans attendre la personne, la fenêtre reste, et elle est faite quand la personne montre l'app ;
@@ -178,6 +178,7 @@ await scenario('A. propriétaire, noms d\'avant, import en coulisse derrière l\
   const { page, app, context, consoleLines } = await openBehind({ role: OWNER, plan: [{ tag: 'one', after: 150, file: NOTE }] });
   const first = await replyOf(page, 'one');
   check('`{ ouvert: false }` : le document porte des noms d\'avant, rien ne s\'écrit avant que la personne ait vu la fenêtre', first.reply.type === 'reponse' && first.reply.data && first.reply.data.ouvert === false, first);
+  check('… et la `raison` (consigne 142) le dit à GFS : le document attend la mise à jour des noms, la personne doit ouvrir l\'app puis déposer de nouveau le fichier', /^Ce document attend une mise à jour des noms de l’app : ouvrez l’app, répondez à sa question, puis déposez de nouveau le fichier\.$/.test(first.reply.data.raison || ''), first.reply.data);
   check('la réponse vient bien avant le délai de GFS (90 s pour démarrer, 120 s pour répondre)', first.after > 0 && first.after < 60000, first.after);
   let now = await nuState(app);
   check('AUCUNE fenêtre ne s\'est ouverte derrière l\'explorateur : ni à l\'écran, ni posée puis cachée', now.seen.length === 0 && now.modal === false, now);
@@ -189,7 +190,7 @@ await scenario('A. propriétaire, noms d\'avant, import en coulisse derrière l\
   // Un second import, l'app démarrée : refusé tout de suite, sans attendre.
   await page.evaluate(({ src }) => window.__quietCall('two', src, 20000), { src: SECOND });
   const second = await replyOf(page, 'two');
-  check('un second fichier : `{ ouvert: false }` tout de suite (l\'app est démarrée, la fenêtre attend encore la personne)', second.reply.data && second.reply.data.ouvert === false && second.after < 3000, second);
+  check('un second fichier : `{ ouvert: false }` tout de suite (l\'app est démarrée, la fenêtre attend encore la personne), avec la même `raison`', second.reply.data && second.reply.data.ouvert === false && second.after < 3000 && /^Ce document attend une mise à jour des noms de l’app : ouvrez l’app, répondez à sa question, puis déposez de nouveau le fichier\.$/.test(second.reply.data.raison || ''), second);
   check('toujours rien d\'écrit, toujours aucune fenêtre', same(await actionLog(app), baseline) && (await nuState(app)).seen.length === 0, await actionLog(app));
 
   // GFS montre l'app : la fenêtre s'offre à la personne.
@@ -231,7 +232,7 @@ await scenario('B. la fenêtre des noms est déjà à l\'écran (cadre caché) q
   check('sans appel de GFS, l\'app qui démarre ouvre sa fenêtre comme avant (c\'est l\'appel qui dit qu\'elle est cachée) et le démarrage l\'attend', now.seen.length === 1 && now.started === false, now);
   await page.evaluate(({ src }) => window.__quietCall('late', src, 20000), { src: NOTE });
   const reply = await replyOf(page, 'late');
-  check('`{ ouvert: false }` tout de suite : l\'appel n\'attend ni le démarrage ni la personne', reply.reply.data && reply.reply.data.ouvert === false && reply.after < 3000, reply);
+  check('`{ ouvert: false }` tout de suite : l\'appel n\'attend ni le démarrage ni la personne, et la `raison` dit ce que la personne doit faire', reply.reply.data && reply.reply.data.ouvert === false && reply.after < 3000 && /^Ce document attend une mise à jour des noms de l’app : ouvrez l’app, répondez à sa question, puis déposez de nouveau le fichier\.$/.test(reply.reply.data.raison || ''), reply);
   check('rien n\'est écrit', same(await actionLog(app), []), await actionLog(app));
   now = await nuState(app);
   check('la fenêtre n\'a pas été touchée : elle reste, et le démarrage l\'attend toujours', now.seen.length === 1 && now.started === false, now);

@@ -2740,6 +2740,42 @@
     }),
   });
 
+  // === Consigne 142 de GFS : la frappe dans une grande grille ne refait pas toute la grille ===============================================================================
+
+  // Le garde-fou (isValidGridDoc) et les réparations (repairGrid) parcourent TOUTE la grille : le prix d'une touche croissait avec le nombre de cases (mesuré : 59 ms à 6 840 cases, 243 ms à 50 000, dev-tests/measure-grid-size.mjs). Un geste qui ne touche que le CONTENU
+  // d'une case (`GridEditor.contentOnly`) saute cette revue ; tout ce qui touche la structure, un attribut, un enrobage ou ce que la grille refuse la garde en entier.
+  cases.push({
+    id: 'grid_content_only_edits_skip_the_whole_grid_review_and_the_rest_keeps_it',
+    description: 'le contenu d\'une case (taper, effacer dans une case, coller du texte, une marque sur plusieurs cases) ne passe plus par la revue de toute la grille ; une ligne, un attribut de case, un tableau dans une case ou une image en calque la gardent, et la grille refuse toujours l\'interdit',
+    run: (h) => inGrid(h, async () => {
+      const tr = () => ed().state.tr;
+      const at = (row, col) => cellPos(row, col) + 2;
+      await typeInCell(1, 1, 'abc');
+      await typeInCell(1, 2, 'def');
+      const text = (row, col) => tableNode().child(row).child(col).textContent;
+      const verdicts = {
+        typing: GridEditor.contentOnly(tr().insertText('X', at(1, 1))),
+        deleting: GridEditor.contentOnly(tr().delete(at(1, 1), at(1, 1) + 2)),
+        markAcrossCells: GridEditor.contentOnly(tr().addMark(at(1, 1), at(1, 2) + 2, ed().schema.marks.bold.create())),
+        twoStepsInOneCell: GridEditor.contentOnly(tr().insertText('Y', at(1, 1)).insertText('Z', at(1, 1))),
+        // Ce que la grille revoit en entier :
+        acrossCells: GridEditor.contentOnly(tr().delete(at(1, 1) + 1, at(1, 2) + 1)),
+        wholeRow: GridEditor.contentOnly(tr().replaceWith(cellPos(1, 0) - 1, cellPos(1, 0) - 1 + tableNode().child(1).nodeSize, tableNode().child(1).copy(tableNode().child(1).content))),
+        cellAttribute: GridEditor.contentOnly(tr().setNodeMarkup(cellPos(1, 1), null, Object.assign({}, tableNode().child(1).child(1).attrs, { background: '#ffee00' }))),
+        nestedTable: GridEditor.contentOnly(tr().insert(at(1, 1), ed().schema.nodes.table.create(null, ed().schema.nodes.tableRow.create(null, ed().schema.nodes.tableCell.create(null, ed().schema.nodes.paragraph.create()))))),
+      };
+      // La garde tient : un tableau glissé dans une case est refusé, le document reste tel qu'il était ; le contenu d'une case, lui, s'écrit.
+      const before = doc();
+      ed().view.dispatch(tr().insert(at(2, 0), ed().schema.nodes.table.create(null, ed().schema.nodes.tableRow.create(null, ed().schema.nodes.tableCell.create(null, ed().schema.nodes.paragraph.create())))));
+      const refused = doc() === before;
+      ed().view.dispatch(tr().insertText('ok', at(2, 0)));
+      const written = text(2, 0) === 'ok' && doc().childCount <= 2 && doc().child(0).type.name === 'table';
+      const pass = verdicts.typing && verdicts.deleting && verdicts.markAcrossCells && verdicts.twoStepsInOneCell
+        && !verdicts.acrossCells && !verdicts.wholeRow && !verdicts.cellAttribute && !verdicts.nestedTable && refused && written;
+      return { pass, notes: JSON.stringify({ verdicts, refused, written }) };
+    }),
+  });
+
   window.EditorTestSuites = window.EditorTestSuites || {};
   window.EditorTestSuites.grid = cases;
 })();

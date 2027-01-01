@@ -443,18 +443,18 @@
     return result(bad);
   });
 
-  add('odsImport_a_sheet_too_big_for_a_grid_is_refused_with_its_size', 'plus de 1 000 lignes, 100 colonnes ou 5 000 cases visibles : refusé (tooBig) avec les nombres ; des lignes masquées ne comptent pas', async () => {
+  add('odsImport_a_sheet_too_big_for_a_grid_is_refused_with_its_size', 'plus de 2 000 lignes, 1 000 colonnes ou 20 000 cases visibles (les plafonds de la grille, consigne 142 de GFS) : refusé (tooBig) avec les nombres ; des lignes masquées ne comptent pas', async () => {
     await ready();
     const { bad, expect } = checker();
     const manyRows = n => Array.from({ length: n }, (_, i) => row([text('l' + i)]));
-    const tall = await failure(async () => imported({ sheets: [sheet('S', manyRows(1001))] }));
-    expect('1 001 lignes : tooBig', tall && tall.code === 'tooBig' && tall.rows === 1001 && tall.maxRows === 1000, tall && [tall.code, tall.rows, tall.maxRows]);
-    const wide = await failure(async () => imported({ sheets: [sheet('S', [row(Array.from({ length: 101 }, (_, i) => text('c' + i)))])] }));
-    expect('101 colonnes : tooBig', wide && wide.code === 'tooBig' && wide.cols === 101 && wide.maxCols === 100, wide && [wide.code, wide.cols, wide.maxCols]);
-    const area = await failure(async () => imported({ sheets: [sheet('S', Array.from({ length: 100 }, (_, r) => row(Array.from({ length: 51 }, (_, c) => text(r + ',' + c)))))] }));
-    expect('100 x 51 = 5 100 cases : tooBig', area && area.code === 'tooBig' && area.maxCells === 5000, area && [area.code, area.maxCells]);
-    const folded = await imported({ sheets: [sheet('S', Array.from({ length: 1100 }, (_, i) => row([text('l' + i)], i % 11 === 0 ? 'table:visibility="collapse"' : '')))] });
-    expect('1 100 lignes dont 100 masquées : 1 000 sont lues', folded.rows === 1000 && countOf(folded.report, 'hiddenRows') === 100, [folded.rows, folded.report]);
+    const tall = await failure(async () => imported({ sheets: [sheet('S', manyRows(2001))] }));
+    expect('2 001 lignes : tooBig', tall && tall.code === 'tooBig' && tall.rows === 2001 && tall.maxRows === 2000, tall && [tall.code, tall.rows, tall.maxRows]);
+    const wide = await failure(async () => imported({ sheets: [sheet('S', [row(Array.from({ length: 1001 }, (_, i) => text('c' + i)))])] }));
+    expect('1 001 colonnes : tooBig', wide && wide.code === 'tooBig' && wide.cols === 1001 && wide.maxCols === 1000, wide && [wide.code, wide.cols, wide.maxCols]);
+    const area = await failure(async () => imported({ sheets: [sheet('S', Array.from({ length: 1000 }, (_, r) => row(Array.from({ length: 21 }, (_, c) => text(r + ',' + c)))))] }));
+    expect('1 000 x 21 = 21 000 cases : tooBig', area && area.code === 'tooBig' && area.maxCells === 20000, area && [area.code, area.maxCells]);
+    const folded = await imported({ sheets: [sheet('S', Array.from({ length: 2100 }, (_, i) => row([text('l' + i)], i % 21 === 0 ? 'table:visibility="collapse"' : '')))] });
+    expect('2 100 lignes dont 100 masquées : 2 000 sont lues', folded.rows === 2000 && countOf(folded.report, 'hiddenRows') === 100, [folded.rows, folded.report]);
     return result(bad);
   });
 

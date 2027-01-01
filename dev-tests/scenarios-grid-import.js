@@ -584,7 +584,7 @@
 
   cases.push({
     id: 'gridImport_errors_say_why_in_french_and_english_and_change_nothing',
-    description: 'Un .xls (ou un classeur protégé par un mot de passe), un fichier qui n\'est pas un classeur, un classeur sans aucune case, une feuille de 1 001 lignes, de 101 colonnes ou de plus de 5 000 cases : chaque cas dit pourquoi dans le coin d\'état (en rouge, avec les chiffres et les limites), dans la langue du widget, sans ouvrir de question et sans toucher au document ; une feuille de 1 000 lignes et 5 cases (5 000) passe.',
+    description: 'Un .xls (ou un classeur protégé par un mot de passe), un fichier qui n\'est pas un classeur, un classeur sans aucune case, une feuille de 2 001 lignes, de 1 001 colonnes ou de plus de 20 000 cases (les plafonds mesurés de la consigne 142 de GFS, dev-tests/measure-grid-size.mjs) : chaque cas dit pourquoi dans le coin d\'état (en rouge, avec les chiffres et les limites, groupés par milliers), dans la langue du widget, sans ouvrir de question et sans toucher au document ; une feuille de 2 000 lignes et 10 colonnes (20 000 cases) passe.',
     run: async (h) => {
       const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
       await ExportCommon.ensureJsZipLoaded();
@@ -595,9 +595,9 @@
         garbage: new Uint8Array([1, 2, 3, 4, 5, 6]),
         zip: notAWorkbook,
         empty: await buildXlsx({ sheets: [{ name: 'Vide', rows: [] }] }),
-        tooManyRows: await buildXlsx({ sheets: [{ name: 'Long', rows: rows(1001, 1) }] }),
-        tooManyCols: await buildXlsx({ sheets: [{ name: 'Large', rows: rows(1, 101) }] }),
-        tooManyCells: await buildXlsx({ sheets: [{ name: 'Dense', rows: rows(100, 60) }] }),
+        tooManyRows: await buildXlsx({ sheets: [{ name: 'Long', rows: rows(2001, 1) }] }),
+        tooManyCols: await buildXlsx({ sheets: [{ name: 'Large', rows: rows(1, 1001) }] }),
+        tooManyCells: await buildXlsx({ sheets: [{ name: 'Dense', rows: rows(1000, 21) }] }),
       };
       const results = {};
       await settle(h);
@@ -614,21 +614,21 @@
         try { results.oldEn = await importThroughMenu(h, ole); results.tooManyRowsEn = await importThroughMenu(h, cases2.tooManyRows); } finally { I18n.setLang(before); }
       });
       const unchanged = Editor.getHTML() === htmlBefore && !GridEditor.isActive();
-      // la limite passe : 1 000 lignes de 5 cases, lues sans les charger dans l'éditeur
-      const edge = await GridXlsxImport.fromArrayBuffer(asBuffer(await buildXlsx({ sheets: [{ name: 'Limite', rows: rows(1000, 5) }] })), { lang: 'fr' });
+      // la limite passe : 2 000 lignes de 10 cases (20 000), lues sans les charger dans l'éditeur
+      const edge = await GridXlsxImport.fromArrayBuffer(asBuffer(await buildXlsx({ sheets: [{ name: 'Limite', rows: rows(2000, 10) }] })), { lang: 'fr' });
       const r = results;
       const checks = {
         old: r.old.error && /\.xls/.test(r.old.status) && /mot de passe/.test(r.old.status),
         garbage: r.garbage.error && /n’est pas un classeur Excel/.test(r.garbage.status),
         zip: r.zip.error && /n’est pas un classeur Excel/.test(r.zip.status),
         empty: r.empty.error && /aucune case/.test(r.empty.status),
-        rows: r.tooManyRows.error && /1001 lignes et 1 colonne/.test(r.tooManyRows.status) && /1000 lignes, 100 colonnes et 5000 cases/.test(r.tooManyRows.status),
-        cols: r.tooManyCols.error && /1 ligne et 101 colonnes/.test(r.tooManyCols.status),
-        cells: r.tooManyCells.error && /100 lignes et 60 colonnes/.test(r.tooManyCells.status),
-        english: r.oldEn.error && /password-protected/.test(r.oldEn.status) && r.tooManyRowsEn.error && /1001 rows and 1 column/.test(r.tooManyRowsEn.status) && /at most 1000 rows, 100 columns and 5000 cells/.test(r.tooManyRowsEn.status),
+        rows: r.tooManyRows.error && /2\s001 lignes et 1 colonne/.test(r.tooManyRows.status) && /au plus 2\s000 lignes, 1\s000 colonnes et 20\s000 cases/.test(r.tooManyRows.status),
+        cols: r.tooManyCols.error && /1 ligne et 1\s001 colonnes/.test(r.tooManyCols.status),
+        cells: r.tooManyCells.error && /1\s000 lignes et 21 colonnes/.test(r.tooManyCells.status),
+        english: r.oldEn.error && /password-protected/.test(r.oldEn.status) && r.tooManyRowsEn.error && /2,001 rows and 1 column/.test(r.tooManyRowsEn.status) && /at most 2,000 rows, 1,000 columns and 20,000 cells/.test(r.tooManyRowsEn.status),
         noQuestion: prompts.length === 0,
         unchanged,
-        edge: edge.rows === 1000 && edge.cols === 5,
+        edge: edge.rows === 2000 && edge.cols === 10,
       };
       return { pass: Object.values(checks).every(Boolean), notes: JSON.stringify({ checks, statuses: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.status])), prompts: prompts.length }) };
     },
@@ -1018,7 +1018,7 @@
     description: 'Dans un classeur à plusieurs feuilles, une feuille vide ou trop grande qu\'on vient de choisir le dit en rouge dans le coin d\'état (« La feuille « Vide » ne contient aucune case à importer. », en anglais aussi) sans rien changer ni rien demander ; un classeur d\'une seule feuille vide garde « Ce classeur ne contient aucune case à importer. ».',
     run: async (h) => {
       const rows = (n, cols) => Array.from({ length: n }, (_, r) => Array.from({ length: cols }, (_, c) => 'x' + r + c));
-      const two = await buildXlsx({ sheets: [{ name: 'Devis', rows: [['a']] }, { name: 'Vide', rows: [] }, { name: 'Long', rows: rows(1001, 1) }] });
+      const two = await buildXlsx({ sheets: [{ name: 'Devis', rows: [['a']] }, { name: 'Vide', rows: [] }, { name: 'Long', rows: rows(2001, 1) }] });
       const solo = await buildXlsx({ sheets: [{ name: 'Vide', rows: [] }] });
       await settle(h);
       await h.resetEditor();
@@ -1038,7 +1038,7 @@
       });
       const checks = {
         emptyNamesTheSheet: results.empty.error && results.empty.status === 'La feuille « Vide » ne contient aucune case à importer.',
-        tooBigKeepsItsNumbers: results.big.error && /^Cette feuille est trop grande pour une grille : 1001 lignes et 1 colonne/.test(results.big.status),
+        tooBigKeepsItsNumbers: results.big.error && /^Cette feuille est trop grande pour une grille : 2\s001 lignes et 1 colonne/.test(results.big.status),
         singleKeepsTheWorkbookText: results.solo.error && results.solo.status === 'Ce classeur ne contient aucune case à importer.',
         english: results.emptyEn.error && results.emptyEn.status === 'The sheet “Vide” has no cells to import.',
         nothingChanged: asked.length === 0 && Editor.getHTML() === htmlBefore && !GridEditor.isActive(),
@@ -1282,7 +1282,7 @@
       const other = await importModel({ sheets: [{ name: 'Un', rows: [[1234.5, true]] }] }, { lang: 'de' });
       const sized = await importModel({ sheets: [{ name: 'Un', defaultColWidth: 20, defaultRowHeight: 30, rows: [['a', 'b'], ['c', 'd']], cols: [{ min: 2, max: 2, width: 3 }], rowMeta: { 2: { ht: 60 } } }] });
       let tooBig = null;
-      try { await importModel({ sheets: [{ name: 'Large', rows: [Array.from({ length: 101 }, () => 'x')] }] }); } catch (e) { tooBig = [e.code, e.rows, e.cols, e.maxRows, e.maxCols, e.maxCells].join(','); }
+      try { await importModel({ sheets: [{ name: 'Large', rows: [Array.from({ length: 1001 }, () => 'x')] }] }); } catch (e) { tooBig = [e.code, e.rows, e.cols, e.maxRows, e.maxCols, e.maxCells].join(','); }
       const errors = {
         noSheet: await importError({ sheets: [] }),
         noCell: await importError({ sheets: [{ name: 'Vide', rows: [[null]] }] }),
@@ -1310,7 +1310,7 @@
           "0 1x1 - right middle . . . . 1234,5 | 1 1x1 - center middle . . . . VRAI"
         ],
         "sized": "145,26 / 40,80",
-        "tooBig": "tooBig,1,101,1000,100,5000",
+        "tooBig": "tooBig,1,1001,2000,1000,20000",
         "errors": {
           "noSheet": "unreadable : Le classeur ne contient aucune feuille.",
           "noCell": "empty : La feuille ne contient aucune case.",
@@ -1361,12 +1361,12 @@
 
   cases.push({
     id: 'gridImport_formatted_rows_never_make_a_sheet_too_big_and_a_valueless_sheet_stays_empty',
-    description: 'Une suite de lignes mises en forme qui ferait dépasser les limites d\'une grille (plus de 1 000 lignes, ou plus de 5 000 cases) est laissée de côté : la feuille s\'importe comme avant, sans erreur « trop grande » ; une feuille sans aucune valeur reste « sans case », même mise en forme',
+    description: 'Une suite de lignes mises en forme qui ferait dépasser les limites d\'une grille (plus de 2 000 lignes, ou plus de 20 000 cases) est laissée de côté : la feuille s\'importe comme avant, sans erreur « trop grande » ; une feuille sans aucune valeur reste « sans case », même mise en forme',
     run: async () => {
       const book = rows => Object.assign({}, FORMATTED_ROWS, { sheets: [{ name: 'Bas', rows }] });
       const head = [['Nom', 'Montant'], ['Alpha', 12]];
-      const tall = await importModel(book(head.concat(Array.from({ length: 1100 }, () => [{ s: 1 }, { s: 1 }]))));
-      const wide = await importModel(book(head.concat(Array.from({ length: 600 }, () => Array.from({ length: 10 }, () => ({ s: 1 }))))));
+      const tall = await importModel(book(head.concat(Array.from({ length: 2100 }, () => [{ s: 1 }, { s: 1 }]))));
+      const wide = await importModel(book(head.concat(Array.from({ length: 1900 }, () => Array.from({ length: 11 }, () => ({ s: 1 }))))));
       const got = {
         tall: [tall.rows, tall.cols].join('x'),
         wide: [wide.rows, wide.cols].join('x'),

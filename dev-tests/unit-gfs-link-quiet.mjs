@@ -7,7 +7,10 @@
 //     cachée ne prévient personne ; une ouverture ordinaire de GFS (il montre l'app avant de l'envoyer) la montre aussi ; l'`ouverture` du contexte qui demande un import en coulisse la met derrière ;
 //  2. l'abonné de `onEarlyQuiet` est prévenu de l'appel qui l'a PRÉCÉDÉ, à son inscription, dans l'ordre, une seule fois par appel ; qu'il rende `false` et GFS reçoit `{ ouvert: false }` à l'instant, sans que `onOpen` voie jamais l'appel ;
 //     qu'il rende vrai (ou échoue) et l'appel attend `onOpen` comme avant ; inscrit AVANT l'appel, il est prévenu à son arrivée ;
-//  3. seule (sans `gfs=`), l'app n'est jamais derrière : `behind()` est faux, aucun écouteur n'est posé.
+//  3. seule (sans `gfs=`), l'app n'est jamais derrière : `behind()` est faux, aucun écouteur n'est posé ;
+//  4. la RAISON d'un refus (consigne GFS 142, contrats 5.4 : `{ ouvert: false, raison }`) : un abonné qui refuse en disant pourquoi (un objet `{ raison }`, au lieu de `false`) donne à GFS `{ ouvert: false, raison }`, que le refus vienne de
+//     `onEarlyQuiet` (avant le démarrage) ou de `onOpen` ; la phrase est rendue en texte seul, sur UNE ligne, de 240 signes au plus (coupée par « … », jamais au milieu d'un signe) ; sans phrase (`false`, un objet sans texte, un texte vide)
+//     la réponse reste `{ ouvert: false }` sans clé `raison` ; une ouverture acceptée reste `{ ouvert: true }`, sans `raison` jamais.
 // Lancer : node dev-tests/unit-gfs-link-quiet.mjs
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
@@ -172,6 +175,72 @@ async function served(extra = {}) {
 {
   const link = load('');
   check('seule : `behind()` est faux, `onShown` rend de quoi se désabonner, aucun écouteur n\'est posé', link.GfsLink.behind() === false && typeof link.GfsLink.onShown(() => {}) === 'function' && Object.keys(link.listeners).length === 0, Object.keys(link.listeners));
+}
+
+// 9. La raison d'un refus (consigne 142 de GFS) : `{ ouvert: false, raison }`.
+{
+  const answer = (link, id) => (link.answers().find(a => a.id === id) || {}).data;
+  // Refus annoncé AVANT le démarrage (`onEarlyQuiet`) : un objet `{ raison }` refuse, GFS reçoit la phrase ; l'appel ne passe jamais par `onOpen`.
+  const link = await served();
+  link.deliver(ouvrir(51, QUIET));
+  link.deliver(ouvrir(52, QUIET));
+  const heard = [];
+  link.GfsLink.onEarlyQuiet(args => { heard.push(args.raison); return heard.length === 1 ? { raison: 'Ce document attend une mise à jour des noms de l’app.' } : true; });
+  check('`onEarlyQuiet` refuse en disant pourquoi (un objet `{ raison }`) : GFS reçoit `{ ouvert: false, raison }` à l\'instant, avec l\'identifiant de l\'appel', same(answer(link, 51), { ouvert: false, raison: 'Ce document attend une mise à jour des noms de l’app.' }) && link.answers().length === 1, link.answers());
+  const delivered = [];
+  link.GfsLink.onOpen((args) => { delivered.push(args.raison); return Promise.resolve({ raison: 'Ce fichier est vide.' }); });
+  await new Promise(resolve => setImmediate(resolve));
+  check('`onOpen` ne reçoit pas l\'appel refusé ; celui qu\'il refuse à son tour reçoit sa propre raison', same(delivered, [QUIET]) && same(answer(link, 52), { ouvert: false, raison: 'Ce fichier est vide.' }), link.answers());
+
+  // Refus de `onOpen` : avec phrase, sans phrase (`false`, objet sans texte, texte vide, texte qui n'en est pas un), accepté (`true`), et en échec.
+  const verdicts = [
+    ['`{ raison }` : la phrase passe', { raison: 'Phrase du refus.' }, { ouvert: false, raison: 'Phrase du refus.' }],
+    ['`false` : `{ ouvert: false }`, aucune clé `raison`', false, { ouvert: false }],
+    ['un objet sans `raison` : `{ ouvert: false }`', {}, { ouvert: false }],
+    ['une `raison` vide : `{ ouvert: false }`', { raison: '' }, { ouvert: false }],
+    ['une `raison` faite d\'espaces et de sauts de ligne : `{ ouvert: false }`', { raison: ' \n\t ' }, { ouvert: false }],
+    ['une `raison` qui n\'est pas un texte (un nombre) : `{ ouvert: false }`', { raison: 42 }, { ouvert: false }],
+    ['une valeur vraie qui n\'est pas `true` : `{ ouvert: false }` (comme avant)', 1, { ouvert: false }],
+    ['`true` : `{ ouvert: true }`, aucune clé `raison`', true, { ouvert: true }],
+    ['`true` portant une `raison` dans un objet n\'existe pas : un objet `{ ouvert: true, raison }` ne fait JAMAIS une réponse ouverte', { ouvert: true, raison: 'Pas ouvert.' }, { ouvert: false, raison: 'Pas ouvert.' }],
+  ];
+  for (const [label, verdict, expected] of verdicts) {
+    const one = await served();
+    one.deliver(ouvrir(61, QUIET));
+    one.GfsLink.onOpen(() => Promise.resolve(verdict));
+    await new Promise(resolve => setImmediate(resolve));
+    check(label, same(answer(one, 61), expected) && (expected.ouvert === false || !('raison' in answer(one, 61))), one.answers());
+  }
+  const failing = await served();
+  failing.deliver(ouvrir(62, QUIET));
+  failing.GfsLink.onOpen(() => Promise.reject(new Error('échec')));
+  await new Promise(resolve => setImmediate(resolve));
+  check('un abonné qui échoue : `{ ouvert: false }` sans `raison` (comme avant)', same(answer(failing, 62), { ouvert: false }), failing.answers());
+  const ordinary = await served();
+  ordinary.deliver(ouvrir(63, 'lien'));
+  ordinary.GfsLink.onOpen(() => Promise.resolve({ raison: 'Ce lien n’ouvre rien.' }));
+  await new Promise(resolve => setImmediate(resolve));
+  check('une ouverture ordinaire refusée en disant pourquoi : la raison passe aussi', same(answer(ordinary, 63), { ouvert: false, raison: 'Ce lien n’ouvre rien.' }), ordinary.answers());
+
+  // La phrase : texte seul, une ligne, 240 signes au plus.
+  const clean = async (raison) => {
+    const one = await served();
+    one.deliver(ouvrir(71, QUIET));
+    one.GfsLink.onOpen(() => Promise.resolve({ raison }));
+    await new Promise(resolve => setImmediate(resolve));
+    return (answer(one, 71) || {}).raison;
+  };
+  check('sauts de ligne, tabulations et espaces répétés : ramenés à UNE espace, bords rognés', await clean('  Ligne 1\r\nLigne 2\t\t fin \n') === 'Ligne 1 Ligne 2 fin');
+  check('les balises ne passent pas : ni « < » ni « > » dans la phrase (texte seul)', await clean('Feuille <b>« A<i> »</b> trop grande') === 'Feuille b« Ai »/b trop grande', await clean('Feuille <b>« A<i> »</b> trop grande'));
+  check('un signe de commande (NUL, ESC) n\'y reste pas', await clean('un\u0000deux\u001btrois') === 'un deux trois', JSON.stringify(await clean('un\u0000deux\u001btrois')));
+  const exact = 'é'.repeat(240);
+  check('240 signes : la phrase passe telle quelle, sans « … »', await clean(exact) === exact);
+  const long = await clean('é'.repeat(241));
+  check('241 signes : coupée à 239 signes et finie par « … » (240 en tout), jamais tranchée sans le dire', long.length === 240 && long.endsWith('…') && long.slice(0, 239) === 'é'.repeat(239), { length: long.length });
+  const huge = await clean('Mot '.repeat(500));
+  check('une phrase de 2 000 signes : 240 au plus, finie par « … », sans espace avant la coupure', huge.length <= 240 && huge.endsWith('…') && !/ …$/.test(huge) && huge.startsWith('Mot Mot '), { length: huge.length, end: huge.slice(-12) });
+  const emoji = await clean('😀'.repeat(200));
+  check('un signe sur deux octets (émoji) n\'est jamais coupé en deux : 240 octets au plus, aucun demi-signe', emoji.length <= 240 && emoji.endsWith('…') && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(emoji), { length: emoji.length });
 }
 
 summarizeAndExit();

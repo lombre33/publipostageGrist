@@ -221,7 +221,11 @@ const I18nTextsExport = {
   'status.xlsxImportUnreadable': { fr: 'Ce fichier n’est pas un classeur Excel (.xlsx) lisible.', en: 'This file is not a readable Excel (.xlsx) workbook.' },
   'status.xlsxImportEmpty': { fr: 'Ce classeur ne contient aucune case à importer.', en: 'This workbook has no cells to import.' },
   'status.xlsxImportEmptySheet': { fr: 'La feuille « {sheet} » ne contient aucune case à importer.', en: 'The sheet “{sheet}” has no cells to import.' },
-  'status.xlsxImportTooBig': { fr: 'Cette feuille est trop grande pour une grille : {rows} {rows|ligne|lignes} et {cols} {cols|colonne|colonnes} (au plus {maxRows} lignes, {maxCols} colonnes et {maxCells} cases).', en: 'This sheet is too big for a grid: {rows} {rows|row|rows} and {cols} {cols|column|columns} (at most {maxRows} rows, {maxCols} columns and {maxCells} cells).' },
+  // Les trois phrases d'une feuille trop grande disent le plafond (consigne 142 de GFS) ; `rows` et `cols` restent des nombres (le pluriel les lit), leur texte groupé (« 20 000 ») est `rowsText` et `colsText` (js/main-import.js `importErrorVars`).
+  'status.xlsxImportTooBig': { fr: 'Cette feuille est trop grande pour une grille : {rowsText} {rows|ligne|lignes} et {colsText} {cols|colonne|colonnes} (au plus {maxRows} lignes, {maxCols} colonnes et {maxCells} cases).', en: 'This sheet is too big for a grid: {rowsText} {rows|row|rows} and {colsText} {cols|column|columns} (at most {maxRows} rows, {maxCols} columns and {maxCells} cells).' },
+  // Les deux refus d'un classeur à plusieurs feuilles en coulisse (« Importer » de GFS : personne n'est là pour lire « n'est pas reprise », rien n'est coupé en silence) : une feuille trop grande, ou trop de feuilles ou de cases pour les onglets.
+  'status.xlsxImportSheetTooBig': { fr: 'La feuille « {sheet} » est trop grande pour une grille : {rowsText} {rows|ligne|lignes} et {colsText} {cols|colonne|colonnes} (au plus {maxRows} lignes, {maxCols} colonnes et {maxCells} cases). Aucune feuille n’a été importée.', en: 'The sheet “{sheet}” is too big for a grid: {rowsText} {rows|row|rows} and {colsText} {cols|column|columns} (at most {maxRows} rows, {maxCols} columns and {maxCells} cells). No sheet was imported.' },
+  'status.xlsxImportTooManySheets': { fr: 'Ce classeur a trop de feuilles ou de cases pour des onglets (au plus {maxSheets} feuilles et {maxCells} cases en tout). Aucune feuille n’a été importée.', en: 'This workbook has too many sheets or cells for tabs (at most {maxSheets} sheets and {maxCells} cells in all). No sheet was imported.' },
   // Import d'un fichier Markdown (js/markdown-import.js, js/main.js:onImportMd) : lecture, fin, ce qui n'a pas été repris, fichier refusé.
   'status.mdImporting': { fr: 'Lecture du fichier Markdown…', en: 'Reading the Markdown file…' },
   'status.mdImported': { fr: 'Markdown importé.', en: 'Markdown imported.' },
@@ -300,6 +304,8 @@ const I18nTextsExport = {
   'status.odtImportOtherKind': { fr: 'Ce fichier OpenDocument est {kind} : seuls les textes, tableurs et présentations sont lus.', en: 'This OpenDocument file is {kind}: only texts, spreadsheets and presentations are read.' },
   'status.odsImported': { fr: 'OpenDocument importé : {rows} {rows|ligne|lignes}, {cols} {cols|colonne|colonnes}.', en: 'OpenDocument imported: {rows} {rows|row|rows}, {cols} {cols|column|columns}.' },
   'status.odsImportEmpty': { fr: 'Ce tableur ne contient aucune case à importer.', en: 'This spreadsheet has no cells to import.' },
+  // En coulisse seulement (« Importer » de GFS) : une grille n'a qu'une feuille, et rien n'est coupé en silence.
+  'status.odsImportSeveralSheets': { fr: 'Ce tableur a plusieurs feuilles avec des cases et une grille n’en reprend qu’une : importez-le par le menu pour choisir la feuille.', en: 'This spreadsheet has several sheets with cells and a grid takes only one: import it from the menu to choose the sheet.' },
   'status.odtImportKindDrawing': { fr: 'un dessin', en: 'a drawing' },
   'status.odtImportKindOther': { fr: 'd’un autre genre', en: 'of another kind' },
   'status.odtImportEmpty': { fr: 'Ce document OpenDocument est vide.', en: 'This OpenDocument document is empty.' },

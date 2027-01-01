@@ -490,14 +490,34 @@ const GfsLink = (function () {
     earlyOpens.push(call);
   }
 
-  // Prévient celui qui suit les imports en coulisse (`earlyQuiet`) d'un appel que l'app n'a pas encore ouvert ; faux quand il le refuse sur-le-champ (GFS reçoit `{ ouvert: false }`, l'appel ne passe jamais par `onOpen`). Une fois par appel.
+  // Prévient celui qui suit les imports en coulisse (`earlyQuiet`) d'un appel que l'app n'a pas encore ouvert ; faux quand il le refuse sur-le-champ (GFS reçoit `{ ouvert: false }` et, si le refus la donne, sa `raison` ; l'appel ne passe jamais par `onOpen`). Une fois par appel.
+  // Un refus est `false` ou un objet `{ raison }` (la phrase du refus : js/gfs-open.js) ; tout autre rendu, `true` compris, laisse l'appel suivre son cours.
   function announceQuiet(call) {
     call.announced = true;
     let verdict;
     try { verdict = earlyQuiet(call.args); } catch (e) { console.warn('[GfsLink] import en coulisse annoncé avant l\'inscription en échec', e); }
-    if (verdict !== false) return true;
-    if (call.id !== null) reply(call.id, { type: 'reponse', data: { ouvert: false } });
+    if (verdict !== false && !(verdict && typeof verdict === 'object')) return true;
+    if (call.id !== null) reply(call.id, { type: 'reponse', data: openAnswer(verdict) });
     return false;
+  }
+
+  // La raison d'un refus d'ouverture, dite à GFS (consigne 142 : `{ ouvert: false, raison }`) : la phrase que l'app aurait mise à l'écran, en texte seul - ni balise, ni saut de ligne ni signe de commande -, 240 signes au plus (GFS coupe au-delà et ramène
+  // les sauts de ligne à une espace : coupée ici, elle finit par « … » au lieu d'être tranchée). '' quand le refus n'en donne pas (`false`) : GFS garde alors sa phrase seule.
+  const REASON_MAX = 240;
+  function reasonOf(refusal) {
+    const raw = refusal && typeof refusal === 'object' ? refusal.raison : '';
+    if (typeof raw !== 'string') return '';
+    const text = raw.replace(/[<>]/g, '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
+    if (text.length <= REASON_MAX) return text;
+    let cut = '';
+    for (const sign of text) { if ((cut + sign).length > REASON_MAX - 1) break; cut += sign; }
+    return cut.trimEnd() + '…';
+  }
+  // Le corps de la réponse à `ouvrir` : `{ ouvert: true }` quand l'ouverture est vraie, sinon `{ ouvert: false }` et la raison du refus quand il en donne une.
+  function openAnswer(opened) {
+    if (opened === true) return { ouvert: true };
+    const raison = reasonOf(opened);
+    return raison ? { ouvert: false, raison } : { ouvert: false };
   }
 
   // GFS a montré l'app : ceux qui attendaient qu'elle ne soit plus cachée sont prévenus, une fois (la page reprend le clavier : `focus`).
@@ -507,9 +527,10 @@ const GfsLink = (function () {
     shownListeners.forEach((fn) => { try { fn(); } catch (e) { console.warn('[GfsLink] l\'abonné de « app montrée » a échoué', e); } });
   }
 
-  // Donne l'appel `ouvrir` à l'abonné et renvoie sa réponse à GFS : `{ ouvert: true }` si l'abonné rend vrai, `{ ouvert: false }` sinon - et quand il échoue, qui n'a rien ouvert.
+  // Donne l'appel `ouvrir` à l'abonné et renvoie sa réponse à GFS : `{ ouvert: true }` si l'abonné rend vrai, `{ ouvert: false }` sinon - et quand il échoue, qui n'a rien ouvert. Un abonné qui refuse en disant pourquoi (un objet `{ raison }`, js/gfs-open.js) donne
+  // `{ ouvert: false, raison }` : GFS redit la phrase à la personne (consigne 142).
   function deliverOpen(call) {
-    const answer = opened => { if (call.id !== null) reply(call.id, { type: 'reponse', data: { ouvert: opened === true } }); };
+    const answer = opened => { if (call.id !== null) reply(call.id, { type: 'reponse', data: openAnswer(opened) }); };
     let result;
     try { result = Promise.resolve(openHandler(call.args)); } catch (e) { result = Promise.reject(e); }
     result.then(answer, (e) => { console.warn('[GfsLink] ouverture demandée par GFS en échec', e); answer(false); });
@@ -655,15 +676,15 @@ const GfsLink = (function () {
   // Un abonné des réglages est rappelé (`fn(true | false)`, ce que rend `settingsSaved()`) à chaque événement `reglages` qui change l'état, jamais à l'arrivée du contexte (il n'en porte pas) : le départ lit
   // `settingsSaved()`. Rend de quoi se désabonner.
   function onSettings(fn) { settingsListeners.add(fn); return () => settingsListeners.delete(fn); }
-  // Inscrit celui qui ouvre ce que GFS demande : `fn({ fichier, type, dossier, raison[, importation][, lecture][, modele] })` rend (une promesse de) vrai quand le fichier demandé est ouvert à la fin, faux sinon ; GFS en reçoit
-  // `{ ouvert }`, sans délai (la personne peut prendre son temps). Un seul abonné ; les appels arrivés avant lui lui sont donnés dans l'ordre.
+  // Inscrit celui qui ouvre ce que GFS demande : `fn({ fichier, type, dossier, raison[, importation][, lecture][, modele] })` rend (une promesse de) vrai quand le fichier demandé est ouvert à la fin, faux sinon - ou, pour un import en coulisse refusé, `{ raison }` : la phrase du refus ; GFS en reçoit
+  // `{ ouvert }` (et `raison`, consigne 142 : une ligne de texte, 240 signes au plus), sans délai (la personne peut prendre son temps). Un seul abonné ; les appels arrivés avant lui lui sont donnés dans l'ordre.
   function onOpen(fn) {
     openHandler = fn;
     earlyOpens.splice(0).forEach(deliverOpen);
   }
 
-  // Inscrit celui qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse est demandé (`fn(ouverture)` : l'ouverture normalisée, la même que `onOpen` recevra ; js/gfs-open.js). Un seul abonné. Il rend `false` pour refuser l'import
-  // sur-le-champ : GFS reçoit `{ ouvert: false }` et l'appel ne passe jamais par `onOpen`.
+  // Inscrit celui qui est prévenu, avant l'inscription de `onOpen`, qu'un import en coulisse est demandé (`fn(ouverture)` : l'ouverture normalisée, la même que `onOpen` recevra ; js/gfs-open.js). Un seul abonné. Il rend `false` (ou `{ raison }`, la phrase du refus) pour refuser l'import
+  // sur-le-champ : GFS reçoit `{ ouvert: false }` (avec sa `raison`) et l'appel ne passe jamais par `onOpen`.
   // Les imports en coulisse arrivés avant son inscription lui sont annoncés tout de suite, dans l'ordre : ceux qu'il refuse sont répondus `{ ouvert: false }` et ne sont jamais donnés à `onOpen`.
   function onEarlyQuiet(fn) {
     earlyQuiet = fn;

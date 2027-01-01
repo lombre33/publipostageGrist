@@ -6,7 +6,7 @@
 //   OdsImport.fromBuffer(buffer, { lang, sheetIndex? }) -> Promise<{ html, model, sheetName, sheetIndex, sheetCount, rows, cols, report }>
 //   OdsImport.importFile(file, { lang, sheetIndex? }) -> idem, depuis un fichier
 // Codes d'erreur (ceux de GridXlsxImport, plus `wrongType` et `encrypted` d'OdtImport) : 'unreadable' (pas un tableur OpenDocument), 'wrongType' (un document texte ou une présentation : `kind` le dit), 'encrypted' (protégé par un mot de passe),
-// 'empty' (aucune case utile), 'tooBig' (plus de 1 000 lignes, 100 colonnes ou 5 000 cases une fois les lignes et colonnes masquées retirées : rien n'est coupé en silence), 'fileTooBig' (le fichier pèse plus de
+// 'empty' (aucune case utile), 'tooBig' (plus de 2 000 lignes, 1 000 colonnes ou 20 000 cases - les plafonds de GridXlsxImport, consigne 142 de GFS - une fois les lignes et colonnes masquées retirées : rien n'est coupé en silence), 'fileTooBig' (le fichier pèse plus de
 // MAX_FILE_BYTES, ou plus de MAX_UNPACKED_BYTES défait : `size` et `max` en octets), 'library' (le lecteur de zip n'a pas pu se charger).
 //
 // Ce que la grille reprend : le texte TEL QUE LE TABLEUR L'AFFICHE (le `text:p` de la case : « 1 234,50 € », « 05/03/2024 », « 25 % » ; sans lui, la valeur écrite, mise en forme au plus simple), les cases fusionnées, la largeur des
