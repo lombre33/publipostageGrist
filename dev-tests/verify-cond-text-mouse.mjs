@@ -307,14 +307,18 @@ async function runTheme(theme) {
   check(`${label} - la barre est posée contre l'étiquette (centrée dessus), pas au milieu du bloc`, Math.abs(barRelation.barCenter - barRelation.tagCenter) <= 14 && barRelation.barBottom <= barRelation.tagTop + 14, barRelation);
   check(`${label} - ses trois icônes sont atteignables`, ['condition', 'linked', 'loop'].every(k => barButtons[k].found && barButtons[k].inViewport && barButtons[k].onTop), barButtons);
 
-  // 3) Les deux icônes sans objet sont GRISÉES aux pixels (pas retirées) : leur encre tombe sous 60 % de celle des mêmes icônes actives sur une bulle de colonne Référence.
+  // 3) Les deux icônes sans objet sont GRISÉES (pas retirées) : le gris unique de l'interface (audit d'interface du 23/12, css/greyed.css : le gris moyen des textes, sans transparence) et, aux pixels,
+  // moins d'encre que les mêmes icônes actives sur une bulle de colonne Référence, qui gardent leur couleur.
   const greyedInk = { linked: await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-linked"]'), loop: await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-loop"]') };
+  const greyedNow = await page.evaluate(() => ({ linked: window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-linked"]')), loop: window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-loop"]')) }));
   const badgeBox = await hitTest(page, '.tiptap .var-badge[data-column="Responsable"]');
   // La barre du bloc, posée contre son étiquette, recouvre le début de la bulle - son centre aussi, la barre comptant quatre icônes (condition, « Autres attributs », « Boucle », « Colonne ») : le clic part de la fin de la bulle.
   await realClick(page, { x: badgeBox.right - 8, y: badgeBox.y });
   await page.waitForTimeout(300);
   const activeInk = await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-linked"]');
-  check(`${label} - « Autres attributs » grisé sur un bloc : moins de 60 % de l'encre de la même icône active sur une bulle`, greyedInk.linked != null && activeInk != null && greyedInk.linked < activeInk * 0.6, { greyedInk, activeInk });
+  const activeGreyed = await page.evaluate(() => window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-linked"]')));
+  check(`${label} - « Autres attributs » et « Boucle » grisés sur un bloc : le gris unique et moins d'encre que la même icône active sur une bulle, qui garde sa couleur`,
+    greyedInk.linked != null && activeInk != null && greyedInk.linked < activeInk && greyedNow.linked && greyedNow.loop && !activeGreyed, { greyedInk, activeInk, greyedNow, activeGreyed });
   await realClick(page, await hitTest(page, '.tiptap .conditional-text-tag'));
   await page.waitForTimeout(300);
   // Un clic sur une icône grisée n'ouvre rien.

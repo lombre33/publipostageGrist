@@ -347,7 +347,7 @@ async function runTheme(theme, lang) {
   });
   check(`${label} - le texte d'attente est lisible sur le voile de la valeur (contraste au moins 4,5:1)`, placeholderContrast >= 4.5, placeholderContrast);
 
-  // 2) La barre des variables s'ouvre sur la valeur : trois icônes, celles qui n'ont pas d'objet grisées aux pixels (moins de 60 % de l'encre des mêmes icônes actives sur une bulle).
+  // 2) La barre des variables s'ouvre sur la valeur : trois icônes, celles qui n'ont pas d'objet grisées (le gris unique de l'interface, et aux pixels moins d'encre que l'icône de condition de la même barre).
   const bar = await hitTest(page, '.v2-varfmt-toolbar.visible');
   const barButtons = {
     condition: await hitTest(page, '.v2-varfmt-toolbar.visible button[data-action="var-condition"]'),
@@ -365,10 +365,11 @@ async function runTheme(theme, lang) {
   check(`${label} - le curseur dans la valeur ouvre la barre des variables, dans le panneau, posée au-dessus du cadre, avec ses trois icônes atteignables`,
     bar.found && bar.inViewport && barRelation && barRelation.barBottom <= barRelation.valueTop + 14 && ['condition', 'linked', 'loop'].every(k => barButtons[k].found && barButtons[k].inViewport && barButtons[k].onTop), { bar, barRelation, barButtons });
   const greyedInk = { linked: await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-linked"]'), loop: await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-loop"]') };
-  // Pour comparer : l'icône de condition de la même barre (active sur une valeur). Les trois icônes n'ont pas le même dessin : le seuil est large (moins de 60 %), mesuré sur des pixels.
+  const greyedNow = await page.evaluate(() => ({ linked: window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-linked"]')), loop: window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-loop"]')), condition: window.ppGreyed(document.querySelector('.v2-varfmt-toolbar.visible button[data-action="var-condition"]')) }));
+  // Pour comparer : l'icône de condition de la même barre (active sur une valeur). Les trois icônes n'ont pas le même dessin : la comparaison d'encre dit seulement « moins », la couleur dit le grisé.
   const activeInk = await ink(page, '.v2-varfmt-toolbar.visible button[data-action="var-condition"]');
-  check(`${label} - « Autres attributs » et « Boucle » grisés sur une valeur : moins de 60 % de l'encre de l'icône de condition, active, de la même barre`,
-    greyedInk.linked != null && greyedInk.loop != null && activeInk != null && greyedInk.linked < activeInk * 0.6 && greyedInk.loop < activeInk * 0.6, { greyedInk, activeInk });
+  check(`${label} - « Autres attributs » et « Boucle » grisés sur une valeur : le gris unique et moins d'encre que l'icône de condition, active, de la même barre, qui garde sa couleur`,
+    greyedInk.linked != null && greyedInk.loop != null && activeInk != null && greyedInk.linked < activeInk && greyedInk.loop < activeInk && greyedNow.linked && greyedNow.loop && !greyedNow.condition, { greyedInk, activeInk, greyedNow });
   await park(page);
   // Retour dans la valeur vide à la vraie souris : un clic sur son texte d'attente y pose le curseur.
   await realClick(page, await hitTest(page, '.tiptap .conditional-value'));

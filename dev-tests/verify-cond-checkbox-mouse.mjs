@@ -4,7 +4,7 @@
 // logique DANS la page (dispatchEvent) ; ici, ce que seule une vraie souris prouve :
 //  - la liste « # », son onglet Chips et la ligne « Case conditionnelle » atteignables et au premier plan ; UN clic pose la puce, la liste se ferme et la barre de la case s'ouvre
 //    (un clic sur la liste referme les barres flottantes à la fin du « mousedown » : la sélection est reposée juste après) ;
-//  - la barre : le panneau des cases seul, trois boutons atteignables (pas de « vrai / faux »), « Autres attributs » et « Boucle » grisés AUX PIXELS ;
+//  - la barre : le panneau des cases seul, trois boutons atteignables (pas de « vrai / faux »), « Autres attributs » et « Boucle » grisés (le gris unique de l'interface, et aux pixels) ;
 //  - la fenêtre de condition entière dans 700x400, colonne choisie à la souris, valeur tapée, aperçu « la case est cochée », Enregistrer : l'étiquette dit « Si Statut = Urgent » ;
 //  - la puce tient sur sa ligne, lisible (contraste), et dans une colonne étroite elle coupe son milieu par « … » sans déborder ;
 //  - un vrai clic sur un style de case le pose ; en Lecture la case se VOIT sur une vraie capture : bleue à coche blanche quand la condition est remplie, un contour gris sinon ;
@@ -354,9 +354,12 @@ async function runTheme(theme) {
       && JSON.stringify(bar.buttons.map(b => [b.style, b.hidden, b.pressed])) === JSON.stringify([['accentStrike', false, 'false'], ['classic', false, 'false'], ['accentPlain', false, 'true'], ['text', true, 'false']]), { reach, buttons: bar.buttons });
   const barButtons = { condition: await hitTest(page, `${BAR} button[data-action="var-condition"]`), linked: await hitTest(page, `${BAR} button[data-action="var-linked"]`), loop: await hitTest(page, `${BAR} button[data-action="var-loop"]`) };
   check(`${label} - le bouton de la condition est atteignable`, barButtons.condition.found && barButtons.condition.inViewport && barButtons.condition.onTop, barButtons.condition);
-  // Les deux icônes sans objet sont GRISÉES aux pixels (pas retirées) : leur encre tombe sous 60 % de celle de la condition, active.
+  // Les deux icônes sans objet sont GRISÉES (pas retirées), du gris unique de l'interface (audit d'interface du 23/12, css/greyed.css : le gris moyen des textes, sans transparence) et, aux pixels,
+  // avec moins d'encre que l'icône de la condition, active, qui garde sa couleur.
   const inkOf = { condition: await ink(page, `${BAR} button[data-action="var-condition"]`), linked: await ink(page, `${BAR} button[data-action="var-linked"]`), loop: await ink(page, `${BAR} button[data-action="var-loop"]`) };
-  check(`${label} - « Autres attributs » et « Boucle » sont grisés sur une case : moins de 60 % de l'encre de l'icône de la condition`, inkOf.condition != null && inkOf.linked != null && inkOf.loop != null && inkOf.linked < inkOf.condition * 0.6 && inkOf.loop < inkOf.condition * 0.6, inkOf);
+  const greyOf = await page.evaluate(bar => Object.fromEntries(['condition', 'linked', 'loop'].map(k => [k, window.ppGreyed(document.querySelector(`${bar} button[data-action="var-${k}"]`))])), BAR);
+  check(`${label} - « Autres attributs » et « Boucle » sont grisés sur une case : le gris unique et moins d'encre que l'icône de la condition, qui garde sa couleur`,
+    inkOf.condition != null && inkOf.linked != null && inkOf.loop != null && inkOf.linked < inkOf.condition && inkOf.loop < inkOf.condition && greyOf.linked && greyOf.loop && !greyOf.condition, { inkOf, greyOf });
   await realClick(page, barButtons.linked);
   await realClick(page, barButtons.loop);
   await page.waitForTimeout(250);
