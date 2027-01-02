@@ -127,7 +127,7 @@ const LOOP = '.v2-varfmt-toolbar.visible button[data-action="var-loop"]';
   // Copier le constat : les noms, puis masqués (Table 1, Colonne 1…) ; ce que la bulle écrit à l'écran ne change pas.
   await press(page, '.pp-lockbubble-copy');
   const plain = await readClipboard(page);
-  t.check('Copier : le texte du forum a la raison, le constat (✓ ✓ ✕), le geste, le contexte et la ligne « aucun contenu de cellule »', /^\*\*Publipostage\+ \d+\.\d+\.\d+ : icône grisée « Boucle »\*\*/.test(plain) && /Raison : /.test(plain) && /- ✓ /.test(plain) && /- ✕ /.test(plain) && /Pour dégriser : /.test(plain) && /Contexte :/.test(plain) && /Aucun contenu de cellule/.test(plain), plain);
+  t.check('Copier : le texte du forum a la raison, le constat (✓ ✓ ✕), le geste, le contexte et la ligne « aucun contenu de cellule »', /^\*\*Publipostage\+ \d+\.\d+\.\d+(?:-[\w.]+)? : icône grisée « Boucle »\*\*/.test(plain) && /Raison : /.test(plain) && /- ✓ /.test(plain) && /- ✕ /.test(plain) && /Pour dégriser : /.test(plain) && /Contexte :/.test(plain) && /Aucun contenu de cellule/.test(plain), plain);
   t.check('Copier : sans masque, les noms de tables et de colonnes du document y sont, jamais le contenu d\'une cellule ni un nom de modèle', /Factures/.test(plain) && /Lignes/.test(plain) && /Numero/.test(plain) && !/F-1|Mairie|Animation/.test(plain), plain);
   t.check('Copier : le bouton dit « Copié »', (await textOf(page, '.pp-lockbubble-copy')) === 'Copié');
   await press(page, '.pp-lockbubble-mask input');
@@ -226,7 +226,7 @@ const LOOP = '.v2-varfmt-toolbar.visible button[data-action="var-loop"]';
   t.check('anglais : les vérifications, le geste et le pied sont en anglais', checks.length === 3 && /finds its column/.test(checks[0].text) && /inside a repeated zone/i.test(checks[1].text) && (await textOf(page, '.pp-lockbubble-fix')).startsWith('To enable it') && (await textOf(page, '.pp-lockbubble-copy')) === 'Copy the findings' && (await textOf(page, '.pp-lockbubble-mask')) === 'Hide names', checks);
   await press(page, '.pp-lockbubble-copy');
   const copied = await readClipboard(page);
-  t.check('anglais : le texte copié est en anglais, sans reste de français', /^\*\*Publipostage\+ \d+\.\d+\.\d+: disabled icon “Loop”\*\*/.test(copied) && /Reason: /.test(copied) && /Findings:/.test(copied) && /To enable it: /.test(copied) && /Context:/.test(copied) && !/Raison|Constat|Contexte|Pour dégriser|Aucun contenu/.test(copied), copied);
+  t.check('anglais : le texte copié est en anglais, sans reste de français', /^\*\*Publipostage\+ \d+\.\d+\.\d+(?:-[\w.]+)?: disabled icon “Loop”\*\*/.test(copied) && /Reason: /.test(copied) && /Findings:/.test(copied) && /To enable it: /.test(copied) && /Context:/.test(copied) && !/Raison|Constat|Contexte|Pour dégriser|Aucun contenu/.test(copied), copied);
   t.check('anglais : aucune lettre accentuée française dans la bulle', !/[éèàçù]/.test(await page.evaluate(() => document.querySelector('.pp-lockbubble').textContent)), '');
   await page.context().close();
 }

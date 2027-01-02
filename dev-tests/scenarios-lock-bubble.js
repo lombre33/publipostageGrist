@@ -79,7 +79,7 @@
         && /Table 1/.test(masked) && /Table 2/.test(masked) && !/Table 3/.test(masked) && /Colonne 1/.test(masked) && /Colonne 2/.test(masked) && /« Modèle »/.test(masked)
         && aliasLines >= 3 && /Raison : Zone répétée pour « Table 1 »/.test(masked) && masked.indexOf('Table 2.Colonne 1') !== -1
         && /Aucun contenu de cellule/.test(plain) && !/remplacés/.test(plain) && /remplacés/.test(masked)
-        && /^\*\*Publipostage\+ \d+\.\d+\.\d+ : icône grisée « Boucle »\*\*/.test(plain)
+        && /^\*\*Publipostage\+ \d+\.\d+\.\d+(?:-[\w.]+)? : icône grisée « Boucle »\*\*/.test(plain)
         && /- ✓ Colonne Numero/.test(plain) && /- ✕ Rattachée à Lignes/.test(plain) && !/|/.test(plain + masked);
       return { pass, notes: JSON.stringify({ screenText, maskedLeaks, aliasLines, masked }) };
     },
@@ -217,7 +217,7 @@
       await goToNewDocument(h);
       const pass = I18n.getLang() === 'en' && /Learn more/.test(out.more) && /^Unavailable in an email template/.test(out.why) && out.checks.some(c => c.no && /This template is an email/.test(c.text))
         && /To enable it/.test(out.fix) && out.copy === 'Copy the findings' && out.mask === 'Hide names' && out.ctx === 'What the widget sees'
-        && /^\*\*Publipostage\+ \d+\.\d+\.\d+: disabled icon “Table”\*\*/.test(out.report) && /Findings:/.test(out.report) && /Context:/.test(out.report);
+        && /^\*\*Publipostage\+ \d+\.\d+\.\d+(?:-[\w.]+)?: disabled icon “Table”\*\*/.test(out.report) && /Findings:/.test(out.report) && /Context:/.test(out.report);
       return { pass, notes: JSON.stringify(out) };
     },
   });

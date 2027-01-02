@@ -229,7 +229,9 @@
     run: async (h) => {
       const bar = await tableWithCursor(h);
       const stripe = () => document.getElementById('v2-table-fill-bar').style.background;
-      const out = { start: stripe() === 'transparent' || stripe() === '' };
+      // « Pas de fond » : le navigateur écrit le raccourci `background: transparent` « none » (toutes ses parties sont celles d'origine), ou « transparent » selon sa version, ou le laisse vide.
+      const noFill = () => ['transparent', 'none', ''].indexOf(stripe()) !== -1;
+      const out = { start: noFill() };
       await press_(h, bar, 'fill-open');
       const swatch = openMenus()[0].querySelector('button[data-action="pick:#c8f7c5"]');
       press(swatch);
@@ -241,7 +243,7 @@
       ed().state.doc.descendants((node, p) => { if (pos < 0 && node.isText && node.text === 'Delta') pos = p + 2; });
       ed().view.dispatch(ed().state.tr.setSelection(EditorCore.getTextSelectionClass().create(ed().state.doc, pos)));
       await h.sleep(150);
-      out.otherCell = stripe() === 'transparent';
+      out.otherCell = noFill();
       ed().view.focus();
       pos = -1;
       ed().state.doc.descendants((node, p) => { if (pos < 0 && node.isText && node.text === 'Alpha') pos = p + 2; });
@@ -251,7 +253,7 @@
       await press_(h, bar, 'fill-open');
       press(openMenus()[0].querySelector('button[data-action="none"]'));
       await h.sleep(200);
-      out.none = stripe() === 'transparent' && !/background-color/.test(Editor.getHTML());
+      out.none = noFill() && !/background-color/.test(Editor.getHTML());
       return { pass: Object.values(out).every(Boolean), notes: JSON.stringify(out) + ' stripe=' + stripe() };
     },
   });
