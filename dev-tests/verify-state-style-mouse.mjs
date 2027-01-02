@@ -56,6 +56,14 @@ const setMode = (page, on) => page.evaluate(({ key, on }) => {
 }, { key: KEY, on });
 const statusOf = page => page.evaluate(() => document.getElementById('status-msg').textContent);
 const quiet = page => page.evaluate(() => { document.getElementById('status-msg').textContent = ''; });
+// Le coin d'état est repris par « Enregistré à… » dès qu'un passage de l'enregistrement automatique tombe entre le geste et la lecture (toutes les 2,5 s ; un style écrit dans le modèle y mène vite) : chaque texte qu'il prend depuis
+// ce repère est noté, et le contrôle d'un message cherche dans cette liste plutôt que dans le texte du moment (le même repère que verify-template-names-mouse.mjs).
+const markStatus = page => page.evaluate(() => {
+  const el = document.getElementById('status-msg');
+  window.__statusSeen = [el.textContent];
+  if (!window.__statusWatch) { window.__statusWatch = new MutationObserver(() => window.__statusSeen.push(el.textContent)); window.__statusWatch.observe(el, { childList: true, characterData: true, subtree: true }); }
+});
+const statusSeen = page => page.evaluate(() => (window.__statusSeen || []).slice());
 const HTML = page => page.evaluate(() => Editor.getHTML());
 const paintOf = (page, selector) => page.evaluate(sel => Array.from(document.querySelectorAll(sel)).map((el) => {
   const cs = getComputedStyle(el);
@@ -252,10 +260,11 @@ async function run(lang, theme) {
     check(tag + ' : mode allumé, la ligne est libre (aria-disabled=false, au clavier), assez haute (>= 24 px) et lisible (>= 4,5:1)', row.disabled === 'false' && row.tab === 0 && row.height >= 24 && row.ratio >= 4.5, row);
     await shot(page, tag.replace(' ', '-') + '-1-menu-titre');
     await quiet(page);
+    await markStatus(page);
     await clickRow(page);
     let heads = await paintOf(page, '#editor-container .ProseMirror h1, #editor-container .ProseMirror h2, #editor-container .ProseMirror h3');
     check(tag + ' : un vrai clic peint les titres en Marianne, #161616, 26 / 22 / 18 pt', heads.length === 3 && heads.every(h => h.family === 'Marianne' && h.color === 'rgb(22, 22, 22)') && heads.map(h => h.size).join() === '26,22,18', heads);
-    check(tag + ' : le coin d\'état dit « ' + words.applied + ' »', (await statusOf(page)) === words.applied, await statusOf(page));
+    check(tag + ' : le coin d\'état dit « ' + words.applied + ' »', (await statusSeen(page)).includes(words.applied), await statusSeen(page));
     const applied = await HTML(page);
     check(tag + ' : le style est écrit dans le modèle (HTML enregistré) et le texte n\'a pas bougé', /data-level-styles/.test(applied) && applied.replace(/<div class="heading-numbering-config"[^>]*><\/div>/, '').includes('<h1>Un titre</h1>'), applied.slice(0, 200));
     await shot(page, tag.replace(' ', '-') + '-2-titres-peints');
@@ -279,10 +288,11 @@ async function run(lang, theme) {
     await shot(page, tag.replace(' ', '-') + '-3-menu-couleur');
     check(tag + ' : la pastille du bleu France clair est atteignable à la souris', !!m && m.lightReachable, m && m.light);
     await quiet(page);
+    await markStatus(page);
     await page.mouse.move(m.blue.x, m.blue.y, { steps: 4 });
     await page.mouse.click(m.blue.x, m.blue.y);
     await sleep(400);
-    check(tag + ' : un vrai clic sur le bleu France pose #000091 sans avis', (await textColorOf(page)) === '#000091' && !words.lightBlue.test(await statusOf(page)), { color: await textColorOf(page), status: await statusOf(page) });
+    check(tag + ' : un vrai clic sur le bleu France pose #000091 sans avis', (await textColorOf(page)) === '#000091' && !(await statusSeen(page)).some(text => words.lightBlue.test(text)), { color: await textColorOf(page), status: await statusSeen(page) });
     await selectAllText(page);
     await openColorMenu(page);
     m = await menuState(page);
