@@ -473,6 +473,12 @@ async function runTheme(theme) {
   await page.waitForTimeout(500);
   const emailAfter = await formatNow(page);
   check(`${label} - sur un email : un vrai clic sur la ligne A5 ne change ni le format ni le sens`, emailAfter.format === 'A4' && !emailAfter.landscape, emailAfter);
+  // Le clic sur une ligne grisée ouvre la bulle qui dit pourquoi (js/lock-bubble.js) ; elle reste là jusqu'à un appui ailleurs ou Échap. La personne la ferme avant de choisir autre chose ; ici la suite change de
+  // modèle par le script, sans aucun appui de souris : sans Échap, la bulle resterait sur les lignes du menu du macro-modèle, qu'elle recouvre (A5, A6 et « Format libre… » ne se laisseraient plus atteindre).
+  const emailBubble = await page.evaluate(() => ({ open: LockBubble.isOpen(), on: (LockBubble.current() || {}).id || '' }));
+  await page.keyboard.press('Escape');
+  const emailBubbleAfter = await page.evaluate(() => LockBubble.isOpen());
+  check(`${label} - sur un email : le clic sur la ligne grisée ouvre la bulle qui dit pourquoi, Échap la referme`, emailBubble.open && !emailBubbleAfter, { emailBubble, emailBubbleAfter });
   await away(page);
   // L'anglais se lit dans une seconde page qui démarre en anglais, ouverte sur un nouvel email par le même geste.
   const english = await openWidget(theme, 'en');
