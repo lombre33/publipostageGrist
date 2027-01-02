@@ -100,7 +100,10 @@ const dialogOf = page => page.evaluate(() => {
   const box = ov.querySelector('.modal-content').getBoundingClientRect();
   const buttons = Array.from(ov.querySelectorAll('.pp-modal-actions button')).filter(b => !b.hidden).map((b) => { const r = b.getBoundingClientRect(); return { label: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   const message = document.getElementById('pp-dialog-message');
-  return { open: true, title: ov.querySelector('h3').textContent, message: message ? message.textContent : '', buttons, inPanel: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+  // Les tables que la demande propose de créer (consigne 138 : une liste à puces sous le message, une ligne par table, son nom exact puis « : » et son rôle) ; cachée pour les autres demandes.
+  const list = document.getElementById('pp-dialog-tables');
+  const tables = list && !list.hidden ? Array.from(list.querySelectorAll('.gf-tables-item')).map(li => ({ name: li.querySelector('.gf-tables-name').textContent, role: li.querySelector('.gf-tables-role') ? li.querySelector('.gf-tables-role').textContent : '' })) : [];
+  return { open: true, title: ov.querySelector('h3').textContent, message: message ? message.textContent : '', tables, buttons, inPanel: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
 });
 const waitDialog = (page, ms = 20000) => page.waitForFunction(() => { const ov = document.getElementById('pp-dialog-modal'); return !!ov && getComputedStyle(ov).display !== 'none'; }, null, { timeout: ms }).then(() => true, () => false);
 const pressDialog = async (page, label) => {
@@ -165,7 +168,7 @@ console.log('\n== Au démarrage : GFS désigne « Facture, devis ou avoir » =='
   const d = await dialogOf(page);
   check('« Créer les tables du modèle ? » : dans le panneau, avec « Annuler » et « Créer »', d.open && d.inPanel && d.title === DIALOG.fr.title && d.buttons.map(b => b.label).join('|') === DIALOG.fr.buttons, d);
   const text = d.message || '';
-  check('elle nomme le modèle et chacune de ses tables', text.includes('« Facture, devis ou avoir »') && tablesOf('facture').every(id => text.includes('• ' + id + ' (')), text);
+  check('elle nomme le modèle et chacune de ses tables', text.includes('« Facture, devis ou avoir »') && text.includes(tablesOf('facture').length + ' tables') && same(d.tables.map(t => t.name).sort(), tablesOf('facture')), { text, tables: d.tables });
   let seen = await shown(page);
   let got = await received(page);
   check('l’ordre habituel a ouvert le ★ d’abord, et « Widget prêt. » s’est dit', seen.name === 'Départ A défaut' && String(seen.current) === '1' && seen.status === READY.fr, seen);
