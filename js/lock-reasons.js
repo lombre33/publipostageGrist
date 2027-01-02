@@ -43,7 +43,9 @@ const LockReasons = (function () {
     if (on) {
       if (el.disabled) el.disabled = false;
       el.setAttribute(SOFT, '');
-      if (!el.hasAttribute('aria-disabled')) { el.setAttribute('aria-disabled', 'true'); el.setAttribute(SOFT_ARIA, ''); }
+      // Un `aria-disabled="false"` n'est pas un grisé : une ligne qui explique (js/main-toolbar.js:setExplained) le réécrit à chaque synchro, juste après ce grisé, et la ligne grisée se lisait alors « active » aux lecteurs d'écran.
+      // Le grisé doux le reprend ; un `true` posé par un autre grisé (les droits, le PDF, le mode) reste à lui.
+      if (el.getAttribute('aria-disabled') !== 'true') { el.setAttribute('aria-disabled', 'true'); el.setAttribute(SOFT_ARIA, ''); }
       if (!el.hasAttribute(SOFT_TAB)) el.setAttribute(SOFT_TAB, el.hasAttribute('tabindex') ? el.getAttribute('tabindex') : '-');
       el.setAttribute('tabindex', '-1');
     } else if (el.hasAttribute(SOFT)) {
