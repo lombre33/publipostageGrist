@@ -500,8 +500,10 @@ console.log('\n== Un PDF sans texte ne se commente pas : « Commenter » grisé,
   const c = await boxOf(page, '#v2-btn-comment');
   await page.mouse.click(c.x, c.y);
   await sleep(400);
-  const said = await status(page);
-  check('un clic dessus ne fait rien (aucune fenêtre, rien d’écrit) et le coin d’état dit la raison', !(await popupOf(page)).open && (await allCalls(page)).flat().filter(a => a[1] === TABLE).length === 0 && said.text === reason, said);
+  // La bulle du grisé (js/lock-bubble.js) a remplacé la phrase du coin d'état : elle s'ouvre juste sous le bouton et dit la raison, sans rien ouvrir ni écrire.
+  const bubble = await page.evaluate(() => { const why = document.querySelector('.pp-lockbubble-why'); const on = LockBubble.current(); return { open: LockBubble.isOpen(), on: on ? on.id : null, why: why ? why.textContent.trim() : null }; });
+  check('un clic dessus ne fait rien (aucune fenêtre, rien d’écrit) et la bulle du grisé, sous le bouton, dit la raison', !(await popupOf(page)).open && (await allCalls(page)).flat().filter(a => a[1] === TABLE).length === 0 && bubble.open && bubble.on === 'v2-btn-comment' && bubble.why === reason, { bubble, reason });
+  await page.evaluate(() => LockBubble.close());
   await page.keyboard.press('Control+Alt+m');
   await sleep(300);
   check('Ctrl + Alt + M n’ouvre rien non plus', !(await popupOf(page)).open && (await marksOf(page)).length === 0);
