@@ -422,9 +422,11 @@ async function pass(colorScheme, lang) {
   const beforeZip = (await widgetState(page)).uploads;
   const expZip = await realPdfExport(page, { confirm: true });
   const wZip = await widgetState(page);
-  check(`${tag} : le ZIP est téléchargé ET ses trois PDF sont joints, chacun à sa ligne, en une seule écriture`,
+  // La ligne 2 (« Martin ») portait déjà le PDF du premier export, et le ZIP donne à son PDF le MÊME nom (« Contrat - Martin.pdf » : le nom suit la ligne, seul ou en lot) : en « Remplacer », le nouveau prend la place
+  // de l'ancien (le coin d'état le dit : « 1 remplacé »), donc sa cellule n'a que lui ; les deux autres lignes n'avaient rien. Qu'une pièce d'un AUTRE nom reste est l'affaire de dev-tests/scenarios-row-attachment.js.
+  check(`${tag} : le ZIP est téléchargé ET ses trois PDF sont joints, chacun à sa ligne, en une seule écriture : celui de la ligne 2 prend la place du premier export, de même nom`,
     expZip.downloaded && /\.zip$/i.test(expZip.name) && wZip.uploads === beforeZip + 3 && wZip.writes.length === 1 && JSON.stringify(wZip.writes[0].slice().sort()) === '[1,2,3]'
-      && wZip.cells.every(cell => Array.isArray(cell) && cell[0] === 'L' && cell.length >= 2) && wZip.cells[1].length === 3, { expZip, wZip, beforeZip });
+      && wZip.cells.every(cell => Array.isArray(cell) && cell[0] === 'L' && cell.length === 2) && !wZip.cells[1].includes(1) && new Set(wZip.cells.map(cell => cell[1])).size === 3, { expZip, wZip, beforeZip });
   check(`${tag} : le coin d'état dit que les 3 PDF sont joints à leur ligne`, /^3 /.test(wZip.status) && wZip.statusClass === '', wZip);
   await shot(page, `${colorScheme}-${lang}-6-zip`);
 
