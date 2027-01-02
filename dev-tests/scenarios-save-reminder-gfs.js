@@ -15,11 +15,11 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const box = () => el('settings-save-reminder');
   const shown = () => { const b = box(); return !!b && !b.hidden && getComputedStyle(b).display !== 'none' && b.getClientRects().length > 0; };
-  const FR_LINE = 'Pour partager vos changements, cliquez sur « Enregistrer » en haut du widget, dans Grist.';
-  const EN_LINE = 'To share your changes, click “Save” at the top of the widget, in Grist.';
+  const FR_LINE = 'Pour partager vos changements, cliquez sur « Enregistrer » en haut de l’app, dans Grist.';
+  const EN_LINE = 'To share your changes, click “Save” at the top of the app, in Grist.';
   const VIEW_ASK = {
-    fr: 'Réglages propres à cette vue. Pour les appliquer à tout le monde, enregistrez ensuite la vue dans Grist (bouton Enregistrer en haut du widget).',
-    en: 'Settings for this view only. To apply them to everyone, save the view in Grist afterwards (Save button at the top of the widget).',
+    fr: 'Réglages propres à cette vue. Pour les appliquer à tout le monde, enregistrez ensuite la vue dans Grist (bouton Enregistrer en haut de l’app).',
+    en: 'Settings for this view only. To apply them to everyone, save the view in Grist afterwards (Save button at the top of the app).',
   };
   const VIEW_SAVED = { fr: 'Réglages propres à cette vue. Ils s’appliquent à tout le monde.', en: 'Settings for this view only. They apply to everyone.' };
   const ACCESS_REST = {
@@ -27,8 +27,8 @@
     en: 'A person missing from the table keeps all rights; a Grist Viewer account always opens read-only.',
   };
   const ACCESS_ASK = {
-    fr: 'Pour l’appliquer à tout le monde, enregistrez ensuite la vue dans Grist (bouton Enregistrer en haut du widget). ' + ACCESS_REST.fr,
-    en: 'To apply it to everyone, save the view in Grist afterwards (Save button at the top of the widget). ' + ACCESS_REST.en,
+    fr: 'Pour l’appliquer à tout le monde, enregistrez ensuite la vue dans Grist (bouton Enregistrer en haut de l’app). ' + ACCESS_REST.fr,
+    en: 'To apply it to everyone, save the view in Grist afterwards (Save button at the top of the app). ' + ACCESS_REST.en,
   };
 
   async function waitFor(fn, timeoutMs) {

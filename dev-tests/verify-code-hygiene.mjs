@@ -172,6 +172,9 @@ const jsFiles = [...listFiles('js', /\.js$/), ...listFiles('extensions', /\.js$/
 // les fichiers ensemble (i18nAll), ceux qui lisent la langue et `t()` lisent js/i18n.js seul.
 const I18N_TEXT_FILES = jsFiles.filter(f => /^js\/i18n-texts-[a-z]+\.js$/.test(f));
 const I18N_FILES = [...I18N_TEXT_FILES, 'js/i18n.js'];
+// Les variantes « app » sous GFS (js/i18n-app-word.js : { clé: { fr: [[avant, après]], en: [...] } }, consigne 141 point 3) : un fichier de REMPLACEMENTS, pas de textes. Il reprend des clés sans en déclarer (il n'est pas dans I18N_FILES :
+// aucune « clé déclarée deux fois ») et ne compte pas comme un usage (« aucune clé sans usage » les lit dans le code qui appelle t(), pas ici) ; dev-tests/unit-app-word.mjs le lit clé par clé.
+const I18N_APP_WORD = 'js/i18n-app-word.js';
 const i18nAll = () => I18N_FILES.map(read).join('\n');
 // Les bibliothèques des extensions de Grist Factory Suite (consigne GFS 007) : GFS les porte et l'app ne les charge jamais seule (le graphique y est grisé). Seule la politique de sécurité du contenu d'index.html
 // garde l'adresse exacte de leur mode CDN, telle que le catalogue de GFS la donne (GFS ne peut imposer aucune politique à un sous-cadre) : une adresse par bibliothèque, écrite ICI et nulle part dans le code du widget.
@@ -193,7 +196,7 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
 {
   const i18nSource = i18nAll();
   const keys = [...i18nSource.matchAll(/^\s*'([A-Za-z0-9_.-]+)'\s*:\s*\{/gm)].map(m => m[1]);
-  const consumerText = ['index.html', ...jsFiles.filter(f => !I18N_FILES.includes(f)), ...galleryFiles].map(read).join('\n');
+  const consumerText = ['index.html', ...jsFiles.filter(f => !I18N_FILES.includes(f) && f !== I18N_APP_WORD), ...galleryFiles].map(read).join('\n');
   // 'varLoop.repeat.' + kind  ou  `varLoop.repeat.${kind}` : le préfixe couvre toutes les clés de la famille.
   const dynamicPrefixes = [...consumerText.matchAll(/['"`]([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*\.)(?:['"`]|\$\{)/g)].map(m => m[1]);
   const isUsed = k => consumerText.includes(`'${k}'`) || consumerText.includes(`"${k}"`) || consumerText.includes('`' + k + '`') || dynamicPrefixes.some(p => k.startsWith(p));
@@ -211,7 +214,8 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
     const order = [...page.matchAll(/<script src="(js\/i18n[^"?]*\.js)\?v=/g)].map(m => m[1]);
     const assembled = [...(/const STRINGS = Object\.assign\(\{\},([^)]*)\)/.exec(read('js/i18n.js')) || [, ''])[1].matchAll(/I18nTexts[A-Za-z]+/g)].map(m => m[0]);
     check('i18n : chaque js/i18n-texts-*.js déclare son module (const I18nTextsNom = {), à la marge', I18N_TEXT_FILES.length >= 10 && I18N_TEXT_FILES.every(declares), I18N_TEXT_FILES.filter(file => !declares(file)).join(', ') || `${I18N_TEXT_FILES.length} fichiers`);
-    check('i18n : index.html charge chaque js/i18n-texts-*.js, une fois, AVANT js/i18n.js', JSON.stringify([...order].sort()) === JSON.stringify([...I18N_FILES].sort()) && order[order.length - 1] === 'js/i18n.js', order.join(', '));
+    check('i18n : index.html charge chaque js/i18n-texts-*.js et js/i18n-app-word.js (les variantes « app » sous GFS), une fois, AVANT js/i18n.js', JSON.stringify([...order].sort()) === JSON.stringify([...I18N_FILES, I18N_APP_WORD].sort()) && order[order.length - 1] === 'js/i18n.js', order.join(', '));
+    check('i18n : js/i18n-app-word.js déclare son module (const I18nAppWord = {), à la marge, et js/i18n.js ne le lit que s\u2019il est là (typeof), seulement quand la page est hébergée par GFS', /^const I18nAppWord = \{$/m.test(read(I18N_APP_WORD)) && /const underGfs = hostedByGfs\(\) && typeof I18nAppWord !== 'undefined';/.test(read('js/i18n.js')), I18N_APP_WORD);
     check('i18n : js/i18n.js assemble chaque js/i18n-texts-*.js, une fois', JSON.stringify([...assembled].sort()) === JSON.stringify(I18N_TEXT_FILES.map(moduleOf).sort()), assembled.join(', '));
   }
 }
@@ -1187,12 +1191,14 @@ const noCommentsJs = code => code.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[
   // événement `langue`, grise les cases de Réglages avec la raison, et ne recopie jamais la langue de GFS dans le stockage de l'app. Seule, rien de tout cela (gfs=<n> absent de l'adresse, `language()` rend null).
   const gfsLink = noCommentsJs(read('js/gfs-link.js'));
   const gfsLang = (i18n.match(/function gfsLang\(\) \{[\s\S]*?\n  \}/) || [''])[0];
+  // « hébergée par GFS » (l'adresse porte `gfs=<numéro>`) : UNE seule lecture, que la langue de GFS et le mot « app » (js/i18n-app-word.js) partagent.
+  const hostedBy = (i18n.match(/function hostedByGfs\(\) \{[\s\S]*?\n  \}/) || [''])[0];
   const initial = (i18n.match(/function initialLang\(\) \{[\s\S]*?\n  \}/) || [''])[0];
   const lock = (settings.match(/function applyLanguageLock\(\) \{[\s\S]*?\n  \}/) || [''])[0];
   const follow = (settings.match(/async function followGfsLanguage\(\) \{[\s\S]*?\n  \}/) || [''])[0];
   check('langue de GFS : js/i18n.js la lit au départ (gfsLang) AVANT le stockage et le navigateur, seulement quand l\u2019adresse porte gfs=<n>, en acceptant « fr » et « en » seulement (le fragment pp-lang d\u2019un rechargement de l\u2019app d\u2019abord)',
     gfsLang !== '' && initial !== '' && initial.indexOf('gfsLang()') !== -1 && initial.indexOf('gfsLang()') < initial.indexOf('localStorage.getItem') && initial.indexOf('localStorage.getItem') < initial.indexOf('navigator.languages')
-      && gfsLang.indexOf("search.get('gfs')") !== -1 && gfsLang.indexOf('\\d{1,6}') !== -1 && /\(fr\|en\)/.test(gfsLang) && gfsLang.indexOf('window.location.hash') < gfsLang.indexOf("search.get('language')")
+      && hostedBy !== '' && hostedBy.indexOf("get('gfs')") !== -1 && hostedBy.indexOf('\\d{1,6}') !== -1 && gfsLang.indexOf('hostedByGfs()') !== -1 && /\(fr\|en\)/.test(gfsLang) && gfsLang.indexOf('window.location.hash') < gfsLang.indexOf("search.get('language')")
       && gfsLang.indexOf("given === 'fr' || given === 'en'") !== -1 && !/(?:local|session)Storage/.test(gfsLang), gfsLang);
   check('langue de GFS : js/gfs-link.js garde `langue` du contexte et de l\u2019événement `langue` seulement si elle vaut « fr » ou « en », rappelle les abonnés une fois par changement, et la rend par language() / onLanguage()',
     /if \(data\.langue === 'fr' \|\| data\.langue === 'en'\) language = data\.langue;/.test(gfsLink) && /message\.type === 'evenement' && message\.nom === 'langue'\) applyLanguage\(message\.data\)/.test(gfsLink)

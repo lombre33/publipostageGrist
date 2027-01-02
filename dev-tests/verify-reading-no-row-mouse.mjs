@@ -28,8 +28,8 @@ const SEED = seedModels({}) + `
   stub.state.nextRowId.Publipostage_Modeles = 30;
 `;
 const LABELS = {
-  fr: { noRow: 'Aucune ligne sélectionnée', help: 'Comment relier ce widget à un tableau ?', title: 'Reliez ce widget à votre tableau', close: 'Fermer', hint: /champs de fusion restent vides/, old: 'Aucune ligne sélectionnée' },
-  en: { noRow: 'No row selected', help: 'How to link this widget to a table?', title: 'Link this widget to your table', close: 'Close', hint: /merge fields stay empty/, old: 'No row selected' },
+  fr: { noRow: 'Aucune ligne sélectionnée', help: 'Comment relier cette app à un tableau ?', title: 'Reliez cette app à votre tableau', close: 'Fermer', hint: /champs de fusion restent vides/, old: 'Aucune ligne sélectionnée' },
+  en: { noRow: 'No row selected', help: 'How to link this app to a table?', title: 'Link this app to your table', close: 'Close', hint: /merge fields stay empty/, old: 'No row selected' },
 };
 
 function toolsOf(page) {

@@ -28,13 +28,18 @@ const I18n = (function () {
     I18nTextsFill
   );
 
+  // Hébergée par GFS : l'adresse porte `gfs=<n>` (un numéro : celui de l'app chez GFS). La langue de GFS (gfsLang) et le mot « app » (appWord) n'en valent que pour cette page-là.
+  function hostedByGfs() {
+    try { return /^\d{1,6}$/.test(new URLSearchParams(window.location.search).get('gfs') || ''); } catch (e) { return false; }
+  }
+
   // Hébergé par GFS (`gfs=<n>` dans l'adresse), la langue est celle de GFS : un seul choix par personne pour toutes ses apps (consigne 019, contrats de GFS 5.2 point 6). Celle que la page s'est donnée
   // en se rechargeant elle-même (`#pp-lang=fr|en` à la fin de l'adresse, js/settings.js : l'adresse du cadre garde la langue de sa création, GFS ne le recharge jamais) passe d'abord, puis le
   // paramètre `language` de l'adresse (`fr` ou `en`). null seul, ou quand GFS n'en donne pas une des deux : l'ordre de initialLang.
   function gfsLang() {
     try {
+      if (!hostedByGfs()) return null;
       const search = new URLSearchParams(window.location.search);
-      if (!/^\d{1,6}$/.test(search.get('gfs') || '')) return null;
       const reloaded = /^#(?:pp-open=\d+&)?pp-lang=(fr|en)$/.exec(window.location.hash);
       if (reloaded) return reloaded[1];
       const given = String(search.get('language') || '').toLowerCase();
@@ -110,11 +115,26 @@ const I18n = (function () {
   const fillNames = (text) => (typeof WhiteLabel === 'undefined' ? text : WhiteLabel.fill(text, lang));
   const waitsForNames = (text) => typeof WhiteLabel !== 'undefined' && WhiteLabel.pending(text);
 
+  // Le mot « app » sous GFS (consigne 141 point 3 de GFS : « une app = un dépôt », le mot de GFS, du guide des apps et de la charte) : hébergée, l'app dit « app » là où ses textes disent « widget » d'elle-même ; seule ou
+  // dans Grist elle garde son mot à elle. Les remplacements (mots, pas textes entiers : un texte n'est écrit qu'une fois) sont dans js/i18n-app-word.js, chargé avant ce script et par la seule page de l'app ; ils
+  // s'appliquent au texte choisi - jamais à la variante de la marque blanche, qui s'écrit elle-même -, une fois par clé et par langue, puis se gardent.
+  const underGfs = hostedByGfs() && typeof I18nAppWord !== 'undefined';
+  const appWorded = {};
+  function appWord(key, used, text) {
+    const patch = I18nAppWord[key] && I18nAppWord[key][used];
+    if (!patch) return text;
+    const id = used + ':' + key;
+    if (!(id in appWorded)) appWorded[id] = patch.reduce((out, pair) => out.split(pair[0]).join(pair[1]), text);
+    return appWorded[id];
+  }
+
   function translate(key, vars) {
     const entry = STRINGS[key];
     if (!entry) { console.warn('[I18n] clé inconnue :', key); return key; }
     if (!entry[lang]) console.warn('[I18n] traduction "' + lang + '" manquante pour "' + key + '" (repli FR).');
-    let s = (whiteLabel && entry.white && entry.white[lang]) || entry[lang] || entry.fr;
+    const whiteText = whiteLabel && entry.white && entry.white[lang];
+    let s = whiteText || entry[lang] || entry.fr;
+    if (underGfs && !whiteText) s = appWord(key, entry[lang] ? lang : 'fr', s);
     s = fillNames(s);
     if (vars) {
       s = expandPlurals(s, vars);

@@ -3,7 +3,7 @@
 // js/main.js `GfsOpen.init`, catalogue `modeles/modeles.json`), 700x400. Un GFS simulé (dev-tests/gfs-stub.js, adresse `?gfs=0`) joue le rôle de GFS : il rend l'`ouverture` du contexte
 // `{ fichier: null, type, dossier, raison: 'modele', modele: { id } }` ou envoie l'appel `ouvrir` à l'app déjà ouverte ; ce script lit ce que la personne voit (le champ du nom, le texte, le coin d'état, la fenêtre
 // d'accord) et ce que le faux Grist a reçu (les tables créées, les écritures dans la table des modèles).
-//  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « Widget prêt. » se dit, puis la demande d'accord de la galerie (« Créer les tables du modèle ? ») se pose, dans le panneau, avec chaque table du modèle ; RIEN n'est
+//  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « App prête. » se dit, puis la demande d'accord de la galerie (« Créer les tables du modèle ? ») se pose, dans le panneau, avec chaque table du modèle ; RIEN n'est
 //   créé ni écrit tant que la personne n'a pas répondu ; « Créer » : le modèle est à l'écran ET ÉCRIT dès l'ouverture (consigne GFS 120 : « Depuis un modèle » est une ligne tout de suite, aucun texte n'existe seulement dans
 //   la page) - son identifiant, la liste sur lui, le nom de la galerie (numéroté quand il est pris), le texte du modèle, un coin d'état sans phrase rouge -, ses tables sont créées, UNE ligne de plus dans la table des
 //   modèles ; taper ensuite écrit dans cette ligne, jamais dans une seconde ; « Annuler » : le modèle habituel reste, aucune table, aucune ligne. En anglais et en thème sombre de même. Un `modele` illisible (un `id` qui n'est
@@ -45,7 +45,7 @@ const MODEL = (id, extra) => Object.assign({ fichier: null, type: entryOf(id) ? 
 const NEW = type => ({ fichier: null, type, dossier: '', raison: 'nouveau' });
 const FILE = id => ({ fichier: { id: String(id), type: 'modele' }, type: '', dossier: '', raison: 'explorateur' });
 
-const READY = { fr: 'Widget prêt.', en: 'Widget ready.' };
+const READY = { fr: 'App prête.', en: 'App ready.' };
 // L'ancienne phrase rouge d'un modèle jamais enregistré (retirée par la consigne GFS 120) : un document neuf, écrit dès son ouverture, ne la dit plus.
 const WARNING = { fr: /non enregistré|pas enregistré/i, en: /not saved|unsaved/i };
 const UNKNOWN = {
@@ -164,14 +164,14 @@ console.log('\n== Au démarrage : GFS désigne « Facture, devis ou avoir » =='
 {
   const o = await startWith({ ouverture: MODEL('facture') });
   const page = o.page;
-  check('la demande d’accord de la galerie se pose après « Widget prêt. »', await waitDialog(page));
+  check('la demande d’accord de la galerie se pose après « App prête. »', await waitDialog(page));
   const d = await dialogOf(page);
   check('« Créer les tables du modèle ? » : dans le panneau, avec « Annuler » et « Créer »', d.open && d.inPanel && d.title === DIALOG.fr.title && d.buttons.map(b => b.label).join('|') === DIALOG.fr.buttons, d);
   const text = d.message || '';
   check('elle nomme le modèle et chacune de ses tables', text.includes('« Facture, devis ou avoir »') && text.includes(tablesOf('facture').length + ' tables') && same(d.tables.map(t => t.name).sort(), tablesOf('facture')), { text, tables: d.tables });
   let seen = await shown(page);
   let got = await received(page);
-  check('l’ordre habituel a ouvert le ★ d’abord, et « Widget prêt. » s’est dit', seen.name === 'Départ A défaut' && String(seen.current) === '1' && seen.status === READY.fr, seen);
+  check('l’ordre habituel a ouvert le ★ d’abord, et « App prête. » s’est dit', seen.name === 'Départ A défaut' && String(seen.current) === '1' && seen.status === READY.fr, seen);
   check('rien n’est créé ni écrit tant que la personne n’a pas répondu : ni table, ni modèle', got.tables.length === 0 && got.models === 0, got);
   const context = await page.evaluate(() => GfsLink.opening());
   check('l’app a gardé la demande : raison `modele`, sans fichier, avec `modele: { id }`', context && context.raison === 'modele' && context.fichier === null && JSON.stringify(context.modele) === JSON.stringify({ id: 'facture' }) && context.type === 'document', context);
@@ -212,7 +212,7 @@ console.log('\n== Au démarrage : « Annuler » à la demande d’accord ==');
   await sleep(1200);
   const seen = await shown(page);
   const got = await received(page);
-  check('« Annuler » : le modèle habituel reste à l’écran (le ★), avec « Widget prêt. », sans erreur', seen.name === 'Départ A défaut' && String(seen.current) === '1' && seen.status === READY.fr && seen.statusClass === '', seen);
+  check('« Annuler » : le modèle habituel reste à l’écran (le ★), avec « App prête. », sans erreur', seen.name === 'Départ A défaut' && String(seen.current) === '1' && seen.status === READY.fr && seen.statusClass === '', seen);
   check('rien n’est créé ni écrit : ni table, ni modèle', got.tables.length === 0 && got.models === 0, got);
   check('jamais un modèle vierge à la place : seul le ★ est passé par `setCurrentId`', same(await opened(page), ['1']), await opened(page));
   check('plus aucune fenêtre ouverte', await noDialog(page));

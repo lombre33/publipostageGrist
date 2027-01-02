@@ -185,6 +185,9 @@ await closeOf(before041);
 const grayDefault = await open({ stub: { ambiance: null } });   // Grist Factory sans couleur : GFS dit `null`
 await settle(grayDefault.app);
 const grayState = await stateOf(grayDefault.app);
+// Hébergée par GFS, l'app dit « App prête. » (consigne 141, point 3) là où l'app seule dit « Widget prêt. » : « rien à enregistrer » se compare au message d'une page hébergée SANS ambiance, pas à celui de l'app seule.
+const hostedStatus = await statusOf(grayDefault.app);
+check('GFS dit `null` : le coin d\'état dit « App prête. » (le mot de GFS) là où l\'app seule dit « Widget prêt. »', hostedStatus === 'App prête.' && baseLight.status === 'Widget prêt.', { hostedStatus, solo: baseLight.status });
 check('GFS dit `null` (Grist Factory sans couleur) : aucun jeton posé, aucune marque', Object.keys(grayState.posed).length === 0 && (await marksOf(grayDefault.app)).id === null && !(await marksOf(grayDefault.app)).forme, grayState.posed);
 check('GFS dit `null` : mêmes styles calculés que l\'app seule (page, barre, bouton plein, champ, plan de travail, papier)', diff(flat(await looksOf(grayDefault.app, CHROME)), baseLight.chrome).length === 0 && diff(flat(await looksOf(grayDefault.app, PAPER)), baseLight.paper).length === 0, diff(flat(await looksOf(grayDefault.app, CHROME)), baseLight.chrome));
 const grayWindow = await windowOf(grayDefault.page, grayDefault.app);
@@ -207,7 +210,7 @@ check('Pop : le bouton Exporter prend le bouton plein de l\'ambiance (dégradé,
 check('Pop : un champ prend l\'arrondi des champs de l\'ambiance (13px)', popChrome['nom.borderTopLeftRadius'] === FIXTURES.pop.forme['--radius-input'], popChrome['nom.borderTopLeftRadius']);
 const popPaper = flat(await looksOf(pop.app, PAPER));
 check('Pop posé : le papier (la feuille et son texte) est celui d\'une page sans ambiance', popPosed && diff(popPaper, baseLight.paper).length === 0, diff(popPaper, baseLight.paper));
-check('Pop posé : le contenu du modèle et le message de l\'état ne changent pas (rien à enregistrer)', popPosed && (await htmlOf(pop.app)) === MODEL_HTML && (await statusOf(pop.app)) === baseLight.status, [await htmlOf(pop.app), await statusOf(pop.app), baseLight.status]);
+check('Pop posé : le contenu du modèle et le message de l\'état ne changent pas (rien à enregistrer)', popPosed && (await htmlOf(pop.app)) === MODEL_HTML && (await statusOf(pop.app)) === hostedStatus, [await htmlOf(pop.app), await statusOf(pop.app), hostedStatus]);
 const popFit = await fitOf(pop.app);
 check('Pop posé : la page et la barre d\'outils tiennent à 700x400 (pas de défilement de plus qu\'en l\'app seule)', popPosed && popFit.page === 0 && popFit.bar <= baseLight.fit.bar, popFit);
 const popPrint = await printOf(pop.app);
@@ -262,7 +265,7 @@ check('`null` rend à l\'app ses styles calculés d\'origine (page, plan de trav
 await choose(live.page, FIXTURES.pop);
 await bgIs(live.app, FIXTURES.pop.clair['--bg']);
 check('après le retour, une ambiance se repose de nouveau (le cycle recommence)', diff((await stateOf(live.app)).posed, popExpected).length === 0, diff((await stateOf(live.app)).posed, popExpected));
-check('l\'ambiance posée ne touche pas au modèle : rien à enregistrer, même contenu', Object.keys((await stateOf(live.app)).posed).length > 0 && (await htmlOf(live.app)) === MODEL_HTML && (await statusOf(live.app)) === baseLight.status, [await statusOf(live.app)]);
+check('l\'ambiance posée ne touche pas au modèle : rien à enregistrer, même contenu', Object.keys((await stateOf(live.app)).posed).length > 0 && (await htmlOf(live.app)) === MODEL_HTML && (await statusOf(live.app)) === hostedStatus, [await statusOf(live.app), hostedStatus]);
 await closeOf(live);
 
 console.log('— 4) le mode');

@@ -3,9 +3,9 @@
 // Un GFS simulé (dev-tests/gfs-stub.js, adresse `?gfs=0`) joue le rôle de GFS : il rend l'`ouverture` du contexte ou envoie l'appel `ouvrir` avec `lecture: { id, fichier: File }`, et il DONNE pdf.js
 // (`bibliotheques.pdfjs` : le fichier assemblé du miroir hors-ligne, dev-tests/.offline-cache/pdfjs-gfs.json, servi comme GFS le servira) ; ce script lit ce que la personne voit et ce que GFS reçoit.
 //  CE QUE L'APP GARDE : `lecture: { id, fichier }` pour la raison `lire` seule, un texte et un `File` (jamais un objet qui lui ressemble) ; rien d'autre.
-//  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « Widget prêt. » se dit, puis le PDF le remplace - jamais un modèle vierge à la place, jamais l'ordre d'arrivée sauté ; une lecture qui échoue laisse le modèle habituel.
+//  AU DÉMARRAGE : l'ordre habituel ouvre son modèle, « App prête. » se dit, puis le PDF le remplace - jamais un modèle vierge à la place, jamais l'ordre d'arrivée sauté ; une lecture qui échoue laisse le modèle habituel.
 //   Quand les réglages du document se lisent par REST (30/11, plan « pdf ») : le PDF s'ouvre SANS attendre la table des modèles (6 s ici) ni ouvrir le ★ avant, l'extension se charge pendant l'éditeur, la table entière se lit après le PDF ; un PDF qui ne s'ouvre pas
-//   (illisible, extension éteinte) laisse le ★, ouvert après coup, avec la phrase de l'échec ; un mot de passe se demande après « Widget prêt. » ; des réglages refusés : l'ordre d'avant.
+//   (illisible, extension éteinte) laisse le ★, ouvert après coup, avec la phrase de l'échec ; un mot de passe se demande après « App prête. » ; des réglages refusés : l'ordre d'avant.
 //  L'APPEL `ouvrir` : le PDF s'ouvre dans la Lecture (pages, texte, grisés avec leur raison, mode Lecture seul) ; le suivant le remplace sans recharger l'app ; un PDF vide, qui n'en est pas un, illisible ou dont le mot de
 //   passe est refusé : `{ ouvert: false }`, le PDF d'avant reste ; le mot de passe se demande par une fenêtre de l'app ; la question « Enregistrer / Abandonner / Annuler » se pose APRÈS la lecture du PDF ; un modèle qui
 //   s'ouvre ferme le PDF et rend le mode d'avant ; la ligne de la table qui change ne le remplace pas.
@@ -66,7 +66,7 @@ const fileSrc = key => ({ name: PDFS[key].name, mime: 'application/pdf', base64:
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 const PHRASE = {
   fr: {
-    ready: 'Widget prêt.', opened: (name, n) => `PDF « ${name} » : ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'La lecture de PDF n’est pas activée dans Grist Factory Suite.',
+    ready: 'App prête.', soloReady: 'Widget prêt.', opened: (name, n) => `PDF « ${name} » : ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'La lecture de PDF n’est pas activée dans Grist Factory Suite.',
     engine: 'La lecture de PDF est activée, mais Grist Factory Suite ne lui a pas donné son moteur. Éteignez-la puis rallumez-la dans la fenêtre des apps.', loadFailed: 'La lecture de PDF n’a pas pu se charger. Vérifiez la connexion, puis réessayez.',
     old: 'Ce navigateur est trop ancien pour lire un PDF : mettez-le à jour.', empty: name => `Le PDF « ${name} » est vide.`, notPdf: name => `Le fichier « ${name} » n’est pas un PDF lisible.`,
     unreadable: name => `Le PDF « ${name} » n’a pas pu être lu.`, password: name => `Le PDF « ${name} » reste fermé : son mot de passe n’a pas été donné ou n’est pas le bon.`,
@@ -75,7 +75,7 @@ const PHRASE = {
     export: 'Un PDF est déjà un PDF : l’export ne s’applique qu’à un modèle.', page: (n, total) => `Page ${n} sur ${total}`,
   },
   en: {
-    ready: 'Widget ready.', opened: (name, n) => `PDF “${name}”: ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'PDF reading is not turned on in Grist Factory Suite.',
+    ready: 'App ready.', soloReady: 'Widget ready.', opened: (name, n) => `PDF “${name}”: ${n} ${n > 1 ? 'pages' : 'page'}.`, off: 'PDF reading is not turned on in Grist Factory Suite.',
     engine: 'PDF reading is turned on, but Grist Factory Suite did not give it its engine. Turn it off and on again in the apps window.', loadFailed: 'PDF reading could not be loaded. Check your connection, then try again.',
     old: 'This browser is too old to read a PDF: please update it.', empty: name => `The PDF “${name}” is empty.`, notPdf: name => `The file “${name}” is not a readable PDF.`,
     unreadable: name => `The PDF “${name}” could not be read.`, password: name => `The PDF “${name}” stays closed: its password was not given or is not the right one.`,
@@ -115,7 +115,7 @@ const TRACK = `
     const original = Templates.setCurrentId;
     Templates.setCurrentId = (id) => { window.__opened.push(String(id)); return original(id); };
     const corner = document.getElementById('status-msg');
-    new MutationObserver(() => { const text = corner.textContent; if (text && window.__said[window.__said.length - 1] !== text) window.__said.push(text); if (!window.__readyAt && /^(Widget prêt|Widget ready)/.test(text)) window.__readyAt = performance.now(); }).observe(corner, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(() => { const text = corner.textContent; if (text && window.__said[window.__said.length - 1] !== text) window.__said.push(text); if (!window.__readyAt && /^(App prête|App ready|Widget prêt|Widget ready)/.test(text)) window.__readyAt = performance.now(); }).observe(corner, { childList: true, characterData: true, subtree: true });
   });`;
 const INIT = BASE + POLYFILL + TRACK;
 const GFS = (extra = {}) => Object.assign({ extensions: ['lecture-pdf'], pdfjs: LIB, ouverture: null }, extra);
@@ -199,7 +199,7 @@ const hover = async (page, selector) => {
 };
 const flyoutShown = page => page.evaluate(() => { const f = document.getElementById('v2-save-flyout'); return !!f && getComputedStyle(f).display !== 'none' && f.getClientRects().length > 0; });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Le démarrage avec un PDF passe vite de « Widget prêt. » à la phrase de la lecture : l'attente de prêt de `openPage` (qui lit le coin d'état) ne les verrait pas toutes, on attend donc la phrase elle-même (`ready: false`).
+// Le démarrage avec un PDF passe vite de « App prête. » à la phrase de la lecture : l'attente de prêt de `openPage` (qui lit le coin d'état) ne les verrait pas toutes, on attend donc la phrase elle-même (`ready: false`).
 const saidBy = (page, phrase) => page.waitForFunction(phrase => (window.__said || []).includes(phrase), phrase, { timeout: 60000 });
 const NAME = key => PDFS[key].name;
 // Ce que l'app a écrit dans le document (les modèles) ; les commandes que la lecture seule grise.
@@ -267,7 +267,7 @@ console.log('\n== Au démarrage : « Lire » ouvre l’app avec le PDF ==');
   await settled(o.page);
   const v = await seen(o.page);
   const said = v.said || [];
-  check('l’ordre habituel ouvre d’abord son modèle (le ★), « Widget prêt. » se dit, puis le PDF le remplace : jamais un document vierge à la place du ★', v.openedList[0] === '1' && v.openedList.slice(1).every(x => x === 'null') && said.indexOf(PHRASE.fr.ready) >= 0 && said.indexOf(PHRASE.fr.opened(NAME('three'), 3)) > said.indexOf(PHRASE.fr.ready), { opened: v.openedList, said });
+  check('l’ordre habituel ouvre d’abord son modèle (le ★), « App prête. » se dit, puis le PDF le remplace : jamais un document vierge à la place du ★', v.openedList[0] === '1' && v.openedList.slice(1).every(x => x === 'null') && said.indexOf(PHRASE.fr.ready) >= 0 && said.indexOf(PHRASE.fr.opened(NAME('three'), 3)) > said.indexOf(PHRASE.fr.ready), { opened: v.openedList, said });
   check('le PDF est à l’écran, dans la Lecture : 3 pages nommées (« Page 1 sur 3 »…), la première dessinée (du noir sur la page) avec son texte', v.active && same(v.info, { id: 'pdf-7', name: NAME('three'), pages: 3 }) && v.frames === 3 && v.mounted && v.firstText.includes('Bonjour, première page') && v.firstDark > 200 && v.labels[0] === PHRASE.fr.page(1, 3) && v.labels[2] === PHRASE.fr.page(3, 3), v);
   check('la Lecture est le seul mode (l’éditeur est caché, le bouton Édition grisé), le coin d’état dit le PDF et ses pages', v.readerShown && !v.editorShown && v.modeRead && !v.modeEdit && v.status === PHRASE.fr.opened(NAME('three'), 3) && v.statusClass === '', v);
   check('le document dessous est un document vierge, sans nom : rien n’a été écrit', v.current === null || v.current === '' || String(v.current) === 'null', v.current);
@@ -280,7 +280,7 @@ console.log('\n== Au démarrage : « Lire » ouvre l’app avec le PDF ==');
 }
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // LE PDF DU DÉMARRAGE SANS ATTENDRE LA TABLE (30/11 : « ouvrir un PDF depuis GFS et PP qui se lance, c'est lent de fou » ; js/early-open.js plan « pdf », js/early-preview.js `readSettingsOnly`, js/templates.js `seedPartial(null, …)`,
-// js/pdf-reading.js `prefetch`, js/main.js `readPdfAtStartup` / `openUsualModel`). Avant, la table des modèles ENTIÈRE se lisait d'abord (42 Mo chez la personne : 4,6 s), le ★ s'ouvrait, « Widget prêt. » se disait, et seulement
+// js/pdf-reading.js `prefetch`, js/main.js `readPdfAtStartup` / `openUsualModel`). Avant, la table des modèles ENTIÈRE se lisait d'abord (42 Mo chez la personne : 4,6 s), le ★ s'ouvrait, « App prête. » se disait, et seulement
 // alors l'extension se chargeait et le PDF se lisait. Maintenant : les réglages du document seuls se lisent (REST), l'extension et le PDF se préparent PENDANT que l'éditeur se charge, le PDF remplace un document vierge, et la
 // table entière se lit APRÈS lui. Un PDF qui ne s'ouvre pas laisse le modèle habituel (le ★), ouvert après coup.
 const REST_BASE = 'http://grist.test/api/docs/DOC1';
@@ -336,14 +336,14 @@ console.log('\n== Au démarrage : le PDF s’ouvre sans attendre la table des mo
   await o.context.close();
 }
 {
-  // L'extension et le PDF se préparent pendant le chargement de l'éditeur, pas après « Widget prêt. ».
+  // L'extension et le PDF se préparent pendant le chargement de l'éditeur, pas après « App prête. ».
   const o = await restOpen();
   await settled(o.page);
   const timing = await o.page.evaluate(() => {
     const started = name => { const e = performance.getEntriesByType('resource').find(r => r.name.includes(name)); return e ? e.startTime : null; };
     return { engine: started('extensions/lecture-pdf/pdf-engine.js'), view: started('extensions/lecture-pdf/pdf-view.js'), readyAt: window.__readyAt || null };
   });
-  check('l’extension commence à se charger AVANT « Widget prêt. » (elle se prépare pendant l’éditeur, plus après lui)', timing.engine !== null && timing.readyAt !== null && timing.engine < timing.readyAt && timing.view < timing.readyAt, timing);
+  check('l’extension commence à se charger AVANT « App prête. » (elle se prépare pendant l’éditeur, plus après lui)', timing.engine !== null && timing.readyAt !== null && timing.engine < timing.readyAt && timing.view < timing.readyAt, timing);
   await o.context.close();
 }
 {
@@ -382,7 +382,7 @@ console.log('\n== Au démarrage : le PDF s’ouvre sans attendre la table des mo
   await waitDialog(o.page);
   const d = await dialogOf(o.page);
   const said = await o.page.evaluate(() => ({ said: window.__said.slice(), readyAt: window.__readyAt || null }));
-  check('un PDF protégé : la fenêtre du mot de passe ne s’ouvre qu’après « Widget prêt. » (elle attend l’app), champ masqué', d.open && d.inputType === 'password' && said.said.indexOf(PHRASE.fr.ready) >= 0, { d, said });
+  check('un PDF protégé : la fenêtre du mot de passe ne s’ouvre qu’après « App prête. » (elle attend l’app), champ masqué', d.open && d.inputType === 'password' && said.said.indexOf(PHRASE.fr.ready) >= 0, { d, said });
   await o.page.fill('#pp-dialog-input', 'secret');
   await o.page.keyboard.press('Enter');
   await settled(o.page);
@@ -820,7 +820,7 @@ console.log('\n== Seule (adresse sans `gfs=`) : rien ne change ==');
   await sleep(1200);
   const v = await seen(page);
   const solo = await page.evaluate(() => ({ opening: GfsLink.opening(), hosted: GfsLink.hosted, active: Extensions.isActive('lecture-pdf'), sent: window.__sent.length }));
-  check('seule : un appel `ouvrir` qui porte un PDF n’ouvre rien et ne reçoit aucune réponse (le ★ reste, aucun grisé, la barre est celle d’avant)', !v.active && v.name === 'Départ A défaut' && v.modeEdit && v.locked.length === 0 && v.status === PHRASE.fr.ready && solo.sent === 1 && solo.opening === null && solo.hosted === false && solo.active === false, { v, solo });
+  check('seule : un appel `ouvrir` qui porte un PDF n’ouvre rien et ne reçoit aucune réponse (le ★ reste, aucun grisé, la barre est celle d’avant, le coin d’état garde son mot « Widget prêt. »)', !v.active && v.name === 'Départ A défaut' && v.modeEdit && v.locked.length === 0 && v.status === PHRASE.fr.soloReady && solo.sent === 1 && solo.opening === null && solo.hosted === false && solo.active === false, { v, solo });
   check('… et rien de la lecture n’est demandé au réseau', !o.requests.some(u => /extensions\/lecture-pdf|pdfjs/.test(u)), o.requests.filter(u => /lecture-pdf|pdfjs/.test(u)));
   await o.context.close();
 }

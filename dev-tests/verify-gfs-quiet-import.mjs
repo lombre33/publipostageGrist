@@ -17,7 +17,7 @@
 //  7. un document en lecture seule : `{ ouvert: false }` tout de suite, rien d'écrit, rien de montré ; un document sans les tables du widget (l'app y pose, d'elle-même, la question de leur création au démarrage : personne ne la verrait derrière
 //     l'explorateur) : l'import en coulisse la retire, GFS pose sa propre fenêtre (une par fichier, `state.hostTables` du faux Grist) - accord : le modèle s'écrit, refus (`GFS_ANNULE`) : `{ ouvert: false }`, rien d'écrit, rien gardé côté app ;
 //     les tables des fils d'un Word et du rangement sont créées AVANT la ligne du modèle (un refus ne laisse jamais un modèle écrit) ;
-//  8. au démarrage (`ouverture` du contexte) : le modèle habituel s'ouvre, « Widget prêt. », puis le modèle est enregistré en silence ; refusé : rien ; seule (sans `gfs=`) : rien ;
+//  8. au démarrage (`ouverture` du contexte) : le modèle habituel s'ouvre, « App prête. », puis le modèle est enregistré en silence ; refusé : rien ; seule (sans `gfs=`) : rien ;
 //  9. « Nouveau > Importer » (raison `importer`) n'a pas changé.
 // 10. la table des modèles n'est PAS relue en entier par un import en coulisse (consigne GFS 132 : un seul Word la relisait trois fois, 17 à 19 Mo chaque fois) : à chaud (la page est ouverte) aucune lecture entière, à froid (l'import est
 //     l'ouverture du démarrage) pas une de plus que le démarrage sans import ; la date de la ligne neuve est celle envoyée (ISO), la liste de l'app et son cache montrent le modèle sans relecture, un enregistrement ordinaire de ce modèle ne
@@ -50,7 +50,7 @@ const NOT_AN_ODT = { name: 'faux.odt', mime: MIME.opendocument, text: 'ceci n’
 const HTML_PAGE = { name: 'page.html', mime: MIME.html, text: '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Page de GFS</title></head><body><h1>Page HTML de GFS</h1><p>Texte du fichier HTML de GFS.</p></body></html>' };
 const EMPTY_HTML = { name: 'vide.html', mime: MIME.html, text: '<!doctype html><html><head><title>Vide</title></head><body></body></html>' };
 const NOT_A_ZIP = { name: 'faux.zip', mime: MIME.zip, base64: 'UEsDBAECAwQFBgcICQo=' };
-const READY = 'Widget prêt.';
+const READY = 'App prête.';
 
 // Les aides de la page : la fabrication d'un `File` (il ne passe ni par `page.evaluate` ni par le JSON du stub), le compte des clics sur un champ de fichier (aucun), les modèles que l'app ouvre dans l'ordre
 // (`Templates.setCurrentId` est le point de passage de toute ouverture), le dernier geste du démarrage, TOUT nœud posé sur <body> et toute fenêtre qui s'ouvre (`__seen`, vidé avant chaque appel), et - au moment où
@@ -546,7 +546,7 @@ console.log('\n== 9. Au démarrage, et seule ==');
   await sleep(1200);
   const rows = await rowsOf(o.page);
   const now = await snap(o.page);
-  check('`ouverture` en coulisse au démarrage : l’app s’ouvre sur son modèle habituel (le ★), dit « Widget prêt. », et le fichier est enregistré en silence (« note », une seule ligne)', now.name === 'Départ A défaut' && now.status === READY && rows.map(r => r.name).join('|') === 'note' && /Titre importé/.test(rows[0].content), { name: now.name, status: now.status, rows: rows.map(r => r.name) });
+  check('`ouverture` en coulisse au démarrage : l’app s’ouvre sur son modèle habituel (le ★), dit « App prête. », et le fichier est enregistré en silence (« note », une seule ligne)', now.name === 'Départ A défaut' && now.status === READY && rows.map(r => r.name).join('|') === 'note' && /Titre importé/.test(rows[0].content), { name: now.name, status: now.status, rows: rows.map(r => r.name) });
   check('… rangé dans le dossier de GFS, sans fenêtre ni nœud posé, un seul modèle ouvert (le ★), aucune boîte native', (await prefRows(o.page)).some(p => rows[0] && p.model === rows[0].id && p.folder === 'Contrats/2026') && modalsOf(now.seen).length === 0 && !(await dialogOpen(o.page)) && now.opened.length === 1 && o.natives.length === 0, { prefs: await prefRows(o.page), modals: modalsOf(now.seen), opened: now.opened });
   await o.context.close();
 }
@@ -555,7 +555,7 @@ console.log('\n== 9. Au démarrage, et seule ==');
   await started(o.page);
   await sleep(1500);
   const now = await snap(o.page);
-  check('`ouverture` en coulisse refusée (fichier vide) au démarrage : le modèle habituel s’ouvre, « Widget prêt. », rien d’écrit, jamais un modèle vierge à la place', now.name === 'Départ A défaut' && now.status === READY && (await rowsOf(o.page)).length === 0 && now.opened.length === 1 && modalsOf(now.seen).length === 0 && !(await writeLog(o.page)).includes('AddRecord:Publipostage_Modeles'), { name: now.name, status: now.status, opened: now.opened, log: await writeLog(o.page) });
+  check('`ouverture` en coulisse refusée (fichier vide) au démarrage : le modèle habituel s’ouvre, « App prête. », rien d’écrit, jamais un modèle vierge à la place', now.name === 'Départ A défaut' && now.status === READY && (await rowsOf(o.page)).length === 0 && now.opened.length === 1 && modalsOf(now.seen).length === 0 && !(await writeLog(o.page)).includes('AddRecord:Publipostage_Modeles'), { name: now.name, status: now.status, opened: now.opened, log: await writeLog(o.page) });
   await o.context.close();
 }
 {

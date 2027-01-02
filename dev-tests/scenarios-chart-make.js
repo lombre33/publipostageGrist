@@ -101,7 +101,7 @@
           && extra.ok === true && extra.definition.stacked === true && !('inconnu' in extra.definition) && canon(ChartModule.parse(text)) === canon(def()) && back.ok === true && canon(back.definition) === canon(ok.definition)
           && JSON.parse(kept).stacked === true && !kept.includes('inconnu') && parsed.every(value => value === null)
           && ChartModule.parse('{"a":1}').a === 1 && same(names, ['Barres · GfVentes', 'Ventes', 'Barres · GfVentes', 'Aire · GfVentes', 'Anneau · GfVentes', '']) && same(kinds, ['area', 'donut', 'bar', 'line', ''])
-          && sentences[0] === 'Ce graphique est d’un ancien format, que le widget ne lit plus.' && sentences[1] === 'Ce graphique a été créé avec une version plus récente du widget.' && sentences[2] === 'Cette forme de graphique est inconnue du widget.'
+          && sentences[0] === 'Ce graphique est d’un ancien format, que l’app ne lit plus.' && sentences[1] === 'Ce graphique a été créé avec une version plus récente de l’app.' && sentences[2] === 'Cette forme de graphique est inconnue de l’app.'
           && sentences[3] === 'Cette forme de graphique n’est pas encore dessinée.' && sentences[4] === 'Les réglages de ce graphique sont incomplets ou invalides.' && new Set(sentences).size === sentences.length
           && sentences.every(sentence => !/[{}]/.test(sentence)) && columns[0] === 'La colonne « Cout » n’existe pas dans cette table.' && columns[1] === 'La colonne « Cout » ne convient pas à ce réglage.' && columns[2].startsWith('La colonne « Cout » vient d’une autre table')
           && setting === 'Ce réglage n’est pas encore dessiné : stackPercent.',
@@ -142,7 +142,7 @@
           && none.empty === true && !none.uri && !!pie.uri && !!one.office
           && errors.table.kind === 'chart' && errors.table.reason === 'La table « Nulle part » n’existe pas dans ce document.'
           && errors.column.kind === 'module' && errors.column.raison === 'colonne' && errors.column.colonne === 'Disparue'
-          && errors.v1.kind === 'chart' && errors.v1.reason === 'Ce graphique est d’un ancien format, que le widget ne lit plus.'
+          && errors.v1.kind === 'chart' && errors.v1.reason === 'Ce graphique est d’un ancien format, que l’app ne lit plus.'
           && errors.null.kind === 'chart' && errors.null.reason === 'Les réglages de ce graphique sont incomplets ou invalides.'
           && errors.shape.kind === 'module' && errors.shape.raison === 'dessin' && errors.nothing.kind === 'chart' && unreadable === 'rows:lignes cassées',
         notes: JSON.stringify({ picture: [picture.width, picture.height], differs: one.uri !== two.uri, allSame: allOne.uri === allTwo.uri, none, errors, unreadable }),
@@ -625,7 +625,7 @@
 
   cases.push({
     id: 'chart_make_window_reopens_a_chart_of_the_old_format_with_a_sentence_and_saving_replaces_it_where_it_stands',
-    description: 'Un graphique de l\'ancien format du widget (`v: 1`) ne se reprend pas : son cadre est grisé avec la phrase qui le dit (« … d\'un ancien format, que le widget ne lit plus »), la fenêtre s\'ouvre sur « Modifier le graphique » avec cette phrase et « Les réglages ci-dessous le remplaceront. », le panneau est vide de réglages (la table de la page) ; choisir une table et ajouter remplace le nœud là où il est (une seule image, sa taille, son habillage), avec une définition de la version 2 ; rien n\'est lu de l\'ancien format',
+    description: 'Un graphique de l\'ancien format du widget (`v: 1`) ne se reprend pas : son cadre est grisé avec la phrase qui le dit (« … d\'un ancien format, que l’app ne lit plus »), la fenêtre s\'ouvre sur « Modifier le graphique » avec cette phrase et « Les réglages ci-dessous le remplaceront. », le panneau est vide de réglages (la table de la page) ; choisir une table et ajouter remplace le nœud là où il est (une seule image, sa taille, son habillage), avec une définition de la version 2 ; rien n\'est lu de l\'ancien format',
     run: async (h) => {
       await seed(h);
       const old = '{"v":1,"kind":"bar","table":"GfVentes","label":"Mois","values":["Montant"]}';
@@ -642,8 +642,8 @@
       const after = madeAttrs();
       const written = after && JSON.parse(after.chartSpec);
       return {
-        pass: frameState.off && frameState.title === 'Ce graphique est d’un ancien format, que le widget ne lit plus.' && !frameState.drawn && onMade === 'Modifier le graphique…'
-          && opened.title === 'Modifier le graphique' && opened.note === 'Ce graphique est d’un ancien format, que le widget ne lit plus. Les réglages ci-dessous le remplaceront.' && opened.table === PAGE_TABLE && opened.add === 'Ajouter' && opened.forme === 'bar'
+        pass: frameState.off && frameState.title === 'Ce graphique est d’un ancien format, que l’app ne lit plus.' && !frameState.drawn && onMade === 'Modifier le graphique…'
+          && opened.title === 'Modifier le graphique' && opened.note === 'Ce graphique est d’un ancien format, que l’app ne lit plus. Les réglages ci-dessous le remplaceront.' && opened.table === PAGE_TABLE && opened.add === 'Ajouter' && opened.forme === 'bar'
           && madeNodes().length === 1 && !!written && written.v === 2 && written.table === SALES && after.width === '300px' && after.height === '180px' && after.chartName === 'Barres · GfVentes' && !JSON.stringify(written).includes('kind') && !modalOpen(),
         notes: JSON.stringify({ frameState, onMade, opened, written }),
       };
@@ -755,7 +755,7 @@
         reader.style.display = 'none';
         return {
           pass: frames.length === 5 && drawn === 0 && html.includes('data-chart-spec="{bad"') && html.includes('&quot;kind&quot;:&quot;bar&quot;') && html.includes('&quot;type&quot;:&quot;treemap&quot;') && madeNodes().length === 5 && images === 0 && (notes.match(/\[Graphique indisponible\]/g) || []).length === 5
-            && titles[0] === 'Les réglages de ce graphique sont incomplets ou invalides.' && titles[1] === 'Ce graphique est d’un ancien format, que le widget ne lit plus.' && titles[2] === 'Ce graphique a été créé avec une version plus récente du widget.'
+            && titles[0] === 'Les réglages de ce graphique sont incomplets ou invalides.' && titles[1] === 'Ce graphique est d’un ancien format, que l’app ne lit plus.' && titles[2] === 'Ce graphique a été créé avec une version plus récente de l’app.'
             && titles[3] === 'Cette forme de graphique n’est pas encore dessinée.' && titles[4] === 'La table « Nulle part » n’existe pas dans ce document.' && errors.length === 0,
           notes: JSON.stringify({ frames: frames.length, drawn, titles, images, errors, text: notes.slice(0, 200) }),
         };
@@ -834,7 +834,7 @@
         pass: I18n.getLang() === 'en' && en.row === 'Create a chart…' && en.aria === 'Create a chart' && en.title === 'Create a chart' && same(en.formes, ['Bars', 'Line or area', 'Pie or donut', 'Scatter or bubbles', 'Bars + line', 'Funnel', 'Waterfall', 'Histogram', 'Radar'])
           && en.rowsLabel === 'Rows to plot' && en.linked === 'Linked rows' && en.linkedTitle === 'Unavailable on the page’s table.' && en.all === 'Whole table' && en.cancel === 'Cancel' && en.add === 'Add' && en.dimension === 'Categories *'
           && same(en.name, ['Bars · GfVentes', 'Bars · GfVentes']) && en.alt[1] === 'Chart: Bars · GfVentes' && en.rowEdit === 'Edit chart…' && en.ariaEdit === 'Edit the chart' && en.titleEdit === 'Edit the chart' && en.save === 'Save'
-          && en.old === 'This chart is in an old format that the widget no longer reads. The settings below will replace it.' && en.gone === 'This chart’s table or one of its columns no longer exists. Choose them again.',
+          && en.old === 'This chart is in an old format that the app no longer reads. The settings below will replace it.' && en.gone === 'This chart’s table or one of its columns no longer exists. Choose them again.',
         notes: JSON.stringify({ en }),
       };
     },

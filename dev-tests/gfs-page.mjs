@@ -125,7 +125,7 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
   }
 
   // Ouvre le widget. `hosted` : `?gfs=0` et le GFS simulé ; `stub` : ce qu'on y règle avant le chargement (ouverture, ignoreContext…) ; `seed` : le faux Grist (seedModels) ; `init` : un script de plus posé avant
-  // ceux de la page ; `search` : de quoi allonger l'adresse ; `ready` faux : ne pas attendre « Widget prêt. » (un démarrage qu'on observe). Rend la page, ce qu'elle a demandé au réseau et les boîtes natives
+  // ceux de la page ; `search` : de quoi allonger l'adresse ; `ready` faux : ne pas attendre « App prête. » (un démarrage qu'on observe). Rend la page, ce qu'elle a demandé au réseau et les boîtes natives
   // ouvertes (aucune ne doit l'être). `framed` (vrai, ou { sandbox, csp }) : l'app est dans un <iframe> sans `allow-same-origin` (ISOLATED_SANDBOX par défaut), comme chez GFS, que porte une page PARENTE qui joue GFS
   // (dev-tests/gfs-stub.js en mode parent ; `csp` : la politique de sécurité de cette page, comme le `frame-src 'self'` de GFS, que les tests font respecter avec `bypassCSP: false`) ; la page rendue est alors la page parente, `app` le cadre de l'app (`app` est la page elle-même quand l'app n'est pas encadrée), et la langue du navigateur
   // remplace le stockage local, que le cadre refuse. `stub.langue` ('fr' | 'en', consigne 019) : la langue de GFS, que le contexte rend et que l'adresse porte (`language=`) à la création du cadre, comme GFS ; un `search`
@@ -197,7 +197,7 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
     if (ready) {
       await app.waitForFunction(() => typeof EditorCore !== 'undefined' && EditorCore.getEditor && EditorCore.getEditor(), null, { timeout: 60000 });
       // Un document neuf que personne n'a touché ne dit rien dans le coin d'état (consigne GFS 120 : plus de phrase « non enregistré », sa ligne naît au premier geste) : le démarrage est alors fini quand l'écran d'attente s'en va
-      // (`FirstContact.ready` le retire et « Widget prêt. » se pose dans la même tâche, un appel de GFS qui ouvre un document vierge la vide ensuite).
+      // (`FirstContact.ready` le retire et « App prête. » se pose dans la même tâche, un appel de GFS qui ouvre un document vierge la vide ensuite).
       await app.waitForFunction(() => {
         const el = document.getElementById('status-msg');
         if (!el) return false;

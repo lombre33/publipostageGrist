@@ -14,7 +14,7 @@
 //  « NOUVEAU > IMPORTER » (consigne 035 : `raison` `importer` et `importation: { valeur, fichier: File }`, js/gfs-link.js `normalizeOpening`, js/gfs-open.js, js/main.js `importFileFromGfs`) : l'importation est gardée pour cette
 //   raison seule (un `File` et une valeur en texte), jamais pour une autre ; GFS a déjà ouvert le sélecteur, donc aucun sélecteur ne s'ouvre ; chacune des six valeurs (Excel, Markdown, HTML, PowerPoint, Word, OpenDocument) lit SON fichier par le chemin
 //   du menu « + » (mêmes phrases du coin d'état, mêmes refus, même question d'enregistrement après une lecture réussie) et le document importé est ENREGISTRÉ dans Grist sous le nom de son fichier (20/11 : « il doit s'enregistrer une fois complètement lu et reprendre le nom original » ; rien d'autre n'est écrit : ni ★, ni option de la vue), JAMAIS remplacé par un modèle vierge ; un fichier
-//   refusé, une valeur inconnue, une importation illisible, une personne qui annule ou un document en lecture seule : `{ ouvert: false }` ; au démarrage, le modèle habituel s'ouvre, « Widget prêt. » se dit, puis l'import suit
+//   refusé, une valeur inconnue, une importation illisible, une personne qui annule ou un document en lecture seule : `{ ouvert: false }` ; au démarrage, le modèle habituel s'ouvre, « App prête. » se dit, puis l'import suit
 //   (avant les appels `ouvrir` reçus pendant le démarrage) ; seule, rien ne change.
 //  SEUL (adresse sans `gfs=`) : rien n'est envoyé, aucun appel `ouvrir` n'est écouté, l'ordre d'arrivée est celui d'avant.
 //  APPEL `ouvrir` : un autre modèle s'ouvre (réponse `{ ouvert: true }`, le coin d'état dit pourquoi) ; déjà ouvert : `{ ouvert: true }`, rien ne change ; introuvable, d'un type refusé, sans fichier :
@@ -35,7 +35,9 @@ const t = await start({ name: 'verify-gfs-open', port: Number(process.env.GFS_OP
 const { check } = t;
 
 const PHRASE = { fr: 'Ouvert depuis l’explorateur.', en: 'Opened from the explorer.' };
-const READY = { fr: 'Widget prêt.', en: 'Widget ready.' };
+// Hébergée par GFS (`gfs=` dans l'adresse), l'app dit « app » d'elle-même (consigne 141, point 3) ; seule, elle garde son mot à elle.
+const READY = { fr: 'App prête.', en: 'App ready.' };
+const READY_SOLO = { fr: 'Widget prêt.', en: 'Widget ready.' };
 const WHAT = (id, extra) => Object.assign({ fichier: id == null ? null : { id: String(id), type: 'modele' }, type: id == null ? 'document' : '', dossier: '', raison: 'explorateur' }, extra || {});
 // « Nouveau » (consigne 014) : pas de fichier, le type demandé.
 const NEW = (type, extra) => Object.assign({ fichier: null, type, dossier: '', raison: 'nouveau' }, extra || {});
@@ -280,7 +282,7 @@ console.log('\n== Au démarrage : « Nouveau » ouvre un modèle vierge du type 
   let seen = await probe(o.page);
   check('« Nouveau » document : un éditeur vide, sans nom ni modèle courant, la liste sur « Nouveau modèle »', got.current == null && got.list === '' && got.name === '' && got.text === '', got);
   check('le ★ (ni aucun autre modèle) ne s’est ouvert : seul le vierge est passé par `setCurrentId`', onlyBlank(seen.opened), seen.opened);
-  check('le coin d’état ne dit rien : ni l’ancien avertissement « non enregistré » (la ligne naît au premier geste), ni « Widget prêt. », rien en rouge', QUIET(got), got);
+  check('le coin d’état ne dit rien : ni l’ancien avertissement « non enregistré » (la ligne naît au premier geste), ni « App prête. », rien en rouge', QUIET(got), got);
   check('rien n’est écrit : ni modèle, ni ★, ni option de la vue', await nothingWritten(o.page), await writes(o.page));
   const sent = await o.page.evaluate(() => window.__gfsStub.calls.map(c => c.nom).filter(nom => nom !== 'securite'));   // hors le `relais` du kit (`securite`, consigne 084) : ce n'est pas une demande à GFS ; dev-tests/verify-gfs-violations.mjs le juge
   check('GFS a reçu l’appel `contexte` et rien d’autre au démarrage', JSON.stringify(sent) === JSON.stringify(['contexte']), sent);
@@ -349,7 +351,7 @@ console.log('\n== Au démarrage : un GFS qui ne répond pas, et l’app seule ==
     init: `window.__sent = []; const original = window.postMessage.bind(window); window.postMessage = function (message, ...rest) { if (message && typeof message === 'object' && 'gfs' in message) window.__sent.push(message); return original(message, ...rest); };`,
   });
   let got = await shown(solo.page);
-  check('seule (adresse sans `gfs=`) : le ★ s’ouvre comme avant', got.name === 'Départ A défaut' && got.status === READY.fr, got);
+  check('seule (adresse sans `gfs=`) : le ★ s’ouvre comme avant, et le coin d’état garde son mot (« Widget prêt. »)', got.name === 'Départ A défaut' && got.status === READY_SOLO.fr, got);
   await solo.page.evaluate(() => window.postMessage({ gfs: 0, type: 'appel', id: 1, nom: 'ouvrir', args: { fichier: { id: '2', type: 'modele' }, type: '', dossier: '', raison: 'explorateur' } }, '*'));
   await sleep(700);
   got = await shown(solo.page);
@@ -606,7 +608,7 @@ console.log('\n== L’appel `ouvrir` sans fichier : « Nouveau » (l’app est d
 
 console.log('\n== L’appel `ouvrir` sans fichier reçu pendant le démarrage ==');
 {
-  // Comme pour un modèle désigné : la réponse n'arrive qu'après « Widget prêt. », le ★ s'est ouvert avant, puis le vierge.
+  // Comme pour un modèle désigné : la réponse n'arrive qu'après « App prête. », le ★ s'est ouvert avant, puis le vierge.
   const o = await t.openPage({
     seed: seedModels(), stub: { ouverture: null },
     init: `
@@ -626,13 +628,13 @@ console.log('\n== L’appel `ouvrir` sans fichier reçu pendant le démarrage ==
   const early = await o.page.evaluate(() => ({ early: window.__early || null, order: window.__order }));
   check('la réponse arrive : `{ ouvert: true }`, l’email vierge est à l’écran avec son bandeau, sans phrase dans le coin d’état', !!early.early && early.early.message.type === 'reponse' && early.early.message.data.ouvert === true && early.early.current == null && early.early.banner && early.early.status === '', early.early);
   const at = word => early.order.findIndex(e => e === word || e.startsWith(word + ':'));
-  check('elle n’arrive qu’après la fin du démarrage : le ★ s’ouvre, « Widget prêt. » est posé, puis le vierge s’ouvre, puis la réponse part', at('ouvert:1') !== -1 && at('ouvert:1') < at('prêt') && at('prêt') < early.order.lastIndexOf('ouvert:null') && early.order.lastIndexOf('ouvert:null') < at('réponse'), early.order);
+  check('elle n’arrive qu’après la fin du démarrage : le ★ s’ouvre, « App prête. » est posé, puis le vierge s’ouvre, puis la réponse part', at('ouvert:1') !== -1 && at('ouvert:1') < at('prêt') && at('prêt') < early.order.lastIndexOf('ouvert:null') && early.order.lastIndexOf('ouvert:null') < at('réponse'), early.order);
   await o.context.close();
 }
 
 console.log('\n== L’appel `ouvrir` reçu pendant le démarrage ==');
 {
-  // GFS envoie l'appel dès que la page est chargée, bien avant la fin du démarrage de l'app : la réponse n'arrive qu'après « Widget prêt. » (FirstContact.ready, juste avant), et le modèle est alors ouvert.
+  // GFS envoie l'appel dès que la page est chargée, bien avant la fin du démarrage de l'app : la réponse n'arrive qu'après « App prête. » (FirstContact.ready, juste avant), et le modèle est alors ouvert.
   const o = await t.openPage({
     seed: seedModels(), stub: { ouverture: null },
     init: `
@@ -652,7 +654,7 @@ console.log('\n== L’appel `ouvrir` reçu pendant le démarrage ==');
   const early = await o.page.evaluate(() => ({ early: window.__early || null, order: window.__order }));
   check('la réponse arrive : `{ ouvert: true }`, le modèle demandé est ouvert et le coin d’état dit pourquoi', !!early.early && early.early.message.type === 'reponse' && early.early.message.data.ouvert === true && String(early.early.current) === '3' && early.early.status === PHRASE.fr, early.early);
   const at = word => early.order.findIndex(e => e === word || e.startsWith(word + ':'));
-  check('elle n’arrive qu’après la fin du démarrage : « Widget prêt. » est posé, puis le modèle de GFS s’ouvre, puis la réponse part', at('prêt') !== -1 && at('prêt') < early.order.lastIndexOf('ouvert:3') && early.order.lastIndexOf('ouvert:3') < at('réponse'), early.order);
+  check('elle n’arrive qu’après la fin du démarrage : « App prête. » est posé, puis le modèle de GFS s’ouvre, puis la réponse part', at('prêt') !== -1 && at('prêt') < early.order.lastIndexOf('ouvert:3') && early.order.lastIndexOf('ouvert:3') < at('réponse'), early.order);
   await o.context.close();
 }
 
@@ -971,7 +973,7 @@ console.log('\n== « Nouveau > Importer » : l’appel `ouvrir` avec le fichier 
 
 console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l’`ouverture` du contexte ==');
 {
-  // Le modèle habituel s'ouvre d'abord, « Widget prêt. » se dit, puis l'import suit : ses phrases ne sont pas recouvertes par celle du démarrage et une erreur de lecture reste à l'écran.
+  // Le modèle habituel s'ouvre d'abord, « App prête. » se dit, puis l'import suit : ses phrases ne sont pas recouvertes par celle du démarrage et une erreur de lecture reste à l'écran.
   const startImporting = async (valeur, src, { patch = {}, extensions, lang = 'fr', search = '', init = '' } = {}) => {
     // `ready: false` : le coin d'état ne dit « prêt » qu'un instant avant que l'import ne le remplace ; la fin du démarrage (`started`) est ce qu'on attend.
     const o = await t.openPage({ hosted: true, stub: extensions ? { extensions } : undefined, seed: seedModels(), lang, search, ready: false, init: TRACK + IMPORT_HELPERS + importingInit(valeur, src, patch) + init });
@@ -986,7 +988,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   await waitStatus(o.page, /Markdown importé/);
   let got = await importState(o.page);
   check('markdown : le document du fichier est à l’écran, enregistré sous « note » (le ★ s’était ouvert avant, l’import a suivi)', savedAs(got, 'markdown') && got.text === MARKDOWN_TEXT && /^1,null,\d+$/.test(got.opened.join()), got);
-  check('le coin d’état dit « Enregistré dans Grist sous « note ». Markdown importé. » : ni « Widget prêt. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'markdown'), got);
+  check('le coin d’état dit « Enregistré dans Grist sous « note ». Markdown importé. » : ni « App prête. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'markdown'), got);
   check('le fichier reçu est lu tel quel, sans sélecteur, rien d’écrit de plus que le document importé (une ligne « note », ni ★ ni modèle d’avant touché)', (await importedRows(o.page)).map(r => r.name).join('|') === 'note' && got.mdReads.length === 1 && got.mdReads[0].name === 'note.md' && got.picker === 0 && got.fileInputs === 0 && await nothingWritten(o.page), got);
   check('GFS a reçu l’appel `contexte` et rien d’autre (hors le `relais` du kit, `securite`) : ni appel, ni réponse', JSON.stringify(await o.page.evaluate(() => window.__gfsStub.calls.map(c => c.nom).filter(nom => nom !== 'securite'))) === JSON.stringify(['contexte']) && (await answers(o.page)).length === 0, await o.page.evaluate(() => window.__gfsStub.calls.map(c => c.nom)));
   check('`GfsLink.opening()` garde l’importation (une valeur, un `File`)', await o.page.evaluate(() => { const i = GfsLink.opening().importation; return !!i && i.valeur === 'markdown' && i.fichier instanceof File && i.fichier.name === 'note.md'; }));
@@ -1011,7 +1013,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   await waitStatus(o.page, /Word importé/);
   got = await importState(o.page);
   check('word : le document du fichier est à l’écran (son titre et son texte), enregistré sous « bilan » (le ★ s’était ouvert avant, l’import a suivi)', savedAs(got, 'word') && got.text.includes('Bilan Word GFS') && got.text.includes(WORD_TEXT) && /^1,null,\d+$/.test(got.opened.join()), got);
-  check('le coin d’état dit « Enregistré dans Grist sous « bilan ». Word importé. » : ni « Widget prêt. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'word'), got);
+  check('le coin d’état dit « Enregistré dans Grist sous « bilan ». Word importé. » : ni « App prête. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'word'), got);
   check('le fichier reçu est lu tel quel, une fois, sans sélecteur, aucune fenêtre de rapport, rien d’écrit', JSON.stringify(await o.page.evaluate(() => window.__docxReads)) === JSON.stringify([{ name: 'bilan.docx', size: Buffer.from(SOURCES.word.base64, 'base64').length }]) && got.picker === 0 && got.fileInputs === 0 && !(await dialogOf(o.page)).open && await nothingWritten(o.page), got);
   check('`GfsLink.opening()` garde l’importation (la valeur `word`, un `File`)', await o.page.evaluate(() => { const i = GfsLink.opening().importation; return !!i && i.valeur === 'word' && i.fichier instanceof File && i.fichier.name === 'bilan.docx'; }));
   await o.context.close();
@@ -1021,7 +1023,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   await waitStatus(o.page, /HTML importé/);
   got = await importState(o.page);
   check('html : la page du fichier est à l’écran (son titre et son texte), enregistrée sous « page » (le ★ s’était ouvert avant, l’import a suivi)', savedAs(got, 'html') && got.text.includes('Page HTML de GFS') && got.text.includes(HTML_TEXT) && /^1,null,\d+$/.test(got.opened.join()), got);
-  check('le coin d’état dit « Enregistré dans Grist sous « page ». HTML importé. » : ni « Widget prêt. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'html'), got);
+  check('le coin d’état dit « Enregistré dans Grist sous « page ». HTML importé. » : ni « App prête. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'html'), got);
   check('aucun sélecteur de fichier, aucune fenêtre de rapport, rien d’écrit de plus que le document importé', got.picker === 0 && got.fileInputs === 0 && !(await dialogOf(o.page)).open && await nothingWritten(o.page), got);
   check('`GfsLink.opening()` garde l’importation (la valeur `html`, un `File`)', await o.page.evaluate(() => { const i = GfsLink.opening().importation; return !!i && i.valeur === 'html' && i.fichier instanceof File && i.fichier.name === 'page.html'; }));
   await o.context.close();
@@ -1038,7 +1040,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   await waitStatus(o.page, /OpenDocument importé/);
   got = await importState(o.page);
   check('opendocument : le document du fichier est à l’écran (son titre et son texte), enregistré sous « bilan » (le ★ s’était ouvert avant, l’import a suivi)', savedAs(got, 'opendocument') && got.text.includes('Bilan OpenDocument GFS') && got.text.includes(ODT_TEXT) && /^1,null,\d+$/.test(got.opened.join()), got);
-  check('le coin d’état dit « Enregistré dans Grist sous « bilan ». OpenDocument importé. » : ni « Widget prêt. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'opendocument'), got);
+  check('le coin d’état dit « Enregistré dans Grist sous « bilan ». OpenDocument importé. » : ni « App prête. » ni une phrase de GFS ne le recouvre', savedStatus(got, 'opendocument'), got);
   check('aucun sélecteur de fichier, aucune fenêtre de rapport, rien d’écrit de plus que le document importé', got.picker === 0 && got.fileInputs === 0 && !(await dialogOf(o.page)).open && await nothingWritten(o.page), got);
   check('`GfsLink.opening()` garde l’importation (la valeur `opendocument`, un `File`)', await o.page.evaluate(() => { const i = GfsLink.opening().importation; return !!i && i.valeur === 'opendocument' && i.fichier instanceof File && i.fichier.name === 'bilan.odt'; }));
   await o.context.close();
@@ -1067,7 +1069,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   check('en anglais : « Saved to Grist as “bilan”. Word imported. », le document du fichier Word est à l’écran', savedStatus(got, 'word', 'en') && got.text.includes(WORD_TEXT) && savedAs(got, 'word'), got);
   await o.context.close();
 
-  // Un fichier refusé : le modèle habituel reste, l'erreur reste à l'écran (« Widget prêt. » ne la recouvre pas), jamais un modèle vierge.
+  // Un fichier refusé : le modèle habituel reste, l'erreur reste à l'écran (« App prête. » ne la recouvre pas), jamais un modèle vierge.
   o = await startImporting('markdown', EMPTY_MARKDOWN);
   await waitStatus(o.page, /vide/);
   got = await importState(o.page);
@@ -1108,7 +1110,7 @@ console.log('\n== « Nouveau > Importer » au démarrage : le fichier est dans l
   await sleep(2500);
   got = await importState(o.page);
   usualOrder(got, 'une ouverture `importer` sans importation');
-  check('… et le coin d’état dit seulement « Widget prêt. »', got.status === READY.fr && got.statusClass === '', got);
+  check('… et le coin d’état dit seulement « App prête. »', got.status === READY.fr && got.statusClass === '', got);
   await o.context.close();
 
   o = await startImporting('markdown', MARKDOWN, { patch: { importation: { valeur: 'markdown', fichier: null } } });

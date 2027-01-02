@@ -38,7 +38,7 @@ const NOT_A_ZIP = { name: 'faux.zip', mime: MIME.zip, base64: 'UEsDBAECAwQFBgcIC
 // Un conteneur OLE (D0 CF 11 E0) : un .xls, un .doc, un .ppt d'avant 2007, ou un fichier protégé par un mot de passe, que les lecteurs reconnaissent aux quatre premiers octets.
 const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(512).fill(0)]).toString('base64');
 const HEAVY = 101 * 1024 * 1024;   // un octet de plus que les 100 Mo d'un classeur
-const READY = 'Widget prêt.';
+const READY = 'App prête.';
 
 // Les aides de la page : la fabrication d'un `File` (il ne passe ni par `page.evaluate` ni par le JSON du stub ; `size` : un fichier de zéros de cette taille), tout nœud posé sur <body> et toute fenêtre qui s'ouvre (`__seen`, vidé avant chaque appel).
 const HELPERS = `

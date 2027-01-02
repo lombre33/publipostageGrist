@@ -403,7 +403,7 @@
         if (/\{[a-z]+\}/.test(words.fr[i] + words.en[i])) bad.push('variable non remplacée : ' + key);
       });
       const all = words.fr.concat(words.en).join(' ').toLowerCase();
-      if (/officiel|official|conforme au dsfr|dsfr[- ]compliant|compliant with the dsfr/.test(all.replace(/ne certifie aucun document conforme|does not certify any document as compliant|ce widget n’est pas un service de l’état[^.]*\./g, ''))) bad.push('un texte dit « officiel » ou « conforme »');
+      if (/officiel|official|conforme au dsfr|dsfr[- ]compliant|compliant with the dsfr/.test(all.replace(/ne certifie aucun document conforme|does not certify any document as compliant|(?:ce widget|cette app) n’est pas un service de l’état[^.]*\./g, ''))) bad.push('un texte dit « officiel » ou « conforme »');
       return result(bad);
     },
   });
