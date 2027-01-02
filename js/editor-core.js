@@ -391,11 +391,17 @@ const EditorCore = (function () {
     });
     // mousedown+preventDefault : évite de perdre le focus/la sélection ProseMirror avant que l'action ne s'exécute.
     let pressedBtn = null;
+    // Une icône grisée AVEC sa raison (`is-disabled`, posée par setDisabled de js/floating-toolbars.js : aria-disabled et `title` = la raison).
+    const greyedWithReason = (btn) => btn.classList.contains('is-disabled') && btn.getAttribute('aria-disabled') === 'true';
+    // Grisée ou non AU MOMENT DE L'APPUI : l'action (mousedown) peut griser son propre bouton (« Fusionner » fait UNE case, où il n'a plus d'objet), et le clic qui suit ne doit pas expliquer un
+    // grisé que le geste vient de créer.
+    let pressedGreyed = false;
     el.addEventListener('mousedown', (event) => {
       const btn = event.target.closest('button[data-action]');
       if (!btn) return;
       event.preventDefault();
       pressedBtn = btn;
+      pressedGreyed = greyedWithReason(btn);
       // Le bouton n'est « appuyé » que jusqu'au relâchement, où qu'il ait lieu (le clic qui suit, s'il y en a un, passe avant la minuterie).
       document.addEventListener('mouseup', () => { setTimeout(() => { pressedBtn = null; }, 0); }, { once: true, capture: true });
       onAction(btn.dataset.action);
@@ -409,9 +415,10 @@ const EditorCore = (function () {
     el.addEventListener('click', (event) => {
       const btn = event.target.closest('button[data-action]');
       if (!btn) return;
-      // Une icône grisée AVEC sa raison (`is-disabled`, posée par setDisabled de js/floating-toolbars.js : aria-disabled et `title` = la raison) ne fait rien, au clic comme au clavier : une bulle
-      // s'ouvre dessous et dit pourquoi (js/lock-bubble.js). Une icône grisée sans raison (`v2-hf-locked`) suit son chemin d'avant.
-      if (btn.classList.contains('is-disabled') && btn.getAttribute('aria-disabled') === 'true' && LockBubble.openFor(btn, { keyboard: event.detail === 0 })) { pressedBtn = null; return; }
+      // Une icône grisée AVEC sa raison ne fait rien, au clic comme au clavier : une bulle s'ouvre dessous et dit pourquoi (js/lock-bubble.js). Une icône grisée sans raison (`v2-hf-locked`) suit son chemin d'avant.
+      // À la souris, c'est l'état de l'appui qui compte (le clic arrive après l'action) ; au clavier, aucun appui ne précède : l'état d'aujourd'hui.
+      const greyed = pressedBtn === btn ? pressedGreyed : greyedWithReason(btn);
+      if (greyed && LockBubble.openFor(btn, { keyboard: event.detail === 0 })) { pressedBtn = null; return; }
       if (pressedBtn === btn) { pressedBtn = null; return; }
       onAction(btn.dataset.action);
     });

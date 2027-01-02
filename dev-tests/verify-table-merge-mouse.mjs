@@ -259,6 +259,10 @@ async function runTheme(theme) {
   const contrast = await page.evaluate(([sel, bg]) => window.__ratio(getComputedStyle(document.querySelector(sel)).color, bg), [button('cell-merge'), bar && bar.background]);
   check(`${label} - l'icône de « Fusionner » se lit sur la barre (contraste ≥ 3:1) : ${Math.round(contrast * 100) / 100}`, contrast >= 3, contrast);
   await realClick(page, button('cell-merge'));
+  // Le geste vient de griser « Fusionner » (une seule case est choisie) : la bulle qui explique un grisé ne s'ouvre PAS pour autant sur ce clic (le bouton n'était pas grisé quand la personne a appuyé dessus).
+  await page.waitForTimeout(400);
+  const bubbleAfterMerge = await page.evaluate(() => { const bubble = document.querySelector('.pp-lockbubble'); return { open: LockBubble.isOpen(), shown: !!bubble && getComputedStyle(bubble).display !== 'none' }; });
+  check(`${label} - « Fusionner » (vrai clic) ne fait pas ouvrir la bulle « sélectionnez-en au moins deux » sur le bouton que ce geste vient de griser`, !bubbleAfterMerge.open && !bubbleAfterMerge.shown, bubbleAfterMerge);
   const merged = await cellsOf(page);
   const mergedCell = merged.find(c => c.colspan === 2 && c.rowspan === 2);
   const union = { left: original[0].left, top: original[0].top, right: original[1].right, bottom: original[4].bottom };
