@@ -327,13 +327,25 @@
         const inTooltipScope = !!trigger.closest('.bar-row, #v2-toolbar');
         const ownTip = (trigger.hasAttribute('data-tip') && inTooltipScope) ? trigger : null;
         let beforeOpacity = null;
-        if (ownTip) { trigger.focus(); await h.sleep(600); beforeOpacity = getComputedStyle(ownTip, '::after').opacity; }
+        if (ownTip) {
+          trigger.focus();
+          // Au clavier, le focus OUVRE le menu d'un groupe au survol (js/editor-core.js, `focusin`) et l'info-bulle du bouton s'efface alors (la règle anti-chevauchement ci-dessous) : le crayon de renommage,
+          // seul bouton de groupe à porter son `data-tip`, la perdait déjà avant tout geste. La référence « afficherait normalement » se lit donc menu fermé, le bouton gardant le focus, comme pour un bouton à
+          // panneau au clic (police, couleurs), que le focus n'ouvre pas.
+          if (group) toggle(false);
+          await h.sleep(600);
+          beforeOpacity = getComputedStyle(ownTip, '::after').opacity;
+        }
         toggle(true);
         await h.sleep(20);
         const expandedDuring = trigger.getAttribute('aria-expanded');
         const opacityDuring = ownTip ? getComputedStyle(ownTip, '::after').opacity : null;
         toggle(false);
-        await h.sleep(ownTip ? 600 : 20); // laisse le temps à l'info-bulle de redevenir visible (transition de la règle de base) avant de la relire
+        // Un menu large (`data-hover-grace` : « + », « Type d'export »), ou décalé de son bouton (`v2-hover-offset`), reste ouvert GRACE_MS (400 ms, js/editor-core.js) après la sortie par son bouton, le temps que la main
+        // atteigne ses lignes, et le bouton voisin attend alors PASS_MS avant de s'ouvrir. Le relevé d'après la fermeture attend donc la fin de ce délai : le menu s'est refermé tout seul (aria-expanded « false »)
+        // et le bouton suivant s'ouvre tout de suite, sans être retenu par un délai qui n'est pas le sien.
+        const graced = !!group && (group.hasAttribute('data-hover-grace') || group.classList.contains('v2-hover-offset'));
+        await h.sleep(Math.max(graced ? 450 : 0, ownTip ? 600 : 20)); // laisse le temps à l'info-bulle de redevenir visible (transition de la règle de base) avant de la relire
         const expandedAfter = trigger.getAttribute('aria-expanded');
         // Lue AVANT le blur() : le bouton est encore réellement :focus-visible juste après la fermeture (l'utilisateur n'a pas bougé le focus), l'info-
         // bulle doit donc redevenir visible ici - blur() plus bas n'est qu'un nettoyage pour le bouton suivant, pas une étape de la vérification.
