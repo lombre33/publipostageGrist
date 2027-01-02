@@ -86,7 +86,8 @@ window.EditorTestSuites.undoSweep = (function () {
     else if (panel && panel.classList.contains('v2-color-dropdown')) where = '.' + (own || 'v2-color-dropdown');
     else if (anchor) where = '#' + anchor.id;
     else if (panel) where = '.v2-format-panel';
-    const data = Array.from(el.attributes).filter(a => /^data-(?!i18n|keytip|keyhint|tip)/.test(a.name)).map(a => a.name.slice(5) + '=' + a.value).join(',');
+    // `data-pp-*` : des marques que le widget pose de lui-même (l'étiquette d'une barre resserrée, js/editor-core.js ; la raison d'un grisé, js/lock-reasons.js) : elles suivent la langue et l'état, elles ne disent pas quel contrôle c'est.
+    const data = Array.from(el.attributes).filter(a => /^data-(?!i18n|keytip|keyhint|tip|pp-)/.test(a.name)).map(a => a.name.slice(5) + '=' + a.value).join(',');
     return where + ' ' + el.tagName.toLowerCase() + (data ? '[' + data + ']' : '');
   }
   const SELECTORS = [
@@ -170,6 +171,8 @@ window.EditorTestSuites.undoSweep = (function () {
     BarFold.set(false); // un essai de la languette qui a replié le panneau le laisserait replié au suivant (js/bar-fold.js)
     DocumentOutline.close({ focus: false }); // un essai de la languette du plan le laisserait ouvert au suivant, par-dessus le texte (js/document-outline.js)
     CleanReading.choose('simple'); // la ligne « Lecture épurée » cochée par un essai ferait entrer le bouton Mode lecture du suivant dans l'état épuré
+    MarkFields.set(false); // la ligne « Repérer les champs » allumée par un essai teinterait les champs du suivant (js/mark-fields.js)
+    FormatPainter.choose('copy'); // la ligne « Effacer la mise en forme » cochée par un essai changerait le geste du pinceau du suivant, et armé il attendrait un texte à peindre (js/format-painter.js)
     const edit = document.getElementById('btn-mode-edit');
     if (edit && !edit.classList.contains('active')) { edit.click(); await sleep(350); }
     await closeOverlays();
