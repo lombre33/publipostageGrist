@@ -3,7 +3,7 @@
 // js/chart-entry.js, js/main-toolbar.js, index.html) : la fenêtre de 700x400, à la VRAIE souris (page.mouse) et au VRAI clavier (frappe, flèches, Tab, Échap, Ctrl+Z), hébergé par GFS (simulé par dev-tests/gfs-stub.js), les extensions
 // « graphique » et « diapositives » actives, en français clair puis en anglais sombre. Ce que dev-tests/scenarios-chart-make.js ne peut pas voir depuis la page :
 //  - le survol de l'Image ouvre son menu : la ligne « Créer un graphique… » y est, entière dans le panneau et au premier plan, sous « Image depuis une variable… » ; le menu « Lien et blocs de contenu » garde les siennes
-//    (neuf, plus « Vidéo… » et « Diapositive d'une présentation… » : le volet défile pour la dernière) ;
+//    (neuf, plus « Vidéo… », « Pages d'un PDF… » et « Diapositive d'une présentation… » : le volet défile pour la dernière) ;
 //  - un clic sur la ligne ouvre la fenêtre : elle tient dans 700x400, le panneau du kit y défile seul et garde ses boutons « Ajouter » et « Annuler » sous les yeux, le titre est celui de la fenêtre (celui du panneau est masqué),
 //    le focus est dans le panneau (sur la forme choisie), la table du document est choisie d'office et « Lignes liées » grisée (la table de la page n'a que la ligne affichée) ; les neuf formes du module sont là, dans l'ordre ;
 //    les textes (titre, lot de lignes, libellés, formes choisie et non choisie, aide, boutons) ont un contraste d'au moins 4,5:1, en clair comme en sombre ;
@@ -197,7 +197,7 @@ async function runPass(lang, scheme) {
     return { ids: rows.map(r => r.id), lastBottom: last.bottom, flyoutBottom: flyout.getBoundingClientRect().bottom, scrolls: flyout.scrollHeight > flyout.clientHeight, chart: (document.getElementById('v2-btn-chart') || {}).textContent.trim() };
   });
   check(`${T}, menu des blocs : il garde ses lignes (celle du graphique de la page comprise) plus « Vidéo… », entière dans le panneau, le volet défilant pour la dernière`,
-    blocks.ids.length === 11 && !blocks.ids.includes('v2-btn-chart-make') && blocks.chart === X.pageRow && blocks.lastBottom <= HEIGHT + 0.5 && blocks.flyoutBottom <= HEIGHT + 0.5 && blocks.scrolls && blocks.ids[9] === 'v2-btn-video' && blocks.ids[10] === 'v2-btn-slide-text', blocks);
+    blocks.ids.length === 12 && !blocks.ids.includes('v2-btn-chart-make') && blocks.chart === X.pageRow && blocks.lastBottom <= HEIGHT + 0.5 && blocks.flyoutBottom <= HEIGHT + 0.5 && blocks.scrolls && blocks.ids[9] === 'v2-btn-video' && blocks.ids[10] === 'v2-btn-pdf-pages' && blocks.ids[11] === 'v2-btn-slide-text', blocks);
   await page.mouse.move(WIDTH - 30, HEIGHT - 30, { steps: 3 });
   await sleep(300);
 

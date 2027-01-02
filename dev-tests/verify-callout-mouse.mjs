@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Encadré et bloc de signature (js/callout.js, js/main-toolbar.js, css/callout.css) : le panneau de 700x400 d'Antoine, à la VRAIE souris (page.mouse) et au VRAI clavier (flèches, Tab,
 // Entrée, Échap, frappe, Ctrl+Z), en clair et en sombre. Ce que scenarios-callout-signature.js ne peut pas voir depuis la page :
-//  - le survol de l'icône ouvre le menu, ses onze lignes (les deux dernières défilent : le volet défile comme celui des titres) dont les neuf premières tiennent dans le panneau et sont au premier plan (aucun autre volet ne les recouvre) ;
+//  - le survol de l'icône ouvre le menu, ses douze lignes (les trois dernières défilent : le volet défile comme celui des titres) dont les neuf premières tiennent dans le panneau et sont au premier plan (aucun autre volet ne les recouvre) ;
 //  - un clic sur « Encadré… » ouvre la fenêtre ; elle tient dans 700x400 sans défiler, titre, trois groupes de choix, aperçu et boutons visibles, l'aperçu reste une feuille blanche en sombre ;
 //  - un clic sur un type, une couleur et une icône change l'aperçu ; « Insérer » écrit l'encadré, ferme la fenêtre et rend le clavier à l'éditeur ;
 //  - au clavier : les flèches changent le choix, Tab ne sort pas de la fenêtre, Échap annule sans toucher au texte, Entrée valide ;
@@ -184,7 +184,7 @@ async function openMenu() {
   return c;
 }
 async function closeMenu() {
-  // Le volet à onze lignes (neuf visibles, les deux dernières défilent) descend à ~394 px et couvre le bas du milieu du panneau : la souris le quitte par le coin bas droit.
+  // Le volet à douze lignes (neuf visibles, les trois dernières défilent) descend à ~394 px et couvre le bas du milieu du panneau : la souris le quitte par le coin bas droit.
   await page.mouse.move(WIDTH - 30, HEIGHT - 20, { steps: 3 });
   await page.waitForTimeout(250);
 }
@@ -219,7 +219,7 @@ async function run(theme) {
   check(`${T}, menu : au survol, le volet s'ouvre dans le panneau avec ses neuf premières lignes au premier plan`, flyout.found && flyout.inPanel && rows.every(seen), { flyout, rows });
   const labels = await rowLabels();
   const flyoutTitle = await page.evaluate(() => document.querySelector('#v2-blocks-flyout .v2-hover-flyout-label').textContent);
-  check(`${T}, menu : « Lien… » (avec son raccourci), « Signet… », « Renvoi… », « Citation », « Bloc de code », « Encadré… », « Bloc de signature », « QR code… », « Graphique de la page… », « Vidéo… » et « Diapositive d’une présentation… »`, labels.length === 11 && /^Lien…\s*Ctrl\+K$/.test(labels[0]) && labels[1] === 'Signet…' && labels[2] === 'Renvoi…' && labels[3] === 'Citation' && labels[4] === 'Bloc de code' && labels[5] === 'Encadré…' && labels[6] === 'Bloc de signature' && labels[7] === 'QR code…' && labels[8] === 'Graphique de la page…' && labels[9] === 'Vidéo…' && labels[10] === 'Diapositive d’une présentation…' && flyoutTitle === 'Lien et blocs de contenu', { labels, flyoutTitle });
+  check(`${T}, menu : « Lien… » (avec son raccourci), « Signet… », « Renvoi… », « Citation », « Bloc de code », « Encadré… », « Bloc de signature », « QR code… », « Graphique de la page… », « Vidéo… », « Pages d’un PDF… » et « Diapositive d’une présentation… »`, labels.length === 12 && /^Lien…\s*Ctrl\+K$/.test(labels[0]) && labels[1] === 'Signet…' && labels[2] === 'Renvoi…' && labels[3] === 'Citation' && labels[4] === 'Bloc de code' && labels[5] === 'Encadré…' && labels[6] === 'Bloc de signature' && labels[7] === 'QR code…' && labels[8] === 'Graphique de la page…' && labels[9] === 'Vidéo…' && labels[10] === 'Pages d’un PDF…' && labels[11] === 'Diapositive d’une présentation…' && flyoutTitle === 'Lien et blocs de contenu', { labels, flyoutTitle });
   await snap(`${T}-1-menu`);
   await closeMenu();
   const closed = await page.evaluate(() => getComputedStyle(document.getElementById('v2-blocks-flyout')).display === 'none');
@@ -378,7 +378,7 @@ async function runEnglish() {
   await openMenu();
   const labels = await rowLabels();
   const flyoutTitle = await page.evaluate(() => document.querySelector('#v2-blocks-flyout .v2-hover-flyout-label').textContent);
-  check('anglais, menu : « Link… Ctrl+K », « Bookmark… », « Cross-reference… », « Quote », « Code block », « Callout… », « Signature block », « QR code… », « Chart from the page… », « Video… », « Slide from a presentation… », titre « Link and content blocks »', labels.length === 11 && /^Link…\s*Ctrl\+K$/.test(labels[0]) && labels[1] === 'Bookmark…' && labels[2] === 'Cross-reference…' && labels[3] === 'Quote' && labels[4] === 'Code block' && labels[5] === 'Callout…' && labels[6] === 'Signature block' && labels[7] === 'QR code…' && labels[8] === 'Chart from the page…' && labels[9] === 'Video…' && labels[10] === 'Slide from a presentation…' && flyoutTitle === 'Link and content blocks', { labels, flyoutTitle });
+  check('anglais, menu : « Link… Ctrl+K », « Bookmark… », « Cross-reference… », « Quote », « Code block », « Callout… », « Signature block », « QR code… », « Chart from the page… », « Video… », « Pages of a PDF… », « Slide from a presentation… », titre « Link and content blocks »', labels.length === 12 && /^Link…\s*Ctrl\+K$/.test(labels[0]) && labels[1] === 'Bookmark…' && labels[2] === 'Cross-reference…' && labels[3] === 'Quote' && labels[4] === 'Code block' && labels[5] === 'Callout…' && labels[6] === 'Signature block' && labels[7] === 'QR code…' && labels[8] === 'Chart from the page…' && labels[9] === 'Video…' && labels[10] === 'Pages of a PDF…' && labels[11] === 'Slide from a presentation…' && flyoutTitle === 'Link and content blocks', { labels, flyoutTitle });
   await snap('en-1-menu');
   await clickRow('#v2-btn-callout');
   const en = await page.evaluate(() => {

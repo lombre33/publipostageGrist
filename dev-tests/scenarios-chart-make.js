@@ -306,8 +306,8 @@
   const drawnSrc = () => { const view = frameView(); const img = frameImg(); return view && img && view.classList.contains('editor-image-chart-drawn') ? (img.getAttribute('src') || '') : ''; };
 
   cases.push({
-    id: 'chart_make_row_is_in_the_image_menu_with_its_icon_and_the_blocks_menu_keeps_its_eleven_rows',
-    description: 'La ligne « Créer un graphique… » est dans le menu de l\'Image (« Ajouter une image »), sous « Image depuis une variable… », avec une icône ; c\'est un vrai bouton, active avec l\'extension, et elle ouvre la fenêtre ; le menu « Lien et blocs de contenu » garde ses onze lignes (celle de la vidéo, celle du texte de diapositive, et « Graphique de la page… » à sa place)',
+    id: 'chart_make_row_is_in_the_image_menu_with_its_icon_and_the_blocks_menu_keeps_its_twelve_rows',
+    description: 'La ligne « Créer un graphique… » est dans le menu de l\'Image (« Ajouter une image »), sous « Image depuis une variable… », avec une icône ; c\'est un vrai bouton, active avec l\'extension, et elle ouvre la fenêtre ; le menu « Lien et blocs de contenu » garde ses douze lignes (celle de la vidéo, celle des pages d\'un PDF, celle du texte de diapositive, et « Graphique de la page… » à sa place)',
     run: async (h) => {
       await seed(h);
       await setDoc(h, '<p>Texte</p>');
@@ -325,7 +325,7 @@
       return {
         pass: first.label === 'Créer un graphique…' && first.aria === 'Créer un graphique' && first.tag === 'BUTTON' && !first.greyed && first.disabled === 'false' && flyout.contains(row()) && !document.getElementById('v2-blocks-flyout').contains(row())
           && same(rows.slice(1), ['v2-btn-image-from-variable', 'v2-btn-chart-make']) && !!icon && icon.querySelectorAll('path').length > 0
-          && blocks.length === 11 && blocks.indexOf('v2-btn-chart') === 8 && blocks[9] === 'v2-btn-video' && blocks[10] === 'v2-btn-slide-text' && !blocks.includes('v2-btn-chart-make') && opened && title === 'Créer un graphique' && buttons > 0 && !modalOpen(),
+          && blocks.length === 12 && blocks.indexOf('v2-btn-chart') === 8 && blocks[9] === 'v2-btn-video' && blocks[10] === 'v2-btn-pdf-pages' && blocks[11] === 'v2-btn-slide-text' && !blocks.includes('v2-btn-chart-make') && opened && title === 'Créer un graphique' && buttons > 0 && !modalOpen(),
         notes: JSON.stringify({ first, rows, blocks, opened, title }),
       };
     },
