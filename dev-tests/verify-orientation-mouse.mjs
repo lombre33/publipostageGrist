@@ -214,8 +214,11 @@ async function runTheme(theme) {
   const portrait = await sheetOf(page, 'editor');
   check(`${label} - portrait : feuille de 793.71px de mise en page, ramenée dans le panneau par le facteur d'ajustement (${portrait && portrait.zoom.toFixed(3)})`,
     !!portrait && within(portrait.layoutWidth, 793.71, 1) && portrait.left >= portrait.container.left - 1 && portrait.right <= portrait.container.right + 1 && portrait.pageOverflowX <= 0, portrait);
-  // Une ligne vide de la marge haute de la feuille : elle est dans le panneau (le défilement est au début).
-  const portraitPixels = await whiteExtent(page, portrait.top + 6, 0, WIDTH);
+  // Une ligne de la marge haute de la feuille, sous la languette du plan (blanche, au bord gauche) et la pastille de zoom (blanche, en haut à droite) : à 700x400 la feuille couvre presque tout le panneau, et
+  // ces deux éléments, posés par-dessus ses deux bouts, cachent ses bords à 6 px sous le haut de la feuille (le blanc mesuré y perdait 45 px, ou allait jusqu'aux bords de la fenêtre). 51 px plus bas,
+  // rien ne les recouvre, clair et sombre, portrait et paysage : le premier et le dernier pixel blanc sont les bords de la feuille. Le défilement est au début.
+  const SHEET_ROW = 51;
+  const portraitPixels = await whiteExtent(page, portrait.top + SHEET_ROW, 0, WIDTH);
   check(`${label} - portrait : le blanc de la feuille peint par le navigateur a la largeur de la feuille`,
     !!portraitPixels && within(portraitPixels.right - portraitPixels.left, portrait.width, 4), { portraitPixels, width: portrait.width });
 
@@ -230,7 +233,11 @@ async function runTheme(theme) {
   check(`${label} - paysage : feuille de 1122.52px de mise en page, entièrement dans le panneau (facteur ${landscape && landscape.zoom.toFixed(3)} contre ${portrait.zoom.toFixed(3)}), page sans défilement horizontal`,
     !!landscape && landscape.landscape && within(landscape.layoutWidth, 1122.52, 1.5) && landscape.zoom < portrait.zoom
       && landscape.left >= landscape.container.left - 1 && landscape.right <= landscape.container.right + 1 && landscape.pageOverflowX <= 0, landscape);
-  const landscapePixels = await whiteExtent(page, landscape.top + 6, 0, WIDTH);
+  // Le clic sur ce bouton ne referme pas son menu « Page » (on peut enchaîner avec un format) : tant que la souris reste dessus, il recouvre la droite de la feuille (de x = 439 à 622 à 700x400, blanc en clair, sombre en
+  // sombre). La souris s'écarte avant la mesure, comme la personne qui regarde sa feuille.
+  await page.mouse.move(350, 345, { steps: 6 });
+  await page.waitForTimeout(400);
+  const landscapePixels = await whiteExtent(page, landscape.top + SHEET_ROW, 0, WIDTH);
   check(`${label} - paysage : le blanc peint de la feuille a sa largeur, avec sa marge de chaque côté dans le panneau`,
     !!landscapePixels && within(landscapePixels.right - landscapePixels.left, landscape.width, 4) && landscapePixels.left >= 0 && landscapePixels.right <= WIDTH, { landscapePixels, width: landscape.width });
   check(`${label} - paysage : les sauts de page sont retracés (plus de pages pour le même texte : ${portrait.breaks} -> ${landscape.breaks})`,
