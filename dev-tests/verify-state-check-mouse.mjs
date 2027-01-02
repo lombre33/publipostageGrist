@@ -135,6 +135,9 @@ const paneInfo = page => page.evaluate(`(() => {
     icons: items.map(i => !!i.querySelector('.pp-statepane-icon svg')),
   };
 })()`);
+// Le point d'un bouton « Voir » / « Décrire » (le n-ième du volet) AU MOMENT du clic : la liste défile dans le volet (214 px de haut à 700x400, les barres d'outils prennent le reste), et `paneInfo` fait défiler chaque bouton à son
+// tour pour le mesurer : la mesure du premier n'est plus juste quand celle du second l'a fait défiler. Le clic reste un vrai clic de la souris, au point où le bouton est alors.
+const goPoint = (page, index) => page.evaluate((i) => { const b = document.querySelectorAll('#pp-state-pane .pp-statepane-go')[i]; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, index);
 const selectedText = page => page.evaluate(() => { const ed = EditorCore.getEditor(); const s = ed.state.selection; return s.node ? 'node:' + s.node.type.name : ed.state.doc.textBetween(s.from, s.to, ' '); });
 const altOpen = page => page.evaluate(() => { const ov = document.getElementById('pp-alt-modal'); if (!ov || getComputedStyle(ov).display === 'none') return null; const ok = ov.querySelector('.var-modal-primary'); const r = ok.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const box = ov.querySelector('.pp-modal-box').getBoundingClientRect(); return { okOnTop: !!t && ok.contains(t), inPanel: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight }; });
 const focusIn = page => page.evaluate(() => { const a = document.activeElement; return a && a.closest ? (a.closest('#pp-state-pane') ? 'pane' : a.closest('.ProseMirror') ? 'editor' : a.tagName) : null; });
@@ -180,8 +183,9 @@ async function run(lang, theme) {
     // « Voir » : un vrai clic sélectionne le paragraphe fautif.
     check(tag + ' : « ' + words.see + ' » et « ' + words.describe + ' » sont atteignables à la souris, assez hauts (>= 24 px)', pane.goes.length === 2 && pane.goes.map(g => g.text).join() === words.see + ',' + words.describe && pane.goes.every(g => g.reachable && g.height >= 24), pane.goes);
     await quiet(page);
-    await page.mouse.move(pane.goes[0].x, pane.goes[0].y, { steps: 4 });
-    await page.mouse.click(pane.goes[0].x, pane.goes[0].y);
+    const seeAt = await goPoint(page, 0);
+    await page.mouse.move(seeAt.x, seeAt.y, { steps: 4 });
+    await page.mouse.click(seeAt.x, seeAt.y);
     await sleep(400);
     check(tag + ' : un vrai clic sur « ' + words.see + ' » sélectionne le paragraphe sans police', (await selectedText(page)) === 'Un paragraphe sans police.', await selectedText(page));
     pane = await paneInfo(page);
@@ -190,8 +194,9 @@ async function run(lang, theme) {
     await shot(page, tag.replace(' ', '-') + '-3-voir');
 
     // ---- 3) « Décrire » ----
-    await page.mouse.move(pane.goes[1].x, pane.goes[1].y, { steps: 4 });
-    await page.mouse.click(pane.goes[1].x, pane.goes[1].y);
+    const describeAt = await goPoint(page, 1);
+    await page.mouse.move(describeAt.x, describeAt.y, { steps: 4 });
+    await page.mouse.click(describeAt.x, describeAt.y);
     await sleep(500);
     const alt = await altOpen(page);
     check(tag + ' : un vrai clic sur « ' + words.describe + ' » sélectionne l\'image et ouvre la fenêtre du texte alternatif, au premier plan et dans le panneau', (await selectedText(page)) === 'node:editorImage' && !!alt && alt.okOnTop && alt.inPanel, { selected: await selectedText(page), alt });
