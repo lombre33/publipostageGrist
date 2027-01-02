@@ -179,10 +179,14 @@ export async function start({ name, port, popupBlocker = false, scrollbars = fal
     let app = page;
     if (framed) {
       const sandbox = typeof framed === 'object' && framed.sandbox ? framed.sandbox : ISOLATED_SANDBOX;
+      // `framed: { allow }` : la politique de permissions que l'hôte donne au cadre (attribut `allow`). Le Chromium de ce banc refuse `focus()` à un cadre d'une AUTRE origine qui n'a reçu aucun geste (sans elle, après `focus()`,
+      // `document.hasFocus()` reste faux et `activeElement` est le `<body>`), sauf `allow="focus-without-user-activation"` : une fenêtre qui s'ouvre toute seule (les nouveautés) n'y prend le clavier que si l'hôte le permet
+      // (verify-whats-new-first.mjs, sections 7 et 9).
+      const allow = typeof framed === 'object' && framed.allow ? ` allow="${framed.allow}"` : '';
       const parent = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#888">`
         + `<script>window.__gfsStubParent = 'app';</script><script src="/dev-tests/gfs-stub.js"></script>`
         + `<script>${stub ? `Object.assign(window.__gfsStub, ${JSON.stringify(stub)});` : ''}</script>`
-        + `<iframe name="app" sandbox="${sandbox}" src="/_test-harness.html?gfs=0${gfsLanguage}${search}${hash}" style="display:block;width:${width}px;height:${height}px;border:0"></iframe>`;
+        + `<iframe name="app" sandbox="${sandbox}"${allow} src="/_test-harness.html?gfs=0${gfsLanguage}${search}${hash}" style="display:block;width:${width}px;height:${height}px;border:0"></iframe>`;
       const headers = typeof framed === 'object' && framed.csp ? { 'Content-Security-Policy': framed.csp } : {};
       await page.route(`${base}/__parent.html`, route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', headers, body: parent }));
       await page.goto(`${base}/__parent.html`, { waitUntil: 'load' });

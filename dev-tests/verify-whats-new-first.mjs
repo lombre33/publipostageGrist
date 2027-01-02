@@ -10,11 +10,12 @@
 //   4) SEUL, `?dev` : le widget se développe, elle ne s'ouvre pas ;
 //   5) SEUL, personne en lecture seule : elle ne s'ouvre pas, rien n'est retenu ;
 //   6) SEUL, droits qui arrivent tard (plus de 5 secondes), personne qui écrit : rien avant la réponse, puis elle s'ouvre ;
-//   7) CHEZ GFS (cadre isolé sans `allow-same-origin`, espace vide) : elle s'ouvre toute seule ; GFS reçoit « 0 » à l'ouverture et « 1.0 » à la fermeture (appels `stockage.ecrire` sans `id`), rien d'autre ; le
-//      cadre rechargé ne la rouvre pas et n'écrit rien ;
+//   7) CHEZ GFS (cadre isolé sans `allow-same-origin`, espace vide) : elle s'ouvre toute seule ; GFS reçoit « 0 » à l'ouverture et « 1.0 » à la fermeture (appels `stockage.ecrire` sans `id`), rien d'autre que la mémoire du document
+//      montré (`pp_frame_open`, js/frame-memory.js) ; le cadre rechargé ne la rouvre pas et n'écrit rien de plus pour elle ; l'hôte donne au cadre la permission `focus-without-user-activation` (le Chromium du banc refuse sinon le clavier à
+//      un cadre d'une autre origine qui n'a reçu aucun geste) ;
 //   8) CHEZ GFS, version déjà vue (« 1.0 ») ou plus récente (« 2.0 ») : rien ne s'ouvre, rien ne s'écrit ; ouverte à la main par Réglages > Crédits puis fermée, « 2.0 » n'est pas abaissée ;
 //   9) CHEZ GFS, version plus ancienne (« 0.9 »), en anglais sombre : elle s'ouvre, « 1.0 » est retenu à la fermeture ;
-//  10) CHEZ UNE GFS D'AVANT LA CONSIGNE 024 (pas d'espace pour l'app) : elle ne s'ouvre pas toute seule (la mémoire du cadre est refusée), rien n'est envoyé que la demande de contexte.
+//  10) CHEZ UNE GFS D'AVANT LA CONSIGNE 024 (pas d'espace pour l'app) : elle ne s'ouvre pas toute seule (la mémoire du cadre est refusée), rien n'est envoyé que la demande de contexte et l'annonce du relais de sécurité.
 // NEWS_FIRST_ONLY=1,7 ne joue que ces scénarios (mise au point) ; rien d'écrit sinon. Lancé par run-headless.mjs (groupe Node « whatsNewFirst », cf. NODE_SCRIPTS), ou seul : node dev-tests/verify-whats-new-first.mjs
 import { start, seedModels } from './gfs-page.mjs';
 
@@ -113,6 +114,13 @@ const gfsSpace = page => page.evaluate(() => (window.__gfsStub.stockage ? Object
 const gfsCalls = page => page.evaluate(() => window.__gfsStub.calls.map(c => c.nom));
 const gfsContexts = page => page.evaluate(() => window.__gfsStub.calls.filter(c => c.nom === 'contexte').length);
 const writtenKeys = writes => writes.map(w => w.args.cle + '=' + w.args.valeur);
+// Le cadre retient AUSSI le document qu'il montre (clé `pp_frame_open`, js/frame-memory.js : une écriture à l'ouverture d'un document et une à sa fermeture, rien à voir avec la fenêtre). Les contrôles lisent ce que LA FENÊTRE écrit
+// (`pp_news_seen`) et exigent qu'il n'y ait, à côté, que cette mémoire : toute autre clé écrite serait une écriture de trop.
+const FRAME_MEMORY = 'pp_frame_open';
+const newsWrites = writes => writes.filter(w => w.args.cle === 'pp_news_seen');
+const strangerKeys = writes => Array.from(new Set(writes.map(w => w.args.cle).filter(k => k !== 'pp_news_seen' && k !== FRAME_MEMORY)));
+const tidy = writes => strangerKeys(writes).length === 0;
+const newsSpace = async (page) => { const space = (await gfsSpace(page)) || {}; const kept = {}; Object.keys(space).sort().forEach((k) => { if (k !== FRAME_MEMORY) kept[k] = space[k]; }); return kept; };
 
 // L'attente du redémarrage d'un cadre qui se recharge : le repère posé avant a disparu, l'éditeur répond et le coin d'état dit que la page est prête.
 const markPage = app => app.evaluate(() => { window.__marker = 'avant'; });
@@ -221,22 +229,24 @@ if (wanted(6)) {
 let round = null;
 if (wanted(7)) {
   console.log('\n7) Chez GFS, espace vide : elle s\'ouvre toute seule, GFS reçoit « 0 » puis « 1.0 », le cadre rechargé ne la rouvre pas');
-  round = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { stockage: {} } });
+  // Le cadre reçoit `allow="focus-without-user-activation"` (`framed.allow` de gfs-page.mjs) : sans cette permission, le Chromium du banc ne laisse pas le cadre d'une autre origine prendre le clavier tout seul (aucun geste n'a eu
+  // lieu dans le cadre quand la fenêtre s'ouvre : `focus()` ne fait rien, `document.hasFocus()` reste faux).
+  round = await t.openPage({ framed: { allow: 'focus-without-user-activation' }, seed: SEED, lang: 'fr', stub: { stockage: {} } });
   const { page, app } = round;
   const opened = await waitShown(app);
   const l = opened ? await look(app) : null;
   check('le cadre est isolé (origine « null », son propre stockage refusé) et la fenêtre s\'ouvre toute seule', opened === true && l.origin === 'null' && l.storage === 'refusé', l);
   check('premier écran, focus dedans, tout entière dans le panneau', !!l && l.screen === 0 && l.focusInside && l.inside && l.closeInside, l);
   const writes = await gfsWrites(page);
-  check('GFS a reçu UN appel `stockage.ecrire` sans `id` : `pp_news_seen` = 0 (aucune version vue), et c\'est tout', JSON.stringify(writtenKeys(writes)) === JSON.stringify(['pp_news_seen=0']) && writes[0].id === undefined, writes);
+  check('GFS a reçu UN appel `stockage.ecrire` sans `id` de la fenêtre : `pp_news_seen` = 0 (aucune version vue), et aucune autre clé que la mémoire du cadre', JSON.stringify(writtenKeys(newsWrites(writes))) === JSON.stringify(['pp_news_seen=0']) && newsWrites(writes)[0].id === undefined && tidy(writes), writes);
   await clickClose(page, app);
   const writesAfter = await gfsWrites(page);
-  check('un vrai clic sur « Fermer » la ferme et GFS retient `pp_news_seen` = 1.0, rien d\'autre', (await shownNow(app)) === false && JSON.stringify(writtenKeys(writesAfter)) === JSON.stringify(['pp_news_seen=0', 'pp_news_seen=1.0']) && JSON.stringify(await gfsSpace(page)) === JSON.stringify({ pp_news_seen: '1.0' }), { writesAfter, space: await gfsSpace(page) });
+  check('un vrai clic sur « Fermer » la ferme et GFS retient `pp_news_seen` = 1.0, rien d\'autre', (await shownNow(app)) === false && JSON.stringify(writtenKeys(newsWrites(writesAfter))) === JSON.stringify(['pp_news_seen=0', 'pp_news_seen=1.0']) && tidy(writesAfter) && JSON.stringify(await newsSpace(page)) === JSON.stringify({ pp_news_seen: '1.0' }), { writesAfter, space: await gfsSpace(page) });
   await markPage(app);
   await app.evaluate(() => location.reload());
   const back = await waitThrough(app, READY);
   check('le cadre repart et redevient prêt', back === true, back);
-  check('le cadre rechargé ne rouvre pas la fenêtre et n\'écrit rien : GFS garde `pp_news_seen` = 1.0', (await neverShown(app)) === true && (await gfsWrites(page)).length === 2 && JSON.stringify(await gfsSpace(page)) === JSON.stringify({ pp_news_seen: '1.0' }), { writes: (await gfsWrites(page)).length, space: await gfsSpace(page) });
+  check('le cadre rechargé ne rouvre pas la fenêtre et n\'écrit rien : GFS garde `pp_news_seen` = 1.0', (await neverShown(app)) === true && newsWrites(await gfsWrites(page)).length === 2 && tidy(await gfsWrites(page)) && JSON.stringify(await newsSpace(page)) === JSON.stringify({ pp_news_seen: '1.0' }), { writes: (await gfsWrites(page)).length, space: await gfsSpace(page) });
   check('le contexte a été redemandé par le cadre rechargé (deux en tout)', (await gfsContexts(page)) === 2, await gfsContexts(page));
   await page.context().close();
 }
@@ -245,28 +255,28 @@ if (wanted(7)) {
 if (wanted(8)) {
   console.log('\n8) Chez GFS, version déjà vue ou plus récente : rien ne s\'ouvre, rien ne s\'écrit');
   const seen = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { stockage: { pp_news_seen: '1.0' } } });
-  check('« 1.0 » déjà gardée : la fenêtre ne s\'ouvre pas, GFS ne reçoit aucune écriture', (await neverShown(seen.app)) === true && (await gfsWrites(seen.page)).length === 0, await gfsWrites(seen.page));
+  check('« 1.0 » déjà gardée : la fenêtre ne s\'ouvre pas, GFS ne reçoit aucune écriture', (await neverShown(seen.app)) === true && newsWrites(await gfsWrites(seen.page)).length === 0 && tidy(await gfsWrites(seen.page)), await gfsWrites(seen.page));
   await seen.page.context().close();
 
   const newer = await t.openPage({ framed: true, seed: SEED, lang: 'fr', stub: { stockage: { pp_news_seen: '2.0' } } });
-  check('« 2.0 » gardée (une app plus neuve l\'a fermée) : rien ne s\'ouvre, rien ne s\'écrit', (await neverShown(newer.app)) === true && (await gfsWrites(newer.page)).length === 0, await gfsWrites(newer.page));
+  check('« 2.0 » gardée (une app plus neuve l\'a fermée) : rien ne s\'ouvre, rien ne s\'écrit', (await neverShown(newer.app)) === true && newsWrites(await gfsWrites(newer.page)).length === 0 && tidy(await gfsWrites(newer.page)), await gfsWrites(newer.page));
   await openFromCredits(newer.page, newer.app);
   check('à la demande, Réglages > Crédits l\'ouvre quand même', (await waitShown(newer.app, 3000)) === true, null);
   await clickClose(newer.page, newer.app);
-  check('la fermer n\'abaisse pas « 2.0 » et n\'écrit rien chez GFS', (await shownNow(newer.app)) === false && (await gfsWrites(newer.page)).length === 0 && (await gfsSpace(newer.page)).pp_news_seen === '2.0', { writes: await gfsWrites(newer.page), space: await gfsSpace(newer.page) });
+  check('la fermer n\'abaisse pas « 2.0 » et n\'écrit rien chez GFS', (await shownNow(newer.app)) === false && newsWrites(await gfsWrites(newer.page)).length === 0 && tidy(await gfsWrites(newer.page)) && (await gfsSpace(newer.page)).pp_news_seen === '2.0', { writes: await gfsWrites(newer.page), space: await gfsSpace(newer.page) });
   await newer.page.context().close();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 if (wanted(9)) {
   console.log('\n9) Chez GFS, version plus ancienne, en anglais sombre : elle s\'ouvre, la version est retenue à la fermeture');
-  const { page, app } = await t.openPage({ framed: true, seed: SEED, lang: 'en', colorScheme: 'dark', stub: { langue: 'en', stockage: { pp_news_seen: '0.9' } } });
+  const { page, app } = await t.openPage({ framed: { allow: 'focus-without-user-activation' }, seed: SEED, lang: 'en', colorScheme: 'dark', stub: { langue: 'en', stockage: { pp_news_seen: '0.9' } } });
   const opened = await waitShown(app);
   const l = opened ? await look(app) : null;
   check('« 0.9 » gardée, la version de la fenêtre est « 1.0 » : elle s\'ouvre toute seule, dans la langue de GFS (l\'anglais), tout entière dans le panneau', opened === true && l.title === 'What’s new in version 1.0' && l.title === l.expectedTitle && l.screen === 0 && l.focusInside && l.inside && l.closeInside, l);
   await page.keyboard.press('Escape');
   await sleep(300);
-  check('Échap la ferme ; GFS retient `pp_news_seen` = 1.0 (la même valeur qu\'à l\'ouverture, puis la nouvelle version)', (await shownNow(app)) === false && (await gfsSpace(page)).pp_news_seen === '1.0' && JSON.stringify(writtenKeys(await gfsWrites(page))) === JSON.stringify(['pp_news_seen=0.9', 'pp_news_seen=1.0']), { space: await gfsSpace(page), writes: await gfsWrites(page) });
+  check('Échap la ferme ; GFS retient `pp_news_seen` = 1.0 (la même valeur qu\'à l\'ouverture, puis la nouvelle version)', (await shownNow(app)) === false && (await gfsSpace(page)).pp_news_seen === '1.0' && JSON.stringify(writtenKeys(newsWrites(await gfsWrites(page)))) === JSON.stringify(['pp_news_seen=0.9', 'pp_news_seen=1.0']) && tidy(await gfsWrites(page)), { space: await gfsSpace(page), writes: await gfsWrites(page) });
   await page.context().close();
 }
 
@@ -277,7 +287,8 @@ if (wanted(10)) {
   const l = await app.evaluate(() => ({ origin: window.origin, shared: PersonStore.shared(), space: GfsLink.hasStorage() }));
   check('le contexte n\'a pas d\'espace pour l\'app et le cadre refuse son stockage : la fenêtre ne s\'ouvre à aucun moment', l.origin === 'null' && l.shared === false && l.space === false && (await neverShown(app, 3500)) === true, l);
   const calls = await gfsCalls(page);
-  check('rien n\'est envoyé à GFS que la demande de contexte', calls.length > 0 && calls.every(nom => nom === 'contexte'), calls);
+  // `securite` : l'annonce du relais des appels bloqués, envoyée une fois au démarrage sans `id` (js/gfs-violations.js, consigne 084) ; aucun appel `stockage.*` ne part.
+  check('rien n\'est envoyé à GFS que la demande de contexte et l\'annonce du relais de sécurité, aucun appel de stockage', calls.length > 0 && calls.includes('contexte') && calls.every(nom => nom === 'contexte' || nom === 'securite'), calls);
   await page.context().close();
 }
 
